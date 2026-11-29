@@ -113,6 +113,15 @@ frame. If the scene already carries a finish (a generated clip with its own soft
 alone: only he is matched to its measured softness and grain, and no second finish goes over the frame. Prefer the
 clean route: prompt generated layers without grain or film look, so the look is applied once, last.
 
+**Correction, same day (Fendi: "I don't know if the scene is 'clean' the scene comes from a generated image in
+Gemini first. With its own grain and finish").** He is right: the Blender sets are textured from Gemini stills, so
+the render is NOT clean. It carries Gemini's softness, and its grain is frozen onto the surfaces (it does not move
+frame to frame, where real film grain does). Treat every scene as already finished unless measured otherwise.
+DECISION for T1: (1) measure the scene render's sharpness and grain; (2) match him to it, him only; (3) no look pass
+over the frame. The only thing allowed over the whole frame is a light moving grain, sized to the scene's measured
+grain, and only if the scene's frozen grain shows as static next to him. For new scenes, ask Gemini for the picture
+without grain (or degrain the still before it becomes a texture), so the finish can be applied once, last.
+
 Order: T0 and T1 first (free, and T2 to T4 start from their frame), then T2, then T3 if the plan is bought. Kill
 line for any test: his face fails the sheet, his mouth timing fails the gates, or flicker exceeds the take's own.
 
