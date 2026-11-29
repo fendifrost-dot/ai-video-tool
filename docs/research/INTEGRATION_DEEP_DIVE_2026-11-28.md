@@ -105,6 +105,14 @@ These need the T7 (footage, models), so they run on the Mac Studio.
 | T4 | Relight-only model on the T1 frame (MiniMax H3 relight through the Fal passthrough) | a relight without a restyle | a free polling check first |
 | T5 | Held in reserve: `genjutsu-motion-transfer`; `aleph2` with one graded keyframe | | only if T2 fails |
 
+**Finish once, never twice (Fendi, 28 Nov 2026: "if the scene already has its own finish different from mine and
+then we overlay another finish on top seems like we would be degrading the image as opposed to enhancing or
+blending").** DECISION for T1: measure the scene layer first (sharpness and grain). If it is clean (a Blender
+render, or a fight clip prompted clean), bring him to the same clean softness and put ONE finish over the whole
+frame. If the scene already carries a finish (a generated clip with its own softness and grain), the scene is left
+alone: only he is matched to its measured softness and grain, and no second finish goes over the frame. Prefer the
+clean route: prompt generated layers without grain or film look, so the look is applied once, last.
+
 Order: T0 and T1 first (free, and T2 to T4 start from their frame), then T2, then T3 if the plan is bought. Kill
 line for any test: his face fails the sheet, his mouth timing fails the gates, or flicker exceeds the take's own.
 
