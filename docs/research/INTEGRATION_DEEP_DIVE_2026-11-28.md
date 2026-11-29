@@ -122,6 +122,21 @@ over the frame. The only thing allowed over the whole frame is a light moving gr
 grain, and only if the scene's frozen grain shows as static next to him. For new scenes, ask Gemini for the picture
 without grain (or degrain the still before it becomes a texture), so the finish can be applied once, last.
 
+**T1c, the clean rebuild (Fendi, 28 Nov 2026: "we can have Claude rebuild one scene without geminis grain now
+instead of trying to do a quick fix this will let us know if it's worth rebuilding the right way").** DECISION: one
+scene, the Meditate hall from IMG_6547's camera, is rebuilt with grain-free textures: the Gemini pictures in
+`hall/tex` regenerated with the same layout and no grain, no film look, sharp and evenly exposed ("real footage, not
+a render" stays in the prompt), `gemini-nano-banana-2.1` named on the request. Measure each new texture's grain
+against the old one before building. Then him brought to the same clean level, and ONE finish (lens look, moving
+grain) over the whole frame, last. Sent side by side with T1 (him matched to the old, grained scene). This answers
+whether rebuilding scenes clean is worth it for the rest of the video.
+
+**Beeble, what is viable (28 Nov).** Viable on the Mac Studio: the web app's pass generator plus the official
+Blender add-on. The free tier allows clips up to 5 s; read his credit balance in the web app before asking him for a
+plan, a 4-5 s window of shot 1 may run free (HYPOTHESIS until the balance is read). Creator plan: 30 s clips, enough
+for every Meditate shot. Not viable: the desktop app (no Mac version), the paid API account (SwitchX only, no
+passes). SwitchX itself: four tests on record, none usable; behind Seedance for a redraw.
+
 Order: T0 and T1 first (free, and T2 to T4 start from their frame), then T2, then T3 if the plan is bought. Kill
 line for any test: his face fails the sheet, his mouth timing fails the gates, or flicker exceeds the take's own.
 
