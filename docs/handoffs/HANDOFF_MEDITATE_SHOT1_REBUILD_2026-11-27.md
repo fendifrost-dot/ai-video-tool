@@ -111,3 +111,6 @@ target 5-10 % of spend lost to mistakes.
 - The MacBook session ("MEDITATE VIDEO BUILD 1") stops working once the T7 leaves it; message it if something here
   is unclear.
 - 21 other open PRs were left unmerged on purpose (drafts, conflicting, "do not merge", a security change).
+- **28 Nov, declared tests asked for by Fendi ("Let's test whatever you find")**: after shot 1 is rebuilt the
+  approved way (that is test T0), run T1 and T2 of `docs/research/INTEGRATION_DEEP_DIVE_2026-11-28.md` section 6 on
+  it and send the three side by side. T3 waits on a Beeble web plan (his purchase).
