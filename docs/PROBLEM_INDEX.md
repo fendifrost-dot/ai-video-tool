@@ -14,6 +14,8 @@ immediately each time, but I still ended up wasting money in hours."
    Look at the final file yourself before posting it. A metric must not share thresholds with the fix it judges.
 6. A new fix Fendi approves gets a row here in the same PR as the fix.
 
+**Building a shot with him in a generated place? The order of steps is `PERFORMANCE_SHOT_ORDER.md` (printed after this file): tick every step in chat, with its evidence, before a paid call.**
+
 Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.md`, build skill
 `.claude/skills/avt-music-video-build/SKILL.md`.
 
@@ -28,7 +30,7 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | His outline flashes on every new picture | cadence: `matte_stability.py --fg` prints repeated frames (24p content in a 59.94 file); compositing-only fix: `edge_tween_px 3`, `edge_colour_from_inside_px 1.5`, `edge_choke 0.15`, `wrap 0` (`scripts/edit/blender/comp_scene.py`) | c033 room 2 v2 `b2ad4ae6` (outline 3.7× → 1.1×) | per-pixel matte hold, whole-frame hold, optical-flow-carried matte |
 | A strip of the take's white wall inside his outline on fast moves | pair matte and picture **frame by frame**; frame counts must match (`matte_stability.py --fg`) | c044, 16 Oct (`pixels.ts pairingFor`) | pairing by clock with header lengths |
 | Pale rim / halo round him on a dark plate | edge decontamination (unmix, feather stops at the raw matte), light wrap ≤ 0.15 or 0 | c033 v6 (`lens.wrap` 0.15), `pixels.ts cleanEdges` | wrap 0.5 (pale rim on cap, jaw, shoulders) |
-| He looks pasted on a still; the scene is flat, nothing moves (smoke, glare, lights, trees) | a BUILT scene: the still split into layers moved in Blender (smoke, light flicker, tree sway, camera parallax), his light following the scene's; `scripts/edit/blender/` | SHOT_RULES 3; c033 showroom | a still JPG plate with a 3 % push-in (Hyenas: "looks 2D … no smoke no glare no lights or tree movement") |
+| He looks pasted on a still; the scene is flat, nothing moves (smoke, glare, lights, trees); a sky or mountains that "look like a picture" | FIRST the still made into VIDEO (Seedance, calm, without him: `PERFORMANCE_SHOT_ORDER.md` step 3, recipe B1.2); THEN him over that moving plate (E1), or the Blender build with the moving plate as its room (E2: `scripts/edit/blender/`, layers, smoke, light flicker, camera parallax, his light following the scene's) | SHOT_RULES 3; c009 v3 `b06b32f9`; c033 showroom (its room was an animated plate: `21d1bc9c`, then `36f10093`) | a still JPG plate with a 3 % push-in (Hyenas: "looks 2D … no smoke no glare no lights or tree movement"); **a still cut into layers and moved by curves in place of the video** (Meditate terrace, 28–30 Nov: flags waved 2 px, the sky slid 14 px; eight paid generations built on it; Fendi: "sky and mountains look like a picture") |
 | A swapped creature does not move like the animal it replaces (dog lying, hyena standing) | before any put-back: side by side, take vs swap, pose matched frame by frame; reference still in the animal's pose and size, placed where it is | Hyenas (failed) | judging the swap from stills; patching the matte of a swap that already fails this |
 | Room motion looks AI-made | Blender: `room_layers.py`, `snow.py`, `room_motion.py`, `comp_scene.py` (5.3) | v9 `436ffebe`, NOT judged | — |
 

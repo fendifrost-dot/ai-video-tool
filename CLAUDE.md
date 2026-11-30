@@ -15,6 +15,14 @@ deviate only after telling Fendi which row failed and what you measured. One cha
 picture (his legs too), and watch the final file before posting. "When I pointed it out, the agent found the notes
 and fixed the issue almost immediately each time, but I still ended up wasting money in hours."
 
+## ⛔ TICK THE ORDER OF STEPS BEFORE ANY PAID CALL (Fendi, 30 Nov 2026)
+
+**[`docs/PERFORMANCE_SHOT_ORDER.md`](docs/PERFORMANCE_SHOT_ORDER.md) is the order of steps for a shot with him in a generated
+place: read his clip, the place as a still, the place as VIDEO, clothes, put him in, light, checks, his verdict.** The
+SessionStart hook prints it after the problem index. Copy its steps into the chat and tick each one with its evidence
+before the first paid call on a shot. A step is met on its substance, never on a file type. A step you cannot tick: stop
+and tell Fendi; never write your own order in its place. "We can't keep missing steps it costs me money."
+
 ## ⛔ PROJECT POLICY — violating ANY item requires STOPPING work
 
 **Before doing anything, pass the pre-flight in [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT_BOOTSTRAP.md). Machine-readable source of truth: [`.deployment/manifest.yml`](.deployment/manifest.yml). If you cannot answer the pre-flight from evidence, you do NOT proceed.**
