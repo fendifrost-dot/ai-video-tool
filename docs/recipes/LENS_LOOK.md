@@ -17,6 +17,12 @@ Two tools, both $0 and deterministic:
 | `scripts/edit/shoot_guide.py` | before the shoot | For a target lens and framing: which phone lens, how far back, how high, how sharp the result will be, how far the background should be. Prints a shoot card. |
 | `scripts/edit/lens_look.py` | last step on a finished clip | The target lens's background blur in real units (focal length, f-stop, distances), then the lens character from `lens_presets.json`. The depth-map mode uses a local depth model for distances; nothing is drawn by a model. |
 
+`lens_look.py` is the $0 post tool on a finished clip. It is not METHOD A (a Seedance 2.5 video-to-video
+re-photograph of a finished take) and it is not METHOD B-1 (prompt optics written into that generation).
+Those, and METHOD B-2, are a reference only, not yet proven on his footage:
+[`AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md`](AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md).
+Do not spend credits until Fendi says go in his own words.
+
 ## What a lens look is made of
 
 | Part | Where it is set | Label |

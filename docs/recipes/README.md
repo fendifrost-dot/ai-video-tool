@@ -47,6 +47,16 @@ The pages below are the evidence and the detail behind them.
 | [`LENS_LOOK.md`](LENS_LOOK.md) | shoot card for a target lens (distance, height, phone lens) and the lens look on a finished clip (real-unit background blur from one plane or a depth map, lens character); both 85 mm looks judged right by Fendi, 25 Nov 2026 |
 | [`../style/STYLE_LEARN.md`](../style/STYLE_LEARN.md) | learn a reference video's cut and grade, then draft that rhythm on his footage ($0, local) |
 
+## Reference only (not an approved paid recipe)
+
+Not proven on his footage. Do not spend credits until Fendi says go in his own words. This page is not
+[`LENS_LOOK.md`](LENS_LOOK.md) and not [`ALTER_ACTION_ON_A_RAPPING_TAKE.md`](ALTER_ACTION_ON_A_RAPPING_TAKE.md).
+A rap shot is still his real take. Never invent lip sync from a still plus the song. The page has the procedure.
+
+| Page | What |
+|---|---|
+| [`AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md`](AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md) | two methods, kept separate. **METHOD A:** Seedance 2.5 video-to-video re-photograph of a finished take (lip-sync hold: same body, mouth, timing, and original audio; new camera only). **METHOD B:** 50mm soft-film lens match when a regenerated him looks iPhone-sharp against a softer film background (**B-1** prompt optics in that same generation; **B-2** post match on his real 4K pixels, preferred on rap shots). Reference `AVT-METHOD-SEEDANCE-V2V-001` v1.0. |
+
 ## Checks that run before a clip is posted ($0)
 
 A symptom first? Its row in [`../PROBLEM_INDEX.md`](../PROBLEM_INDEX.md) names the proven fix.
