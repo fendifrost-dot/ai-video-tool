@@ -78,6 +78,13 @@
       "when": 1792269095783,
       "tag": "0010_footage_slip",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796240590055,
+      "tag": "0011_sec4_close_open_table_and_bucket_policies",
+      "breakpoints": true
     }
   ]
 }
