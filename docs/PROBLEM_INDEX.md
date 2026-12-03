@@ -46,6 +46,19 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | A swap window refused | Genjutsu needs ≥ 4 s; cut the window once, the 720p copy and the working copy from the same frames | Hyenas 12 Nov | two separate cuts (frames drift) |
 | A light, a train or a fan on his coat smears the swap | keep it out of his frame (build skill §3); gap G1 in `capability/GAPS.md` | YSL headlights, train | promising a fix no tool has |
 
+## His real take in a built plate (his light and colour ARE matched to the plate: Fendi, 1 Dec 2026)
+
+Page: `recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`. Proven on one shot: Meditate shot 1 c16 `51480f42`, locked 3 Dec 2026.
+
+| Symptom | Use (proven) | Proven on | Never |
+|---|---|---|---|
+| The scene's people and props look painted, or a different resolution from him, on a large screen ("a blend of real and water color painted images") | 1. lens blur from the camera that shot him (f/11 for his phone in `comp_scene.py`'s model); 2. list every scene source's pixel size against 4K; 3. moving people: detail from the sharpest still carried by the video's motion (`carry_still.py`); 4. near/far cut redrawn on their outlines (`refine_near.py`, relief `--step 1`); 5. native 4K crops of scene and him side by side before posting | Meditate c16: back monks 1.45 → 2.82, rack blades 1.40 → 2.21, him unchanged; "from my eye this is ready" | a depth-of-field number chosen as a look (f/4); judging at phone size; AI upscaling of him or the composite |
+| He sits on the plate like a cut-out: his light, shade or size do not belong | read the plate first (sun direction, shadow density, colours, black level, sharpness, human scale); relight HIS OWN pixels by plate light / room light with Beeble normals (`relight_plate.py`), exposure set on his face; size from the plate's people (0.9 × here); lips ≥ 0.95 at zero offset and the face sheet after | Meditate c13f / c16: lips 0.957, face 192/192, no flicker added | lifting his blacks or adding haze unmeasured; softening him; relighting to a scene light built to equal his room; a redraw of his face; a darker, cooler front than the reviewed look without his word (c14, dropped) |
+| His shadow reads as not touching, or hooked | caster = his folded card + the cushion box, sun and sky rendered apart, baked into the plate's floor (`layers_from_plate.py --shadow-dir`), a contact line along the foot (`shadow_finish.py`) | Meditate c13 → c16 | one flat card at one distance; one even grey with no contact line; hand-painted shadow |
+| He seems to slide on the floor during a camera move | measure before re-tracking: `foot_lock.py` (his matte's foot) + `stone_follow.py` (stone pre-warped by the floor plane), proof picture `lock_proof.py` | Meditate: about 1 px between them at 4K | reading a raw patch track as slide (it is the floor's perspective stretch); "stabilise + one push-in" (removes the parallax) |
+| The finish looks processed | ONE finish: composite, depth of field, wrap ≤ 0.15, then one film grain at his take's reading; keep the pre-grain composite for any later look pass | Meditate c12 → c16 | compositor grain plus `lens_look.py` plus a grain pass; a second grain over a grained file |
+| A draft needs his eye | a small copy in AVT Review (`recipes/EFFECTS_PREVIEW.md`) + three to five native 4K stills; one full 4K render on his word | Fendi, 3 Dec: "we need to find a better way to create viewable clips without rendering so much" | a full 4K render per draft (seven of them filled the Studio's disk) |
+
 ## Him in generated shots, models
 
 | Symptom | Use (proven) | Proven on | Never |
