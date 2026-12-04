@@ -196,7 +196,7 @@ export function AssetUploadDropzone({
             file_url: path,
             source_tool: "manual",
             approval_status: "pending",
-            metadata_json: metadata as Json,
+            metadata_json: metadata as NonNullable<Json>,
             ...(footageRole ? { footage_role: footageRole } : {}),
           });
 

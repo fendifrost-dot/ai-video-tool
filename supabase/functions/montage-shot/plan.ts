@@ -29,6 +29,7 @@ import {
   type FaceWords,
   type MontageFace,
   type MontageFootwear,
+  type MontageFraming,
   type MontageMotion,
   type MontageScene,
 } from "../_shared/montagePrompt.ts";
@@ -121,6 +122,8 @@ export type MontageInput = {
   faceWords?: FaceWords | null;
   /** With sync "loose" only: how much he moves (montagePrompt MONTAGE_MOTION) — still, calm or lively (26 Oct 2026). */
   motion?: MontageMotion | null;
+  /** "whole_body": he is framed head to foot, at the size his distance says (montagePrompt WHOLE_BODY; shot rule 7 as amended 27 Nov 2026). Absent: waist up, as ever. */
+  framing?: MontageFraming | null;
 };
 
 export type MontagePlan = {
@@ -253,8 +256,9 @@ export function planMontage(input: MontageInput): { ok: true; plan: MontagePlan 
   if (input.motion && sync !== "loose")
     return refuse(422, "motion_needs_loose", "motion goes with sync: \"loose\" — the exact copy takes its movement from the clip");
   const motion = sync === "loose" ? input.motion ?? undefined : undefined;
+  const framing = input.framing === "whole_body" ? input.framing : undefined;
   const angle = [
-    montagePrompt(planned.scenes, still, sync, motion),
+    montagePrompt(planned.scenes, still, sync, motion, framing),
     footwearLine(footwear),
     cast ? castLine(pictures.castImage) : "",
     faceLine(pictures.faceImage, faces, input.faceWords ?? null),
@@ -293,7 +297,7 @@ export function planMontage(input: MontageInput): { ok: true; plan: MontagePlan 
     sourceAssetId: take.id,
     sourceSeconds: seconds,
     alternate: true as const,
-    variant: montageRecord(planned.scenes, thing, footwear, { cast, cutOn, mouth: still, sync, faces, motion }),
+    variant: montageRecord(planned.scenes, thing, footwear, { cast, cutOn, mouth: still, sync, faces, motion, framing }),
     ...(shot.madeFrom ? { madeFrom: shot.madeFrom } : {}),
     submittedBy: "montage-shot",
     lead: r3(lead),

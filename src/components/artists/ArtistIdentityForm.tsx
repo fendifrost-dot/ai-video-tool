@@ -86,7 +86,7 @@ export function ArtistIdentityForm({ artist }: { artist: Artist }) {
           preferred_lighting: state.preferred_lighting.trim() || null,
           camera_rules: state.camera_rules.trim() || null,
           notes: state.notes.trim() || null,
-          identity_profile_json: cleanIdentity(state.identity) as Json,
+          identity_profile_json: cleanIdentity(state.identity) as NonNullable<Json>,
         },
       });
       setDirty(false);

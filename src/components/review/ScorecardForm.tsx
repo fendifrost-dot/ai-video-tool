@@ -81,7 +81,7 @@ export function ScorecardForm({
             metadata_json: {
               ...(asset.metadata_json as Record<string, unknown> | null),
               last_review_avg: avg,
-            } as Json,
+            } as NonNullable<Json>,
           },
         });
       }

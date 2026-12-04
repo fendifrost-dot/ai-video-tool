@@ -37,7 +37,7 @@ export async function restoreTreatmentVersion(projectId: string, version: Treatm
   const write = restoreWrite(version, currentTreatmentJson, new Date().toISOString());
   // a version is restored into the variation it came from — never into whichever is active
   try {
-    await writeDirection(projectId, { treatment_json: write.treatment_json as unknown as Json, notes: write.notes, mood: write.mood, visual_style: write.visual_style }, version.variationId);
+    await writeDirection(projectId, { treatment_json: write.treatment_json as unknown as NonNullable<Json>, notes: write.notes, mood: write.mood, visual_style: write.visual_style }, version.variationId);
   } catch (e) {
     throw new Error(`could not restore that version: ${e instanceof Error ? e.message : String(e)}`);
   }

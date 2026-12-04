@@ -334,7 +334,7 @@ export function useSetArtistCanonicalBase() {
 
       const { data, error } = await supabase
         .from("artists")
-        .update({ identity_profile_json: nextProfile as unknown as Json })
+        .update({ identity_profile_json: nextProfile as unknown as NonNullable<Json> })
         .eq("id", artistId)
         .select("*")
         .single();

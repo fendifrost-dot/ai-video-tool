@@ -83,6 +83,20 @@ export const NO_FEET =
 export const WAIST_UP =
   "Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame.";
 
+/**
+ * How he is framed in a montage (montage-shot `framing`). Absent = waist up, the default every montage has had since
+ * 17 Oct 2026 (NEVER_WIDER, NO_FEET, WAIST_UP). "whole_body" is docs/SHOT_RULES.md rule 7 as Fendi amended it on
+ * 27 Nov 2026 ("The never front and center is too stringent ... My proportioned body was not reflective of the scene
+ * and it looked cropped into the shot"): whole body is allowed when he is the size his distance in the scene says.
+ * It is said to the model IN PLACE OF the three waist-up sentences, per call, never by default. The edge copy only:
+ * the storyboard's button has no whole-body montage.
+ */
+export type MontageFraming = "whole_body";
+export const WHOLE_BODY =
+  "He is in the frame whole, from his head to his feet, standing on the ground of the place with his feet on it and their shadow under them; " +
+  "he is exactly as large as his distance from the camera says beside the people and the things around him, never larger than they are at the same distance, " +
+  "never cut off at the waist and never pasted in front of the place. No scene is a close-up of his shoes or his feet.";
+
 export type MontageScene = { from: number; to: number; text: string };
 
 export function defaultMontageLines(thing: string | null): string {
@@ -196,16 +210,15 @@ export function montageScript(scenes: readonly MontageScene[]): string {
 
 export type MontageSync = "exact" | "loose";
 
-export function montagePrompt(scenes: readonly MontageScene[], mouth?: "still" | "silent", sync: MontageSync = "exact", motion?: MontageMotion): string {
+export function montagePrompt(scenes: readonly MontageScene[], mouth?: "still" | "silent", sync: MontageSync = "exact", motion?: MontageMotion, framing?: MontageFraming): string {
   const loose = mouth === "silent" && sync === "loose";
   return [
     `a fast-cut montage in the place of @Image1, ${MONTAGE_STYLE}`,
     montageScript(scenes),
     mouth === "still" ? MONTAGE_MOUTH_STILL : mouth === "silent" ? (loose ? MONTAGE_LOOSE : MONTAGE_SILENT) : MONTAGE_SYNC,
     loose && motion ? MONTAGE_MOTION[motion] : "",
-    NEVER_WIDER,
-    NO_FEET,
-    WAIST_UP,
+    // waist up unless the call asks for his whole body (MontageFraming): the two never go out together
+    ...(framing === "whole_body" ? [WHOLE_BODY] : [NEVER_WIDER, NO_FEET, WAIST_UP]),
   ].filter(Boolean).join(" ");
 }
 
@@ -313,7 +326,7 @@ export function montageRecord(
   scenes: readonly MontageScene[],
   thing: string | null,
   footwear: MontageFootwear | null = null,
-  more: { cast?: { id: string } | null; broll?: boolean; cutOn?: { beats: number; cuts: number } | null; mouth?: "still" | "silent"; sync?: MontageSync; faces?: readonly Pick<MontageFace, "id" | "label">[]; motion?: MontageMotion } = {},
+  more: { cast?: { id: string } | null; broll?: boolean; cutOn?: { beats: number; cuts: number } | null; mouth?: "still" | "silent"; sync?: MontageSync; faces?: readonly Pick<MontageFace, "id" | "label">[]; motion?: MontageMotion; framing?: MontageFraming } = {},
 ): {
   version: string;
   scenes: MontageScene[];
@@ -326,6 +339,7 @@ export function montageRecord(
   sync?: "loose";
   faces?: { id: string; label: string }[];
   motion?: MontageMotion;
+  framing?: MontageFraming;
 } {
   return {
     version: MONTAGE_VERSION,
@@ -339,6 +353,7 @@ export function montageRecord(
     ...(more.mouth === "silent" && more.sync === "loose" ? { sync: "loose" as const } : {}),
     ...(more.faces && more.faces.length > 0 ? { faces: more.faces.map((f) => ({ id: f.id, label: f.label })) } : {}),
     ...(more.mouth === "silent" && more.sync === "loose" && more.motion ? { motion: more.motion } : {}),
+    ...(more.framing === "whole_body" && !more.broll ? { framing: more.framing } : {}),
   };
 }
 

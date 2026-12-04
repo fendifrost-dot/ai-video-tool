@@ -29,7 +29,7 @@ import { gridFromBoxes, planRewrite } from "./rewrite";
 async function saveTreatmentJson(projectId: string, value: Record<string, unknown>, variationId?: string | null): Promise<void> {
   // the treatment is the variation's (queries/variations.ts): named, or the active one
   try {
-    await writeDirection(projectId, { treatment_json: value as unknown as Json }, variationId);
+    await writeDirection(projectId, { treatment_json: value as unknown as NonNullable<Json> }, variationId);
   } catch (e) {
     throw new Error(`could not save the treatment: ${e instanceof Error ? e.message : String(e)}`);
   }
