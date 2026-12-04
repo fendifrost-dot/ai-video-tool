@@ -40,7 +40,9 @@ the wrong workflow.
    plain background, the pose it holds in the take. Same size and place as the original: in the swap prompt, say where it stands relative to
    him ("at his side, where the dog is, not in front of his legs") and that it is the dog's size. A bigger creature
    covering him makes the swap redraw the edge where it meets him on every frame (Hyenas, 13 Nov: his legs flickered
-   where the hyena's back met them).
+   where the hyena's back met them). The pose has to match too: on Hyenas the dog was lying and the hyena came back
+   standing, so the swap did not move like the animal it replaced. Check it side by side, take against swap, before
+   any put-back.
 3. **Genjutsu object swap on the 720p window.** `avt_call proxy-provider-call`, body
    `{endpoint: "video-providers-higgsfield-model", method: "POST", body: {mode: "video_to_video", modelVariant:
    "genjutsu-object-swap", resolution: "720p", duration: <whole seconds>, avt_project_id, avt_user_id, promptText,
@@ -97,7 +99,9 @@ the wrong workflow.
       plate has something there to stand behind (a table, a car, a railing).
    3. **Check the cadence.** If `matte_stability.py --fg` reports repeated frames, the outline pops on every new
       picture; the proven fix is compositing-only (c033 room 2: `edge_tween_px`, `edge_colour_from_inside_px`,
-      `edge_choke` in `scripts/edit/blender/comp_scene.py`), never a change to the matte.
+      `edge_choke` in `scripts/edit/blender/comp_scene.py`), never a change to the matte. Repeated frames mean 24p
+      content in a 59.94 file. On c033 room 2 v2 (`b2ad4ae6`) the settings `edge_tween_px 3`,
+      `edge_colour_from_inside_px 1.5`, `edge_choke 0.15`, `wrap 0` took the outline's flash from 3.7× to 1.1×.
    **Measured on v6 (13 Nov, `matte_stability.py`):** 96/96 frames paired; 5 repeated picture frames (10, 30, 49, 68,
    88: the put-back's re-timing used five swap frames twice); flagged frames top 31, middle 52, bottom 2. The middle
    count includes fast arm moves (a hand that moves more than its own width in a frame reads as a pop-in), so compare

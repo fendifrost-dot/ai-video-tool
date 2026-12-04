@@ -10,14 +10,14 @@ immediately each time, but I still ended up wasting money in hours."
    script for something a repo script does.
 3. A row's tool fails on this shot → tell Fendi which row, what you measured, and what you want to try, before trying it.
 4. **Never** repeat anything in a row's "Never" column. Each one cost money once already.
-5. One change per pass. Measure the whole picture, not only the spot you are fixing: every region, his legs and feet too.
-   Look at the final file yourself before posting it. A metric must not share thresholds with the fix it judges.
+5. One change per pass. Measure the whole picture, not only the spot you fix: every region, his legs and feet too.
+   Look at the final file yourself before posting. A metric must not share thresholds with the fix it judges.
 6. A new fix Fendi approves gets a row here in the same PR as the fix.
 
-**Building a shot with him in a generated place? The order of steps is `PERFORMANCE_SHOT_ORDER.md` (printed after this file): tick every step in chat, with its evidence, before a paid call.**
+**Him in a generated place: `PERFORMANCE_SHOT_ORDER.md` first.**
 
 Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.md`, build skill
-`.claude/skills/avt-music-video-build/SKILL.md`.
+`avt-music-video-build`.
 
 ## Mattes and composites
 
@@ -27,11 +27,11 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | A part of him or the creature fades for 1–2 frames (legs behind the hyena) | 1. measure: `matte_stability.py alpha.mp4 --fg fg.mp4`; 2. frame the failing part out (SHOT_RULES 7; Hyenas knees-up window `296ffe6c`) or 3. put a plate object in front of it: `composite_over_plate.py --occlude-y Y`; 4. a matte fix only as a test shown to Fendi, `matte_stability.py --baseline` printing `added 0` outside its region | c009 v3 `b06b32f9` (occlusion line); recipe Creature step 5 | **Holding, freezing, dip-filling or flow-carrying the matte** (YSL c033 room 2: ghost trails; Hyenas v7: legs flickered); a per-frame colour gate on the matte; median, choke or re-key ("choking erased the chain") |
 | A dark garment fades in and out or stays see-through (his black jeans at the hyena's back) | check the put-back picture behind it; if the wall is light: `composite_over_plate.py --key-dark-box x0,y0,x1,y1` (`matte_repair.py`: per frame, adds only dark regions touching him); measure with `matte_stability.py` | Hyenas v6: leg flicker 9.84 → 5.28; Fendi: "Perfect" | a temporal fill; `--solidify-box` alone; cropping the creature out without asking |
 | Black blob flashes at a creature's ground contact (floor shadow in the matte) | on Fendi's word: `matte_repair.py --drop-floor-shadow --box …` | Hyenas 35.7 | add-only dark key |
-| His outline flashes on every new picture | cadence: `matte_stability.py --fg` prints repeated frames (24p content in a 59.94 file); compositing-only fix: `edge_tween_px 3`, `edge_colour_from_inside_px 1.5`, `edge_choke 0.15`, `wrap 0` (`scripts/edit/blender/comp_scene.py`) | c033 room 2 v2 `b2ad4ae6` (outline 3.7× → 1.1×) | per-pixel matte hold, whole-frame hold, optical-flow-carried matte |
+| His outline flashes on every new picture | cadence: `matte_stability.py --fg` prints repeated frames; compositing-only fix: `edge_tween_px 3`, `edge_colour_from_inside_px 1.5`, `edge_choke 0.15`, `wrap 0` (`comp_scene.py`) | c033 room 2 v2 `b2ad4ae6` | per-pixel matte hold, whole-frame hold, optical-flow-carried matte |
 | A strip of the take's white wall inside his outline on fast moves | pair matte and picture **frame by frame**; frame counts must match (`matte_stability.py --fg`) | c044, 16 Oct (`pixels.ts pairingFor`) | pairing by clock with header lengths |
 | Pale rim / halo round him on a dark plate | edge decontamination (unmix, feather stops at the raw matte), light wrap ≤ 0.15 or 0 | c033 v6 (`lens.wrap` 0.15), `pixels.ts cleanEdges` | wrap 0.5 (pale rim on cap, jaw, shoulders) |
-| He looks pasted on a still; the scene is flat, nothing moves (smoke, glare, lights, trees); a sky or mountains that "look like a picture" | FIRST the still made into VIDEO (Seedance, calm, without him: `PERFORMANCE_SHOT_ORDER.md` step 3, recipe B1.2); THEN him over that moving plate (E1), or the Blender build with the moving plate as its room (E2: `scripts/edit/blender/`, layers, smoke, light flicker, camera parallax, his light following the scene's) | SHOT_RULES 3; c009 v3 `b06b32f9`; c033 showroom (its room was an animated plate: `21d1bc9c`, then `36f10093`) | a still JPG plate with a 3 % push-in (Hyenas: "looks 2D … no smoke no glare no lights or tree movement"); **a still cut into layers and moved by curves in place of the video** (Meditate terrace, 28–30 Nov: flags waved 2 px, the sky slid 14 px; eight paid generations built on it; Fendi: "sky and mountains look like a picture") |
-| A swapped creature does not move like the animal it replaces (dog lying, hyena standing) | before any put-back: side by side, take vs swap, pose matched frame by frame; reference still in the animal's pose and size, placed where it is | Hyenas (failed) | judging the swap from stills; patching the matte of a swap that already fails this |
+| He looks pasted on a still; the scene is flat, nothing moves | FIRST the still made into VIDEO (`PERFORMANCE_SHOT_ORDER.md` step 3); THEN him over that moving plate | SHOT_RULES 3; c033 showroom | a still JPG plate with a 3 % push-in (Hyenas: "looks 2D … no smoke no glare no lights or tree movement"); a still cut into layers and moved in place of the video (Meditate: eight paid generations) |
+| A swapped creature does not move like the animal it replaces | before any put-back: side by side, take vs swap, pose matched frame by frame; reference still in the animal's pose and size, placed where it is | Hyenas (failed) | judging the swap from stills; patching the matte of a swap that already fails this |
 | Room motion looks AI-made | Blender: `room_layers.py`, `snow.py`, `room_motion.py`, `comp_scene.py` (5.3) | v9 `436ffebe`, NOT judged | — |
 
 ## His face, the put-back and the swap
