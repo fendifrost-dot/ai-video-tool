@@ -19,7 +19,7 @@ and fixed the issue almost immediately each time, but I still ended up wasting m
 
 **[`docs/PERFORMANCE_SHOT_ORDER.md`](docs/PERFORMANCE_SHOT_ORDER.md) is the order of steps for a shot with him in a generated
 place: read his clip, the place as a still, the place as VIDEO, clothes, put him in, light, checks, his verdict.** The
-SessionStart hook prints it after the problem index. Copy its steps into the chat and tick each one with its evidence
+SessionStart hook points to it after the problem index. Copy its steps into the chat and tick each one with its evidence
 before the first paid call on a shot. A step is met on its substance, never on a file type. A step you cannot tick: stop
 and tell Fendi; never write your own order in its place. "We can't keep missing steps it costs me money."
 
