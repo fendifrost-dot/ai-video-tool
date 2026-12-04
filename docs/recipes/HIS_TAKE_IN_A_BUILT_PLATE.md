@@ -162,6 +162,11 @@ apply_grade_placed.py <out> <placed frames> take_to_placed_H.npy <new placed dir
 
 ### 5. Bring the scene to his sharpness
 
+Two causes, two fixes. The scene's sources are smaller than his 4K take: read in step 1, fixed here. The lens blur
+was a look number: it is set from the camera that shot him in step 7 (argument 3). Nothing here is done to him, and
+nothing is an AI upscale, of him or of the composite. Judge it on native 4K crops of the scene's people beside him,
+never at phone size.
+
 1. For people who move in the plate: `carry_still.py <registered plate in> <out> 1 N --smooth 2`. It fetches the
    sharp still's pixels through optical flow (frame to still) where the fetch explains the frame, keeps the frame's
    own coarse colour (the video's light on a moving person), and leaves the video's pixels elsewhere. It prints the
@@ -255,3 +260,22 @@ pixels by design.
 - Review handoffs: `docs/handoffs/HANDOFF_MEDITATE_SHOT1_C13F_REVIEW_2026-12-02.md`, `docs/handoffs/HANDOFF_MEDITATE_SHOT1_C16_REVIEW_2026-12-03.md`, `docs/handoffs/HANDOFF_MEDITATE_AFTER_C16_LOCK_2026-12-03.md`.
 - Run notes and ledger (not in the repo): T7 `_avt_work/meditate_2026-11-26/HANDOFF_SHOT1_BUILT_2026-11-27.md` sections 69 to 86, and `LEDGER_MEDITATE_2026-11-26.md`.
 - No media of him or the song is in this repo.
+
+## G. Symptom to fix: the problem index rows in full
+
+`docs/PROBLEM_INDEX.md` is printed whole at every session start and has a hard size limit (hook output under 9,500
+characters), so it carries two short rows for this page. These are the six rows as first written on 3 Dec 2026, with
+every "Never". The index cites this page's steps as B1 to B9: section B, steps 1 to 9. The scripts named here that
+are not in the repo yet are on the Mac Studio (see the top of section B).
+
+His light and colour ARE matched to the plate (Fendi, 1 Dec 2026; his words are at the top of this page). Proven on
+one shot: Meditate shot 1 c16 `51480f42`, locked 3 Dec 2026.
+
+| Symptom | Use (proven) | Proven on | Never |
+|---|---|---|---|
+| The scene's people and props look painted, or a different resolution from him, on a large screen ("a blend of real and water color painted images") | 1. lens blur from the camera that shot him (f/11 for his phone in `comp_scene.py`'s model); 2. list every scene source's pixel size against 4K; 3. moving people: detail from the sharpest still carried by the video's motion (`carry_still.py`); 4. near/far cut redrawn on their outlines (`refine_near.py`, relief `--step 1`); 5. native 4K crops of scene and him side by side before posting | Meditate c16: back monks 1.45 → 2.82, rack blades 1.40 → 2.21, him unchanged; "from my eye this is ready" | a depth-of-field number chosen as a look (f/4); judging at phone size; AI upscaling of him or the composite |
+| He sits on the plate like a cut-out: his light, shade or size do not belong | read the plate first (sun direction, shadow density, colours, black level, sharpness, human scale); relight HIS OWN pixels by plate light / room light with Beeble normals (`relight_plate.py`), exposure set on his face; size from the plate's people (0.9 × here); lips ≥ 0.95 at zero offset and the face sheet after | Meditate c13f / c16: lips 0.957, face 192/192, no flicker added | lifting his blacks or adding haze unmeasured; softening him; relighting to a scene light built to equal his room; a redraw of his face; a darker, cooler front than the reviewed look without his word (c14, dropped) |
+| His shadow reads as not touching, or hooked | caster = his folded card + the cushion box, sun and sky rendered apart, baked into the plate's floor (`layers_from_plate.py --shadow-dir`), a contact line along the foot (`shadow_finish.py`) | Meditate c13 → c16 | one flat card at one distance; one even grey with no contact line; hand-painted shadow |
+| He seems to slide on the floor during a camera move | measure before re-tracking: `foot_lock.py` (his matte's foot) + `stone_follow.py` (stone pre-warped by the floor plane), proof picture `lock_proof.py` | Meditate: about 1 px between them at 4K | reading a raw patch track as slide (it is the floor's perspective stretch); "stabilise + one push-in" (removes the parallax) |
+| The finish looks processed | ONE finish: composite, depth of field, wrap ≤ 0.15, then one film grain at his take's reading; keep the pre-grain composite for any later look pass | Meditate c12 → c16 | compositor grain plus `lens_look.py` plus a grain pass; a second grain over a grained file |
+| A draft needs his eye | a small copy in AVT Review (`recipes/EFFECTS_PREVIEW.md`) + three to five native 4K stills; one full 4K render on his word | Fendi, 3 Dec: "we need to find a better way to create viewable clips without rendering so much" | a full 4K render per draft (seven of them filled the Studio's disk) |
