@@ -56,6 +56,7 @@ Rules that held across the approved renders (ledger 196–202, the 17 Oct montag
 - **No face beat.** No smile, no word, no glance written into a line: the face comes from the window and the pictures (ledger 195: a written face beat broke the likeness). Write "his mouth at rest, his face toward the camera" in the line he is in.
 - Name what he wears when the scene's cast could be rendered onto him ("in his black cap", "his beige Saint Laurent cap"): ledger 199–202.
 - Lines with their own seconds (`0.0-1.6 s: …`) are sent as written; untimed lines are cut on the song's beats by the tool.
+- **All the lines together are cut at 1,200 characters, in silence** (`MONTAGE_LINES_MAX`): a longer scene list goes out with its last sentence cut mid-word. Read the END of the last scene in the dry run before any send (found 4 Dec 2026 on Meditate hit 1: the dry run ended "hold their ring in f").
 
 ## The call (through the AVT MCP, no browser)
 
