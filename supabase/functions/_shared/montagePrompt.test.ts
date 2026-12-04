@@ -69,6 +69,10 @@ describe("the Deno copy of the montage's words is the app's, word for word", () 
     if (!planned.ok) throw new Error(planned.why);
     expect(edge.montageScript(planned.scenes)).toBe(app.montageScript(planned.scenes));
     expect(edge.montagePrompt(planned.scenes)).toBe(app.montagePrompt(planned.scenes));
+    // his whole body is the edge copy's own, and only on request: it replaces the three waist-up sentences, nothing else
+    const whole = edge.montagePrompt(planned.scenes, undefined, "exact", undefined, "whole_body");
+    expect(whole).toBe(app.montagePrompt(planned.scenes).replace([NEVER_WIDER, app.NO_FEET, app.WAIST_UP].join(" "), edge.WHOLE_BODY));
+    expect(whole).not.toMatch(/waist up or closer|never a full-body|Never show more of his body/);
     expect(edge.montageRecord(planned.scenes, "the orcas")).toEqual(
       app.montageRecord(planned.scenes, "the orcas"),
     );

@@ -18,7 +18,8 @@
 //      stays shut on its own (Fendi, 24 Oct 2026);
 //   3. the place: the newest usable plate still (metadata lane world_still) of the scene the shot falls in
 //      (variation_scenes by its start), else refused — generate the place first. No shoe picture is sent: every
-//      shot of him is waist-up (Fendi, 17 Oct 2026);
+//      shot of him is waist-up (Fendi, 17 Oct 2026) unless the call says framing: "whole_body" (rule 7 as amended
+//      27 Nov 2026);
 //   4. the scenes (the director's lines, one per line, each optionally timed "2.0-2.7 s: …"; absent = the dialog's
 //      prefill), the prompt, the estimate;
 //   5. the provider_jobs row FIRST (write-ahead, status queued), then proxy-provider-call → CC
@@ -110,6 +111,14 @@ type Body = {
    * body held: "absolutely no movement … we need more control over character movement".
    */
   motion?: "still" | "calm" | "lively";
+  /**
+   * A montage with him only: "whole_body" frames him head to foot, at the size his distance in the place says
+   * (montagePrompt WHOLE_BODY), in place of the three waist-up sentences every montage otherwise carries (NEVER_WIDER,
+   * NO_FEET, WAIST_UP; Fendi, 17 Oct 2026: "Stop the full body shots"). Shot rule 7 as he amended it on 27 Nov 2026:
+   * whole body is allowed when he is the size his distance in the scene says. Off unless asked; give @Video1 a clip
+   * that shows him whole. Refused on a continuous take and on a shot he is not in (it would do nothing there).
+   */
+  framing?: "whole_body";
   /**
    * One continuous take instead of a montage (_shared/continuousPrompt.ts): one named camera move, no cuts, as long as
    * the lane allows. `withHim` false = a shot of the place or a detail (no take), even on a performance shot.
@@ -270,6 +279,11 @@ serve(async (req) => {
     return json(400, { ok: false, error: "motion_needs_loose", detail: "motion goes with sync: \"loose\"" });
   if (loose && (!reference || body.mouth === "still"))
     return json(400, { ok: false, error: "loose_needs_silent_reference", detail: "sync: \"loose\" goes with reference: { assetId } and without mouth: \"still\"" });
+  const framing = body.framing === "whole_body" ? ("whole_body" as const) : undefined;
+  if (body.framing !== undefined && !framing)
+    return json(400, { ok: false, error: "bad_framing", detail: "framing is \"whole_body\", or left out for waist up" });
+  if (framing && (continuous || broll))
+    return json(400, { ok: false, error: "framing_needs_montage_with_him", detail: "framing: \"whole_body\" is for a montage with him in it: not a continuous take, not a shot he is not in" });
   if (!broll) {
     const found = reference
       ? await referenceClipOf(user, projectId, shot.start, reference.assetId)
@@ -481,6 +495,7 @@ serve(async (req) => {
         ...(body.mouth === "still" ? { mouth: "still" as const } : reference ? { mouth: "silent" as const } : {}),
         ...(loose ? { sync: "loose" as const } : {}),
         ...(motion ? { motion } : {}),
+        ...(framing ? { framing } : {}),
       })
     : planBrollMontage({
         projectId,
@@ -512,6 +527,7 @@ serve(async (req) => {
           ...(reference ? { reference: loose ? "silent clip, placed on the shot's first frame, copied loosely" : "silent clip, placed on the shot's first frame" } : {}),
           ...(faces.length > 0 ? { faces: faces.map((f) => ({ id: f.id, label: f.label, path: f.path })), faceWords } : {}),
           ...(motion ? { motion } : {}),
+          ...(framing ? { framing } : {}),
         }
       : null,
     broll,

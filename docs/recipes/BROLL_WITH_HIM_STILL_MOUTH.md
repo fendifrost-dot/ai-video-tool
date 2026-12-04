@@ -26,6 +26,7 @@ to suppress; the earlier still-mouth prompts on rapping takes came out stiff (le
 | `motion` | `"calm"` (seated, still scenes) or `"lively"` (standing, walking) | `calm` = a breath, a weight shift, a slow head turn; `lively` = restless, handheld camera moves with him. `still` exists but reads frozen. `motion` needs `sync: "loose"` |
 | `face` | default (omit) = his face pictures as `@Image2…` | Fendi, 26 Oct: "you have so many images of my face in my tool you should be referencing" (ledger 196); the default labels are neutral, three-quarter left/right, side profiles, at most 6 |
 | `mouth` | omit | a silent reference sets `mouth: "silent"` itself; `mouth: "still"` is the old route and is refused with `sync: "loose"` |
+| `framing` | omit = waist up (the default since 17 Oct); `"whole_body"` only when the shot needs him head to foot | shot rule 7 as amended 27 Nov 2026: whole body is allowed when he is the size his distance in the scene says. The switch sends one whole-body sentence (`WHOLE_BODY`) in place of the three waist-up sentences; give `@Video1` a window that shows him whole. **Not yet run on a paid render: the first result is judged like any other (face sheet, mouth scan, his eye).** Refused on a continuous take and on a shot he is not in |
 | `lines` | 2–4 scene lines, see below | the scene list is the director's; untimed lines are placed on the beats by the tool |
 | `dryRun` | `true` first, always | prints the prompt, the references and the price; nothing is spent |
 

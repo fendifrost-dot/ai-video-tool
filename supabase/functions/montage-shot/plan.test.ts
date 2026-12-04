@@ -8,6 +8,9 @@ import {
   montageRecord,
   footwearLine,
   NO_FEET,
+  NEVER_WIDER,
+  WAIST_UP,
+  WHOLE_BODY,
   castLine,
   brollMontagePrompt,
   planShotMontageScenes,
@@ -393,6 +396,36 @@ describe("a silent clip as the source (Fendi, 24 Oct 2026: non-rapping footage f
     const bad = planMontage(c042({ take: silentTake, mouth: "silent", motion: "lively", lines: LINES }));
     expect(bad.ok).toBe(false);
     if (!bad.ok) expect(bad.error).toBe("motion_needs_loose");
+  });
+  it("framing (shot rule 7 as amended 27 Nov 2026): waist up unless the call asks for his whole body, never both", () => {
+    const silentTake = { id: "silent-1", bucket: "project-exports", path: "u/p/silent/c042_silent.mp4", seconds: 4.004, shows: null, sync: { offsetSeconds: 73.8, driftPpm: 0 } };
+    const waist = planMontage(c042({ take: silentTake, mouth: "silent", sync: "loose", motion: "lively", lines: LINES }));
+    if (!waist.ok) throw new Error(waist.detail);
+    // the default is word for word what it was: the three 17 Oct sentences, and no whole-body sentence
+    expect(waist.plan.prompt).toContain(NEVER_WIDER);
+    expect(waist.plan.prompt).toContain(NO_FEET);
+    expect(waist.plan.prompt).toContain(WAIST_UP);
+    expect(waist.plan.prompt).not.toContain(WHOLE_BODY);
+    expect("framing" in ((waist.plan.payload.settings as Record<string, unknown>).variant as Record<string, unknown>)).toBe(false);
+    const whole = planMontage(c042({ take: silentTake, mouth: "silent", sync: "loose", motion: "lively", lines: LINES, framing: "whole_body" }));
+    if (!whole.ok) throw new Error(whole.detail);
+    expect(whole.plan.prompt).toContain(WHOLE_BODY);
+    expect(whole.plan.prompt).not.toContain(NEVER_WIDER);
+    expect(whole.plan.prompt).not.toContain(NO_FEET);
+    expect(whole.plan.prompt).not.toContain(WAIST_UP);
+    expect(whole.plan.prompt).not.toMatch(/waist up or closer|never a full-body|Never show more of his body/);
+    expect(((whole.plan.payload.settings as Record<string, unknown>).variant as Record<string, unknown>).framing).toBe("whole_body");
+    // nothing else in the request moves: the same words apart from the framing sentences, the same job, the same price
+    expect(whole.plan.prompt.replace(WHOLE_BODY, [NEVER_WIDER, NO_FEET, WAIST_UP].join(" "))).toBe(waist.plan.prompt);
+    expect(whole.plan.body).toEqual({ ...waist.plan.body, promptText: whole.plan.prompt });
+    expect(whole.plan.estimateUsd).toBe(waist.plan.estimateUsd);
+    // the face stays the exact copy and the mouth at rest whatever the framing
+    expect(whole.plan.prompt).toContain("His face is exactly @Video1's face at that same second");
+    // on his rapping take too (the default sync): only the framing sentences change
+    const rap = planMontage(c042({ lines: LINES, framing: "whole_body" }));
+    if (!rap.ok) throw new Error(rap.detail);
+    expect(rap.plan.prompt).toContain(WHOLE_BODY);
+    expect(rap.plan.prompt).not.toContain(WAIST_UP);
   });
 });
 
