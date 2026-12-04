@@ -114,7 +114,7 @@ export default function ProjectNew() {
         status: state.status,
         bpm: bpm != null && !Number.isNaN(bpm) ? bpm : null,
         lyrics: state.lyrics.trim() || null,
-        song_structure_json: state.song_structure as unknown as Json,
+        song_structure_json: state.song_structure as unknown as NonNullable<Json>,
         color_palette: state.color_palette,
         wardrobe_notes: state.wardrobe_notes.trim() || null,
         notes: state.notes.trim() || null,

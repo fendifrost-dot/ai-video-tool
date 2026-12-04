@@ -104,7 +104,7 @@ export async function conformProjectBoardsToBeats(
     for (const u of plan.updates) {
       const { error: uErr } = await supabase
         .from("shots")
-        .update({ timestamp_start: u.start, timestamp_end: u.end, history_json: u.history as unknown as Json, updated_at: new Date().toISOString() })
+        .update({ timestamp_start: u.start, timestamp_end: u.end, history_json: u.history as unknown as NonNullable<Json>, updated_at: new Date().toISOString() })
         .eq("id", u.id)
         .eq("project_id", projectId)
         .eq("variation_id", variationId);
@@ -135,7 +135,7 @@ function toUpdate(write: BoxWrite): TablesUpdate<"shots"> {
     generated_json: write.generated_json as unknown as Json,
     override_json: (write.override_json ?? null) as unknown as Json,
     spec_json: write.spec_json as unknown as Json,
-    history_json: write.history_json as unknown as Json,
+    history_json: write.history_json as unknown as NonNullable<Json>,
     updated_at: new Date().toISOString(),
   };
 }
@@ -395,7 +395,7 @@ export function useSaveTakeSync(projectId: string) {
           drift_ppm: input.driftPpm ?? 0,
           method: input.method,
           status: input.status,
-          confidence_json: (input.confidence ?? {}) as Json,
+          confidence_json: (input.confidence ?? {}) as NonNullable<Json>,
           notes: input.notes ?? null,
           updated_at: new Date().toISOString(),
         },

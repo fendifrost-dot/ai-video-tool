@@ -85,7 +85,7 @@ export function useSavePrompt() {
         provider: formatted.provider,
         prompt_text: formatted.promptText,
         negative_prompt: formatted.negativePrompt || null,
-        settings_json: formatted.settings as Json,
+        settings_json: formatted.settings as NonNullable<Json>,
         version_number: nextVersion,
         parent_prompt_id: parentPromptId ?? null,
         notes: notes ?? null,
