@@ -4,6 +4,8 @@ The methods Fendi approved, one page each, written so any agent (Claude, Grokbot
 them from the repo and the AVT tool without this session. Read the page before the first paid call. Every paid call is
 quoted, dry-run first, and recorded in `docs/LEDGER_YSL_TESTING_BUDGET.md`.
 
+**The order of steps for a shot with him in a generated place, ticked in chat before any paid call: [`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md).**
+
 **Start here for anything with his face: [`HIS_FACE_IN_ANY_SCENE.md`](HIS_FACE_IN_ANY_SCENE.md)** (the face-safe pipeline: shoot, change the clothes, put him in the place, check). The table below is the detail.
 
 ## Is he in the shot?

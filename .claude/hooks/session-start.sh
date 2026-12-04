@@ -12,4 +12,13 @@ if [ -f "$idx" ]; then
 else
   echo "AVT: docs/PROBLEM_INDEX.md is missing on this checkout. Read it from main before solving any visible problem."
 fi
+# The order of steps for a shot with him in a generated place (Fendi, 30 Nov 2026: a step written one level down in
+# the recipes was skipped on Meditate and eight paid generations were built on it). A pointer only: the page is about
+# 5,000 characters and would push the index past the limit, so it is never printed here.
+ord="$(dirname "$idx")/PERFORMANCE_SHOT_ORDER.md"
+if [ -f "$ord" ]; then
+  echo
+  echo "Shot with him in a generated place: open docs/PERFORMANCE_SHOT_ORDER.md"
+  echo "and tick its steps before a paid call."
+fi
 exit 0
