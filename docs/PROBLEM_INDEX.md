@@ -24,7 +24,7 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | Symptom | Use (proven) | Proven on | Never |
 |---|---|---|---|
 | Him + a creature/prop + a chain or leash in one matte | `matte-video-proxy` (veed) on the put-back, **as delivered**; `composite_over_plate.py` | Hyenas verse (13 Nov); YSL c033 showroom `8a527bab` | RVM + a one-frame SAM mask carried by flow; SAM 2 tracker; "keep what the swap changed" rule (door-frame box, wall between arm and body, frayed chain) |
-| A part of him or the creature fades for 1–2 frames | recipe Creature step 5: 1. measure: `matte_stability.py --fg`; 2. frame the failing part out (SHOT_RULES 7) or 3. a plate object in front of it: `composite_over_plate.py --occlude-y Y`; 4. a matte fix only as a test shown to Fendi, `--baseline` printing `added 0` outside its region | c009 v3 `b06b32f9` (occlusion line) | **Holding, freezing, dip-filling or flow-carrying the matte** (YSL c033 room 2: ghost trails; Hyenas v7: legs flickered); a per-frame colour gate; median, choke or re-key ("choking erased the chain") |
+| A part of him or the creature fades for 1–2 frames | recipe Creature step 5: measure (`matte_stability.py --fg`); frame the part out (SHOT_RULES 7) or put a plate object in front (`composite_over_plate.py --occlude-y Y`); a matte fix only as a test shown to Fendi, `--baseline` printing `added 0` | c009 v3 `b06b32f9` (occlusion line) | **Holding, freezing, dip-filling or flow-carrying the matte** (YSL c033 room 2: ghost trails; Hyenas v7: legs flickered); a per-frame colour gate; median, choke or re-key ("choking erased the chain") |
 | A dark garment fades in and out or stays see-through | if the put-back picture behind it is light: `composite_over_plate.py --key-dark-box x0,y0,x1,y1` (`matte_repair.py`: per frame, adds only dark regions touching him); measure: `matte_stability.py` | Hyenas v6: leg flicker 9.84 → 5.28; Fendi: "Perfect" | a temporal fill; `--solidify-box` alone; cropping the creature out without asking |
 | Black blob flashes at a creature's ground contact (floor shadow in the matte) | on Fendi's word: `matte_repair.py --drop-floor-shadow --box …` | Hyenas 35.7 | add-only dark key |
 | His outline flashes on every new picture | cadence: `matte_stability.py --fg` prints repeated frames; compositing-only fix: `edge_tween_px 3`, `edge_colour_from_inside_px 1.5`, `edge_choke 0.15`, `wrap 0` (`comp_scene.py`) | c033 room 2 v2 `b2ad4ae6` | per-pixel matte hold, whole-frame hold, optical-flow-carried matte |
@@ -48,7 +48,7 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | A swap window refused | Genjutsu needs ≥ 4 s; cut the window once, the 720p copy and the working copy from the same frames | Hyenas 12 Nov | two separate cuts |
 | A light, a train or a fan on his coat smears the swap | keep it out of his frame (build skill §3); gap G1 in `capability/GAPS.md` | YSL headlights, train | promising a fix no tool has |
 
-## His real take in a built plate: `recipes/HIS_TAKE_IN_A_BUILT_PLATE.md` (Meditate shot 1 c16 `51480f42`)
+## His real take in a built plate: `recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`
 
 | Symptom | Use (proven) | Never |
 |---|---|---|
@@ -81,7 +81,4 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | A delivered cut is "done" | verify the file (skill §6): frames, audio, PSNR, mouth scan | trusting the cutter's claims |
 | A decision lives in an open PR | merge it (lesson 15) | starting from `main` without it |
 | Treatment reads like a plain rap video | per line ONE impossible event, deadpan, cued to its words (lesson 19) | a literal picture per line; the AI writer's text |
-| Colours drift from shot to shot in a cut (reds toward orange, a teal robe toward blue) | build every shot from its raw render and encode ONCE, ffmpeg in and out, `-sws_flags accurate_rnd+full_chroma_int+bicubic`; check the colour offset against the raw renders (Meditate ending build 3, 4 Dec 2026: "It's perfect") | a second OpenCV-read then ffmpeg-encode pass: on the Studio OpenCV reads untagged 720p as BT.709 and ffmpeg writes BT.601, so each pass shifts the colour; grading the drift away |
-| A locked shot must stay exactly as it is inside a new cut | copy its packets: cut on its keyframe with the concat demuxer (`inpoint`) and `-c copy`, audio copied too; prove it: decoded frames differ by 0 and the audio md5 is equal | re-encoding it "at high quality" |
-| Stalls or doubled frames after a retime | the render's own next frames first; made in-between frames (the `swap_rate.py` setting) only on slow or near-still stretches; count repeats on the final file (41 → 0) | frame repeats; in-between frames on fast action (smeared his arm, ghosted the staff) |
-| A prop's colour jumps between generated shots (the cushion) | after the one-encode build, key only the prop, outlines checked off him, ONE fixed hue, chroma and lightness setting per shot, matched to the locked neighbour | per-frame matching (a moving shadow reads as a flash); a key that touches him |
+| Re-cut: colour drift, stalls | `recipes/RECUT.md` | re-encoding twice |
