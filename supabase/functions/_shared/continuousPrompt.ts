@@ -43,7 +43,7 @@ export const MOUTH_STILL =
   "No lip sync and no lip movement: his lips stay closed and still and he never mouths the words, from the first frame to the last. Everything else about him moves as it does in @Video1: the same head turns and nods, the same shoulders and body, the same hands, the same eyes and eyebrows (he blinks, his brows lift and knit, he breathes), the same energy and attitude; he is alive and moving, never frozen, stiff or blank. His mouth is his own, natural and shut, the lips together as in a silent take; his face is complete and unchanged.";
 export const NOBODY_PERFORMS =
   "Nobody performs to camera and no face fills the frame; he appears only where this says so.";
-/** The same hour in every clip of the ending and the hook (Fendi: "cold, winter, consistent with the cold-runway board"). */
+/** The same hour in every clip of the ending and the hook (Fendi: "cold, winter, consistent with the cold-runway board"). Said only when the shot names no light of its own. */
 export const COLD_HOUR =
   "The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights.";
 export const CONTINUOUS_LOOK = "24 fps, 35 mm film grain, cinematic and grounded.";
@@ -139,7 +139,11 @@ export function continuousPrompt(r: ContinuousRequest): string {
         NOBODY_PERFORMS,
         `On the last frames: ${end} — still moving on the very last frame, so the edit can cut on the motion.`,
       ];
-  return [...parts, COLD_HOUR, r.light?.trim() ? `The light: ${r.light.trim()}` : "", CONTINUOUS_LOOK].filter(Boolean).join(" ");
+  // The shot's own light, when its board names one, takes the place of the winter hour: the two said together fight.
+  // Meditate, 5 Dec 2026: a sunlit terrace plate (T6) came back as a blue dusk under COLD_HOUR, with "bright daylight:
+  // no snow, no dusk" in its action line; the same had happened on the fight's first hit (4 Dec).
+  const light = r.light?.trim();
+  return [...parts, light ? `The light: ${light}` : COLD_HOUR, CONTINUOUS_LOOK].filter(Boolean).join(" ");
 }
 
 /** Whole seconds to ask for: the request clamped to what the lane takes (default: the longest the brief wants). */
