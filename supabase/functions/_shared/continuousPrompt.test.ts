@@ -22,6 +22,16 @@ describe("one continuous take", () => {
     expect(p).not.toContain("The environment is still");
   });
 
+  it("a shot's own light takes the place of the winter hour (a sunlit place must not be told it is dusk)", () => {
+    const base = { seconds: 6, camera: "locked off", action: "Guards run in and take the weapons off the racks", endMotion: "the last guard running out", withHim: false };
+    const day = continuousPrompt({ ...base, light: "Bright midday sun on a mountain terrace, hard shadows." });
+    expect(day).toContain("The light: Bright midday sun on a mountain terrace, hard shadows.");
+    expect(day).not.toContain(COLD_HOUR);
+    expect(day).not.toMatch(/dusk|snow/);
+    expect(continuousPrompt({ ...base, light: "  " })).toContain(COLD_HOUR);
+    expect(continuousPrompt(base)).toContain(COLD_HOUR);
+  });
+
   it("a shot without him names the pictures after the place and asks nobody to perform", () => {
     const p = continuousPrompt({ seconds: 8, camera: "a whip pan right", action: "The showroom blurs into the platform", endMotion: "still panning right", withHim: false, images: [{ as: "the Red Line platform it lands on" }] });
     expect(p).toContain("@Image2 is the Red Line platform it lands on.");
