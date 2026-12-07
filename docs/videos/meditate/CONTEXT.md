@@ -1,13 +1,14 @@
 # Meditate
 
 Status: open
-Updated: 2026-12-06
+Updated: 2026-12-07
 
-The newest handoff asks Claude to grade the Meditate Blender plate to the fight B-roll and not to touch his performance footage (2026-12-06). This record does not restate the shot. Read that handoff.
+Version of record since 7 Dec 2026: the official chronological treatment and shot list v5 in AVT (treatment asset `f27f428f`, shot list asset `8bc9691e`, edit sequence `c2c518f8`). Build every scene in song order, locked one by one, from one continuity sheet. The newest handoff says how. The 6 Dec plate-grade handoff still applies to every Blender plate.
 
 ## Read these
 
-- Latest handoff: [`docs/handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md)
+- Latest handoff: [`docs/handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md`](../../handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md)
+- Plate grade: [`docs/handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md)
 - Ledger: [`docs/LEDGER_MEDITATE_2026-11-26.md`](../../LEDGER_MEDITATE_2026-11-26.md) (append a row; do not load it whole)
 - Order of steps: [`docs/PERFORMANCE_SHOT_ORDER.md`](../../PERFORMANCE_SHOT_ORDER.md)
 - Method: [`docs/recipes/README.md`](../../recipes/README.md)
@@ -29,7 +30,9 @@ The newest handoff asks Claude to grade the Meditate Blender plate to the fight 
 | 2026-12-05 | [`HANDOFF_MEDITATE_PERFORMANCE_QUALITY_REVIEW_2026-12-05.md`](../../handoffs/HANDOFF_MEDITATE_PERFORMANCE_QUALITY_REVIEW_2026-12-05.md) | Why his performance shots looked degraded in Blender |
 | 2026-12-06 | [`HANDOFF_MEDITATE_PERFORMANCE_QUALITY_REVIEW_2026-12-05_REPLY.md`](../../handoffs/HANDOFF_MEDITATE_PERFORMANCE_QUALITY_REVIEW_2026-12-05_REPLY.md) | Reply to the performance-quality review |
 | 2026-12-06 | [`HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md) | Grade the Blender plate to the fight B-roll |
+| 2026-12-07 | [`HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md`](../../handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md) | Official treatment in AVT; build from it |
 
 ## Open decisions
 
-In the 2026-12-06 handoff: grade the plate to the fight clip; do not touch his performance footage; B-roll selection is his. His words on earlier locks are in the handoff that records them.
+- **Weapon racks behind him (Fendi, 7 Dec 2026):** "The weapon rack behind me needs to stay full and the weapons need to be grabbed from elsewhere in the temple." Shot list v5 still has C19 (guards run in behind him to the racks), C20 (hands pull weapons off the rack), C21 and D3 (bare racks). Those four slots need restating before they are built. Asked of Fendi on 7 Dec.
+- **Plate grade (6 Dec handoff):** grade the Blender plate to the fight clip. Do not touch his performance footage. B-roll selection is his.
