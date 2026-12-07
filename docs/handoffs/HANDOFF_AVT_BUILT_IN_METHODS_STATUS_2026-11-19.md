@@ -1,7 +1,7 @@
 # HANDOFF: built-in methods, where the three jobs stand (19 Nov 2026, end of day)
 
 For: the agent or person who takes `docs/handoffs/HANDOFF_AVT_BUILT_IN_METHODS_2026-11-19.md` further, and for
-Fendi's two decisions at the end. Written from `docs/HANDOFF_TEMPLATE.md`.
+Fendi's two decisions at the end. Written from `docs/HANDOFF_TEMPLATE.md` (now `docs/_templates/HANDOFF_TEMPLATE.md`).
 
 Labels: VERIFIED = I ran it and cite it. CODED is never LIVE. Nothing in this file is approved by Fendi.
 

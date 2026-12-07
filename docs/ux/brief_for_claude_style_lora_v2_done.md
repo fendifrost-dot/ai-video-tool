@@ -6,7 +6,7 @@
 
 **Architectural fix:** Train a **new personal style LoRA** on full-body / three-quarter photos in varied outfits. That shifts Stage-1 bias from “Fendi’s face, waist-up” to “Fendi in clothes, full body,” so SAM-3 has a lower body to mask and regional inpaint can run.
 
-Handoff source: `cursor_handoff_style_lora_v2.md` in artistgrowthhub-repo.
+Handoff source: `cursor_handoff_style_lora_v2.md` in artistgrowthhub-repo. The copy that was at `docs/ux/cursor_handoff_style_lora_v2.md` is archived at `docs/_archive/ux/cursor_handoff_style_lora_v2.md`.
 
 **Related (already shipped, separate thread):** Stage-1 framing + SAM-3 skip-on-`no_mask` on CC — `brief_for_claude_stage1_framing_done.md` (`e9dbf62`, `97c6421`).
 

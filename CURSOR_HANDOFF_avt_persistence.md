@@ -56,4 +56,4 @@ No CC redeploy unless `fal-run` whitelist missing. No new secrets.
 
 ## Chain of command
 
-AVT repo only. Fal key on CC (`wkzwcfmvnwolgrdpnygc`). See `claude_code_handoff_avt_agent_context.md`.
+AVT repo only. Fal key on CC (`wkzwcfmvnwolgrdpnygc`). See `docs/_archive/root-handoffs-2026-06-to-09/claude_code_handoff_avt_agent_context.md`.

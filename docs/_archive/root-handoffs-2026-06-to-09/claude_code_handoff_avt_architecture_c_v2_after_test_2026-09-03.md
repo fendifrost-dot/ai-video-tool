@@ -3,7 +3,7 @@
 **Audience:** ChatGPT (architecture / review). Cursor executes next; Claude does **not** spend or rewrite the frozen prompt.  
 **Repo:** `github.com/fendifrost-dot/ai-video-tool` · branch **`main`** · tip at write: `1236bd8` plus this commit.  
 **Live:** `aivideotool.lovable.app` · Lovable `bd21b544-c7b8-4780-bdde-391ac9d4bfa8` · DB `qoyxgnkvjukovkrvdaiq`  
-**Related:** [`docs/ARCHITECTURE_C_V2_VERDICT.md`](docs/ARCHITECTURE_C_V2_VERDICT.md) (freeze V2). Fendi will return with execution steps after this review.
+**Related:** [`docs/ARCHITECTURE_C_V2_VERDICT.md`](../docs/ARCHITECTURE_C_V2_VERDICT.md) (freeze V2). Fendi will return with execution steps after this review.
 
 Evidence: **VERIFIED** / **OBSERVED** / **HYPOTHESIS** / **DECISION** / **RECOMMENDATION**
 
@@ -143,6 +143,6 @@ Please **review and lock** (or push back) before Fendi gives Cursor execution or
 
 ## 8. Cursor hold
 
-**[DECISION — ChatGPT, 2026-09-03]** Direction locked in [`docs/ARCHITECTURE_C_CHATGPT_LOCK_2026-09-03.md`](docs/ARCHITECTURE_C_CHATGPT_LOCK_2026-09-03.md): freeze V2, SKIP spend, still-first `chest_band`/`logo_zone` then `sleeve_panel` (visible upper arm only), then tracking, then SAM-3 as a **separate** architecture gate. **No** generalized garment JSON schema before those three primitives prove out.
+**[DECISION — ChatGPT, 2026-09-03]** Direction locked in [`docs/ARCHITECTURE_C_CHATGPT_LOCK_2026-09-03.md`](../../ARCHITECTURE_C_CHATGPT_LOCK_2026-09-03.md): freeze V2, SKIP spend, still-first `chest_band`/`logo_zone` then `sleeve_panel` (visible upper arm only), then tracking, then SAM-3 as a **separate** architecture gate. **No** generalized garment JSON schema before those three primitives prove out.
 
 Awaiting Fendi/ChatGPT **still-first execution directive** (hard stop before temporal tracking). Until then: **no implementation**, no V3, no spend, no Lovable Agent coding.

@@ -92,7 +92,7 @@ Cloud-only sidebar entries (if any) stay tied to the Anthropic account — check
 ## 6. Disk / workspace
 
 - Internal ~17GB free (tight). T7 ~547GB free.
-- Media: `/Volumes/T7` only. See `CLAUDE.md` + `claude_code_handoff_avt_workspace_disk_rules.md`.
+- Media: `/Volumes/T7` only. See `CLAUDE.md` + `docs/_shared/DISK_RULES.md` (was `claude_code_handoff_avt_workspace_disk_rules.md`).
 
 ---
 

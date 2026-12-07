@@ -190,7 +190,7 @@ Do **not** proceed to the video/motion pipeline until (a)+(b)+(c) pass on one st
 
 ## 7. How the gate gets run (and why not from this sandbox)
 
-Per the locked AVT rules (`claude_code_handoff_avt_hero_frame_phase2_gate.md`): **all model work goes through AVT/CC edge functions — never a Claude sandbox, never secrets in the clear.** So the Fal calls above live inside `jacket-inpaint-proxy`, which routes every Fal model through **Control Center** via `X-Proxy-Secret` (the same `COMPOSE_LOOK_CC_URL` + `SWITCHX_PROXY_SECRET` that `wardrobe-vton-proxy` uses) and polls the generic `fal-queue-poll`. The Fal key lives only in CC.
+Per the locked AVT rules (`docs/_archive/root-handoffs-2026-06-to-09/claude_code_handoff_avt_hero_frame_phase2_gate.md`): **all model work goes through AVT/CC edge functions — never a Claude sandbox, never secrets in the clear.** So the Fal calls above live inside `jacket-inpaint-proxy`, which routes every Fal model through **Control Center** via `X-Proxy-Secret` (the same `COMPOSE_LOOK_CC_URL` + `SWITCHX_PROXY_SECRET` that `wardrobe-vton-proxy` uses) and polls the generic `fal-queue-poll`. The Fal key lives only in CC.
 
 **CC must expose one small, generic action** (the models themselves are what CC may be missing):
 

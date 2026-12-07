@@ -4,7 +4,7 @@
 **Audience:** Claude Cowork / Claude Code / any agent with `--add-dir` or machine-wide search  
 **Priority:** Read this **before** searching the filesystem for video, MODEST, FENDI, or face assets.
 
-**Also loaded automatically:** repo-root `CLAUDE.md` (same rules, shorter). Memory alone is not enough — `CLAUDE.md` is the hard session load.
+**This file is the only copy of the checkout paths.** `CLAUDE.md` loads [`HARD_RULES.md`](HARD_RULES.md), which points here. Memory alone is not enough.
 
 ---
 
@@ -26,7 +26,7 @@ That forced macOS to **download / rematerialize** large video + PNG files onto t
 
 | Purpose | Path |
 |---------|------|
-| **Primary AVT repo (Cursor / Claude)** | `/Users/gocrazyglobal/Projects/ai-video-tool` |
+| **Code checkout** | The clone you have open. Both of these are valid (Fendi, 7 Dec 2026): `/Users/gocrazyglobal/Projects/ai-video-tool` (MacBook) and `/Users/workhard/Projects/ai-video-tool` (Mac Studio). In docs, prefer a path relative to the repo root. |
 | **Sibling clone (if needed)** | `/Users/gocrazyglobal/ai-video-tool` |
 | **GitHub** | `https://github.com/fendifrost-dot/ai-video-tool` (`main`) |
 | **Media / video / MODEST / FENDI FILES** | `/Volumes/T7/...` only |
@@ -51,7 +51,7 @@ Do **not** open, add, find, or crawl:
 - Especially: `.../FENDI FILES/VIDEO/MODEST Member Only shots`
 - Especially: `.../FENDI FILES/MUSIC` (was ~23 GB local; must stay **cloud-only / dataless**)
 - Especially: iCloud `LUNA Sessions` (local copy lives on T7 now)
-- Machine-wide searches from `/Users/gocrazyglobal` or `/` for `*.mov`, `*.mp4`, `*.png`, MODEST, wardrobe refs
+- Machine-wide searches from `/Users/gocrazyglobal`, `/Users/workhard`, or `/` for `*.mov`, `*.mp4`, `*.png`, MODEST, wardrobe refs
 
 If a reference file is needed and is not in the repo or on T7: **ask the user for a T7 path or an AVT/Supabase URL**. Never hydrate iCloud to “be helpful.”
 
@@ -76,7 +76,7 @@ Target comfort zone: **≥20 GB free** on the Data volume before heavy agent wor
 
 ## How to start an AVT session (checklist)
 
-1. Workspace = `/Users/gocrazyglobal/Projects/ai-video-tool` (or GitHub `main`).
+1. Workspace = the checkout you have open (MacBook `/Users/gocrazyglobal/Projects/ai-video-tool` or Mac Studio `/Users/workhard/Projects/ai-video-tool`) or GitHub `main`.
 2. **No** `--add-dir` on iCloud. **No** MODEST iCloud folder.
 3. If you need source video / MODEST shots / music stems → use **`/Volumes/T7`** paths the user names, or assets already in AVT.
 4. Code changes → commit/push to `fendifrost-dot/ai-video-tool` as the user directs.
@@ -86,7 +86,7 @@ Target comfort zone: **≥20 GB free** on the Data volume before heavy agent wor
 
 ## One-liner for Claude (paste into session)
 
-> Work only in `/Users/gocrazyglobal/Projects/ai-video-tool` (and `/Volumes/T7` for media). Never open or `--add-dir` iCloud Drive, especially MODEST Member Only shots or FENDI FILES/MUSIC. Those paths filled the Mac. Keep `Claude/vm_bundles`. If media is missing, ask for a T7 path — do not hydrate iCloud.
+> Work only in the AVT checkout you have open — `/Users/gocrazyglobal/Projects/ai-video-tool` (MacBook) or `/Users/workhard/Projects/ai-video-tool` (Mac Studio) — and `/Volumes/T7` for media. Never open or `--add-dir` iCloud Drive, especially MODEST Member Only shots or FENDI FILES/MUSIC. Those paths filled the Mac. Keep `Claude/vm_bundles`. If media is missing, ask for a T7 path — do not hydrate iCloud.
 
 ---
 
@@ -101,6 +101,7 @@ Target comfort zone: **≥20 GB free** on the Data volume before heavy agent wor
 
 ## Related docs
 
-- `claude_code_handoff_avt_agent_context.md` — repo/deploy/chain of command
-- `AGENTS.md` — AVT stack + wardrobe rules
-- `CURSOR_HANDOFF_full_outfit_guarded_grok.md` — Guarded Grok full-outfit path
+- [`HARD_RULES.md`](HARD_RULES.md) — session rules, including chain of command
+- [`../_archive/root-handoffs-2026-06-to-09/claude_code_handoff_avt_agent_context.md`](../_archive/root-handoffs-2026-06-to-09/claude_code_handoff_avt_agent_context.md) — July 2026 context, archived
+- [`ENGINEERING.md`](ENGINEERING.md) — stack and commands
+- [`../_archive/root-handoffs-2026-06-to-09/CURSOR_HANDOFF_full_outfit_guarded_grok.md`](../_archive/root-handoffs-2026-06-to-09/CURSOR_HANDOFF_full_outfit_guarded_grok.md) — Guarded Grok full-outfit path, archived

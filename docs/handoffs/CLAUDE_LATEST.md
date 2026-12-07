@@ -294,7 +294,7 @@
 
 **`docs/research/results/2026-09-04-still-repair/ARCHITECTURE_C_STILL_REPAIR_STAGE1F_RESULT_2026-09-07.md`** (`caf5b12`) — 1f verification: metadata, ten-criterion table with probe numbers, classifier measurement table, root cause with file/function names, why the golden suite missed it, corrections C1–C4, and the tie-wedge decision. Evidence `stage1f_navy_classifier_map.jpg`, `stage1f_chest_compare.jpg`, `stage1f_left_zoom.jpg`, `stage1f_topleft_edge.jpg`, `stage1f_forearm_boundary.jpg`, `stage1f_zip_column.jpg`.
 
-**`docs/ARCHITECTURE_C_CHATGPT_STAGE1F_DIRECTIVE_2026-09-05.md`** — the ruling Cursor implements, with Cursor's concurrence and Claude's verification plan (pixel probes + targets).
+**`docs/_archive/docs/ARCHITECTURE_C_CHATGPT_STAGE1F_DIRECTIVE_2026-09-05.md`** — the ruling Cursor implements, with Cursor's concurrence and Claude's verification plan (pixel probes + targets).
 
 **`docs/research/results/2026-09-04-still-repair/ARCHITECTURE_C_STILL_REPAIR_STAGE1E_RESULT_2026-09-05.md`** — 1e verification: full metadata, criterion-by-criterion table, pixel-level defects D1–D3 with smallest corrections (inward feather + 2 px navy dilation; `navy ∪ (quad ∩ dilate(navy,4px))` instead of bare union; single paint pass + luma clamp). Evidence `stage1e_chest_compare.jpg`, `stage1e_zoom_annot.jpg`, `stage1e_topleft_edge.jpg`, `stage1e_forearm_boundary.jpg`, `stage1e_zip_column.jpg`.
 

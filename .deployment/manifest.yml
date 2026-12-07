@@ -4,7 +4,7 @@
 # lives and deploys, and WHAT is forbidden. Agents and tooling should read this
 # before any deploy/DB action.
 #
-# Human-readable policy .... ../CLAUDE.md  (PROJECT POLICY block, top of file)
+# Human-readable policy .... ../docs/_shared/HARD_RULES.md  (loaded by ../CLAUDE.md)
 # Environment reality ...... ../ENVIRONMENT.md  (Lovable-managed authority chain; no standalone Supabase)
 # Agent pre-flight ......... ../docs/AGENT_BOOTSTRAP.md
 #
