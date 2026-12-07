@@ -15,6 +15,9 @@ export type ShotStatus = (typeof SHOT_STATUSES)[number];
 /** Review pictures are this size. A rules file that asks for anything else is rejected. */
 export const REVIEW_PREVIEW = { width: 1080, height: 1920, sar: "1:1" } as const;
 
+/** Optional slot text. Rules stay at 80 characters; these fields are where a sentence goes. */
+export const SHOT_SLOT_TEXT_MAX = 2000;
+
 export type ShotSlot = {
   slot: string;
   length_frames: number;
@@ -23,6 +26,18 @@ export type ShotSlot = {
   rules: string[];
   status: ShotStatus;
   approver: string | null;
+  /** Song frame, inclusive. Absent on lists written before 7 Dec 2026. */
+  in_frame?: number;
+  /** Song frame, exclusive. Absent on lists written before 7 Dec 2026. */
+  out_frame?: number;
+  section?: string;
+  story?: string;
+  on_screen?: string;
+  camera?: string;
+  move?: string;
+  source?: string;
+  made_by?: string;
+  built_asset_id?: string;
 };
 
 export type ShotListDoc = {
@@ -30,6 +45,8 @@ export type ShotListDoc = {
   format_version: number;
   project_id: string;
   slots: ShotSlot[];
+  /** The treatment asset this list was written from. Absent on older lists. */
+  treatment_asset_id?: string;
 };
 
 export type Beat = { frame: number; downbeat: boolean };
@@ -70,12 +87,26 @@ function fail(error: string): FormatResult<never> {
   return { ok: false, error };
 }
 
+const SHOT_SLOT_TEXT = ["section", "story", "on_screen", "camera", "move", "source", "made_by"] as const;
+
+function optionalFrame(row: Record<string, unknown>, key: "in_frame" | "out_frame", slot: string): FormatResult<number | undefined> {
+  if (row[key] === undefined || row[key] === null) return { ok: true, value: undefined };
+  const value = row[key];
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    return fail(`${slot} ${key} must be a non-negative integer`);
+  }
+  return { ok: true, value };
+}
+
 export function parseShotList(raw: unknown): FormatResult<ShotListDoc> {
   const doc = rec(raw);
   if (!doc) return fail("shot list must be an object");
   if (doc.format !== FORMAT_SHOT_LIST) return fail(`format must be ${FORMAT_SHOT_LIST}`);
   if (doc.format_version !== FORMAT_VERSION) return fail(`format_version must be ${FORMAT_VERSION}`);
   if (typeof doc.project_id !== "string" || !UUID.test(doc.project_id)) return fail("project_id must be a uuid");
+  if (doc.treatment_asset_id !== undefined && doc.treatment_asset_id !== null && (typeof doc.treatment_asset_id !== "string" || !UUID.test(doc.treatment_asset_id))) {
+    return fail("treatment_asset_id must be a uuid");
+  }
   if (!Array.isArray(doc.slots) || doc.slots.length === 0) return fail("slots must be a non-empty array");
   const slots: ShotSlot[] = [];
   const seen = new Set<string>();
@@ -99,7 +130,14 @@ export function parseShotList(raw: unknown): FormatResult<ShotListDoc> {
       return fail(`${row.slot} status must be ${SHOT_STATUSES.join(", ")}`);
     }
     if (row.approver !== null && typeof row.approver !== "string") return fail(`${row.slot} approver must be a string or null`);
-    slots.push({
+    const inn = optionalFrame(row, "in_frame", row.slot);
+    if (!inn.ok) return inn;
+    const out = optionalFrame(row, "out_frame", row.slot);
+    if (!out.ok) return out;
+    if (inn.value !== undefined && out.value !== undefined && out.value <= inn.value) {
+      return fail(`${row.slot} out_frame must be greater than in_frame`);
+    }
+    const slot: ShotSlot = {
       slot: row.slot,
       length_frames: row.length_frames,
       subject: row.subject as ShotSubject,
@@ -107,9 +145,28 @@ export function parseShotList(raw: unknown): FormatResult<ShotListDoc> {
       rules: row.rules as string[],
       status: row.status as ShotStatus,
       approver: typeof row.approver === "string" ? row.approver : null,
-    });
+    };
+    if (inn.value !== undefined) slot.in_frame = inn.value;
+    if (out.value !== undefined) slot.out_frame = out.value;
+    for (const key of SHOT_SLOT_TEXT) {
+      if (row[key] === undefined || row[key] === null) continue;
+      const text = row[key];
+      if (typeof text !== "string" || text.length === 0 || text.length > SHOT_SLOT_TEXT_MAX) {
+        return fail(`${row.slot} ${key} must be a string of at most ${SHOT_SLOT_TEXT_MAX} characters`);
+      }
+      slot[key] = text;
+    }
+    if (row.built_asset_id !== undefined && row.built_asset_id !== null) {
+      if (typeof row.built_asset_id !== "string" || !UUID.test(row.built_asset_id)) {
+        return fail(`${row.slot} built_asset_id must be a uuid`);
+      }
+      slot.built_asset_id = row.built_asset_id;
+    }
+    slots.push(slot);
   }
-  return { ok: true, value: { format: FORMAT_SHOT_LIST, format_version: FORMAT_VERSION, project_id: doc.project_id, slots } };
+  const value: ShotListDoc = { format: FORMAT_SHOT_LIST, format_version: FORMAT_VERSION, project_id: doc.project_id, slots };
+  if (typeof doc.treatment_asset_id === "string") value.treatment_asset_id = doc.treatment_asset_id;
+  return { ok: true, value };
 }
 
 export function parseBeatGrid(raw: unknown): FormatResult<BeatGridDoc> {

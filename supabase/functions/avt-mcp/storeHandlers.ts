@@ -3,12 +3,15 @@
 import { resolveOwnerStoragePath } from "./contract.ts";
 import { parseStyleProfile, planStyleFromToolArgs } from "../_shared/styleLearn.ts";
 import { composeStyle, parseStyleEffects, searchEffects, type StyleEffect } from "../_shared/styleLibrary.ts";
+import { parseShotList } from "../_shared/assetFormats.ts";
 import {
+  appendSupersededNote,
   attachAllows,
   deleteGuardStatus,
   isUuid,
   licenseRequired,
   planAssetTag,
+  planBoardShots,
   planDescribe,
   planEditLock,
   planEffectDraft,
@@ -17,10 +20,13 @@ import {
   planLicense,
   planListFilters,
   planPublish,
+  planShotListApply,
   planSkillDraft,
   planSupersede,
   planValidation,
+  supersededVariationNote,
   type AssetTag,
+  type BoardShotRef,
 } from "./storeContract.ts";
 
 type Row = Record<string, unknown>;
@@ -388,40 +394,228 @@ async function currentFormat(ctx: Ctx, projectId: string, format: string) {
   return { asset: current, document: (current?.metadata_json as { document?: unknown } | null)?.document ?? null };
 }
 
+const FORMAT_PATH_TRIES = 32;
+
+function missingObject(error: { message?: string; statusCode?: string | number } | null | undefined): boolean {
+  if (!error) return true;
+  const code = String(error.statusCode ?? "");
+  if (code === "404") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return msg.includes("not found") || msg.includes("does not exist");
+}
+
+async function storedBytes(data: unknown): Promise<Uint8Array | null> {
+  if (!data) return null;
+  if (data instanceof Uint8Array) return data;
+  if (typeof data === "object" && data !== null && "arrayBuffer" in data && typeof (data as { arrayBuffer: unknown }).arrayBuffer === "function") {
+    return new Uint8Array(await (data as { arrayBuffer: () => Promise<ArrayBuffer> }).arrayBuffer());
+  }
+  return null;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** missing: the path is free. same: reuse the file, do not upload. different: leave it and try the next version. */
+async function probeFormatFile(bucket: { download: (path: string) => Promise<{ data: unknown; error: { message?: string; statusCode?: string | number } | null }> }, path: string, body: Uint8Array): Promise<"missing" | "same" | "different"> {
+  try {
+    const got = await bucket.download(path);
+    if (got?.error || !got?.data) return missingObject(got?.error) ? "missing" : "different";
+    const bytes = await storedBytes(got.data);
+    if (!bytes) return "different";
+    return sameBytes(bytes, body) ? "same" : "different";
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return missingObject({ message }) ? "missing" : "different";
+  }
+}
+
 async function saveFormat(ctx: Ctx, tool: string, kind: "shot_list" | "beat_grid" | "project_rules" | "style_profile", args: Record<string, unknown>) {
   const plan = planFormatSave(kind, args);
   if (!plan.ok) throw new Error(plan.error);
   const previous = await currentFormat(ctx, plan.value.project_id, plan.value.format);
-  const version = ((previous.asset?.version_number as number | undefined) ?? 0) + 1;
-  const path = `${ctx.userId}/${plan.value.project_id}/formats/${plan.value.format}/v${version}.json`;
-  const ownedPath = resolveOwnerStoragePath(ctx.userId, path);
-  if (!ownedPath.ok) throw new Error(ownedPath.error);
-  const body = JSON.stringify(plan.value.document);
-  const up = await ctx.db.storage.from("project-references").upload(ownedPath.path, new TextEncoder().encode(body), { contentType: "application/json", upsert: false });
-  if (up.error) throw new Error(up.error.message);
+  const start = ((previous.asset?.version_number as number | undefined) ?? 0) + 1;
+  const body = new TextEncoder().encode(JSON.stringify(plan.value.document));
+  const bucket = ctx.db.storage.from("project-references");
+  let chosen: { version: number; path: string; upload: boolean } | null = null;
+  for (let version = start; version < start + FORMAT_PATH_TRIES; version++) {
+    const path = `${ctx.userId}/${plan.value.project_id}/formats/${plan.value.format}/v${version}.json`;
+    const ownedPath = resolveOwnerStoragePath(ctx.userId, path);
+    if (!ownedPath.ok) throw new Error(ownedPath.error);
+    const state = await probeFormatFile(bucket, ownedPath.path, body);
+    if (state === "different") continue;
+    chosen = { version, path: ownedPath.path, upload: state === "missing" };
+    break;
+  }
+  if (!chosen) throw new Error(`refusing to overwrite an existing ${plan.value.format} file`);
+  // The row is the record. The file is written only after the insert commits, so a
+  // rejected insert (a missing column, a check) leaves no vN.json behind.
   const row = bang(
     await ctx.db.from("project_assets").insert({
       user_id: ctx.userId,
       project_id: plan.value.project_id,
       asset_type: "other",
-      file_url: ownedPath.path,
+      file_url: chosen.path,
       source_tool: "manual",
       origin: "edit",
-      version_number: version,
+      version_number: chosen.version,
       parent_asset_id: previous.asset?.id ?? null,
       tags: [] as AssetTag[],
       metadata_json: { bucket: "project-references", format: plan.value.format, document: plan.value.document },
     }).select("id, version_number").single(),
     "insert failed",
   ) as Row;
+  if (chosen.upload) {
+    const up = await bucket.upload(chosen.path, body, { contentType: "application/json", upsert: false });
+    if (up.error) {
+      const removed = await ctx.db.from("project_assets").delete().eq("id", row.id).eq("user_id", ctx.userId);
+      const cleanup = removed?.error ? ` Row cleanup failed: ${removed.error.message}.` : "";
+      throw new Error(`${up.error.message}.${cleanup} The existing file was not overwritten.`);
+    }
+  }
   if (previous.asset) {
     const tags = planAssetTag((previous.asset.tags as string[] | null) ?? [], "superseded", "add");
     if (tags.ok) {
       await ctx.db.from("project_assets").update({ tags: tags.value }).eq("id", previous.asset.id).eq("user_id", ctx.userId);
     }
   }
-  const logged = await audit(ctx, { tool, action: "save", subject_table: "project_assets", subject_id: row.id as string, summary: { format: plan.value.format, version_number: version, deleted: false } });
-  return { asset_id: row.id, version_number: version, format: plan.value.format, ...logged };
+  const logged = await audit(ctx, { tool, action: "save", subject_table: "project_assets", subject_id: row.id as string, summary: { format: plan.value.format, version_number: chosen.version, uploaded: chosen.upload, deleted: false } });
+  return { asset_id: row.id, version_number: chosen.version, format: plan.value.format, uploaded: chosen.upload, deleted: false, ...logged };
+}
+
+function withStoredTreatment(result: { asset: Row | null; document: unknown }): { asset: Row | null; document: unknown } {
+  const doc = result.document;
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return result;
+  const record = doc as Record<string, unknown>;
+  if (typeof record.treatment_asset_id === "string") return result;
+  const meta = result.asset?.metadata_json as { treatment_asset_id?: unknown } | null | undefined;
+  if (typeof meta?.treatment_asset_id !== "string" || !isUuid(meta.treatment_asset_id)) return result;
+  return { ...result, document: { ...record, treatment_asset_id: meta.treatment_asset_id } };
+}
+
+async function applyShotList(ctx: Ctx, args: Record<string, unknown>) {
+  const plan = planShotListApply(args);
+  if (!plan.ok) throw new Error(plan.error);
+  const project = await owned(ctx, "video_projects", plan.value.project_id);
+  let document = plan.value.document;
+  if (!document) {
+    const current = withStoredTreatment(await currentFormat(ctx, plan.value.project_id, "avt.shot_list"));
+    const parsed = parseShotList(current.document);
+    if (!parsed.ok) throw new Error(parsed.error);
+    if (parsed.value.project_id !== plan.value.project_id) throw new Error("document project_id must match");
+    document = parsed.value;
+  }
+  const variations = (bang(
+    await ctx.db.from("video_variations").select("*").eq("user_id", ctx.userId).eq("project_id", plan.value.project_id),
+    "read failed",
+  ) ?? []) as Row[];
+  const named = variations.filter((row) => row.name === plan.value.variation_name);
+  const open = named.filter((row) => row.archived !== true);
+  const pool = (open.length ? open : named).slice().sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  let created = false;
+  let target = pool[0] ?? null;
+  if (!target) {
+    target = bang(
+      await ctx.db.from("video_variations").insert({
+        user_id: ctx.userId,
+        project_id: plan.value.project_id,
+        name: plan.value.variation_name,
+        notes: "Board from avt_shot_list_apply.",
+        archived: false,
+        treatment_json: {},
+      }).select("*").single(),
+      "insert failed",
+    ) as Row;
+    created = true;
+  }
+  const shotRows = (bang(
+    await ctx.db.from("shots").select("id, spec_key, shot_number, locked").eq("user_id", ctx.userId).eq("project_id", plan.value.project_id).eq("variation_id", target.id),
+    "read failed",
+  ) ?? []) as Row[];
+  const existing: BoardShotRef[] = shotRows.map((row) => ({
+    id: String(row.id),
+    spec_key: typeof row.spec_key === "string" ? row.spec_key : null,
+    shot_number: typeof row.shot_number === "number" ? row.shot_number : 0,
+    locked: row.locked === true,
+  }));
+  const planned = planBoardShots(document, plan.value.fps, existing);
+  const shots: { spec_key: string; id: string; shot_number: number; action: "insert" | "update" }[] = [];
+  let inserted = 0;
+  let updated = 0;
+  for (const write of planned.writes) {
+    if (write.action === "update" && write.id) {
+      bang(
+        await ctx.db.from("shots").update(write.patch).eq("id", write.id).eq("user_id", ctx.userId).eq("variation_id", target.id),
+        "update failed",
+      );
+      shots.push({ spec_key: write.spec_key, id: write.id, shot_number: write.shot_number, action: "update" });
+      updated += 1;
+      continue;
+    }
+    const row = bang(
+      await ctx.db.from("shots").insert({
+        user_id: ctx.userId,
+        project_id: plan.value.project_id,
+        variation_id: target.id,
+        ...write.patch,
+      }).select("id, shot_number").single(),
+      "insert failed",
+    ) as Row;
+    shots.push({ spec_key: write.spec_key, id: String(row.id), shot_number: Number(row.shot_number ?? write.shot_number), action: "insert" });
+    inserted += 1;
+  }
+  const requested = plan.value.supersede_variation_id ?? (typeof project.active_variation_id === "string" ? project.active_variation_id : null);
+  let superseded: { id: string; archived: true; notes: string } | null = null;
+  if (requested && requested !== target.id) {
+    const previous = variations.find((row) => row.id === requested) ?? await owned(ctx, "video_variations", requested);
+    if (previous.project_id !== plan.value.project_id) throw new Error("supersede_variation_id is not in this project");
+    const sentence = supersededVariationNote(String(target.name), String(target.id));
+    const notes = appendSupersededNote(typeof previous.notes === "string" ? previous.notes : null, sentence);
+    bang(
+      await ctx.db.from("video_variations").update({ archived: true, notes }).eq("id", previous.id).eq("user_id", ctx.userId),
+      "update failed",
+    );
+    superseded = { id: String(previous.id), archived: true, notes };
+  }
+  let active = typeof project.active_variation_id === "string" ? project.active_variation_id : null;
+  if (plan.value.make_active) {
+    bang(
+      await ctx.db.from("video_projects").update({ active_variation_id: target.id }).eq("id", project.id).eq("user_id", ctx.userId),
+      "update failed",
+    );
+    active = String(target.id);
+  }
+  const logged = await audit(ctx, {
+    tool: "avt_shot_list_apply",
+    action: "apply",
+    subject_table: "video_variations",
+    subject_id: String(target.id),
+    summary: {
+      inserted,
+      updated,
+      kept: planned.kept,
+      superseded_variation_id: superseded?.id ?? null,
+      deleted: false,
+      cost_usd: 0,
+    },
+  });
+  return {
+    variation_id: target.id,
+    variation_name: target.name,
+    created_variation: created,
+    shots,
+    inserted,
+    updated,
+    kept: planned.kept,
+    deleted: false,
+    superseded,
+    active_variation_id: active,
+    cost_usd: 0,
+    ...logged,
+  };
 }
 
 async function editLock(ctx: Ctx, args: Record<string, unknown>) {
@@ -593,6 +787,7 @@ const HANDLERS: Record<string, (ctx: Ctx, args: Record<string, unknown>) => Prom
   avt_validation_list: validationList,
   avt_validation_get: validationGet,
   avt_edit_lock: editLock,
+  avt_shot_list_apply: applyShotList,
   avt_style_library_list: libraryList,
   avt_style_library_search: librarySearch,
   avt_style_library_get: libraryGet,
@@ -606,7 +801,8 @@ export async function runStoreTool(db: StoreDb, userId: string, credentialId: st
   if (formatKind && name.endsWith("_get")) {
     if (!isUuid(args.project_id)) throw new Error("project_id must be a uuid");
     const format = FORMAT_NAME[formatKind];
-    return currentFormat(ctx, args.project_id, format);
+    const current = await currentFormat(ctx, args.project_id, format);
+    return formatKind === "shot_list" ? withStoredTreatment(current) : current;
   }
   if (formatKind && name.endsWith("_save")) return saveFormat(ctx, name, formatKind, args);
   const handler = HANDLERS[name];

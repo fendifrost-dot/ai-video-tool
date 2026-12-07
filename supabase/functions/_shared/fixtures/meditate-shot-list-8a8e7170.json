@@ -1,0 +1,1582 @@
+{
+  "slots": [
+    {
+      "slot": "A1",
+      "rules": [
+        "song 0.000-1.583s f0-38",
+        "section: Cold open",
+        "story: Meditating performer (intercut)",
+        "screen: He sits on the terrace, eyes closed, calm (no cold-open hit: no flash-fo",
+        "rward).",
+        "source: take 6547 (seated)",
+        "camera: 6547 1.0x wide slow push-in",
+        "made: his real seated take 6547 (filmed, not generated)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 38,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "A2",
+      "rules": [
+        "song 1.583-2.708s f38-65",
+        "section: Cold open",
+        "story: Meditating performer (intercut)",
+        "screen: Close on his face, eyes closed, dust drifting past. Title in two steps (",
+        "Animator): the brushed 静 stamps on frame 0 and reads by about frame 6; FENDI FRO",
+        "ST, MEDITATE fades in about 6 frames later and holds to the cut. It sits on the ",
+        "source: film 2A",
+        "camera: 6547 1.6x medium slow push-in",
+        "made: his real seated take (film 1A/2A, in 6547)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B1",
+      "rules": [
+        "song 2.708-8.167s f65-196",
+        "section: Intro Chant",
+        "story: Meditating performer (intercut)",
+        "screen: The calm morning. Wide: he chants, monks bow behind him, slow 2% creep i",
+        "n. Long hold.",
+        "source: take 6547, plate T1",
+        "camera: 6547 1.0x->1.04x wide slow push-in / 6550 1.0x->1.04x medium slow lean",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 6a507705 rap_b1_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 131,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B2",
+      "rules": [
+        "song 8.167-9.250s f196-222",
+        "section: Intro Chant",
+        "story: Calm, first sign",
+        "screen: First sign of the temple rush: far below, men in black on the mountain s",
+        "tair.",
+        "source: to make (G3/G2a re-made with continuity)",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B3",
+      "rules": [
+        "song 9.250-12.500s f222-300",
+        "section: Intro Chant",
+        "story: Meditating performer (intercut)",
+        "screen: Back to him chanting, a touch tighter.",
+        "source: take 6547, plate T1",
+        "camera: 6547 1.1x->1.16x wide slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 78,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B4",
+      "rules": [
+        "song 12.500-13.583s f300-326",
+        "section: Intro Chant",
+        "story: Meditating performer (intercut)",
+        "screen: He keeps chanting (old flash-forward removed). One shot across B4+B5, bo",
+        "undary kept.",
+        "source: take 6550",
+        "camera: 6550 1.1x->1.16x medium slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B5",
+      "rules": [
+        "song 13.583-14.375s f326-345",
+        "section: Intro Chant",
+        "story: Meditating performer (intercut)",
+        "screen: He keeps chanting (old flash-forward removed). One shot across B4+B5, bo",
+        "undary kept.",
+        "source: take 6550",
+        "camera: 6550 1.1x->1.16x medium slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 19,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "B6",
+      "rules": [
+        "song 14.375-16.875s f345-405",
+        "section: Intro Chant",
+        "story: Meditating performer (intercut)",
+        "screen: LOCKED S05: slow zoom out, hard cut on the beat.",
+        "source: locked",
+        "camera: locked as is",
+        "made: locked comp of his real take",
+        "built: e712164e LOCKED S05 d2 (approved)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "locked",
+      "subject": "fendi_performance",
+      "approver": "Fendi",
+      "length_frames": 60,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C1",
+      "rules": [
+        "song 16.875-22.792s f405-547",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: LOCKED shot 1 (c16): crane move, he raps \"Sipping on that...\"",
+        "source: locked",
+        "camera: locked as is",
+        "made: locked comp of his real take",
+        "built: 51480f42 LOCKED shot 1 c16 (approved, board c004)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "locked",
+      "subject": "fendi_performance",
+      "approver": "Fendi",
+      "length_frames": 142,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C2",
+      "rules": [
+        "song 22.792-25.583s f547-614",
+        "section: Verse 1",
+        "story: Temple rush",
+        "screen: Far below, a line of men in black climbs the mountain stair in the morni",
+        "ng haze. High, wide.",
+        "source: clip G3",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 67,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C3",
+      "rules": [
+        "song 25.583-29.958s f614-719",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"hydrate with fruit, cold plunge\"). Slow push in. Monks still a",
+        "t prayer.",
+        "source: take 6547, plate T1",
+        "camera: 6547 1.4x->1.46x medium slow push-in / 6550 1.15x->1.25x medium slow lea",
+        "n",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 5b5b59d5 rap_c3_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 105,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C4",
+      "rules": [
+        "song 29.958-32.167s f719-772",
+        "section: Verse 1",
+        "story: Temple rush",
+        "screen: The men in black reach the gate: boots, masks, hands on the doors.",
+        "source: clip G3",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C5",
+      "rules": [
+        "song 32.167-34.333s f772-824",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps. Hold.",
+        "source: take 6547, plate T1",
+        "camera: 6547 1.45x->1.5x medium slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 7a26a087 rap_c5_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C6",
+      "rules": [
+        "song 34.333-38.708s f824-929",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"protect my energy\" (NM1 dropped: a scout before the gate opens ",
+        "is out of order).",
+        "source: take 6550 + 6547",
+        "camera: 6550 1.25x->1.32x medium slow push-in / 6547 1.55x->1.45x medium slow le",
+        "an",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 1433ed74 rap_c6_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 105,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C7",
+      "rules": [
+        "song 38.708-40.875s f929-981",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps. Behind him the monks rise from their mats and run out.",
+        "source: take 6547, plate T2",
+        "camera: 6547 1.5x->1.55x medium slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 121159bc rap_c7_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C8",
+      "rules": [
+        "song 40.875-45.250s f981-1086",
+        "section: Verse 1",
+        "story: Temple rush",
+        "screen: THE ENTRANCE. The big crane: up from the stair and over the gate as the ",
+        "men in black pour through.",
+        "source: clip G3",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 105,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C9",
+      "rules": [
+        "song 45.250-47.417s f1086-1138",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"it's a rap, but it's really meditation\"). The last monk leaves",
+        "; the terrace is empty.",
+        "source: take 6547, plate T2",
+        "camera: 6547 1.55x->1.6x medium slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: e12721f4 rap_c9_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C10",
+      "rules": [
+        "song 47.417-49.583s f1138-1190",
+        "section: Verse 1",
+        "story: Standoff",
+        "screen: Courtyard, wide: the guards in white form a line, bare hands, facing the",
+        " men in black.",
+        "source: clip G5",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C11",
+      "rules": [
+        "song 49.583-51.792s f1190-1243",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"amethyst stone\"). Empty terrace, weapons still on the racks.",
+        "source: take 6547, plate T3",
+        "camera: 6549 1.1x->1.14x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 732bed4c rap_c11_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C12",
+      "rules": [
+        "song 51.792-53.958s f1243-1295",
+        "section: Verse 1",
+        "story: Fight through temple",
+        "screen: First contact, bare-handed: a block, a palm, a throw (\"confrontin' my de",
+        "vils\").",
+        "source: clip G5",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C13",
+      "rules": [
+        "song 53.958-58.333s f1295-1400",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"exhale, inhale\"). Slow pull out, two bars.",
+        "source: take 6547, plate T3",
+        "camera: 6547 1.8x->1.45x chest-up slow push-in / 6548 1.0x->1.15x chest-up slow ",
+        "lean",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 6e9cf3c3 rap_c13_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 105,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C14",
+      "rules": [
+        "song 58.333-60.500s f1400-1452",
+        "section: Verse 1",
+        "story: Fight through temple",
+        "screen: Hand to hand. A guard is driven back toward the terrace steps.",
+        "source: clip G5",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C15",
+      "rules": [
+        "song 60.500-61.583s f1452-1478",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"I'm dodging all the stress\".",
+        "source: take 6547, plate T3",
+        "camera: 6550 1.6x->1.64x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 951f7aa3 rap_c15_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C16",
+      "rules": [
+        "song 61.583-62.708s f1478-1505",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"blocking EMF\" (fight tease removed: nothing of him fighting bef",
+        "ore X1).",
+        "source: take 6549",
+        "camera: 6549 1.15x->1.18x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C17",
+      "rules": [
+        "song 62.708-64.875s f1505-1557",
+        "section: Verse 1",
+        "story: Fight through temple",
+        "screen: The guards are outnumbered. One goes down; another looks back toward the",
+        " racks.",
+        "source: clip G5",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C18",
+      "rules": [
+        "song 64.875-67.042s f1557-1609",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"a God inside this flesh\").",
+        "source: take 6547, plate T3",
+        "camera: 6547 1.9x->1.95x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 3ad15e4e rap_c18_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C19",
+      "rules": [
+        "song 67.042-69.250s f1609-1662",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: THE PICKUP. He raps \"my medicine is mother Earth\" while guards run in be",
+        "hind him to the racks.",
+        "source: take 6547, plate T6",
+        "camera: 6547 1.85x->1.9x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: ae3c5434 rap_c19_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C20",
+      "rules": [
+        "song 69.250-70.333s f1662-1688",
+        "section: Verse 1",
+        "story: Fight through temple",
+        "screen: Insert: hands pull staffs and sabres off the rack.",
+        "source: clip G2",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: old G2b 88637f15: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "C21",
+      "rules": [
+        "song 70.333-71.417s f1688-1714",
+        "section: Verse 1",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"cold, pressure\". Behind him the guards run out armed. The racks",
+        " are bare from here on.",
+        "source: take 6547, plate T6",
+        "camera: 6548 1.08x->1.1x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 8b998839 rap_c21_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "D1",
+      "rules": [
+        "song 71.417-72.500s f1714-1740",
+        "section: Chant Break",
+        "story: Fight through temple",
+        "screen: Opens on a clash: staff on staff, close. Ink card 侵 INVASION over it: st",
+        "arts on the clash impact, 1 s, gone about 2 frames before the D1 to D2 cut.",
+        "source: clip G7",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "D2",
+      "rules": [
+        "song 72.500-73.583s f1740-1766",
+        "section: Chant Break",
+        "story: Fight through temple",
+        "screen: Sabre against staff, low angle.",
+        "source: clip G7",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "D3",
+      "rules": [
+        "song 73.583-75.792s f1766-1819",
+        "section: Chant Break",
+        "story: Meditating performer (intercut)",
+        "screen: Him: front, chanting \"Meditate\", unmoved. Empty terrace, bare racks.",
+        "source: take 6547, plate T3",
+        "camera: 6547 2.2x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: b19df36b rap_d3_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "D4",
+      "rules": [
+        "song 75.792-82.333s f1819-1976",
+        "section: Chant Break",
+        "story: Fight through temple",
+        "screen: THE UNBROKEN WIDE, 6.5 s, one take: guards against invaders across the c",
+        "ourtyard, staffs and swords. He is in frame the whole time, small, seated on the",
+        " terrace above them.",
+        "source: clip G7",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 157,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "D5",
+      "rules": [
+        "song 82.333-86.708s f1976-2081",
+        "section: Chant Break",
+        "story: Fight through temple",
+        "screen: The one crane move: it lifts off the war, climbs the terrace steps and l",
+        "ands behind his shoulder; he sits still, the fight below him.",
+        "source: clip G8",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 105,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E1",
+      "rules": [
+        "song 86.708-88.875s f2081-2133",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"...don't bother me\"). Behind him the fight spills onto the ter",
+        "race.",
+        "source: take 6547, plate T4",
+        "camera: 6547 2.2x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: b75e6468 rap_e1_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "review",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E2",
+      "rules": [
+        "song 88.875-91.042s f2133-2185",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: Side of the terrace: a guard with a staff holds two men in black at the ",
+        "top of the steps.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E3",
+      "rules": [
+        "song 91.042-93.250s f2185-2238",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps. Guards and intruders trade blows behind him.",
+        "source: take 6547, plate T4",
+        "camera: 6549 1.4x->1.45x chest+face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: a8ae1266 rap_e3_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E4",
+      "rules": [
+        "song 93.250-95.417s f2238-2290",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: NEAR MISS 2 on \"praying on my downfall\": a staff sweeps across in front ",
+        "of his face and misses by inches. He does not blink.",
+        "source: take 6547, plate T4, edit NM2",
+        "camera: 6547 2.2x chest-up slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 9eb15f6c rap_e4_v1 (6547 terrace comp, 5 Dec); NM2 not made",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E5",
+      "rules": [
+        "song 95.417-97.583s f2290-2342",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: A guard is thrown and slides across the flagstones.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E6",
+      "rules": [
+        "song 97.583-99.792s f2342-2395",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"spy on me, lie on me\").",
+        "source: take 6547, plate T4",
+        "camera: 6548 1.35x->1.4x chest+face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 59413370 rap_e6_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E7",
+      "rules": [
+        "song 99.792-101.958s f2395-2447",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: Sabre against staff; the guard gives ground.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E8",
+      "rules": [
+        "song 101.958-104.167s f2447-2500",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"my calling clear, it appeared like caller ID\").",
+        "source: take 6547, plate T4",
+        "camera: 6547 2.2x chest-up slow push-in / 6550 2.0x->2.2x chest+face slow lean",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 963bf9a0 rap_e8_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E9",
+      "rules": [
+        "song 104.167-105.250s f2500-2526",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: A guard goes down.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E10",
+      "rules": [
+        "song 105.250-107.417s f2526-2578",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps. A full bar on him (Director).",
+        "source: take 6547, plate T4",
+        "camera: 6549 1.4x->1.62x chest+face slow push-in / 6548 1.6x->1.4x face slow lea",
+        "n",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 7e8cd8a5 rap_e10_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E11",
+      "rules": [
+        "song 107.417-108.500s f2578-2604",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: Two men in black step over him.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E12",
+      "rules": [
+        "song 108.500-110.708s f2604-2657",
+        "section: Verse 2, First Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps. A full bar on him (Director).",
+        "source: take 6547, plate T4",
+        "camera: 6547 2.2x chest-up slow push-in / 6548 1.5x->1.55x chest+face slow lean",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: 73ce1282 rap_e12_v1 (6547 terrace comp, 5 Dec)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E13",
+      "rules": [
+        "song 110.708-111.792s f2657-2683",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: Another guard falls at the rail.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "E14",
+      "rules": [
+        "song 111.792-112.875s f2683-2709",
+        "section: Verse 2, First Half",
+        "story: Fight reaches him",
+        "screen: The men in black fan out along the terrace. Two inserts back to back (E1",
+        "3, E14) into the ring.",
+        "source: clip G9",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F1",
+      "rules": [
+        "song 112.875-115.042s f2709-2761",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"48 hours fast\"). Two guards left, backs to him; black on every",
+        " side. Ink card 圍 THE RING: in on the downbeat 1:52.87, held about 1 s, ink-fade",
+        "s out before the next line and is gone by mid-shot; it stays off his face, mouth",
+        "source: take 6547, plate T5",
+        "camera: 6549 1.8x->1.85x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F2",
+      "rules": [
+        "song 115.042-116.167s f2761-2788",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: From above: the ring of black closes around the cushion. A cluster of th",
+        "ree generated inserts back to back (F2, F3, F4) so the pace breaks once.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F3",
+      "rules": [
+        "song 116.167-117.250s f2788-2814",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: A guard takes a staff across the back.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F4",
+      "rules": [
+        "song 117.250-118.333s f2814-2840",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: Low: boots step past a fallen guard.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F5",
+      "rules": [
+        "song 118.333-120.500s f2840-2892",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"got a gut feeling\"). A full bar on him.",
+        "source: take 6547, plate T5",
+        "camera: 6548 1.7x->1.75x face slow push-in / 6549 1.85x->1.95x face slow lean",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F6",
+      "rules": [
+        "song 120.500-121.583s f2892-2918",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"speak to the universe\").",
+        "source: take 6547, plate T5",
+        "camera: 6548 1.75x->1.8x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F7",
+      "rules": [
+        "song 121.583-122.708s f2918-2945",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: A guard is disarmed.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F8",
+      "rules": [
+        "song 122.708-123.792s f2945-2971",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"time traveling in meditation\").",
+        "source: take 6547, plate T5",
+        "camera: 6549 1.95x->2.0x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F9",
+      "rules": [
+        "song 123.792-124.875s f2971-2997",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: From above: one guard left standing.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F10",
+      "rules": [
+        "song 124.875-125.958s f2997-3023",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"reality unraveling\").",
+        "source: take 6547, plate T5",
+        "camera: 6548 1.85x->1.9x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F11",
+      "rules": [
+        "song 125.958-127.042s f3023-3049",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: The last guard turns, back to back with nobody.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F12",
+      "rules": [
+        "song 127.042-128.167s f3049-3076",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"protect my cells\").",
+        "source: take 6547, plate T5",
+        "camera: 6549 2.05x->2.1x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F13",
+      "rules": [
+        "song 128.167-129.250s f3076-3102",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: Low and wide: eight men in black, weapons up.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F14",
+      "rules": [
+        "song 129.250-130.333s f3102-3128",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps (\"manifest abundance\").",
+        "source: take 6547, plate T5",
+        "camera: 6548 1.95x->2.0x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F15",
+      "rules": [
+        "song 130.333-132.500s f3128-3180",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"Meditation, baby, I don't do no panicking\". One bar, slow push.",
+        "source: take 6547, plate T5",
+        "camera: 6549 1.9x->2.15x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F16",
+      "rules": [
+        "song 132.500-133.583s f3180-3206",
+        "section: Verse 2, Second Half",
+        "story: Fight reaches him",
+        "screen: From above: the ring is complete, and the last guard fights two men at o",
+        "nce inside it.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 26,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F17",
+      "rules": [
+        "song 133.583-135.792s f3206-3259",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: He raps \"demons in that camera lens\", looking straight into the lens. He",
+        "ld a full bar (was one half-bar) so it lands like F15.",
+        "source: take 6547, plate T5",
+        "camera: 6548 2.2x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F18",
+      "rules": [
+        "song 135.792-136.042s f3259-3265",
+        "section: Verse 2, Second Half",
+        "story: Interruption",
+        "screen: Half-beat: a blade goes up.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 6,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F19",
+      "rules": [
+        "song 136.042-136.333s f3265-3272",
+        "section: Verse 2, Second Half",
+        "story: Meditating performer (intercut)",
+        "screen: Half-beat: his face, eyes closing. The clearest of the four: sharp, no m",
+        "otion blur, held on his face (Director). F18, F20 and F21 carry motion blur.",
+        "source: take 6547, plate T5",
+        "camera: 6549 2.0x face slow push-in",
+        "made: his real take (camera per rule) on a built terrace plate",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 7,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F20",
+      "rules": [
+        "song 136.333-136.583s f3272-3278",
+        "section: Verse 2, Second Half",
+        "story: Interruption",
+        "screen: Half-beat: the last guard is hit.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 6,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "F21",
+      "rules": [
+        "song 136.583-136.875s f3278-3285",
+        "section: Verse 2, Second Half",
+        "story: Interruption",
+        "screen: Half-beat: he falls at the foot of the cushion, landing on the downbeat.",
+        "source: clip G10",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: generated, no him (Higgsfield, Claude)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "no_fendi",
+      "approver": null,
+      "length_frames": 7,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "Z1",
+      "rules": [
+        "song 136.875-139.042s f3285-3337",
+        "section: The Freeze",
+        "story: Interruption",
+        "screen: TOTAL FREEZE, one bar. Eight men in black frozen mid-strike around him, ",
+        "a blade hanging inches from his face, dust hanging in the air. He sits, eyes clo",
+        "sed. The camera drifts through the stopped scene, only a few percent. His real f",
+        "source: film 1A + ring still",
+        "camera: slow drift (freeze), no punch",
+        "made: his real seated take + generated frozen men (ZF route)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "Z2",
+      "rules": [
+        "song 139.042-140.167s f3337-3364",
+        "section: The Freeze",
+        "story: Interruption",
+        "screen: Close on his face. His eyes open on the downbeat.",
+        "source: film 2A",
+        "camera: slow push-in on his eyes opening",
+        "made: his real seated take + generated frozen men (ZF route)",
+        "built: no (to make)",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "fendi_performance",
+      "approver": null,
+      "length_frames": 27,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X1",
+      "rules": [
+        "song 140.167-141.500s f3364-3396",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Wide. He rises from his own seated frame (take 1A is the start frame). M",
+        "an 1 stands on a line 30 to 45 degrees to his front-left and he turns to face it",
+        ". HIT 1 on chant 1 (2:21.2): he traps the blade arm and palm-strikes man 1 off h",
+        "source: clip XA",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 32,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X2",
+      "rules": [
+        "song 141.500-143.708s f3396-3449",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to man 2's swing from frame-left; no recovery footage of ma",
+        "n 1. HIT 2 on chant 2 (2:23.4): he parries and sweeps the leg; man 2 lands flat.",
+        " Impact held 3 frames, cut on the half-beat after the chant.",
+        "source: clip XA",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X3",
+      "rules": [
+        "song 143.708-145.875s f3449-3501",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to man 3 on the front-left line. HIT 3 on chant 3 (2:25.6):",
+        " chain punches drive him back, an elbow finishes him on the chant. The first com",
+        "bination. Impact held 3 frames, cut on the half-beat.",
+        "source: clip XB",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X4",
+      "rules": [
+        "song 145.875-148.042s f3501-3553",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to man 4's staff coming down from frame-right. HIT 4 on cha",
+        "nt 4 (2:27.8, \"Yeah, meditate\"): he steps inside, strips the staff and drives th",
+        "e butt end into him. He keeps the staff. Impact held 3 frames, cut on the half-b",
+        "source: clip XB",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X5",
+      "rules": [
+        "song 148.042-150.250s f3553-3606",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to man 5 grabbing him from behind. HIT 5 on chant 5 (2:30.0",
+        ", \"do it\"): hip throw, slow motion through the air (slow motion prompted nativel",
+        "y, see section 12 item 7), real speed as he lands on the chant. Impact held 3 fr",
+        "source: clip XB",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 53,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X6",
+      "rules": [
+        "song 150.250-152.417s f3606-3658",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to the two men, one in front on the line and one behind. HI",
+        "T 6 on chant 6 (2:32.1, \"Sit down... and just meditate\"): TWO MEN in one chant. ",
+        "Staff thrust drops man 6 in front, the butt end drops man 7 behind. Impact held ",
+        "source: clip XC",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "X7",
+      "rules": [
+        "song 152.417-154.583s f3658-3710",
+        "section: The Fight",
+        "story: Beatdown",
+        "screen: Cut straight to man 8 rushing from the front-left line. HIT 7 on chant 7",
+        " (2:34.3, \"Do the work\"): he drops the staff; one-inch punch. He is already turn",
+        "ing away as the man falls. Impact held 3 frames, cut on the half-beat (2:34.60).",
+        "source: clip XC",
+        "camera: punchy kinetic fight camera (Bruce Lee / Ip Man)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 52,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "Y1",
+      "rules": [
+        "song 154.583-156.500s f3710-3756",
+        "section: The Tail",
+        "story: Return to meditating",
+        "screen: Opens as man 8 lands. Wide, the opening framing. He walks back through e",
+        "ight men laid out on the stone at the frame edges.",
+        "source: clip AF",
+        "camera: smooth, slowing back to calm as he walks and sits",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 46,
+      "wardrobe_swap": false
+    },
+    {
+      "slot": "Y2",
+      "rules": [
+        "song 156.500-158.000s f3756-3792",
+        "section: The Tail",
+        "story: Return to meditating",
+        "screen: On chant 8 (2:36.5, \"Sit your ass down. Meditate.\") he sits and his eyes",
+        " close (generated). The last half second is his filmed take 1A, eyes closed, dis",
+        "solved in under the settling dust, so the last frame matches A1's first frame; t",
+        "source: clip AF + film 1A tail",
+        "camera: slow settle into A1 framing (loop)",
+        "made: GENERATED him + men (Higgsfield, Claude)",
+        "built: old take in ending_z1_to_y2_v3 7fa6d3bb: rebuild w/ continuity",
+        "treatment: official 7 Dec, asset f27f428f-a365-4abd-8f04-0310e18bbcd3"
+      ],
+      "status": "open",
+      "subject": "ai_broll",
+      "approver": null,
+      "length_frames": 36,
+      "wardrobe_swap": false
+    }
+  ],
+  "format": "avt.shot_list",
+  "project_id": "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3",
+  "format_version": 1
+}

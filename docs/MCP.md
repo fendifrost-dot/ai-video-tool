@@ -42,7 +42,7 @@ App menus move; if a step above does not match, the app needs: an MCP server URL
 | `avt_skill_list`, `avt_skill_get`, `avt_skill_draft`, `avt_skill_publish`, `avt_skill_pin`, `avt_skill_pin_get` | skill catalog. Publish needs a passing validation. A stored skill does not run |
 | `avt_effect_list`, `avt_effect_get`, `avt_effect_draft`, `avt_effect_publish` | effect versions: code ref, params schema, preview |
 | `avt_validation_record`, `avt_validation_list`, `avt_validation_get` | pass/fail of a skill or effect on a named worker |
-| `avt_shot_list_get`, `avt_shot_list_save`, `avt_beat_grid_get`, `avt_beat_grid_save`, `avt_project_rules_get`, `avt_project_rules_save` | versioned documents stored as assets |
+| `avt_shot_list_get`, `avt_shot_list_save`, `avt_shot_list_apply`, `avt_beat_grid_get`, `avt_beat_grid_save`, `avt_project_rules_get`, `avt_project_rules_save` | versioned documents stored as assets. `avt_shot_list_apply` upserts one board shot per slot into a named variation and archives the previous variation (rows kept). $0 |
 | `avt_edit_lock` | read or set the lock on a cut. `avt_edit_render` takes `unlock: true` to render a locked cut |
 | `avt_job_submit` | queue an edit, VFX, QC, Blender, or beat-cut job. `dry_run` defaults to true. Cost is $0 |
 | `avt_job_status`, `avt_job_logs`, `avt_job_outputs`, `avt_job_cancel`, `avt_job_list` | progress, logs, outputs, cancel, list. Cancel does not delete assets |

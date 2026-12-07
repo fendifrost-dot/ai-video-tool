@@ -54,7 +54,9 @@ Every write tool records `mcp_write_events` through `record_mcp_write`. The tabl
 
 Each clip can carry `asset_version`, `song_zero_offset_seconds`, `timeline_in_frame`, `timeline_out_frame`, `layer_stack`, and `grade`. `time_remap_allowed: false` refuses a speed other than 1. Existing rows default the flag to true so a cut that already uses speed still saves.
 
-Shot list, beat grid, and project rules are versioned assets. Saving a new one tags the previous row `superseded` and sets `parent_asset_id`. It does not delete it.
+Shot list, beat grid, and project rules are versioned assets. Saving inserts the `project_assets` row first, then uploads `vN.json`. A failed insert leaves no file. An existing `vN.json` is not overwritten: the same bytes are reused, and different bytes go to the next free version. The previous row is tagged `superseded` and `parent_asset_id` points at it. Nothing is deleted.
+
+A shot list may also carry optional slot fields (`in_frame`, `out_frame`, `section`, `story`, `on_screen`, `camera`, `move`, `source`, `made_by`, `built_asset_id`) and a document `treatment_asset_id`. Older documents that pack those words into `rules` still parse. `avt_shot_list_apply` upserts one `shots` row per slot into a named variation. `video_variations` has `archived`, not a superseded state, so the previous variation is archived and its notes gain one sentence naming the successor. Its rows stay.
 
 ## Jobs, workers, cache
 
