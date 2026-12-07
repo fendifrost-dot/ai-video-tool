@@ -187,6 +187,43 @@ export type Database = {
         }
         Relationships: []
       }
+      asset_licenses: {
+        Row: {
+          created_at: string
+          granted_at: string | null
+          id: string
+          license_type: string
+          metadata_json: NonNullable<Json>
+          name: string
+          source: string
+          terms: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          granted_at?: string | null
+          id?: string
+          license_type: string
+          metadata_json?: NonNullable<Json>
+          name: string
+          source: string
+          terms?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          granted_at?: string | null
+          id?: string
+          license_type?: string
+          metadata_json?: NonNullable<Json>
+          name?: string
+          source?: string
+          terms?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       batch_credential_mints: {
         Row: {
           at: string
@@ -607,13 +644,17 @@ export type Database = {
       edit_clips: {
         Row: {
           asset_id: string | null
+          asset_version: number | null
           comment: string
           created_at: string
           enabled: boolean
           file_name: string | null
+          grade: NonNullable<Json>
           id: string
           item_order: number
           label_color: string | null
+          layer_stack: NonNullable<Json>
+          locked: boolean
           media_duration_seconds: number | null
           mouth: string | null
           name: string
@@ -621,10 +662,14 @@ export type Database = {
           sequence_id: string
           shot_id: string | null
           shot_key: string | null
+          song_zero_offset_seconds: number | null
           source_in_seconds: number
           source_out_seconds: number
           speed: number
+          time_remap_allowed: boolean
+          timeline_in_frame: number | null
           timeline_in_seconds: number
+          timeline_out_frame: number | null
           timeline_out_seconds: number
           track: string
           transition: string
@@ -635,13 +680,17 @@ export type Database = {
         ComputedFields: never
         Insert: {
           asset_id?: string | null
+          asset_version?: number | null
           comment?: string
           created_at?: string
           enabled?: boolean
           file_name?: string | null
+          grade?: NonNullable<Json>
           id?: string
           item_order?: number
           label_color?: string | null
+          layer_stack?: NonNullable<Json>
+          locked?: boolean
           media_duration_seconds?: number | null
           mouth?: string | null
           name: string
@@ -649,10 +698,14 @@ export type Database = {
           sequence_id: string
           shot_id?: string | null
           shot_key?: string | null
+          song_zero_offset_seconds?: number | null
           source_in_seconds: number
           source_out_seconds: number
           speed?: number
+          time_remap_allowed?: boolean
+          timeline_in_frame?: number | null
           timeline_in_seconds: number
+          timeline_out_frame?: number | null
           timeline_out_seconds: number
           track: string
           transition?: string
@@ -662,13 +715,17 @@ export type Database = {
         }
         Update: {
           asset_id?: string | null
+          asset_version?: number | null
           comment?: string
           created_at?: string
           enabled?: boolean
           file_name?: string | null
+          grade?: NonNullable<Json>
           id?: string
           item_order?: number
           label_color?: string | null
+          layer_stack?: NonNullable<Json>
+          locked?: boolean
           media_duration_seconds?: number | null
           mouth?: string | null
           name?: string
@@ -676,10 +733,14 @@ export type Database = {
           sequence_id?: string
           shot_id?: string | null
           shot_key?: string | null
+          song_zero_offset_seconds?: number | null
           source_in_seconds?: number
           source_out_seconds?: number
           speed?: number
+          time_remap_allowed?: boolean
+          timeline_in_frame?: number | null
           timeline_in_seconds?: number
+          timeline_out_frame?: number | null
           timeline_out_seconds?: number
           track?: string
           transition?: string
@@ -768,55 +829,83 @@ export type Database = {
       }
       edit_render_workers: {
         Row: {
+          cache_bytes: number
+          cache_cap_bytes: number
+          cache_report: NonNullable<Json>
+          cache_reported_at: string | null
+          capability_manifest: NonNullable<Json>
           created_at: string
           id: string
           label: string
           last_seen_at: string | null
+          os_name: string | null
           owner_user_id: string | null
           revoked_at: string | null
           secret_hash: string
+          tool_versions: NonNullable<Json>
         }
         ComputedFields: never
         Insert: {
+          cache_bytes?: number
+          cache_cap_bytes?: number
+          cache_report?: NonNullable<Json>
+          cache_reported_at?: string | null
+          capability_manifest?: NonNullable<Json>
           created_at?: string
           id?: string
           label: string
           last_seen_at?: string | null
+          os_name?: string | null
           owner_user_id?: string | null
           revoked_at?: string | null
           secret_hash: string
+          tool_versions?: NonNullable<Json>
         }
         Update: {
+          cache_bytes?: number
+          cache_cap_bytes?: number
+          cache_report?: NonNullable<Json>
+          cache_reported_at?: string | null
+          capability_manifest?: NonNullable<Json>
           created_at?: string
           id?: string
           label?: string
           last_seen_at?: string | null
+          os_name?: string | null
           owner_user_id?: string | null
           revoked_at?: string | null
           secret_hash?: string
+          tool_versions?: NonNullable<Json>
         }
         Relationships: []
       }
       edit_renders: {
         Row: {
+          assigned_worker: string | null
           attempts: number
           claimed_at: string | null
           cost_usd: number
           created_at: string
           duration_seconds: number | null
+          effect_preset_id: string | null
           error: string | null
           finished_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          log_asset_id: string | null
+          log_text: string
           output_asset_id: string | null
+          output_asset_ids: string[]
           output_bucket: string | null
           output_path: string | null
           plan: NonNullable<Json>
+          progress: number
           project_id: string | null
           sequence_id: string | null
           settings: NonNullable<Json>
+          skill_version_id: string | null
           started_at: string | null
           status: string
           updated_at: string
@@ -825,24 +914,31 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          assigned_worker?: string | null
           attempts?: number
           claimed_at?: string | null
           cost_usd?: number
           created_at?: string
           duration_seconds?: number | null
+          effect_preset_id?: string | null
           error?: string | null
           finished_at?: string | null
           id?: string
           input_asset_ids?: string[]
           job_kind?: string
           kind: string
+          log_asset_id?: string | null
+          log_text?: string
           output_asset_id?: string | null
+          output_asset_ids?: string[]
           output_bucket?: string | null
           output_path?: string | null
           plan: NonNullable<Json>
+          progress?: number
           project_id?: string | null
           sequence_id?: string | null
           settings?: NonNullable<Json>
+          skill_version_id?: string | null
           started_at?: string | null
           status?: string
           updated_at?: string
@@ -850,24 +946,31 @@ export type Database = {
           worker_id?: string | null
         }
         Update: {
+          assigned_worker?: string | null
           attempts?: number
           claimed_at?: string | null
           cost_usd?: number
           created_at?: string
           duration_seconds?: number | null
+          effect_preset_id?: string | null
           error?: string | null
           finished_at?: string | null
           id?: string
           input_asset_ids?: string[]
           job_kind?: string
           kind?: string
+          log_asset_id?: string | null
+          log_text?: string
           output_asset_id?: string | null
+          output_asset_ids?: string[]
           output_bucket?: string | null
           output_path?: string | null
           plan?: NonNullable<Json>
+          progress?: number
           project_id?: string | null
           sequence_id?: string | null
           settings?: NonNullable<Json>
+          skill_version_id?: string | null
           started_at?: string | null
           status?: string
           updated_at?: string
@@ -875,6 +978,20 @@ export type Database = {
           worker_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "edit_renders_effect_preset_id_fkey"
+            columns: ["effect_preset_id"]
+            isOneToOne: false
+            referencedRelation: "effect_presets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "edit_renders_log_asset_id_fkey"
+            columns: ["log_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "edit_renders_output_asset_id_fkey"
             columns: ["output_asset_id"]
@@ -894,6 +1011,13 @@ export type Database = {
             columns: ["sequence_id"]
             isOneToOne: false
             referencedRelation: "edit_sequences"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "edit_renders_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
             referencedColumns: ["id"]
           },
         ]
@@ -943,6 +1067,7 @@ export type Database = {
           fps: number
           height: number
           id: string
+          locked: boolean
           name: string
           notes: string
           parent_sequence_id: string | null
@@ -964,6 +1089,7 @@ export type Database = {
           fps?: number
           height?: number
           id?: string
+          locked?: boolean
           name: string
           notes?: string
           parent_sequence_id?: string | null
@@ -984,6 +1110,7 @@ export type Database = {
           fps?: number
           height?: number
           id?: string
+          locked?: boolean
           name?: string
           notes?: string
           parent_sequence_id?: string | null
@@ -1026,6 +1153,86 @@ export type Database = {
             columns: ["variation_id"]
             isOneToOne: false
             referencedRelation: "video_variations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      effect_presets: {
+        Row: {
+          changelog: string
+          code_ref: string
+          created_at: string
+          id: string
+          is_current: boolean
+          name: string
+          params_defaults: NonNullable<Json>
+          params_schema: NonNullable<Json>
+          parent_id: string | null
+          preview_asset_id: string | null
+          skill_version_id: string
+          slug: string
+          status: string
+          updated_at: string
+          user_id: string
+          version_number: number
+        }
+        ComputedFields: never
+        Insert: {
+          changelog?: string
+          code_ref: string
+          created_at?: string
+          id?: string
+          is_current?: boolean
+          name: string
+          params_defaults?: NonNullable<Json>
+          params_schema: NonNullable<Json>
+          parent_id?: string | null
+          preview_asset_id?: string | null
+          skill_version_id: string
+          slug: string
+          status?: string
+          updated_at?: string
+          user_id: string
+          version_number: number
+        }
+        Update: {
+          changelog?: string
+          code_ref?: string
+          created_at?: string
+          id?: string
+          is_current?: boolean
+          name?: string
+          params_defaults?: NonNullable<Json>
+          params_schema?: NonNullable<Json>
+          parent_id?: string | null
+          preview_asset_id?: string | null
+          skill_version_id?: string
+          slug?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "effect_presets_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "effect_presets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "effect_presets_preview_asset_id_fkey"
+            columns: ["preview_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "effect_presets_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
             referencedColumns: ["id"]
           },
         ]
@@ -1377,6 +1584,51 @@ export type Database = {
           },
         ]
       }
+      mcp_write_events: {
+        Row: {
+          action: string
+          created_at: string
+          credential_id: string
+          id: string
+          owner_user_id: string
+          subject_id: string | null
+          subject_table: string
+          summary: NonNullable<Json>
+          tool: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          created_at?: string
+          credential_id: string
+          id?: string
+          owner_user_id: string
+          subject_id?: string | null
+          subject_table: string
+          summary?: NonNullable<Json>
+          tool: string
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          credential_id?: string
+          id?: string
+          owner_user_id?: string
+          subject_id?: string | null
+          subject_table?: string
+          summary?: NonNullable<Json>
+          tool?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mcp_write_events_credential_id_fkey"
+            columns: ["credential_id"]
+            isOneToOne: false
+            referencedRelation: "batch_credentials"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       performance_syncs: {
         Row: {
           confidence_json: NonNullable<Json>
@@ -1579,6 +1831,117 @@ export type Database = {
           },
         ]
       }
+      production_skill_versions: {
+        Row: {
+          changelog: string
+          created_at: string
+          dependencies: NonNullable<Json>
+          examples: NonNullable<Json>
+          id: string
+          instructions: string
+          is_current: boolean
+          preview_asset_id: string | null
+          published_at: string | null
+          skill_id: string
+          status: string
+          supported_tools: NonNullable<Json>
+          test_result_asset_id: string | null
+          updated_at: string
+          user_id: string
+          version_number: number
+        }
+        ComputedFields: never
+        Insert: {
+          changelog?: string
+          created_at?: string
+          dependencies?: NonNullable<Json>
+          examples?: NonNullable<Json>
+          id?: string
+          instructions: string
+          is_current?: boolean
+          preview_asset_id?: string | null
+          published_at?: string | null
+          skill_id: string
+          status?: string
+          supported_tools?: NonNullable<Json>
+          test_result_asset_id?: string | null
+          updated_at?: string
+          user_id: string
+          version_number: number
+        }
+        Update: {
+          changelog?: string
+          created_at?: string
+          dependencies?: NonNullable<Json>
+          examples?: NonNullable<Json>
+          id?: string
+          instructions?: string
+          is_current?: boolean
+          preview_asset_id?: string | null
+          published_at?: string | null
+          skill_id?: string
+          status?: string
+          supported_tools?: NonNullable<Json>
+          test_result_asset_id?: string | null
+          updated_at?: string
+          user_id?: string
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "production_skill_versions_preview_asset_id_fkey"
+            columns: ["preview_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "production_skill_versions_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "production_skills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "production_skill_versions_test_result_asset_id_fkey"
+            columns: ["test_result_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      production_skills: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          slug: string
+          summary: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          slug: string
+          summary?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          slug?: string
+          summary?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       products: {
         Row: {
           created_at: string
@@ -1635,56 +1998,108 @@ export type Database = {
         Row: {
           approval_status: Database["public"]["Enums"]["approval_status"]
           asset_type: Database["public"]["Enums"]["project_asset_type"]
+          codec: string | null
           created_at: string
+          duration_seconds: number | null
           file_url: string
           footage_role: string | null
+          fps: number | null
+          frame_count: number | null
+          height: number | null
           id: string
+          license_id: string | null
           metadata_json: NonNullable<Json>
           notes: string | null
+          origin: string
           parent_asset_id: string | null
           project_id: string
           prompt_id: string | null
+          provenance: NonNullable<Json>
+          sar: string
+          sha256: string | null
           shot_id: string | null
+          size_bytes: number | null
+          song_zero_offset_seconds: number | null
+          source_take_asset_id: string | null
           source_tool: Database["public"]["Enums"]["provider_name"] | null
+          tags: string[]
           user_id: string
           version_number: number
+          width: number | null
         }
         ComputedFields: never
         Insert: {
           approval_status?: Database["public"]["Enums"]["approval_status"]
           asset_type: Database["public"]["Enums"]["project_asset_type"]
+          codec?: string | null
           created_at?: string
+          duration_seconds?: number | null
           file_url: string
           footage_role?: string | null
+          fps?: number | null
+          frame_count?: number | null
+          height?: number | null
           id?: string
+          license_id?: string | null
           metadata_json?: NonNullable<Json>
           notes?: string | null
+          origin?: string
           parent_asset_id?: string | null
           project_id: string
           prompt_id?: string | null
+          provenance?: NonNullable<Json>
+          sar?: string
+          sha256?: string | null
           shot_id?: string | null
+          size_bytes?: number | null
+          song_zero_offset_seconds?: number | null
+          source_take_asset_id?: string | null
           source_tool?: Database["public"]["Enums"]["provider_name"] | null
+          tags?: string[]
           user_id: string
           version_number?: number
+          width?: number | null
         }
         Update: {
           approval_status?: Database["public"]["Enums"]["approval_status"]
           asset_type?: Database["public"]["Enums"]["project_asset_type"]
+          codec?: string | null
           created_at?: string
+          duration_seconds?: number | null
           file_url?: string
           footage_role?: string | null
+          fps?: number | null
+          frame_count?: number | null
+          height?: number | null
           id?: string
+          license_id?: string | null
           metadata_json?: NonNullable<Json>
           notes?: string | null
+          origin?: string
           parent_asset_id?: string | null
           project_id?: string
           prompt_id?: string | null
+          provenance?: NonNullable<Json>
+          sar?: string
+          sha256?: string | null
           shot_id?: string | null
+          size_bytes?: number | null
+          song_zero_offset_seconds?: number | null
+          source_take_asset_id?: string | null
           source_tool?: Database["public"]["Enums"]["provider_name"] | null
+          tags?: string[]
           user_id?: string
           version_number?: number
+          width?: number | null
         }
         Relationships: [
+          {
+            foreignKeyName: "project_assets_license_id_fkey"
+            columns: ["license_id"]
+            isOneToOne: false
+            referencedRelation: "asset_licenses"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "project_assets_parent_asset_id_fkey"
             columns: ["parent_asset_id"]
@@ -1711,6 +2126,13 @@ export type Database = {
             columns: ["shot_id"]
             isOneToOne: false
             referencedRelation: "shots"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_assets_source_take_asset_id_fkey"
+            columns: ["source_take_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
         ]
@@ -1819,6 +2241,53 @@ export type Database = {
             columns: ["prop_id"]
             isOneToOne: false
             referencedRelation: "prop_library"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      project_skill_pins: {
+        Row: {
+          pinned_at: string
+          project_id: string
+          skill_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          pinned_at?: string
+          project_id: string
+          skill_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        Update: {
+          pinned_at?: string
+          project_id?: string
+          skill_id?: string
+          skill_version_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_skill_pins_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_skill_pins_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "production_skills"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_skill_pins_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
             referencedColumns: ["id"]
           },
         ]
@@ -2431,6 +2900,74 @@ export type Database = {
             columns: ["variation_id"]
             isOneToOne: false
             referencedRelation: "video_variations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      skill_validations: {
+        Row: {
+          created_at: string
+          effect_preset_id: string | null
+          id: string
+          input_asset_ids: string[]
+          notes: string
+          os_name: string
+          qc_asset_id: string | null
+          result: string
+          skill_version_id: string
+          tool_versions: NonNullable<Json>
+          user_id: string
+          worker_label: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          effect_preset_id?: string | null
+          id?: string
+          input_asset_ids?: string[]
+          notes?: string
+          os_name: string
+          qc_asset_id?: string | null
+          result: string
+          skill_version_id: string
+          tool_versions?: NonNullable<Json>
+          user_id: string
+          worker_label: string
+        }
+        Update: {
+          created_at?: string
+          effect_preset_id?: string | null
+          id?: string
+          input_asset_ids?: string[]
+          notes?: string
+          os_name?: string
+          qc_asset_id?: string | null
+          result?: string
+          skill_version_id?: string
+          tool_versions?: NonNullable<Json>
+          user_id?: string
+          worker_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "skill_validations_effect_preset_id_fkey"
+            columns: ["effect_preset_id"]
+            isOneToOne: false
+            referencedRelation: "effect_presets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_validations_qc_asset_id_fkey"
+            columns: ["qc_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_validations_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
             referencedColumns: ["id"]
           },
         ]
@@ -3457,24 +3994,31 @@ export type Database = {
       claim_edit_render: {
         Args: { p_worker: string }
         Returns: {
+          assigned_worker: string | null
           attempts: number
           claimed_at: string | null
           cost_usd: number
           created_at: string
           duration_seconds: number | null
+          effect_preset_id: string | null
           error: string | null
           finished_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          log_asset_id: string | null
+          log_text: string
           output_asset_id: string | null
+          output_asset_ids: string[]
           output_bucket: string | null
           output_path: string | null
           plan: NonNullable<Json>
+          progress: number
           project_id: string | null
           sequence_id: string | null
           settings: NonNullable<Json>
+          skill_version_id: string | null
           started_at: string | null
           status: string
           updated_at: string
@@ -3491,24 +4035,31 @@ export type Database = {
       claim_edit_render_kinds: {
         Args: { p_kinds: string[]; p_owner: string; p_worker: string }
         Returns: {
+          assigned_worker: string | null
           attempts: number
           claimed_at: string | null
           cost_usd: number
           created_at: string
           duration_seconds: number | null
+          effect_preset_id: string | null
           error: string | null
           finished_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          log_asset_id: string | null
+          log_text: string
           output_asset_id: string | null
+          output_asset_ids: string[]
           output_bucket: string | null
           output_path: string | null
           plan: NonNullable<Json>
+          progress: number
           project_id: string | null
           sequence_id: string | null
           settings: NonNullable<Json>
+          skill_version_id: string | null
           started_at: string | null
           status: string
           updated_at: string
@@ -3584,6 +4135,8 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      publish_effect_preset: { Args: { p_preset_id: string }; Returns: Json }
+      publish_skill_version: { Args: { p_version_id: string }; Returns: Json }
       putback_job: { Args: { p_id: string }; Returns: Json }
       queue_putback_job: {
         Args: {
@@ -3607,6 +4160,17 @@ export type Database = {
           p_mode: string
           p_path: string
           p_sha256: string
+        }
+        Returns: string
+      }
+      record_mcp_write: {
+        Args: {
+          p_action: string
+          p_credential_id: string
+          p_subject_id: string
+          p_subject_table: string
+          p_summary: Json
+          p_tool: string
         }
         Returns: string
       }
