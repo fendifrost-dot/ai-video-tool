@@ -34,5 +34,5 @@ Version of record since 7 Dec 2026: the official chronological treatment and sho
 
 ## Open decisions
 
-- **Weapon racks behind him (Fendi, 7 Dec 2026):** "The weapon rack behind me needs to stay full and the weapons need to be grabbed from elsewhere in the temple." Shot list v5 still has C19 (guards run in behind him to the racks), C20 (hands pull weapons off the rack), C21 and D3 (bare racks). Those four slots need restating before they are built. Asked of Fendi on 7 Dec.
+- **Weapon racks behind him: decided (Fendi, 7 Dec 2026).** "The weapon rack behind me needs to stay full and the weapons need to be grabbed from elsewhere in the temple." Every slot's text in shot list v5 (C19, C20, C21, D3 included) is reference until he approves the shot, as are the existing clips. Build those slots with his racks full and the weapons taken elsewhere in the temple. Do not raise it again as a conflict.
 - **Plate grade (6 Dec handoff):** grade the Blender plate to the fight clip. Do not touch his performance footage. B-roll selection is his.
