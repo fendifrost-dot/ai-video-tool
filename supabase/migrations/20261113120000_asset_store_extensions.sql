@@ -4,6 +4,14 @@
 -- Apply in the Lovable SQL editor on project qoyxgnkvjukovkrvdaiq.
 -- Do not run this with the Supabase CLI. Idempotent.
 --
+-- The columns the three failing MCP tools write (project_assets.tags,
+-- project_assets.origin, edit_sequences.locked, and the edit_clips lock and
+-- time-remap columns) are repeated in 20261207140000_mcp_tool_columns.sql so
+-- that file can be applied on its own. Both use ADD COLUMN IF NOT EXISTS.
+-- This file is still the one that adds licenses, the locked-delete guard,
+-- skills, and mcp_write_events. The notify at the end reloads the PostgREST
+-- schema cache; until that reload the tools still say the column is missing.
+--
 -- Nothing here deletes a camera original, a T7 file, or a locked asset.
 -- This file does not write the storage schema. Lovable sets bucket and project
 -- file-size limits itself. Each of these buckets, and the project-wide upload cap,
@@ -608,3 +616,6 @@ begin
   returning id into new_id;
   return new_id;
 end $$;
+
+-- PostgREST will not see the new columns until its schema cache reloads.
+notify pgrst, 'reload schema';

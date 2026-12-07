@@ -7,7 +7,7 @@ import { ALTER_TOOLS } from "../_shared/alter/toolDefs.ts";
 import { JOB_TOOL_DEFS } from "./jobContract.ts";
 
 export const SERVER_NAME = "avt";
-export const SERVER_VERSION = "1.10.1";
+export const SERVER_VERSION = "1.11.0";
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export const INSTRUCTIONS = [
@@ -19,6 +19,7 @@ export const INSTRUCTIONS = [
   "Put bytes into Storage with avt_upload_asset (a signed upload URL, or base64 up to 50 MB). File a shot primary in one transaction with avt_file_asset. Delete one of your own objects with avt_delete_object. None of these call a paid provider.",
   "Camera moves: avt_camera_move_list, avt_camera_move_get, avt_camera_move_prompt, avt_camera_move_match, avt_camera_move_plan. The plan builds a fal Seedance reference-to-video body and does not submit it. The default plate has no generated person.",
   "ALTER (something changes in a take while the performance is kept): avt_alter_presets, avt_alter_prompt, avt_alter_plan, avt_alter_check. avt_alter_plan returns the exact avt_call arguments for the Seedance video edit and sends nothing; sending them is the paid step. The clip comes back about 7% fast: conform and score it with scripts/alter/run_draft.py before judging it. A rapping shot without a mouth score does not pass. Run sheet: docs/recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md.",
+  "avt_shot_list_apply writes one board shot per slot into a named variation and archives the previous variation with a superseded note. It does not delete rows and it does not generate.",
 ].join("\n");
 
 // ---------------------------------------------------------------------------------------------------- credentials
@@ -1069,16 +1070,32 @@ export const TOOLS = [
   },
   {
     name: "avt_shot_list_get",
-    description: "The current avt.shot_list asset for a project (the newest row that is not tagged superseded). Read only. $0.",
+    description: "The current avt.shot_list asset for a project (the newest row that is not tagged superseded). Optional slot fields (in_frame, out_frame, section, story, on_screen, camera, move, source, made_by, built_asset_id) and treatment_asset_id are returned when the document or its metadata has them. Older documents still read. Read only. $0.",
     inputSchema: { type: "object", properties: { project_id: { type: "string" } }, required: ["project_id"] },
   },
   {
     name: "avt_shot_list_save",
-    description: "Validate an avt.shot_list document, store it as a new project_assets version, and tag the previous one superseded. Does not delete. $0. Audited.",
+    description: "Validate an avt.shot_list document and store it as a new project_assets version. Optional slot fields are in_frame, out_frame, section, story, on_screen, camera, move, source, made_by, built_asset_id, plus document treatment_asset_id. The row is inserted before vN.json is uploaded. A failed insert leaves no file. An existing vN.json is never overwritten: identical bytes are reused, different bytes go to the next free version. The previous row is tagged superseded. Does not delete. $0. Audited.",
     inputSchema: {
       type: "object",
       properties: { project_id: { type: "string" }, document: { type: "object" } },
       required: ["project_id", "document"],
+    },
+  },
+  {
+    name: "avt_shot_list_apply",
+    description: "Upsert one board shot (shots.spec_key) per avt.shot_list slot into a named video variation, so avt_file_asset has a shot to file onto. Creates the variation when the name is new. Archives the previous variation (the active one, or supersede_variation_id) and appends a superseded note. video_variations has no superseded state; archived plus that note is the mark. Does not delete rows, does not upload media, and does not call a provider. make_active defaults to true and points the project at the named variation. fps defaults to 24 and turns frames into the shot window. Omit document to use the project's current shot list. $0. Audited.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        variation_name: { type: "string" },
+        document: { type: "object" },
+        fps: { type: "number" },
+        supersede_variation_id: { type: "string" },
+        make_active: { type: "boolean" },
+      },
+      required: ["project_id", "variation_name"],
     },
   },
   {

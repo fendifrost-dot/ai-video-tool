@@ -6,6 +6,9 @@ import {
   parseBeatGrid,
   parseProjectRules,
   parseShotList,
+  type ShotListDoc,
+  type ShotSlot,
+  type ShotSubject,
 } from "../_shared/assetFormats.ts";
 import { FORMAT_STYLE_PROFILE, parseStyleProfile } from "../_shared/styleLearn.ts";
 import { parseDependencies } from "../_shared/skillDeps.ts";
@@ -364,6 +367,175 @@ export function planValidation(args: Record<string, unknown>): StoreResult<Valid
   };
 }
 
+export type ShotListApplyPlan = {
+  project_id: string;
+  variation_name: string;
+  /** Null means read the project's current shot list. */
+  document: ShotListDoc | null;
+  fps: number;
+  supersede_variation_id: string | null;
+  make_active: boolean;
+};
+
+export function planShotListApply(args: Record<string, unknown>): StoreResult<ShotListApplyPlan> {
+  if (!isUuid(args.project_id)) return fail("project_id must be a uuid");
+  if (typeof args.variation_name !== "string" || args.variation_name.trim().length === 0 || args.variation_name.trim().length > 120) {
+    return fail("variation_name is required");
+  }
+  const fps = args.fps === undefined ? 24 : args.fps;
+  if (typeof fps !== "number" || !(fps > 0) || fps > 120) return fail("fps must be between 0 and 120");
+  if (args.supersede_variation_id !== undefined && args.supersede_variation_id !== null && !isUuid(args.supersede_variation_id)) {
+    return fail("supersede_variation_id must be a uuid");
+  }
+  let document: ShotListDoc | null = null;
+  if (args.document !== undefined) {
+    if (!args.document || typeof args.document !== "object") return fail("document is required");
+    const parsed = parseShotList({ ...(args.document as Record<string, unknown>), project_id: args.project_id });
+    if (!parsed.ok) return parsed;
+    document = parsed.value;
+  }
+  return {
+    ok: true,
+    value: {
+      project_id: args.project_id,
+      variation_name: args.variation_name.trim(),
+      document,
+      fps,
+      supersede_variation_id: isUuid(args.supersede_variation_id) ? args.supersede_variation_id : null,
+      make_active: args.make_active !== false,
+    },
+  };
+}
+
+/** video_variations has archived, not a superseded state. This sentence is the mark, appended to notes. */
+export function supersededVariationNote(name: string, id: string): string {
+  return `Superseded by variation "${name}" (${id}) via avt_shot_list_apply. Rows kept.`;
+}
+
+export function appendSupersededNote(existing: string | null | undefined, sentence: string): string {
+  const prior = typeof existing === "string" ? existing.trim() : "";
+  if (!prior) return sentence;
+  if (prior.includes(sentence)) return prior;
+  return `${prior}\n${sentence}`;
+}
+
+export type BoardShotRef = { id: string; spec_key: string | null; shot_number: number; locked: boolean };
+
+export type BoardShotWrite = {
+  action: "insert" | "update";
+  id: string | null;
+  spec_key: string;
+  shot_number: number;
+  patch: Record<string, unknown>;
+};
+
+function shotTypeOf(subject: ShotSubject): "performance" | "b_roll" {
+  return subject === "fendi_performance" ? "performance" : "b_roll";
+}
+
+function kindOf(subject: ShotSubject): "performance" | "broll" | "generated" {
+  if (subject === "fendi_performance") return "performance";
+  if (subject === "ai_broll") return "generated";
+  return "broll";
+}
+
+function dbStatus(status: ShotSlot["status"]): "planned" | "generated" | "approved" {
+  if (status === "approved" || status === "locked") return "approved";
+  if (status === "review") return "generated";
+  return "planned";
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function slotSpec(slot: ShotSlot, index: number, start: number, end: number, treatment: string | undefined): Record<string, unknown> {
+  const purpose = slot.story || slot.on_screen || slot.slot;
+  const camera = [slot.camera, slot.move].filter((part): part is string => !!part).join(". ");
+  return {
+    version: 1,
+    id: slot.slot,
+    purpose,
+    kind: kindOf(slot.subject),
+    shotType: shotTypeOf(slot.subject),
+    order: index + 1,
+    timeline: { start, end },
+    performanceDirection: slot.on_screen ?? "",
+    cameraMotion: { type: "static", description: camera },
+    openingFrame: "",
+    source: {
+      kind: slot.built_asset_id ? "generated" : "none",
+      mediaId: slot.built_asset_id ?? null,
+      note: slot.source ?? "",
+    },
+    provenance: {
+      source: "import",
+      notes: slot.made_by ?? "",
+      treatment: treatment ?? "",
+    },
+  };
+}
+
+/**
+ * One board shot per slot. Existing rows are matched on spec_key and updated.
+ * Shot numbers already on the board stay put. New rows take the next free number.
+ * Rows that are not in the list are counted as kept and are not in the writes.
+ */
+export function planBoardShots(doc: ShotListDoc, fps: number, existing: readonly BoardShotRef[]): { writes: BoardShotWrite[]; kept: number } {
+  const used = new Set<string>();
+  let nextNumber = existing.reduce((max, row) => Math.max(max, row.shot_number), 0);
+  let frame = 0;
+  const writes: BoardShotWrite[] = [];
+  doc.slots.forEach((slot, index) => {
+    const inFrame = slot.in_frame ?? frame;
+    const outFrame = slot.out_frame ?? inFrame + slot.length_frames;
+    frame = outFrame;
+    const start = round2(inFrame / fps);
+    let end = round2(outFrame / fps);
+    if (end <= start) end = round2(start + 0.01);
+    const spec = slotSpec(slot, index, start, end, doc.treatment_asset_id);
+    const notes = [
+      `TKEY:${slot.slot}`,
+      slot.source ? `source: ${slot.source}` : "",
+      slot.made_by ? `made_by: ${slot.made_by}` : "",
+      slot.built_asset_id ? `built_asset_id: ${slot.built_asset_id}` : "",
+      slot.rules.length ? `rules: ${slot.rules.join(" | ")}` : "",
+    ].filter(Boolean).join("\n");
+    const match = existing.find((row) => row.spec_key === slot.slot && !used.has(row.id));
+    const locked = match?.locked === true || slot.status === "locked";
+    const patch: Record<string, unknown> = {
+      spec_key: slot.slot,
+      song_section: slot.section ?? null,
+      timestamp_start: start,
+      timestamp_end: end,
+      shot_type: shotTypeOf(slot.subject),
+      scene_description: slot.on_screen || slot.story || slot.slot,
+      camera_direction: [slot.camera, slot.move].filter(Boolean).join(" / ") || null,
+      wardrobe: slot.wardrobe_swap ? "wardrobe swap" : null,
+      notes,
+      generated_json: spec,
+      spec_json: spec,
+      status: dbStatus(slot.status),
+      locked,
+    };
+    if (match) {
+      used.add(match.id);
+      writes.push({ action: "update", id: match.id, spec_key: slot.slot, shot_number: match.shot_number, patch });
+    } else {
+      nextNumber += 1;
+      writes.push({
+        action: "insert",
+        id: null,
+        spec_key: slot.slot,
+        shot_number: nextNumber,
+        patch: { ...patch, shot_number: nextNumber, override_json: null, box_origin: "avt_shot_list", history_json: [] },
+      });
+    }
+  });
+  const kept = existing.filter((row) => !used.has(row.id)).length;
+  return { writes, kept };
+}
+
 export function planFormatSave(kind: "shot_list" | "beat_grid" | "project_rules" | "style_profile", args: Record<string, unknown>): StoreResult<{ format: string; project_id: string; document: unknown }> {
   if (!isUuid(args.project_id)) return fail("project_id must be a uuid");
   if (kind === "style_profile") {
@@ -501,6 +673,7 @@ export const STORE_WRITE_TOOLS = [
   "avt_effect_publish",
   "avt_validation_record",
   "avt_shot_list_save",
+  "avt_shot_list_apply",
   "avt_beat_grid_save",
   "avt_style_profile_save",
   "avt_style_library_save",

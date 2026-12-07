@@ -4,7 +4,7 @@ Versioned production documents live as `project_assets` rows in Supabase (`qoyxg
 
 | Document | `metadata_json.format` | Tool |
 |---|---|---|
-| Shot list | `avt.shot_list` | `avt_shot_list_get`, `avt_shot_list_save` |
+| Shot list | `avt.shot_list` | `avt_shot_list_get`, `avt_shot_list_save`, `avt_shot_list_apply` |
 | Beat grid | `avt.beat_grid` | `avt_beat_grid_get`, `avt_beat_grid_save` |
 | Project rules | `avt.project_rules` | `avt_project_rules_get`, `avt_project_rules_save` |
 
@@ -14,4 +14,4 @@ Review previews in the rules file are 1080×1920, SAR 1:1. Face, mouth, and like
 
 Camera originals stay on the T7. Nothing in this folder deletes a T7 path.
 
-Migration: `supabase/migrations/20261113120000_asset_store_extensions.sql`, applied in the Lovable SQL editor. Not applied by this repo's tests.
+Migrations, applied in the Lovable SQL editor (not by this repo's tests): `supabase/migrations/20261207140000_mcp_tool_columns.sql` (the columns the tools write) and `supabase/migrations/20261113120000_asset_store_extensions.sql` (the rest of the asset store). Both are idempotent.

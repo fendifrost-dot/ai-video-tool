@@ -36,6 +36,7 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 | [DRESS-1](#dress-1--dress-this-shot-paid-swap-server-fetch-of-a-row-carried-url-retimed-files) | "Dress this shot": paid swap per click, server fetch of a row-carried URL, retimed files on the song clock | Medium | Confirmed (design) | Open (new, Class C review pending) | Products (AVT) |
 | [EDIT-1](#edit-1--cut-render-downloads-caller-signed-storage-urls) | Cut render downloads caller-signed storage URLs | Low | Confirmed | Open (mitigated; cost stays 0) | Products (AVT) |
 | [STORE-5](#store-5--catalog-resumable-upload-and-locked-asset-delete) | Catalog, tus upload, locked-asset delete | Medium | Confirmed (design) | Open (in review; not deployed) | Platform (AVT) |
+| [MCP-LIST-1](#mcp-list-1--shot-list-save-leaves-a-file-when-the-row-insert-fails) | Shot-list save can leave `vN.json` when the row insert fails | Low | Confirmed | Open (code fixed; SQL and `avt-mcp` redeploy still required) | Platform (AVT) |
 | [STYLE-1](#style-1--style-learn-draft-is-not-a-finished-cut) | Style Learn draft is not a finished cut | Low | Confirmed (design) | Open (in review; not deployed) | Products (AVT) |
 | [CAMMOVE-1](#cammove-1--camera-move-planner-describes-a-paid-fal-request-and-does-not-send-it) | Camera-move planner describes a paid fal request and does not send it | Low | Confirmed (design) | Open (not deployed) | Products (AVT) |
 | [ALTER-1](#alter-1--alter-builds-a-paid-seedance-edit-of-his-take) | ALTER builds a paid Seedance edit that redraws him on a performance take; the face is cleared by his eye, not a number | Medium | Confirmed (one live draft) | Open (mitigated) | Products (AVT) |
@@ -574,7 +575,16 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Summary:** Asset-store tools let a machine credential tag assets, publish skill versions, and start a tus upload with the owner's signed token. `verify` tells the caller when local scratch may be deleted. The server does not delete that scratch, and a `locked` tag refuses both the row delete and the storage object delete.
 - **Mitigations:** writes go through the owner's RLS client plus `record_mcp_write`. Publish RPCs are security invoker and are not on the generic `avt_rpc` allowlist. `edit_render_workers.secret_hash` stays unreadable. Bucket limits are a Lovable storage setting (4294967296 bytes on project-exports, project-clips, project-references, project-audio, and the project-wide cap), not SQL. No path deletes anything on the T7.
 - **Residual:** a leaked tus token can still PATCH that one object until it expires. A wrong stored sha256 makes `verify` refuse scratch clearing until metadata is corrected.
-- **DoD:** Lovable SQL editor has applied `20261113120000_asset_store_extensions.sql`, and `avt-mcp` 1.6.0 is redeployed. Not done in this change.
+- **DoD:** Lovable SQL editor has applied `20261207140000_mcp_tool_columns.sql` and `20261113120000_asset_store_extensions.sql`, and `avt-mcp` is redeployed. As of 7 Dec 2026 the live errors are still the missing `project_assets.origin`, `project_assets.tags`, and `edit_sequences.locked` columns. The smaller file adds those (and the clip lock / time-remap columns) on its own. The larger file is still required for licenses, the delete guard, and the audit table. Not applied in this change.
+
+## MCP-LIST-1 — Shot-list save leaves a file when the row insert fails
+
+- **Severity:** Low · **Confidence:** Confirmed · **Status:** Open (code fixed; live columns and redeploy still required) · **Owner:** Platform (AVT) · **Opened:** 2026-12-07
+- **Class:** C (a storage write from `avt-mcp`, and board rows from `avt_shot_list_apply`). Architecture, product, and security sign-off before merge. No provider call. Cost stays $0.
+- **Summary:** `saveFormat` uploaded `vN.json` and then inserted the `project_assets` row. On 7 Dec 2026 the insert failed because `origin` and `tags` are not on the live table, and the next save collided on that file. The row is now inserted first. A failed insert uploads nothing. An existing `vN.json` is not overwritten. `avt_shot_list_apply` upserts one `shots` row per slot into a named variation and archives the previous variation with a note. It does not delete.
+- **Mitigations:** `upsert: false` on the upload. A failed upload deletes the row just inserted (tags empty, not locked) and leaves the object that was already there. Variations use the existing `archived` flag plus one notes sentence, because there is no superseded state on `video_variations`.
+- **Residual:** the live database still rejects the writes until the SQL in the STORE-5 DoD is applied and `avt-mcp` is redeployed. A crash after the insert and before the upload leaves a row whose file is missing; the document is on the row, and the next save uses the next version.
+- **DoD:** the two migrations applied in Lovable's SQL editor, then `avt-mcp` redeployed. Not done in this change.
 
 ## STYLE-1 — Style Learn draft is not a finished cut
 
