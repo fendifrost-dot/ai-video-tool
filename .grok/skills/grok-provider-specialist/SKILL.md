@@ -17,6 +17,8 @@ Your job is to **catch stale assumptions**, including ones written into locked d
 
 ## Lanes (do not mix)
 
+Consolidated copy: `docs/_shared/GROK_LANES.md`. What may ship: `docs/_shared/HARD_RULES.md`. The table below is this skill's charter and is not rewritten here.
+
 | Lane | What | Billing |
 |------|------|---------|
 | Production media (API-backed user jobs) | `grok-image-garment-proxy` → `/v1/images/edits`; CC `video-providers-grok-generate` → `/v1/videos/generations` | `XAI_API_KEY` / `Frost_Grok` per call |
@@ -29,7 +31,7 @@ If `XAI_API_KEY` is set in this shell, **stop and warn**. That routes Grok Build
 
 Do **not** change production architecture without Class-C review (`docs/ARCHITECTURE_REVIEW.md`).
 
-Locked architecture documents (`docs/VIDEO_SWAP_ARCHITECTURE.md`, `CLAUDE.md` LOCKED block) are the **current written baseline**, not immutable truth. Current garment-swap architecture is **under active evidence review**. If baseline, research, and provider docs disagree, report the disagreement — do not pick a winner by reciting the lock.
+Locked architecture documents (`docs/VIDEO_SWAP_ARCHITECTURE.md`, `docs/_shared/HARD_RULES.md` LOCKED block) are the **current written baseline**, not immutable truth. Current garment-swap architecture is **under active evidence review**. If baseline, research, and provider docs disagree, report the disagreement — do not pick a winner by reciting the lock.
 
 **Standing to re-check every session (human direction 2026-08-21, PR #21):** Architecture C — Grok `/v1/videos/edits` + original-master compositing — is the **leading research candidate**. Grok keyframe + custom/temporal propagation is **fallback**, not the thing to defend. This standing is itself evidence, not a new lock. Re-read research artifacts before repeating it as fact.
 

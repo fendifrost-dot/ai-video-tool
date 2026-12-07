@@ -3,7 +3,7 @@
 Production infra for the video-swap lanes. **Not** throwaway scaffolding — every
 future video op (mask propagation, optical flow, temporal QA, rerender, final
 assembly) reuses this timestamped clip/frame service + its manifest. See the
-LOCKED architecture in [`VIDEO_SWAP_ARCHITECTURE.md`](./VIDEO_SWAP_ARCHITECTURE.md)
+LOCKED architecture in [`VIDEO_SWAP_ARCHITECTURE.md`](../../VIDEO_SWAP_ARCHITECTURE.md)
 (§4 keep-list, §6 engineering prereqs).
 
 ## The problem removed

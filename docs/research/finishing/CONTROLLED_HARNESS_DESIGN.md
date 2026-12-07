@@ -19,7 +19,7 @@ Give Premiere (and, later, Astra) the **smallest** operator that can finish an A
 
 **[OBSERVED]** Public Astra demos drive the Premiere / AE UI like a human. That is useful for one-off visual polish and catastrophic for a brand pipeline: no allowlist, no replay, no spend cap, no isolation from Architecture C windows.
 
-**[VERIFIED]** AVT disk policy already forbids agent walks under iCloud (`CLAUDE.md` / `claude_code_handoff_avt_workspace_disk_rules.md`). A computer-use agent that can click Finder is one misfire away from hydrating MODEST / FENDI FILES media onto the boot disk.
+**[VERIFIED]** AVT disk policy already forbids agent walks under iCloud (`docs/_shared/HARD_RULES.md` / `docs/_shared/DISK_RULES.md`). A computer-use agent that can click Finder is one misfire away from hydrating MODEST / FENDI FILES media onto the boot disk.
 
 **[DECISION]** Computer-use is a **runner behind the same recipe** as UXP, not a second product. If a step can be expressed as a UXP command, Astra is forbidden to click it.
 

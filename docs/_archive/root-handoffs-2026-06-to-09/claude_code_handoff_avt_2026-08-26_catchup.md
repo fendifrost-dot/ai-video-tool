@@ -16,7 +16,7 @@
 - This file (what Cursor just did)
 - Grok recap only: `docs/research/GROK_RECAP_2026-08_PHASE0_PHASE1.md`, `docs/research/run_grok_recap.sh`, `docs/research/GROK_RECAP_2026-08_PHASE2_SESSION.md`
 
-**Disk:** `claude_code_handoff_avt_workspace_disk_rules.md`. Repo + `/Volumes/T7` only. No iCloud MODEST / FENDI FILES.
+**Disk:** `docs/_shared/DISK_RULES.md` (was `claude_code_handoff_avt_workspace_disk_rules.md`). Repo + `/Volumes/T7` only. No iCloud MODEST / FENDI FILES.
 
 ---
 

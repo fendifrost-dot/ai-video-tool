@@ -48,7 +48,7 @@ Evidence labels: **VERIFIED** / **OBSERVED** / **HYPOTHESIS** / **DECISION** / *
 
 **[VERIFIED]** `premiere_ready/README.md` already tells an editor: import `timeline.fcpxml`; clips resolve relative to `../approved_clips/`.
 
-**[VERIFIED]** Architecture review (`cursor_handoff_avt_video_editor_architecture_review.md`, 2026-06-10) already said: do not build Premiere-like UI before a command layer; Premiere UXP is **future**. That still holds.
+**[VERIFIED]** Architecture review (`docs/_archive/root-handoffs-2026-06-to-09/cursor_handoff_avt_video_editor_architecture_review.md`, 2026-06-10) already said: do not build Premiere-like UI before a command layer; Premiere UXP is **future**. That still holds.
 
 ---
 

@@ -162,6 +162,6 @@ window of him, `sync: loose`, `motion: calm`, his lines carrying "his mouth at r
 motion asked for separately. `docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`. Check with `mouth_scan.py` before posting.
 
 ## Hand off when you stop
-Anything not executed is written as `docs/HANDOFF_<TOPIC>.md` (template `docs/HANDOFF_TEMPLATE.md`): done vs not done
+Anything not executed is written as `docs/handoffs/HANDOFF_<TOPIC>_<YYYY-MM-DD>.md` (template `docs/_templates/HANDOFF_TEMPLATE.md`): done vs not done
 with ids and hashes, exact expected values, a cheap command that distinguishes outcomes, what not to do. Code merged
 is CODED, never LIVE: Lovable Publish and Edge Functions → redeploy make it live, and the hand-off names which.

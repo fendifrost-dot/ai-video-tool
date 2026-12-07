@@ -1,7 +1,7 @@
 # Architecture C — ChatGPT lock after V2 (2026-09-03)
 
 **Status:** DECISION (ChatGPT). Binding for Cursor until Fendi issues the still-first execution directive.  
-**Source:** ChatGPT review of [`claude_code_handoff_avt_architecture_c_v2_after_test_2026-09-03.md`](../claude_code_handoff_avt_architecture_c_v2_after_test_2026-09-03.md) + Fendi paste 2026-09-03.  
+**Source:** ChatGPT review of [`claude_code_handoff_avt_architecture_c_v2_after_test_2026-09-03.md`](_archive/root-handoffs-2026-06-to-09/claude_code_handoff_avt_architecture_c_v2_after_test_2026-09-03.md) + Fendi paste 2026-09-03.  
 **Class:** A (decision record). No runtime change. No paid xAI call.
 
 Evidence: **VERIFIED** / **OBSERVED** / **HYPOTHESIS** / **DECISION** / **RECOMMENDATION**

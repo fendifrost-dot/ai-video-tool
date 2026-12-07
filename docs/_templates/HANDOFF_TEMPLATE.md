@@ -1,8 +1,9 @@
 # HANDOFF TEMPLATE
 
-Copy this file to `docs/handoffs/HANDOFF_<TOPIC>_<YYYY-MM-DD>.md` (or `docs/HANDOFF_<TOPIC>.md`) and fill every
-section. A handoff is verification-first: the reader must be able to tell, with a cheap command, which state the work
-is really in, without trusting this text.
+Copy this file to `docs/handoffs/HANDOFF_<TOPIC>_<YYYY-MM-DD>.md` and fill every section. That folder is the one
+home for handoffs. A handoff is verification-first: the reader must be able to tell, with a cheap command, which state
+the work is really in, without trusting this text. Link the new file from the video's record in `docs/videos/` when
+the video is known. Do not invent a video assignment.
 
 Rules that apply to every handoff (build skill lessons 3, 9, 11; clothing-swap skill "Hand off when you stop"):
 
@@ -28,7 +29,7 @@ For: <who takes this next>. One paragraph: what the work is and why it exists (F
 | Repo, branch | |
 | Open PRs (number, state, what only lives there) | |
 | What is already on `main` | |
-| Backend | Lovable-managed only, project ref `qoyxgnkvjukovkrvdaiq`; pre-flight in `docs/AGENT_BOOTSTRAP.md` |
+| Backend | Lovable-managed only. Project ref is `database.project_ref` in `.deployment/manifest.yml`. Pre-flight: `docs/AGENT_BOOTSTRAP.md` |
 | Money so far (ledger file, total, last row) | |
 
 ## 1. Done

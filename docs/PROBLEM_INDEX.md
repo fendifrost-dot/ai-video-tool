@@ -1,6 +1,6 @@
 # PROBLEM INDEX: symptom → the tool that already fixed it
 
-**Every AVT session sees this file at start.** Fendi, 13 Nov 2026: "the agent
+Fendi, 13 Nov 2026: "the agent
 overlooked the notes each time, and then when I pointed it out, the agent found the notes and fixed the issue almost
 immediately each time, but I still ended up wasting money in hours."
 
@@ -55,7 +55,7 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | The scene looks painted or low-res beside him | step B5 | a look f-stop (f/4); AI upscaling of him |
 | He sits like a cut-out (light, size, shadow, slide, finish) | steps B1 to B7; full rows: G | a redraw of his face; a full 4K render per draft |
 
-## Him in generated shots, models
+## Him in generated shots, models (`_shared/HARD_RULES.md`)
 
 | Symptom | Use (proven) | Proven on | Never |
 |---|---|---|---|
@@ -81,4 +81,4 @@ Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.
 | A delivered cut is "done" | verify the file (skill §6): frames, audio, PSNR, mouth scan | trusting the cutter's claims |
 | A decision lives in an open PR | merge it (lesson 15) | starting from `main` without it |
 | Treatment reads like a plain rap video | per line ONE impossible event, deadpan, cued to its words (lesson 19) | a literal picture per line; the AI writer's text |
-| Re-cut: colour drift, stalls | `recipes/RECUT.md` | re-encoding twice |
+| Re-cut: colour drift, stalls | `recipes/RECUT_FROM_RAW_RENDERS.md` | re-encoding twice |
