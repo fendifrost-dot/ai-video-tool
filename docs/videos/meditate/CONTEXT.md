@@ -1,12 +1,14 @@
 # Meditate
 
 Status: open
-Updated: 2026-12-07
+Updated: 2026-12-08
 
 Version of record since 7 Dec 2026: the official chronological treatment and shot list v5 in AVT (treatment asset `f27f428f`, shot list asset `8bc9691e`, edit sequence `c2c518f8`). Build every scene in song order, locked one by one, from one continuity sheet. The newest handoff says how. The 6 Dec plate-grade handoff still applies to every Blender plate.
 
 ## Read these
 
+- **Build book, read before executing any step (8 Dec 2026):** [`build/README.md`](build/README.md): the approved chain step by step, masking, placing, lighting him, the Blender set, camera moves (crane), continuity, finish, checks, sends, per-camera porting, scene 1 status.
+- AVT tool catalog: [`docs/avt-toolset/README.md`](../../avt-toolset/README.md)
 - Latest handoff: [`docs/handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md`](../../handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md)
 - Plate grade: [`docs/handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md)
 - Ledger: [`docs/LEDGER_MEDITATE_2026-11-26.md`](../../LEDGER_MEDITATE_2026-11-26.md) (append a row; do not load it whole)

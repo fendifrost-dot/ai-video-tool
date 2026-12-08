@@ -1,0 +1,72 @@
+# AVT toolset: check here before building anything by hand
+
+Fendi, 8 Dec 2026: "We have this amazing tool built and we barely scratch the surface on the toolset inside AVT and it
+should be referenced constantly during the video creation process to enhance the overall production of the video".
+
+The full catalog is [`AVT_TOOLS.md`](AVT_TOOLS.md): every MCP tool, edge function, app page, offline script and
+Blender script, grouped by production stage, each with cost, dry run and source. It was read from the code on 8 Dec
+2026 (labels: VERIFIED = read in the source; HYPOTHESIS = inferred).
+
+## How to use it, at every stage of a video
+
+1. **Before each stage**, open the stage's section in `AVT_TOOLS.md` and name in the chat the AVT tools you will use
+   for it. A scratch script for something an AVT tool or a repo script already does is a miss
+   (`docs/PROBLEM_INDEX.md` rule 2).
+2. **Before a paid call**, the tool's dry run (where it has one) and the video's send ritual (for Meditate:
+   `docs/videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`).
+3. **The rules still decide which tools may ship** (`docs/_shared/HARD_RULES.md`): no Grok image or video on anything
+   that ships; no generated lip-sync on him; Kling is a candidate, not a production route; his face stays his.
+   Tools that exist but are barred are listed and marked; existing is not permission.
+4. **After a stage**, file the result through the store tools (assets, shot list, edit sequence, locks) so the next
+   agent finds it, and record a pass/fail with `avt_validation_record` when a skill or effect was proven.
+5. A tool you find missing or broken goes to `docs/capability/GAPS.md`, not into a workaround.
+
+## Stage checklist (the short form)
+
+| Stage | Reach for first |
+|---|---|
+| Song | `avt_beat_grid_get/save`, `lyric-align-proxy`, `performance-sync`, `avt_rpc lyric_lines_in_window` |
+| Treatment, board, shot list | Treatment page, `avt_shot_list_get/save` (`_apply` once deployed), Format Remake, `avt_project_rules_save` |
+| Stills and plates | Gemini (his plan in the browser on Meditate; `world-still-proxy` with the Gemini model named elsewhere), `asset-derivative` |
+| Motion | `avt_montage` / `montage-shot` (Seedance), `avt_alter_*` (480p drafts), `dress-clip` (Genjutsu) |
+| Camera moves | `avt_camera_move_list/match/prompt/plan` (137 moves), the Camera moves page; for his shots the move is built in the video's Blender set |
+| Him in shots | `dress-clip` + put-back (`avt_job_submit putback`), `matte-video-proxy`, the recipes in `docs/recipes/README.md` |
+| Look, effects, grade | `avt_style_plan`, `avt_style_library_*`, `avt_effect_*`, `scripts/vfx/library.py`, `scripts/edit/transitions.py`, `grade_to_bank.py`, `lens_look.py` |
+| Edit, review, render | `avt_edit_save/render/lock`, Review page, Timeline page, `beat_to_cut.py`, `review_reel.py`, `make-scrub-proxy-proxy` |
+| Filing, versions, locks | `avt_upload_asset`, `avt_file_asset`, `avt_asset_tag/supersede`, `avt_edit_lock` |
+| Reuse | `avt_skill_*` (pin a proven chain), `avt_validation_record`, `avt_worker_register/check` |
+
+## Problems found while cataloguing (8 Dec 2026)
+
+1. **Animate the plate is Kling in the code** (`src/lib/composite/plateMotion.ts:24-26`:
+   `kling-2.5-turbo-pro-i2v`), while HARD_RULES lists the storyboard's Animate the plate as a Seedance route. VERIFIED.
+   Until fixed, use Seedance through `montage-shot` for plates (Meditate page 10).
+2. **`avt_shot_list_apply` is in the repo** (`supabase/functions/avt-mcp/contract.ts:1086`) **but not on the live MCP**
+   tool list. HYPOTHESIS: avt-mcp was not redeployed after PR #569 (Lovable → Edge Functions → redeploy avt-mcp).
+3. **The style library cannot save yet**: `avt_style_library_save` says its tables "are in a migration that has not
+   been applied" (`contract.ts:1169`). VERIFIED.
+4. **`lipsync-shot` exists** (Sync Lipsync 2.0): barred on Fendi.
+5. **`treatment-writer-proxy` and `lyric-visualizer-proxy` use Grok text models.** HYPOTHESIS: the Grok rule covers
+   images and video, not text; Fendi's call.
+6. **The Meditate Blender chain is not in this repo** (`terrace_set2.py`, `carry_still.py`, the rap scripts live on the
+   Studio/T7; `docs/videos/meditate/build/`). Encoding it as a pinned AVT skill with a validation would close it.
+
+## Underused on Meditate (RECOMMENDATIONS; all $0 to plan)
+
+1. **Camera-move library** for the fight and rush sends: ACT07 Fight coverage, ACT03 Crash zoom and whip, ACT01
+   Bullet-time orbit (once, on the climax hit), ACT06 Hero low arc, SC09 Stand-off, CAM07 Crane up, CAM14 Handheld,
+   CAM29 Low angle power shot, ANG21 Ultra-wide close-up, ANG12 Worm's-eye, ANG37 Symmetrical. `avt_camera_move_match`
+   names the move behind a reference clip. His rap shots still get their move in the terrace set.
+2. **Beat grid and first cut**: check `avt_beat_grid_get` for Meditate; `beat_to_cut.py` to an edit sequence so moves
+   and cuts land on the beat.
+3. **Shot list in the store**: the scene map with camera, move, source and built asset per slot.
+4. **Style Learn** on a Hype Williams or fight reference: rhythm and grade planned on his clips (performance speed stays
+   1, glitch withheld on his takes automatically).
+5. **Effects**: `fog_between`, `smoke_ember_burst` (incense, mist); `flash_frame`, `whip_smear`, `zoom_punch`,
+   `speed_ramp_indexes` (impacts in the fight); `contact_shadow`, `ambient_occlusion` (seating figures); `grain_match`.
+   Publish the ones Fendi likes as `avt_effect_*` versions.
+6. **Locks**: `avt_edit_lock` and `avt_asset_tag locked` on B6 and C1 and each scene as he locks it.
+7. **Skills**: the terrace chain as a pinned `avt_skill_*` version with its Blender/ffmpeg dependencies, validated on the
+   Studio worker.
+8. **Project rules**: no lockstep crowds, medium-or-closer framing, white guards, racks full, recorded where QC reads.
+9. **Format Remake**: a reference fight reel's hook/build/turn/ending as his shot list before the next paid shot.

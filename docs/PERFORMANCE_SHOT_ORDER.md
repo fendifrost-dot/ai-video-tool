@@ -8,6 +8,9 @@ The steps below were already written, one level down, in `recipes/HIS_FACE_IN_AN
 build skill. On Meditate (28 to 30 Nov 2026) step 3 was skipped and eight paid generations were built on a still.
 This page is the order only; the detail and the commands stay on those pages.
 
+**On Meditate, the detail of every step is in [`videos/meditate/build/`](videos/meditate/build/README.md) (8 Dec 2026); tick its
+`01_THE_CHAIN.md` as well. Every video: check [`avt-toolset/`](avt-toolset/README.md) for a tool before building by hand.**
+
 **How to use it:**
 1. Before the first paid call on a shot, copy steps 1 to 8 into the chat and tick each one **with its evidence** (the
    file, the asset id, the measurement). A step is met on its substance, never on a file type or a technicality.
