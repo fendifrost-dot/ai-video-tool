@@ -1,0 +1,201 @@
+# AVT tool catalog
+
+Read from the code on 8 Dec 2026, no tool called. Keys: **MCP** = `supabase/functions/avt-mcp/contract.ts` unless
+named; **EF** = `supabase/functions/<name>/index.ts` (header at :1); **CC** = Control Center; **DR** = dry run. Every
+`avt_*` store/read tool is $0 and calls no provider unless the row says so. When a tool is added or changes, update its
+row in the same PR.
+
+**Guards on paid work (VERIFIED):** `avt_call` refuses any Grok generation (`grok-*`, or `world-still-proxy` without
+`model:"gemini-nano-banana-2.1"`) unless `grok_approval` carries Fendi's words; dry runs and a grok-broll poll are
+always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-token-proxy`, every `*-callback`,
+`grok-resolution-test`, `grok-video-research-proxy` (`contract.ts:168-174`). Allowed RPCs: `duplicate_variation`,
+`lyric_lines_in_window` (`contract.ts:93`).
+
+## A. Song and beat analysis
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `avt_beat_grid_get` / `avt_beat_grid_save` | Read, or validate and version, avt.beat_grid (BPM, beat and downbeat frames, sections) | $0 | n/a | MCP:1102, 1107 |
+| `avt_rpc lyric_lines_in_window` | Lyric lines inside a time window | $0 | n/a | MCP:93 |
+| `lyric-align-proxy` | Setup's "Time the lyrics to the song": 30 s windows to whisper with word timestamps; stores nothing | OpenAI whisper-1 (cents) | no | EF |
+| `performance-sync` | Where a take's audio sits on the song master (onset envelope + FFT cross-correlation, drift) | $0 | default true | EF |
+| Song analyzer (Setup page) | In-browser BPM, beat phase, energy curve | $0 | n/a | `src/lib/songAnalysis/analyzer.ts:1` |
+| Setup page | Song, lyrics, takes, b-roll and looks in; beat, lyric times and take sync worked out | n/a | n/a | `src/pages/SetupPage.tsx:1` |
+| `scripts/lyrics/align_lyrics.py` | Every lyric line and word on the song clock | $0 | n/a | :1 |
+| `scripts/sync/align_song_performance.py` | Aligns a continuous performance recording to the song | $0 | n/a | :1 |
+| `scripts/performance-sync.mjs` | Extracts PCM and posts it to performance-sync | $0 | n/a | file |
+
+## B. Treatment, storyboard and shot list
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `treatment-writer-proxy` | Writes the treatment plus each storyboard shot's scene; the grid owns timing | xAI Grok text (grok-4-fast / 4.6) | no | EF |
+| `lyric-visualizer-proxy` | Each lyric line to literal, surreal and performance concepts + i2v prompts | xAI Grok text | yes | EF |
+| `avt_shot_list_get` / `avt_shot_list_save` | Versioned avt.shot_list with slot fields (in/out frame, section, story, camera, move, source, made_by) | $0, audited | n/a | MCP:1072, 1077 |
+| `avt_shot_list_apply` | One board shot per slot into a named variation; old variation archived | $0; **not on the live MCP yet** | n/a | MCP:1086 |
+| `avt_project_rules_get` / `_save` | avt.project_rules that QC reads (face, mouth, likeness fixed; preview 1080x1920) | $0 | n/a | MCP:1194, 1199 |
+| `avt_rpc duplicate_variation` | Copy a board variation | $0 | n/a | MCP:93 |
+| `grok-voice-director-proxy` | Read-only voice director: STT, project briefing, phrasing, TTS | xAI | n/a | EF |
+| Treatment page | The one editable brief | n/a | n/a | `src/pages/TreatmentPage.tsx:1` |
+| Format Remake page | A reference reel's structure (hook, build, turn, ending) rewritten as his avt.shot_list | $0 | n/a | `src/routes/projects.$id.format-remake.tsx:9` |
+| Storyboard ("Shots") | The production desk: per-box window, lyrics, scene; Rewrite, Generate image, Generate clip, Montage, Dress this shot, Composite, Animate the plate, Swap in a box | see C-E | n/a | `src/pages/StoryboardPage.tsx:1`; `src/components/storyboard/FocusView.tsx:180-380` |
+| Shot List / Shot detail pages | Shot records | n/a | n/a | `src/pages/ShotListPage.tsx`, `ShotDetailPage.tsx` |
+| Creative Director panel | HYPOTHESIS: prompt and creative assist | unknown | n/a | `src/components/creativeDirector/CreativeDirectorPanel.tsx` |
+
+## C. Stills and plates
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `world-still-proxy` | Photoreal scene/plate still, filed under worlds/ | **Gemini `gemini-nano-banana-2.1` named** (about $0.27); default is Grok: not for shipping | yes | EF:29, :55 |
+| Gemini in the browser | Stills on Fendi's Gemini plan (Meditate rule, 5 Dec 2026) | his subscription | n/a | memory `gemini-subscription-via-browser` |
+| `asset-derivative` | Server-side crop of an own image into a new linked asset | $0 | n/a | EF |
+| `fetch-reference-image` | SSRF-safe fetch of a reference image URL into a bucket | $0 | n/a | EF |
+| `compose-look-proxy` (+ callback) | Look composite: LoRA, Leffa-VTON, Seedream polish via CC/Fal | Fal | no | EF |
+| `train-style-lora-proxy` (+ callback) | Personal style LoRA (flux-lora-fast-training) | Fal | no | EF |
+| `grok-image-look-composite`, `grok-image-garment-proxy` | Generative look / garment hero stills | xAI: **Grok, not for shipping** | yes / n/a | EF |
+| `faceswap-proxy` (+ callback) | Fal advanced face swap onto a scene image | Fal; a redraw of him is judged by the result (HARD_RULES) | no | EF |
+| Hero Frame / Prompt Lab / Cover Flight pages | Hero-frame studio; prompt builder; cover camera-flight guides | n/a | n/a | `src/pages/HeroFrameStudioPage.tsx`; `src/lib/coverFlight/types.ts:1` |
+| Library pages | Locations and props | $0 | n/a | `src/routes/library.locations.tsx`, `library.props.tsx` |
+| `scripts/broll/world_around.py`, `run_world_batch.py` | Environment around a real frame; shot list to stills, motion and gate | provider lane | n/a | :1 |
+| `docs/recipes/PLATE_REALISM_PROMPT.md` | Prompt rules for plates | n/a | n/a | file |
+
+## D. Animation and video generation
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `avt_montage` / `montage-shot` | Performance or b-roll shot as a fast-cut montage in one Seedance 2.5 reference call, filed unselected; `continuous` single-take mode; waist-up or closer | Seedance 2.5 via Higgsfield through CC: about $2.22 / 4 s with him, $1.85 b-roll, $2.31 continuous 5 s | yes | MCP:731; EF:31 |
+| `avt_alter_presets` | 36 alter presets (14 swap, 14 motion, 8 restyle) + AVT `action` | $0 | n/a | `_shared/alter/toolDefs.ts:3` |
+| `avt_alter_prompt` | ALTER prompt with the mouth rule on | $0 | n/a | :9 |
+| `avt_alter_plan` | Exact `avt_call` args for a 480p ALTER draft (seedance-2.5-edit); full res needs draft_check + face_approval | plan $0; send $0.14/s at 480p, $0.79/s at 1080p | it is the plan | :25 |
+| `avt_alter_check` | Judges a conformed draft's report.json against the gates | $0 | n/a | :56 |
+| ALTER page | Draft and check one change on a take; does not send | $0 | n/a | `src/routes/projects.$id.alter.tsx:9` |
+| Storyboard "Animate the plate" | Plate still to moving plate | **Kling 2.5 turbo pro i2v** in code (candidate only) | quoted | `src/lib/composite/plateMotion.ts:24-26` |
+| `proxy-provider-call` ("Generate clip") | Wrapper to CC video providers: runway-generate, runway-video-edit, veo, pika, fal, grok, higgsfield-generate, higgsfield-model, job-status, job-result | varies; Grok not for shipping; Kling candidate | per endpoint | EF:16-61 |
+| `grok-broll-proxy`, `grok-video-edit-proxy` | Grok i2v b-roll; Grok video edit | xAI: **not for shipping** | yes | EF |
+| `runway-video-edit-proxy` | Runway Aleph v2v on a take with Look references | Runway, cost-gated; candidate | yes | EF |
+| `switchx-background-proxy` | Beeble SwitchX background regen + relight; benchmark only | Beeble via CC | yes | EF |
+| `wardrobe-video-lucy-proxy` | Decart Lucy v2v, benchmark lane C | Fal | n/a | EF |
+| `scripts/broll/run_broll_batch.py` | Lyric concepts to renders to realism gate to manifest | provider lane | n/a | :1 |
+
+## E. Him in shots: clothing swap, put-back, matte, likeness
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `dress-clip` ("Dress this shot") | Genjutsu object swap on a shot's clip; lane B takes a crop | Higgsfield via CC, $0.681 per started second | yes | EF:20 |
+| Region swap page ("Swap in a box") | Swap inside a drawn box; paste back with `paste_region_swap.py` | dress-clip price | n/a | `src/pages/RegionSwapPage.tsx:1` |
+| `avt_job_submit job_kind:"putback"` | Face-preserving put-back (`body_only_swap.py`) on a worker; presets `c033_showroom`, `hyenas_verse_creature`; filed only on proof 0 | $0; needs the putback worker | default true | `jobContract.ts:140` |
+| `matte-video-proxy` | Alpha matte of a take (veed); keeps him + a creature or chain together | Fal via CC, per 30 frames | no | EF:9 |
+| `sam3-segment-proxy` | SAM-3 image mask by word | Fal via CC | n/a | EF |
+| `lipsync-shot` | Re-sync a montage clip's mouth | Sync Lipsync 2.0: **barred on Fendi** | yes | EF:17-20 |
+| `wardrobe-vton-proxy`, `jacket-inpaint-proxy`, `architecture-c-still-repair-proxy` | Still garment VTON; jacket inpaint; logo/sleeve repair | Fal; repair deterministic | n/a | EF |
+| `wardrobe-video-frame-extract/-propagate/-reassemble/-swap-proxy`, `temporal-propagate-proxy` | Keyframe + propagation lane; per-frame swap is Phase 2b baseline only | Fal via CC | n/a | EF |
+| Storyboard "Composite" | Dressed take matted over the scene's (moving) plate | matte cost | quoted | `src/lib/composite/plan.ts:1` |
+| Recipes | FACE_PRESERVING_CLOTHING_SWAP, HIS_FACE_IN_ANY_SCENE, BROLL_WITH_HIM_STILL_MOUTH (recipe F), CREATURE_OR_PROP_SWAP, ALTER_ACTION_ON_A_RAPPING_TAKE, HIS_TAKE_IN_A_BUILT_PLATE, DRESS_AND_INSERT_WORKFLOW | see rows | n/a | `docs/recipes/README.md` |
+
+## F. Camera moves
+
+| Tool | What it does | Cost | Source |
+|---|---|---|---|
+| `avt_camera_move_list` | 137 moves: ACT 8, ANG 36, CAM 48, FAM 6, OBJ 16, ONE 4, PRD 6, SC 10, SHOW 1, STORY 2 | $0 | `_shared/cameraMoves/toolDefs.ts:5`; `catalog.data.ts` |
+| `avt_camera_move_get` | Description, camera numbers, duration, pill sha | $0 | :18 |
+| `avt_camera_move_prompt` | Five-part Seedance prompt; modes environment, performance_plate, non_performance | $0 | :24 |
+| `avt_camera_move_match` | Ranks moves against a pan/tilt/dolly/zoom/rise/orbit/roll/shake signature | $0 | :39 |
+| `avt_camera_move_plan` | Fal Seedance reference-to-video body (`@Video1` = the move's pill); does not submit | $0 (a send costs about 2x the Higgsfield price) | :59; `docs/camera-moves/FAL_SEEDANCE.md` |
+| Camera moves page | Browse and preview moves | $0 | `src/routes/projects.$id.camera-moves.tsx:9` |
+| `scripts/camera-moves/extract_catalog.py`, `render-references.ts` | Build the catalog; stage the pill mp4s | $0 | file |
+| `scripts/edit/camera_engine.py`, `camera_coverage.py` | Virtual camera over a matted performer and depth plate; coverage set from one take | $0 | :1 |
+
+## G. Style, look, effects and grade
+
+| Tool | What it does | Cost | Source |
+|---|---|---|---|
+| `avt_style_profile_get` / `_save` | avt.style_profile: shot rhythm, grade, transitions, FX flags | $0 | MCP:1116, 1121 |
+| `avt_style_plan` | Profile + clips + beat grid to an EDL, a .cube LUT and an ffmpeg command; performance speed stays 1, glitch/heavy shake withheld on his takes | $0, no render | MCP:1130 |
+| `avt_style_library_list/_search/_get/_save/_apply` | Learned effects library; search by words or timestamp; apply a stored rhythm | $0; **save waits on an unapplied migration** | MCP:1149-1177 |
+| `avt_effect_list/_get/_draft/_publish` | Versioned effect presets; publish needs a passing validation | $0 | MCP:1007-1035 |
+| Style Learn page | Paste extract_style JSON and plan a cut | $0 | `src/routes/projects.$id.style.tsx:9` |
+| `scripts/style/extract_style.py`, `recipes.py`, `apply_style.ts` | Learn cuts, beats, grade from a reference video; recipes pixel_sort, row_glitch, chromatic, mirror, kaleidoscope, halation, light_leak, vhs, lens, motion_blur, signal_replay | $0 | :1 |
+| `scripts/vfx/library.py` | zoom envelopes, smoke_ember_burst, page_turn, light_wrap, contact_shadow, ambient_occlusion, fog_between, grain_match, match_black, whip_smear, luma_wipe, mask_reveal, split_screen, freeze_shatter, light_leak, flash_frame, speed_ramp_indexes, match_cut_shift | $0 | :268 |
+| `scripts/vfx/chain.py`, `limits.py`, `qc.py` | Rope to chain; creative limits; array QC | $0 | :1 |
+| `scripts/edit/transitions.py` | cut, crossfade, dip black/white, flash, whip_pan, zoom_punch, speed_ramp, strobe, luma_wipe, glitch, light_leak, film_burn | $0 | :89-211 |
+| `scripts/edit/lens_look.py`, `shoot_guide.py` | Lens/f-stop/distance look; where the phone goes for a lens look | $0 | :1 |
+| `scripts/edit/grade_to_bank.py`, `match_grade.py` | Push a clip toward a reference bank's look; restore a source grade | $0 | :1 |
+| Recipes | LENS_LOOK.md, EFFECTS_PREVIEW.md, `docs/style/STYLE_LEARN.md` | | |
+
+## H. Edit, timeline, render and review
+
+| Tool | What it does | Cost / provider | DR | Source |
+|---|---|---|---|---|
+| `avt_edit_list/_get/_save` | Cut sequences with clips and markers; `commit` snapshots a version | $0 | n/a | MCP:830-840 |
+| `avt_edit_render` / `edit-render` | ffmpeg proxy or final plan (9:16, 1:1, 16:9; grain, captions); real runs queue for `scripts/edit-render.mjs` or the worker | $0 | default true | MCP:853 |
+| `avt_edit_lock` | Lock/unlock a sequence and its clips; a lock refuses re-render | $0 | n/a | MCP:1208 |
+| `edit-render-worker-api` | Worker door: claim, progress, finish | $0 | n/a | EF |
+| Timeline ("Editor") page | Cut over edit_sequences, waveform, sync panel | $0 | n/a | `src/pages/EditorPage.tsx:1` |
+| Review page | Plays the storyboard in song order over the song | $0 | n/a | `src/pages/StoryboardReviewPage.tsx:1` |
+| Clip Scorecards / Continuity / Export pages | Per-clip scorecards; drift and lint across approved clips; export | $0 | n/a | `ReviewBoardPage`, `ContinuityOverviewPage`, `ExportPage` |
+| `astra-visual-review-proxy` | Frame strips of a draft reviewed against treatment and ShotSpec | OpenAI, $10/$50 per 1M tokens, cost gate | n/a | EF:3, :29-31 |
+| `make-scrub-proxy-proxy` | 720p scrub proxy beside a 4K master | Fal via CC | n/a | EF |
+| `scripts/vfx/beat_to_cut.py` | First cut from shot list + beat grid as an edit_sequences doc | $0 | n/a | :1 |
+| `scripts/render/render_contract.py` | Review's storyboard_timeline.json rendered to one file | $0 | n/a | :1 |
+| `scripts/edit/review_reel.py`, `assemble_section.py`, `insert_broll.py` | Labelled review reel; section assembly on the song clock; gated b-roll on the bar grid | $0 | n/a | :1 |
+| Recipes | IN_APP_EDITOR.md, RECUT_FROM_RAW_RENDERS.md | | | |
+
+## I. Assets, jobs, validation, workers, skills
+
+| Tool | What it does | Source |
+|---|---|---|
+| `avt_whoami`, `avt_browser_session`, `avt_tables` | Identity; one-hour browser token (audited); table list | MCP:644-656 |
+| `avt_select/_insert/_update/_delete` | RLS reads and writes; update/delete name ids; delete needs `confirm` | MCP:661-694 |
+| `avt_functions`, `avt_call` | List edge functions; call one (Grok gate) | MCP:708, 714 |
+| `avt_signed_url`, `avt_list_files` | Read a file; list a folder (never print a signed URL) | MCP:748, 757 |
+| `avt_upload_asset` | signed_url, base64 (50 MB), tus (4 GB), finalize (sha256), verify | MCP:766 |
+| `avt_file_asset` | Insert an asset and make it the shot's primary in one transaction (only on his word) | MCP:787 |
+| `avt_delete_object` | Delete a storage object; refuses a locked asset | MCP:817 |
+| `avt_asset_list/_tag/_supersede/_describe/_attach_license/_get_license/_delete_guard` | Tags (locked, superseded, review, approved), versions, metadata, licenses | MCP:869-947 |
+| `avt_skill_list/_get/_draft/_publish/_pin/_pin_get` | Versioned production skills; publish needs a passing validation; pin a version on a project | MCP:952-999 |
+| `avt_validation_record/_list/_get` | Pass/fail of a skill or effect on a named worker | MCP:1040-1067 |
+| `avt_job_submit/_status/_logs/_outputs/_cancel/_list` | Render jobs: edit, vfx, qc, blender, beat_cut, putback | `jobContract.ts:140-179` |
+| `avt_worker_register/_list/_check`, `avt_cache_report` | Worker manifest; tool versions vs a skill's needs; cache eviction that never evicts originals or locked masters | `jobContract.ts:188-218` |
+| `upload-asset`, `ingest-provider-job`, `provider-jobs-tick`, `fal-queue-poll-proxy` | Raw upload; server-side result ingest; job runner; Fal poll | EF |
+| Runs / Assets / Produce Video pages | Batch runner; asset library; video composer | `src/pages/BatchRunsPage.tsx` etc. |
+| `workers/edit-render` | worker.mjs, putback.mjs, run-once-putback.sh, blenderProbe | folder |
+
+## J. Offline scripts, `scripts/edit/*.py` ($0)
+
+| Script | Purpose |
+|---|---|
+| `body_only_swap.py` | Clothes from the Genjutsu output, everything else original pixels (proof 0) |
+| `face_track.py`, `head_fit.py`, `silhouette.py`, `segmenters.py` | Put-back helpers: face tracking, head fit, mask tightening, MediaPipe/SAM3 matte |
+| `sam3_matte.py`, `sam3_matte_runner.py`, `segmenter_compare.py`, `ysl_mask_benchmark.py` | SAM 3 matte (runner uses a paid GPU only with credentials); compare masks |
+| `swap_rate.py`, `dressed_4k.py`, `paste_region_swap.py`, `recolor_cap_jeans.py` | Swap to source frame rate; dressed take at 4K; region paste-back; recolour his own cap/jeans |
+| `face_check.py` | Generated face beside his real face (only for generated/redrawn faces) |
+| `mouth_scan.py`, `silent_runs.py` | Lip gap over a take; silent moving stretches for b-roll windows |
+| `ring_flicker.py`, `hat_geometry.py`, `matte_stability.py` | Seam flicker, hat shape, matte steadiness |
+| `matte_repair.py`, `matte_minus_green_backdrop.py`, `key_green_screen.py` | Restore a dropped dark garment; remove green backdrop |
+| `place_him_over_plate.py`, `composite_over_plate.py`, `composite_environment.py` | His real clip over a (moving) plate |
+| `replace_him_in_clip.py`, `still_mouth_in_clip.py` | His real take in place of a generated him; close a generated mouth |
+| `figure_over_plate_still.py`, `place_still_figure_on_plate.py`, `photo_people_cutout.py`, `clip_in_wall_frame.py` | Figures on plates; people-only cutout; clip in a wall frame |
+| `still_face_putback.py`, `still_face_from_photo.py`, `still_head_pasteup.py`, `head_mask_no_collar.py`, `neck_to_face_tone.py`, `neck_match_clip.py` | Still face put-back and neck tone |
+| `wan_face_putback.py`, `wan_face_putback_track.py` | TEST only |
+| `compose_cover_still.py`, `compose_cover_from_still.py`, `cover_cutpaste_smaller.py`, `cover_regrade_figure.py` | Cover composites |
+| `garment_*.py`, `hem_repair.py`, `source_silhouette_condition.py` | Deterministic garment fixes and tracking |
+| `propagate_keyframe.py`, `hero_schedule.py`, `hero_stills_qa.py` | Keyframe propagation lane |
+| `render_broll_slots.py` | b-roll slots render |
+
+Also: `scripts/alter/` (run_draft, conform_draft, track_mouth, face_evidence), `scripts/qa/` (realism_gate,
+hero_gate, composite_verify, coverage_qa, look_consistency), `scripts/vfx/blender_job.py` (headless Blender argv).
+
+## K. Blender, `scripts/edit/blender/*.py` ($0)
+
+| Group | Scripts |
+|---|---|
+| Camera measurement | `measure_camera_vps.py`, `solve_camera_height.py`, `storm_lasalle_measure_plate_camera.py` |
+| Placing him | `level_and_place.py`, `prep_performer.py`, `feet_from_placed.py`, `setup_comp_inputs.py`, `measure_plate_light.py` |
+| Showroom (YSL c033) | `build_scene.py`, `comp_scene.py`, `room_layers.py`, `room_layers_still.py`, `room_motion.py`, `snow.py`, `verify_scene.py`, `review_clips.py` |
+| Gallery (Allen) | `gallery_rebuild_allen.py`, `gallery_bench_rejected.py` |
+| Hyenas set | `hyenas_set_build.py`, `hyenas_set_layers.py`, `hyenas_set_matte.py`, `hyenas_set_comp.py`, `hyenas_performer_depth.py` |
+| Storm set (Partnership) | `storm_set_build.py`, `storm_set_comp.py`, `storm_him_comp.py` |
+| Meditate terrace | not in the repo: `STUDIO/terrace/terrace_set2.py` and its chain (`docs/videos/meditate/build/05_BLENDER_SET.md`) |
+
+The Blender MCP (`mcp__blender__*`) drives a running Blender interactively (scene, inspect, look, render): use it to
+look at and check a set, not in place of the scripted chain (`HANDOFF_BLENDER_MCP_LIVE_AND_MEDITATE_WHITE_GUARDS_2026-12-07.md`).

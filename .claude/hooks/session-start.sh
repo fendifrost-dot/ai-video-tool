@@ -21,4 +21,15 @@ if [ -f "$ord" ]; then
   echo "Shot with him in a generated place: open docs/PERFORMANCE_SHOT_ORDER.md"
   echo "and tick its steps before a paid call."
 fi
+# The Meditate build book and the AVT tool catalog (Fendi, 8 Dec 2026: "A folder with Md files that you have to
+# reference before executing ... so we quit wasting time and money"; the AVT toolset "should be referenced constantly
+# during the video creation process"). Pointers only.
+bk="$(dirname "$idx")/videos/meditate/build/README.md"
+if [ -f "$bk" ]; then
+  echo "Meditate shot: open docs/videos/meditate/build/README.md and tick 01_THE_CHAIN.md before any step."
+fi
+tl="$(dirname "$idx")/avt-toolset/README.md"
+if [ -f "$tl" ]; then
+  echo "Every video: docs/avt-toolset/README.md lists every AVT tool; check it before building anything by hand."
+fi
 exit 0
