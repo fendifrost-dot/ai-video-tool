@@ -3199,6 +3199,110 @@ export type Database = {
           },
         ]
       }
+      style_learn_effects: {
+        Row: {
+          created_at: string
+          document: NonNullable<Json>
+          effect_key: string
+          id: string
+          plain: string
+          profile_id: string | null
+          project_id: string
+          taxonomy_id: string
+          user_id: string
+          variant_of: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          document: NonNullable<Json>
+          effect_key: string
+          id?: string
+          plain: string
+          profile_id?: string | null
+          project_id: string
+          taxonomy_id: string
+          user_id: string
+          variant_of?: string | null
+        }
+        Update: {
+          created_at?: string
+          document?: NonNullable<Json>
+          effect_key?: string
+          id?: string
+          plain?: string
+          profile_id?: string | null
+          project_id?: string
+          taxonomy_id?: string
+          user_id?: string
+          variant_of?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "style_learn_effects_profile_id_fkey"
+            columns: ["profile_id"]
+            isOneToOne: false
+            referencedRelation: "style_learn_profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "style_learn_effects_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "style_learn_effects_variant_of_fkey"
+            columns: ["variant_of"]
+            isOneToOne: false
+            referencedRelation: "style_learn_effects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      style_learn_profiles: {
+        Row: {
+          created_at: string
+          document: NonNullable<Json>
+          id: string
+          label: string
+          project_id: string
+          summary: string
+          superseded: boolean
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          document: NonNullable<Json>
+          id?: string
+          label?: string
+          project_id: string
+          summary?: string
+          superseded?: boolean
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          document?: NonNullable<Json>
+          id?: string
+          label?: string
+          project_id?: string
+          summary?: string
+          superseded?: boolean
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "style_learn_profiles_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       style_profiles: {
         Row: {
           created_at: string
