@@ -1,5 +1,7 @@
 # AVT Method Reference: Seedance 2.5 Video-to-Video
 
+> **Superseded for choosing a tool.** [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md) overrides this page. It is a reference, not a verified method. Do not spend. Generated lip-sync stays out. The passed redraw is Alter on Higgsfield, not Scenario Swap. The lens look that he accepted is [`LENS_LOOK.md`](LENS_LOOK.md).
+
 **Document ID:** `AVT-METHOD-SEEDANCE-V2V-001`
 **Version:** 1.0
 **Written:** Monday 30 Nov 2026, ~1:35 AM CT (America/Chicago)

@@ -3,7 +3,7 @@
 Status: unassigned
 Updated: 2026-12-07
 
-Files whose video is not settled. They stay in `docs/handoffs/` (or `docs/` for ledgers). This page only lists them.
+Files whose video is not settled. They stay in `docs/handoffs/` (or `docs/` for ledgers). This page only lists them. Methods, if a file is later assigned to a video, are [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md), not these files. The forest recipe is under that registry's Needs confirmation.
 
 ## P&L / "The Ledger" — not assigned to a video
 

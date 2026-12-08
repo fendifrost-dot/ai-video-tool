@@ -7,6 +7,7 @@ The newest handoff filed here is the 10 Oct 2026 first-half cut (candidate 5, sh
 
 ## Read these
 
+- Methods: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md). This record does not restate a tool.
 - Latest handoff: [`docs/handoffs/IB_FIRST_HALF_CUT_2026-10-10.md`](../../handoffs/IB_FIRST_HALF_CUT_2026-10-10.md)
 - Ledger: [`docs/LEDGER_IB_FIRST_HALF_2026-10-10.md`](../../LEDGER_IB_FIRST_HALF_2026-10-10.md)
 - Order of steps: [`docs/PERFORMANCE_SHOT_ORDER.md`](../../PERFORMANCE_SHOT_ORDER.md)

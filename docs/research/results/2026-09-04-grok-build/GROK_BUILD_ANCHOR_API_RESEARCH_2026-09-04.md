@@ -1,7 +1,7 @@
 # Grok Build anchor — xAI API reference-to-image research (2026-09-04)
 
 **Date:** 2026-09-04 · **Author:** Cursor · **Spend:** $0 API · **Track:** RESEARCH ONLY  
-**Inputs:** `docs/research/results/2026-09-04-grok-build/GROK_BUILD_CONSUMER_EXPERIMENT_2026-09-04.md`, `docs/handoffs/CLAUDE_LATEST.md` (rev 7 on `origin/main`), AVT image-edit wiring, docs.x.ai fetched this session.
+**Inputs:** `docs/research/results/2026-09-04-grok-build/GROK_BUILD_CONSUMER_EXPERIMENT_2026-09-04.md`, `docs/_archive/handoffs/CLAUDE_LATEST.md` (rev 7 on `origin/main`; the file is a frozen catalog, not the current method list), AVT image-edit wiring, docs.x.ai fetched this session.
 
 Evidence labels: **[V]** verified · **[O]** observed · **[H]** hypothesis · **[U]** unknown · **[R]** recommendation
 

@@ -1,5 +1,7 @@
 # Wardrobe swap on a performance take: the recipe (living record, started 15 Oct 2026)
 
+> **Superseded for choosing a tool.** [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md) is the registry and overrides this page. The approved final is the face-preserving put-back, not a whole-frame Dress output. This page stays as the record of what was tested.
+
 > **History page.** The Grok lanes below were tested in Sept–Oct 2026 and are retired from production (Fendi, 9 and 12 Nov 2026). Current route: Genjutsu + the face put-back on footage, Gemini for stills, Seedance for motion (`CLAUDE.md`, "MODELS AND HIS LIKENESS").
 
 

@@ -112,7 +112,7 @@ The checkout paths, the T7 rule, and the forbidden iCloud paths are only in [`DI
 
 ## Building a video
 
-`.claude/skills/avt-music-video-build/SKILL.md` is the run-book for any new video, any cutter handoff and any review of a delivered cut (the YSL lessons, 9 Nov 2026). Performance shots obey its motion budget (§3); photoreal stills go to Gemini (§4); the tool gaps we are looking to close are in `docs/capability/GAPS.md`. Current state of a video: [`docs/videos/_index.md`](../videos/_index.md).
+Choosing a tool or method: [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md) overrides older handoffs. `.claude/skills/avt-music-video-build/SKILL.md` is the run-book for any new video, any cutter handoff and any review of a delivered cut (the YSL lessons, 9 Nov 2026). Performance shots obey its motion budget (§3); photoreal stills go to Gemini (§4); the tool gaps we are looking to close are in `docs/capability/GAPS.md`. Current state of a video: [`docs/videos/_index.md`](../videos/_index.md).
 
 **Meditate: [`docs/videos/meditate/build/README.md`](../videos/meditate/build/README.md) is read before any step on a shot** (Fendi, 8 Dec 2026: "A folder with Md files that you have to reference before executing that breaks down step by step our verified process so we quit wasting time and money"). Every performance shot, any camera, goes through the built Blender set and the full approved chain; a step that does not run on a camera is ported, never skipped; every post lists the steps run against the chain. **Every video: [`docs/avt-toolset/README.md`](../avt-toolset/README.md)** lists every AVT tool; check it before building anything by hand.
 

@@ -1,6 +1,6 @@
 # Docs map
 
-Where to go is [`AGENTS.md`](../AGENTS.md). The rules that must load every session are [`docs/_shared/HARD_RULES.md`](_shared/HARD_RULES.md), pulled in by `CLAUDE.md`. This page is the map of `docs/`. It is not a second copy of the rules.
+Where to go is [`AGENTS.md`](../AGENTS.md). The files that must load every session are [`docs/_shared/HARD_RULES.md`](_shared/HARD_RULES.md) and [`docs/_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md), pulled in by `CLAUDE.md`. This page is the map of `docs/`. It is not a second copy of the rules.
 
 ## One home for each fact
 
@@ -8,6 +8,7 @@ Where to go is [`AGENTS.md`](../AGENTS.md). The rules that must load every sessi
 |---|---|
 | Forbidden list, repo, branch, AVT project ref, Lovable project id, Control Center | [`.deployment/manifest.yml`](../.deployment/manifest.yml) |
 | What may ship, his likeness, wardrobe, the shot order pointer, show every output | [`docs/_shared/HARD_RULES.md`](_shared/HARD_RULES.md) |
+| Which tool is verified for a shot type | [`docs/_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md). It overrides older handoffs. |
 | Checkout paths and iCloud / T7 | [`docs/_shared/DISK_RULES.md`](_shared/DISK_RULES.md) |
 | Stack, commands, build constraints | [`docs/_shared/ENGINEERING.md`](_shared/ENGINEERING.md) |
 | Grok billing and surfaces | [`docs/_shared/GROK_LANES.md`](_shared/GROK_LANES.md) |
@@ -21,7 +22,8 @@ Where to go is [`AGENTS.md`](../AGENTS.md). The rules that must load every sessi
 |---|---|---|
 | [`PROBLEM_INDEX.md`](PROBLEM_INDEX.md) | Symptom → the tool that already fixed it. The SessionStart hook prints it. | Before solving anything visible. |
 | [`PERFORMANCE_SHOT_ORDER.md`](PERFORMANCE_SHOT_ORDER.md) | The order of steps for a shot with him in a generated place. | Before the first paid call on that shot. |
-| [`recipes/`](recipes/README.md) | Approved methods, one page each. | The index names the page. |
+| [`_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md) | Verified tool per shot type. Overrides older handoffs. | Before choosing a tool. `CLAUDE.md` loads it. The hook does not print it. |
+| [`recipes/`](recipes/README.md) | The run page for one method. | The registry names the page. |
 | [`SHOT_RULES.md`](SHOT_RULES.md) | What is acceptable in a shot with him. | Before posting. |
 | [`videos/`](videos/_index.md) | One record per video. Links only. Handoffs stay in `docs/handoffs/`. | Catching up on a video. |
 | [`handoffs/`](handoffs/) | Dated handoffs. Flat on purpose. New ones use [`_templates/HANDOFF_TEMPLATE.md`](_templates/HANDOFF_TEMPLATE.md). | The video record names the file. |
@@ -37,8 +39,8 @@ Ledgers at `docs/LEDGER_*.md` are append-only. Read the last rows, not the file.
 
 ## Deliberate breaks
 
-1. **`CLAUDE.md` still loads the rules.** It is a pointer (`@docs/_shared/HARD_RULES.md` and `@AGENTS.md`) because agents skipped notes one level down and it cost money (Fendi, 30 Nov 2026). The rules are not optional reading.
-2. **The SessionStart hook prints `PROBLEM_INDEX.md`.** Same reason. The file stays short enough for the hook (`scripts/edit/tests/test_problem_index.py`, under 9,500 characters of hook output).
+1. **`CLAUDE.md` still loads the rules and the registry.** It is a pointer (`@docs/_shared/HARD_RULES.md`, `@docs/_shared/VERIFIED_METHODS.md`, and `@AGENTS.md`) because agents skipped notes one level down and it cost money (Fendi, 30 Nov 2026). Those files are not optional reading.
+2. **The SessionStart hook prints `PROBLEM_INDEX.md`.** Same reason. The file stays short enough for the hook (`scripts/edit/tests/test_problem_index.py`, under 9,500 characters of hook output). The registry is not printed there. The index's first lines point at it.
 3. **Scripts stay in `scripts/`.** There is no `_tools/` tree. No `links.py` shipped with the repo; the phase-1 link check was a one-off over markdown links.
 4. **Engineering specs stay at `docs/` top level.** Code comments cite those paths. Moving them would be a code change. This phase did not move them.
 5. **Handoffs stay flat in `docs/handoffs/`.** Records link to them. A test fixture and other readers use paths under `docs/handoffs/`. Nesting the files would break those paths.

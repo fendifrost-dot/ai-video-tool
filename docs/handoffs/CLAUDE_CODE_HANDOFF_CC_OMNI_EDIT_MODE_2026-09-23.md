@@ -62,7 +62,7 @@ python3 scripts/qa/construction_score.py --anchor heroes/anchor_hook_s11_f0080.j
   --candidate "S08_e1=s08_e1.mp4:cuts/S08_master_*.mp4" --candidate "S08_omni=<downloaded>.mp4:cuts/S08_master_*.mp4" --out <out>/construction
 ```
 
-(inputs live in the scratchpad `ysl/` tree described in AVT `docs/handoffs/CLAUDE_LATEST.md` rev 28; the E1 roll and masters are also in the project's storage buckets). Targeted Astra A/B is optional and only if the deterministic result is ambiguous (`scripts/qa/build_astra_review_package.py --mechanism …`, ≈ $0.46 last time).
+(inputs live in the scratchpad `ysl/` tree described in AVT `docs/_archive/handoffs/CLAUDE_LATEST.md` rev 28, a frozen catalog, not the current method list; the E1 roll and masters are also in the project's storage buckets). Targeted Astra A/B is optional and only if the deterministic result is ambiguous (`scripts/qa/build_astra_review_package.py --mechanism …`, ≈ $0.46 last time).
 
 ## Context you may need
 

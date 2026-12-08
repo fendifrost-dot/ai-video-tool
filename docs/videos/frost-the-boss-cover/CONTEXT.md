@@ -7,8 +7,8 @@ One handoff: the album cover (Ralph Lauren swap and a six-car plate), 6 Nov 2026
 
 ## Read these
 
+- Methods: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md) — face-preserving clothing swap. The cover handoff is the job, not a second method.
 - Handoff: [`docs/handoffs/HANDOFF_FROST_THE_BOSS_COVER_2026-11-06.md`](../../handoffs/HANDOFF_FROST_THE_BOSS_COVER_2026-11-06.md)
-- Swap skill: [`.claude/skills/avt-clothing-swap/SKILL.md`](../../../.claude/skills/avt-clothing-swap/SKILL.md)
 - Next handoff: [`docs/_templates/HANDOFF_TEMPLATE.md`](../../_templates/HANDOFF_TEMPLATE.md)
 
 ## Handoffs

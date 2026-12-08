@@ -6,7 +6,7 @@ Who and where (repo, branch, project ids, the forbidden list): [`.deployment/man
 Checkouts and media: [`docs/_shared/DISK_RULES.md`](docs/_shared/DISK_RULES.md).
 Docs map: [`docs/CONTEXT.md`](docs/CONTEXT.md).
 
-Hard rules load with `CLAUDE.md` (`@docs/_shared/HARD_RULES.md`). They stay on the entry path because agents skipped notes one level down and it cost money (Fendi, 30 Nov 2026).
+Hard rules and the verified-methods registry load with `CLAUDE.md` (`@docs/_shared/HARD_RULES.md`, `@docs/_shared/VERIFIED_METHODS.md`). They stay on the entry path because agents skipped notes one level down and it cost money (Fendi, 30 Nov 2026).
 
 Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT_BOOTSTRAP.md).
 
@@ -14,6 +14,7 @@ Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT
 
 | Task | Open |
 |---|---|
+| Choosing a tool or method for a shot | [`docs/_shared/VERIFIED_METHODS.md`](docs/_shared/VERIFIED_METHODS.md) first. It overrides older handoffs. |
 | A shot with him | [`docs/PERFORMANCE_SHOT_ORDER.md`](docs/PERFORMANCE_SHOT_ORDER.md), then [`docs/recipes/README.md`](docs/recipes/README.md) |
 | A symptom (flicker, edge, matte, face, mouth, model, timing) | [`docs/PROBLEM_INDEX.md`](docs/PROBLEM_INDEX.md) (the SessionStart hook prints it) |
 | A video's current state | [`docs/videos/_index.md`](docs/videos/_index.md) |

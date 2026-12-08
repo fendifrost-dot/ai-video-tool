@@ -9,6 +9,7 @@ OBSERVED: Interrupted Broadcast candidate 5 is a variation on the YSL — Ice On
 
 ## Read these
 
+- Methods: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md) — face-preserving wardrobe swap, recipe F, montage without him, real take in place of a generated him. The showroom composite is under Needs confirmation.
 - Latest handoff: [`docs/handoffs/HANDOFF_GROKBOT_V114A_REVIEW_2026-11-09.md`](../../handoffs/HANDOFF_GROKBOT_V114A_REVIEW_2026-11-09.md)
 - Ledger: [`docs/LEDGER_YSL_TESTING_BUDGET.md`](../../LEDGER_YSL_TESTING_BUDGET.md) (append a row; do not load it whole)
 - Build skill: [`.claude/skills/avt-music-video-build/SKILL.md`](../../../.claude/skills/avt-music-video-build/SKILL.md)

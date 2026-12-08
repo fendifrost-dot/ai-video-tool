@@ -4,7 +4,7 @@
 **Scope:** clothing swap, environments, camera / angles, AVT↔Control Center provider connections, path toward a finished cut.  
 **Out of scope:** security, auth hardening, RLS, spend-gate policy, implementation (this document only).  
 **Baseline:** AVT `main` @ `fea6ba3` (`github.com/fendifrost-dot/ai-video-tool`); CC read-only clone @ `3bfc770` (`github.com/fendifrost-dot/fendi-control-center`, ref `wkzwcfmvnwolgrdpnygc`). Pre-flight passed.  
-**Companion docs (do not duplicate):** Claude stall audit [`docs/research/results/2026-10-01-sample-build/STALL_AUDIT_2026-10-01.md`](../research/results/2026-10-01-sample-build/STALL_AUDIT_2026-10-01.md); product plan [`docs/plans/PLAN_2026-10-01_LYRIC_LOCK_AND_TRANSITIONS.md`](../plans/PLAN_2026-10-01_LYRIC_LOCK_AND_TRANSITIONS.md); Claude latest [`docs/handoffs/CLAUDE_LATEST.md`](CLAUDE_LATEST.md) rev 47+; AVT proxy design [`docs/control_center_provider_proxy.md`](../control_center_provider_proxy.md).
+**Companion docs (do not duplicate):** Claude stall audit [`docs/research/results/2026-10-01-sample-build/STALL_AUDIT_2026-10-01.md`](../research/results/2026-10-01-sample-build/STALL_AUDIT_2026-10-01.md); product plan [`docs/plans/PLAN_2026-10-01_LYRIC_LOCK_AND_TRANSITIONS.md`](../plans/PLAN_2026-10-01_LYRIC_LOCK_AND_TRANSITIONS.md); Claude latest [`docs/_archive/handoffs/CLAUDE_LATEST.md`](../_archive/handoffs/CLAUDE_LATEST.md) rev 47+ (frozen catalog, not the current method list); AVT proxy design [`docs/control_center_provider_proxy.md`](../control_center_provider_proxy.md).
 
 Evidence labels: **VERIFIED** / **OBSERVED** / **HYPOTHESIS** / **DECISION** / **RECOMMENDATION**.
 
@@ -124,7 +124,7 @@ Ordered by impact on finishing a cut. Security omitted.
 
 ### Doc drift (cheap)
 
-19. CLAUDE_LATEST rev 42 claims `run_broll_batch --resume`; world batch has `--resume`, B-roll batch path may still differ — keep claims tied to the runner you mean.  
+19. CLAUDE_LATEST rev 42 (now `docs/_archive/handoffs/CLAUDE_LATEST.md`, not the current method list) claims `run_broll_batch --resume`; world batch has `--resume`, B-roll batch path may still differ — keep claims tied to the runner you mean.  
 20. Calibration “page” is an external Claude artifact, not an AVT route — thresholds not yet data-driven from Fendi’s ratings.
 
 ---
@@ -160,7 +160,7 @@ Read-only against CC clone `3bfc770`. No CC edits. Security omitted.
 | **P0** | **App `providerJobs` cannot reach Higgsfield catalogue** — maps `higgsfield` → DoP generate only. Worlds/Seedance/Genjutsu/image_edit are scripts-only unless endpoint is overridden. | AVT `providerJobs/api.ts` L40–48 |
 | **P1** | **`job-result` missing api-host fallback for Higgsfield** — `job-status` tries `platform` then `api.higgsfield.ai`; `job-result` only hits `platform.higgsfield.ai`. Catalogue / image_edit jobs that live on the api host can poll OK and fail on result fetch. | CC `job-status` L39–40 + fallback; `job-result` L46–176 platform-only |
 | **P1** | **Cost envelope inconsistency** — DoP returns `costEstimateCents: null`; Runway edit returns `ccProviderEstimateCents` / `avtAuthorizedMaxCents` (deliberately not `costEstimateCents`); Seedance estimate is **output seconds only** (comments admit input seconds also bill — scripts compensate); Genjutsu estimate uses `duration` while billing is **source** seconds. AVT cost UI / ledgers paper over this. | CC higgsfield-generate L192; runway-video-edit; higgsfield-model L79–81, L241; env ledger note |
-| **P1** | **`fal-ai/dwpose` not on fal-run allowlist** — pose-conditioned masked inpaint path stays `model_not_allowed` (Aug/Sept evidence). openpose preprocessor *is* allowlisted; dwpose is not. | CC ALLOWED set; AVT CLAUDE_LATEST / hero_exp provenance |
+| **P1** | **`fal-ai/dwpose` not on fal-run allowlist** — pose-conditioned masked inpaint path stays `model_not_allowed` (Aug/Sept evidence). openpose preprocessor *is* allowlisted; dwpose is not. | CC ALLOWED set; archived `docs/_archive/handoffs/CLAUDE_LATEST.md` / hero_exp provenance |
 | **P1** | **AVT allowlists `image-providers-grok-edit` but CC has no such function** — dead endpoint on `proxy-provider-call` until implemented or removed from the set. | AVT `proxy-provider-call` L60; CC functions dir has no `image-providers-*` |
 | **P2** | Mode auto-inference keys off singular `referenceVideoUrl`, not `referenceVideoUrls[]` — Seedance callers must pass `mode`/`modelVariant` (scripts do; a naive UI might not). | CC higgsfield-model L124 |
 | **P2** | Seedance audio refs / Genjutsu input-seconds field not first-class in the CC estimate API | Comments vs implementation |

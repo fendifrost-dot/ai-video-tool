@@ -31,7 +31,7 @@ When you encounter a defect, do not return it to Fendi as a question. Classify i
 
 Read these before touching production:
 
-- `docs/handoffs/CLAUDE_LATEST.md` — rev 38 is authoritative.
+- `docs/_archive/handoffs/CLAUDE_LATEST.md` — rev 38 was the catalog on 29 Sep 2026. It is not the current method list.
 - `docs/LEDGER_YSL_TESTING_BUDGET.md` — authoritative spend ledger.
 - `docs/SYNC_SONG_PERFORMANCE.md`
 - `docs/sync/ysl-ice-on.performance-sync.json`
@@ -195,7 +195,7 @@ A complete bars 46–62 section exists with:
 - Astra review completed;
 - bounded Astra defects repaired and re-reviewed as needed;
 - evidence/provenance/ledger committed;
-- `CLAUDE_LATEST.md` updated with the new production state and exact next scaling decision.
+- `docs/_archive/handoffs/CLAUDE_LATEST.md` was updated that day with the production state and the next scaling decision. It is not the current method list.
 
 ### B — MEASURED LIMIT
 A complete section exists but one or more material defects survive every bounded valid mechanism. Return the completed video plus a defect table showing mechanism attempted, measured result, cost and why the surviving issue is a true current ceiling.

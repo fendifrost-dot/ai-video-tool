@@ -20,7 +20,7 @@ Evidence labels: **[V]** verified in code/tests · **[O]** observed · **[D]** d
 | **G** Golden fixture on still `2aa1a44c` + measured quad guarding the seven invariants | Synthetic unit tests only. `countCoverLeakOutsideBand` exists and is the right assertion primitive, but no fixture from the canonical still. | **NOT MET** — Cursor proposes Claude scores it live post-deploy instead; that is not a repo test |
 | **V3 maintenance** (I/J pockets + cuffs, inactive; V1/V2 preserved; tests) | Clause integrated grammatically into V3; tests assert V3 contains all three phrases, `GROK_VIDEO_EDIT_PROMPT === V2`, `VERSION === "v2"`, active prompt does not contain the clause. V1/V2 untouched. | **MET** [V] |
 | **Hard gates** | No xAI call, V2 active, V3 inactive, no sleeve, no temporal, no RLS/auth change, no Grok-proxy change, no control-center change | **MET** [V] |
-| **Delivery** — tests + build run; CURSOR_LATEST states redeploy / republish needs | CURSOR_LATEST on the branch: edge redeploy **required**, frontend **not required**. Cursor did not report test/build results; Claude ran them (above). | **MET with Claude's run** |
+| **Delivery** — tests + build run; CURSOR_LATEST states redeploy / republish needs | CURSOR_LATEST on the branch (now `docs/_archive/handoffs/CURSOR_LATEST.md`, a frozen catalog, not the current method list): edge redeploy **required**, frontend **not required**. Cursor did not report test/build results; Claude ran them (above). | **MET with Claude's run** |
 
 ## Net [D]
 
