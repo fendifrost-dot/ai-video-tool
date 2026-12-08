@@ -15,6 +15,7 @@ Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT
 | Task | Open |
 |---|---|
 | Choosing a tool or method for a shot | [`docs/_shared/VERIFIED_METHODS.md`](docs/_shared/VERIFIED_METHODS.md) first. It overrides older handoffs. |
+| Recording an approval | Append one record to [`docs/_shared/VERIFIED_METHODS.md`](docs/_shared/VERIFIED_METHODS.md), using the format at the top of that file. His exact words, the time in CT, where he said them, and the asset ids. Do not mark a result approved without those. |
 | A shot with him | [`docs/PERFORMANCE_SHOT_ORDER.md`](docs/PERFORMANCE_SHOT_ORDER.md), then [`docs/recipes/README.md`](docs/recipes/README.md) |
 | A symptom (flicker, edge, matte, face, mouth, model, timing) | [`docs/PROBLEM_INDEX.md`](docs/PROBLEM_INDEX.md) (the SessionStart hook prints it) |
 | A video's current state | [`docs/videos/_index.md`](docs/videos/_index.md) |
