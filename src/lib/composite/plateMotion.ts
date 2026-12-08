@@ -43,7 +43,11 @@ export type PlateModel = {
   extra: (aspect: string) => Record<string, unknown>;
 };
 
-const portraitOrWide = (aspect: string) => (aspect === "9:16" ? "9:16" : "16:9");
+/** A model that takes only 9:16 or 16:9 gets the nearer one: a portrait frame (9:16, 4:5) is 9:16. */
+const portraitOrWide = (aspect: string) => {
+  const [w, h] = aspect.split(":").map(Number);
+  return w > 0 && h > 0 && w < h ? "9:16" : "16:9";
+};
 
 /**
  * The models, the first the default. Fendi, 8 Dec 2026: "I never said no Grok. That's not a rule. But for realism, Grok
@@ -78,8 +82,9 @@ export const PLATE_MODELS: readonly PlateModel[] = [
   {
     id: "veo-3.1", label: "Gemini Veo 3.1", look: "realism",
     endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-generate-preview",
-    seconds: 6, usdPerSecond: 0.5, priceNote: "Control Center's estimate",
-    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect) }),
+    // Veo renders 1080p only as an 8 s clip (Google's Veo 3.1 rule); 1080p to match the other plates
+    seconds: 8, usdPerSecond: 0.5, priceNote: "Control Center's estimate",
+    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect), resolution: "1080p" }),
   },
   {
     id: "grok-imagine-video", label: "Grok Imagine", look: "fantasy, virtual reality, surreal",

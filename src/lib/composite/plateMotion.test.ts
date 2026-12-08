@@ -90,15 +90,15 @@ describe("the model picker (Fendi, 8 Dec 2026: every model we have, the user pic
     const kling = planPlateMotion({ still, assets: [still], modelId: "kling-2.5-turbo-pro-i2v" });
     expect(kling.ok && kling.plan.cost.usd).toBeCloseTo(0.35, 3);
     const veo = planPlateMotion({ still, assets: [still], modelId: "veo-3.1" });
-    expect(veo.ok && veo.plan.seconds).toBe(6);
+    expect(veo.ok && veo.plan.seconds).toBe(8);
     expect(veo.ok && veo.plan.cost.text).toMatch(/Gemini Veo 3\.1/);
   });
 
   it("sends each model to its own endpoint and provider, with the project's frame where the model takes one", () => {
-    const veo = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 6, projectId: "proj", option: plateModelOf("veo-3.1"), aspect: "9:16" });
+    const veo = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 8, projectId: "proj", option: plateModelOf("veo-3.1"), aspect: "4:5" });
     expect(veo.endpoint).toBe("video-providers-veo-generate");
     expect(veo.provider).toBe("veo");
-    expect(veo.body).toMatchObject({ modelVariant: "veo-3.1-generate-preview", aspectRatio: "9:16", duration: 6 });
+    expect(veo.body).toMatchObject({ modelVariant: "veo-3.1-generate-preview", aspectRatio: "9:16", resolution: "1080p", duration: 8 });
     const grok = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 5, projectId: "proj", option: plateModelOf("grok-imagine-video"), aspect: "16:9" });
     expect(grok.endpoint).toBe("video-providers-grok-generate");
     expect(grok.provider).toBe("grok");
@@ -106,7 +106,7 @@ describe("the model picker (Fendi, 8 Dec 2026: every model we have, the user pic
     const wan = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 5, projectId: "proj", option: plateModelOf("wan-3.0-i2v") });
     expect(wan.endpoint).toBe("video-providers-higgsfield-model");
     expect(wan.body).toMatchObject({ modelVariant: "wan-3.0-i2v", resolution: "1080p", generate_audio: false });
-    const s = plateMotionSettings({ still: asset({ id: "still-1" }), seconds: 6, prompt: "P", option: plateModelOf("veo-3.1") });
+    const s = plateMotionSettings({ still: asset({ id: "still-1" }), seconds: 8, prompt: "P", option: plateModelOf("veo-3.1") });
     expect(s).toMatchObject({ model: "veo-3.1-generate-preview", model_id: "veo-3.1", provider: "veo" });
   });
 });

@@ -4,7 +4,7 @@ import {
   priceOf,
   textModelOf,
 } from "../../../supabase/functions/_shared/textModelList";
-import { DEFAULT_WRITER_MODEL, WRITER_MODELS, readWriterModel } from "./writerModels";
+import { DEFAULT_WRITER_MODEL, WRITER_MODELS, readWriterModel, readWriterPick } from "./writerModels";
 
 describe("writer models (Fendi, 8 Dec 2026: every model, the user picks)", () => {
   it("lists the same models as the server, Grok and Gemini and GPT among them", () => {
@@ -28,6 +28,8 @@ describe("writer models (Fendi, 8 Dec 2026: every model, the user picks)", () =>
   it("falls back to the default when nothing (or something unknown) was picked", () => {
     localStorage.removeItem("avt.writerModel");
     expect(readWriterModel()).toBe(DEFAULT_WRITER_MODEL);
+    // nothing picked: nothing is sent, so the server's own default applies
+    expect(readWriterPick()).toBeNull();
     localStorage.setItem("avt.writerModel", "nope");
     expect(readWriterModel()).toBe(DEFAULT_WRITER_MODEL);
     localStorage.setItem("avt.writerModel", "gemini-3.1-pro");

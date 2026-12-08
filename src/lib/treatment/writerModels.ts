@@ -30,13 +30,19 @@ export const DEFAULT_WRITER_MODEL = "grok-4-fast";
 const STORAGE_KEY = "avt.writerModel";
 const EVENT = "avt-writer-model";
 
-export function readWriterModel(): string {
+/** The model the director picked in this browser, or null: none picked, and the server's own default applies. */
+export function readWriterPick(): string | null {
   try {
     const v = globalThis.localStorage?.getItem(STORAGE_KEY) ?? "";
-    return WRITER_MODELS.some((m) => m.id === v) ? v : DEFAULT_WRITER_MODEL;
+    return WRITER_MODELS.some((m) => m.id === v) ? v : null;
   } catch {
-    return DEFAULT_WRITER_MODEL;
+    return null;
   }
+}
+
+/** The model the picker shows: the pick, or the default. */
+export function readWriterModel(): string {
+  return readWriterPick() ?? DEFAULT_WRITER_MODEL;
 }
 
 /** The writer model picked in this browser, shared by every picker on the page. */

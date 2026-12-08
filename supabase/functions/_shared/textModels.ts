@@ -39,7 +39,7 @@ export function chatBody(m: TextModel, p: ChatPayload, jsonObjectOnly = false): 
   // a thinking model spends part of the budget before it answers: give it room
   const budget = reasoning ? Math.min(32_000, p.max_tokens * 4) : p.max_tokens;
   const messages = jsonObjectOnly
-    ? [{ role: "system", content: `${p.messages[0]?.content ?? ""}\n\nAnswer with ONE JSON object and nothing else. It must match this JSON schema exactly:\n${JSON.stringify(p.schema)}` }, ...p.messages.slice(1)]
+    ? [{ role: "system", content: `${p.messages[0]?.content ?? ""}\n\nAnswer with ONE JSON object and nothing else. It must match this JSON schema exactly:\n${JSON.stringify((p.schema as { schema?: unknown })?.schema ?? p.schema)}` }, ...p.messages.slice(1)]
     : p.messages;
   return {
     model: m.upstream,

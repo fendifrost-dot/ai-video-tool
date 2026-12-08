@@ -121,7 +121,7 @@ import { DEFAULT_MOTION_TEMPLATE, regenerateShotFromLyrics, type RegenerateMode 
 import { directorNotes, fingerprint, hasTreatment, parseTreatmentDoc } from "@/lib/treatment/treatmentDoc";
 import { mediaRefKey, playbackRef, useSignedRefs, type MediaRef } from "./signedUrls";
 import { signedUrl } from "@/lib/storage";
-import { readWriterModel } from "@/lib/treatment/writerModels";
+import { readWriterPick } from "@/lib/treatment/writerModels";
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
@@ -693,7 +693,7 @@ export function useStoryboardController(projectId: string): StoryboardController
         });
         const r = await regenerateShotFromLyrics({
           projectId,
-          model: readWriterModel(),
+          model: readWriterPick(),
           spec: box.spec,
           mode,
           lyricLines,
