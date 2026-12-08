@@ -74,12 +74,13 @@ describe("ProjectSidebar rail composition", () => {
     render(<ProjectSidebar projectId={PROJECT_ID} />);
 
     // Primary funnel is always present.
-    for (const label of ["Setup", "Treatment", "Shots", "Timeline", "Review", "Export"]) {
+    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Export"]) {
       expect(labelCount(label)).toBeGreaterThanOrEqual(1);
     }
     expect(primaryItems.map((i) => i.key)).toEqual([
       "setup",
       "treatment",
+      "format-remake",
       "storyboard",
       "editor",
       "review",
@@ -173,7 +174,7 @@ describe("the phone row is the only project navigation under md", () => {
   // real-browser screenshot shows that.
   it("renders every workflow step, not just the first", () => {
     render(<ProjectSidebar projectId={PROJECT_ID} />);
-    for (const label of ["Setup", "Treatment", "Shots", "Timeline", "Review", "Export"]) {
+    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Export"]) {
       expect(
         labelCount(label),
         `${label} should be in the phone row as well as the rail`,

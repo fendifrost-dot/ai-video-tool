@@ -27,8 +27,8 @@ export const DEFAULT_ENGINEERING_MODE: EngineeringMode = "creative";
  * MUST stay in sync with `ProjectSidebar.advancedItems` — the sidebar is the
  * rendered source of truth for the rail split, and `ProjectSidebar.test.tsx`
  * cross-checks this list against `advancedItems` so the two cannot drift.
- * (The primary funnel — treatment/assets/video/review/export — is everything
- * NOT listed here.)
+ * (The primary funnel — setup, treatment, format remake, storyboard, editor,
+ * review, export — is everything NOT listed here.)
  *
  * - `shots`         — shot list (production planning surface)
  * - `cover-flight`  — technical camera-path compiler

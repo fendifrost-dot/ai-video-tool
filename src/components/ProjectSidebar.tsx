@@ -22,6 +22,7 @@ import {
   Palette,
   Aperture,
   Replace,
+  Repeat,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProject } from "@/lib/queries/projects";
@@ -45,12 +46,13 @@ type NavItem = {
 };
 
 /**
- * The creative workflow — always visible: Setup → Treatment → Storyboard (Shots) → Timeline → Review → Export.
+ * The creative workflow — always visible: Setup → Treatment → Format Remake → Storyboard (Shots) → Timeline → Review → Export.
  * The storyboard is the production workspace; Timeline is the CapCut-style cut.
  */
 export const primaryItems: readonly NavItem[] = [
   { to: "/projects/$id/setup", label: "Setup", icon: Upload, key: "setup" },
   { to: "/projects/$id/treatment", label: "Treatment", icon: FileText, key: "treatment" },
+  { to: "/projects/$id/format-remake", label: "Format Remake", icon: Repeat, key: "format-remake" },
   { to: "/projects/$id/storyboard", label: "Shots", icon: LayoutGrid, key: "storyboard" },
   { to: "/projects/$id/editor", label: "Timeline", icon: Film, key: "editor" },
   { to: "/projects/$id/review", label: "Review", icon: Eye, key: "review" },

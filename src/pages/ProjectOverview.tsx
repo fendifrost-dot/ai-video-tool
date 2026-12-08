@@ -323,9 +323,10 @@ function SongStructureCard({ structureJson }: { structureJson: unknown }) {
 function NextStepsCard() {
   return (
     <div className="rounded-md border border-dashed border-border p-4 text-sm text-muted-foreground">
-      The video is made in five steps from the project sidebar:{" "}
+      The project sidebar runs{" "}
       <strong className="text-foreground">Setup</strong> (the song, the lyrics and all your real footage),{" "}
-      <strong className="text-foreground">Treatment</strong>, <strong className="text-foreground">Storyboard</strong>{" "}
+      <strong className="text-foreground">Treatment</strong>, <strong className="text-foreground">Format Remake</strong>{" "}
+      (a reference reel and one line, written as a shot list), <strong className="text-foreground">Storyboard</strong>{" "}
       (where every shot is written, generated and filled), <strong className="text-foreground">Review</strong> and{" "}
       <strong className="text-foreground">Export</strong>. The library and the specialist studios live under{" "}
       <strong className="text-foreground">Advanced</strong>.
