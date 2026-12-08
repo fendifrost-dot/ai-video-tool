@@ -35,4 +35,5 @@ Version of record since 7 Dec 2026: the official chronological treatment and sho
 ## Open decisions
 
 - **Weapon racks behind him: decided (Fendi, 7 Dec 2026).** "The weapon rack behind me needs to stay full and the weapons need to be grabbed from elsewhere in the temple." Every slot's text in shot list v5 (C19, C20, C21, D3 included) is reference until he approves the shot, as are the existing clips. Build those slots with his racks full and the weapons taken elsewhere in the temple. Do not raise it again as a conflict.
+- **Guards' outfits: decided (Fendi, 7 Dec 2026).** "C20 and D1 are solid just change the grey outfits to white". The red-pillar hall and the weapons-off-the-rack insert stay. Every guard in the fight wears the white/cream of C10 (C20, D1, D2, D4 and any later slot with the grey-blue uniform). Done when the build reaches C20, in song order.
 - **Plate grade (6 Dec handoff):** grade the Blender plate to the fight clip. Do not touch his performance footage. B-roll selection is his.
