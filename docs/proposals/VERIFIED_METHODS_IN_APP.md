@@ -42,7 +42,7 @@ Recommended fix, for later, not this PR: **guide** (show it inside the plain-lan
 | Treatment writer | `treatment-writer-proxy`; `src/pages/TreatmentPage.tsx` | IN UI | Sidebar step 2 | Writes words. Not a verified picture method. The 19 Nov live runs were not judged (`docs/handoffs/HANDOFF_AVT_BUILT_IN_METHODS_STATUS_2026-11-19.md`). | advanced for the AI writer; keep hand-written treatment in the primary step |
 | Format Remake | `src/lib/formatRemake/`; no edge function (PR #577, merged) | PARTIAL | Sidebar step 3, `/projects/$id/format-remake`. Builds a shot list in the browser and copies an `avt_shot_list_apply` payload. Does not call the tool. Scenario image/clip/sound toggles change an estimate only (`docs/FORMAT_REMAKE.md`). | The structure of a reel. The verified picture methods are not chosen here. | guide: "his own footage" stays the default. Do not add a send button for Scenario in this phase. Filing the shot list is a decision (it archives the previous variation). |
 | Shots / storyboard | `src/pages/StoryboardPage.tsx`; `FocusView.tsx` | IN UI | Sidebar step 4. This is the production desk. | Where every paid button is, with no shot-type question in front. | guide sits in front of this grid |
-| Generate image | `world-still-proxy` via `src/lib/storyboard/generate.ts` | IN UI | Focus view, "Generate image" / "Generate the place" | Photoreal stills: Gemini named on that proxy; Meditate stills are his Gemini plan in the browser (`docs/avt-toolset/AVT_TOOLS.md` section C). | guide, with the model the map already chose |
+| Generate image | `world-still-proxy` via `previewStillRequest` in `src/lib/storyboard/generate.ts` (about lines 403–420) | IN UI | Focus view, "Generate image" / "Generate the place". The request body has no `model`. | **Correction.** Omitting `model` runs `grok-imagine-image-quality` (`supabase/functions/world-still-proxy/index.ts` line 51, `DEFAULT_MODEL`). The registry says Grok is the wrong tool for a photoreal still. Meditate stills are his Gemini plan in the browser. This silent default is a fallback (section 8). | The card must send the map's model. Until it does, the button is not the verified still. |
 | Generate clip (performance take) | `restageBox` → `submitShot` → `proxy-provider-call` → Higgsfield `seedance_ref` (`src/lib/storyboard/restage.ts`) | IN UI | "Generate clip" / "Restage the take" | Restage of a sung line is not an approved production method (`docs/recipes/DRESS_AND_INSERT_WORKFLOW.md`, and the registry's Needs confirmation). | retire from the default path. Keep behind Advanced until he says otherwise. |
 | Generate clip (no take) | `generateBoxClip` in `src/lib/storyboard/generate.ts` | IN UI | Same button when the shot is not a restage | B-roll of a place. The verified route for "the place and its people, without him" is the montage workflow's step 7, `montage-shot` (`docs/recipes/README.md`). This button is not that function. | guide should call the verified route, not this button, once a send exists |
 | Storyboard Montage button | Same `restageBox` path, with a montage prompt variant (`useStoryboardController.tsx` around the `montageShot` callback). The string `montage-shot` does not appear under `src/`. | IN UI | "Montage" on a performance shot that has a take. The confirm text asks for his mouth in sync with the take. | Not recipe F. Recipe F is silent real footage, mouth at rest (`docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`) and is the `montage-shot` edge function. | retire this label from the default path. The guide's "b-roll with him" card points at recipe F, which is not this button. |
@@ -77,7 +77,7 @@ Recommended fix, for later, not this PR: **guide** (show it inside the plain-lan
 
 | Capability | Backend location | UI status | UI location or gap | Verified-method relevance | Recommended fix |
 |---|---|---|---|---|---|
-| Recipe F / b-roll with him, mouth at rest | `supabase/functions/montage-shot/index.ts`. Agents call it as `avt_montage` (`supabase/functions/avt-mcp/contract.ts`). | NOT IN UI | No `src/` reference to the name `montage-shot`. | VERIFIED route in `docs/recipes/README.md` and `BROLL_WITH_HIM_STILL_MOUTH.md`. About $2.219 per 4 s. | guide names it. A send button is a later, quoted step, not phase 1. |
+| Recipe F, him in the scene, not rapping | Edge `montage-shot`, only when `shot_type` is `performance` **and** `reference` is sent. Agents call it through `avt_call`. `avt_verified_method_*` does not exist yet. | NOT IN UI | No `src/` caller. | VERIFIED in the registry and `docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`. List $2.219 for 4 s with a 4 s reference (`plan.test.ts` expects 2.219). A `b_roll` shot ignores the reference and prices $1.849 (`plan.test.ts` line 494). | Show the card only on a performance shot. Section 8. |
 | Face-preserving put-back | `avt_job_submit` `job_kind: "putback"` (`supabase/functions/avt-mcp/jobContract.ts`); worker `workers/edit-render`; script `scripts/edit/body_only_swap.py`. SQL `queue_putback_job` exists (`src/integrations/supabase/types.ts`). | NOT IN UI | No `putback` string under `src/` except the generated types and the unrelated region-swap paste. The 19 Nov handoff: the c033 job was queued and the script had not produced a picture. | This is the final picture of the clothing swap (c033 `5482b35b`, 18 Oct). | guide says "this step runs on the Mac worker". A status line on the shot is phase 3, not a new generator. |
 | Server crop of an image | `asset-derivative` | NOT IN UI | No `src/` reference. | Utility. | leave until a guide step needs a crop |
 | Worker door | `edit-render-worker-api` | WORKER | Claim/progress/finish for the Mac. | Put-back and edit renders. | leave |
@@ -145,7 +145,7 @@ Same capabilities as section 0.2, with the two fields that were missing: the mac
 | Setup, lyric timing, take sync | Times the song and places a take on it | Browser (`src/lib/songAnalysis/analyzer.ts`); `lyric-align-proxy` and `performance-sync` on Supabase edge | IN UI, `/projects/$id/setup` | `song_analyses`, `lyric_lines`, `performance_syncs` |
 | Treatment writer | Writes treatment text | Edge `treatment-writer-proxy` (model picked on the page) | IN UI, `/projects/$id/treatment` | The treatment version / storyboard text. Not a picture. |
 | Format Remake | Turns a reel's structure into a shot-list document | Browser `src/lib/formatRemake/`. No edge function. | IN UI, `/projects/$id/format-remake`. Does not file it. | Nowhere until someone runs `avt_shot_list_apply`. The copy stays on the clipboard. |
-| Generate image | Photoreal still of a place | Edge `world-still-proxy` | IN UI, shot focus, "Generate image" | `project_assets` under worlds/, then the shot's media |
+| Generate image | Still of a place. The page does not send `model`, so the function uses `grok-imagine-image-quality` (`world-still-proxy/index.ts` line 51). | Edge `world-still-proxy` | IN UI, shot focus, "Generate image" | `project_assets` under worlds/, then the shot's media |
 | Generate clip on a performance take | Re-shoots the take in the place | Browser cuts the take; edge `proxy-provider-call` to Higgsfield `seedance_ref` (`src/lib/storyboard/restage.ts`) | IN UI, "Generate clip" / "Restage the take" | `provider_jobs`, then a performance clip filed in sync on the shot |
 | Storyboard button labeled Montage | Fast-cut re-shoot that asks for his mouth in sync with the take (`MONTAGE_SYNC` in `supabase/functions/_shared/montagePrompt.ts`) | Same restage path. It does **not** call `montage-shot`. | IN UI, "Montage" on a performance shot | Same as restage, `method: "montage"` on the asset (`src/lib/storyboard/restage.ts` `fileRestagedClip`) |
 | Recipe F, silent B-roll with him | One Seedance reference clip, mouth at rest, face from his pictures and a silent window | Edge `montage-shot`, reached by agents as `avt_call` / `avt_montage`. Higgsfield through Control Center. | **NOT IN UI.** No `src/` reference to the name `montage-shot`. | `provider_jobs`; the tick runner files the clip on the shot **unselected** (`supabase/functions/montage-shot/index.ts` lines 28 and 681) |
@@ -153,7 +153,7 @@ Same capabilities as section 0.2, with the two fields that were missing: the mac
 | Face-preserving put-back | Keeps his face pixels; clothes come from the swap | Mac worker via `avt_job_submit` `job_kind: "putback"`; script `scripts/edit/body_only_swap.py` | **NOT IN UI** | `edit_renders` job; asset filed only when the proof line is 0. Not selected as the shot primary by the job itself. |
 | Swap in a box | Swaps inside a drawn box, then pastes that crop back | Edge `dress-clip` for the crop; paste in the browser (`putRegionBack`) | DEEP LINK `/projects/$id/swap` from "Swap in a box…" | A region result on the shot, unselected. This paste is not `body_only_swap.py`. |
 | Composite over plate | Mattes a dressed take over the plate | Edge `matte-video-proxy`; composite planned in `src/lib/composite/plan.ts` | IN UI, "Composite over plate" | Shot media. The verified "real him over a generated him" script is `scripts/edit/replace_him_in_clip.py`, Mac, no page. |
-| Animate the plate | Still of a place becomes a moving plate | Edge `proxy-provider-call`. Model from `PLATE_MODELS` (Seedance, Wan, Kling, Veo, Grok). | IN UI, shot focus, model dropdown plus the button | Scene plate video, not selected on a shot (`plateMotion.ts`) |
+| Animate the plate | Still of a place becomes a moving plate. Default model is Seedance 2.5 image-to-video at **1080p, 5 s, $3.259 list** (`0.6518 × 5`, `PLATE_MODELS` in `src/lib/composite/plateMotion.ts`). `montage-shot/index.ts` lines 33–34 say a 1080p Seedance price has never been charged and is not verified. | Edge `proxy-provider-call` | IN UI, shot focus, model dropdown plus the button | Scene plate video, not selected on a shot (`plateMotion.ts`) |
 | Alter plan | One change on a take, 480p draft plan | Browser `src/lib/alter`. The paid send is `avt_alter_plan` then `avt_call` to Higgsfield `seedance-2.5-edit`. | ADVANCED `/projects/$id/alter`. The page does not send. | Nothing from the page. A real send would land as a provider job and a clip. |
 | Scenario Swap | Wardrobe or scene swap on a performance, in Scenario | External. AVT does not call the Scenario MCP (`docs/_shared/VERIFIED_METHODS.md`, method `scenario-alter-swap`). | Format Remake toggles change an estimate only. | Not in AVT. |
 | Camera-move library | 137 moves and an unsent Seedance body | Browser `src/lib/cameraMoves.ts`. MCP `avt_camera_move_*` reads the same catalog. | ADVANCED `/projects/$id/camera-moves`. "This page does not call fal." | Nothing. A pill file would be `project-references/…/camera-moves/<id>/pill.mp4` if someone renders it. |
@@ -176,7 +176,7 @@ Same capabilities as section 0.2, with the two fields that were missing: the mac
 
 | What he sees | What he may think it is | What it actually calls |
 |---|---|---|
-| **Montage** on the shot | The verified silent B-roll method | `restageBox`, mouth in sync with the take. The verified method is `montage-shot` with a silent window, `sync: "loose"`, mouth omitted (`docs/_shared/VERIFIED_METHODS.md`, Recipe F). |
+| **Montage** on the shot | Recipe F | An in-sync restage (`restageBox`). `montage-shot` with no reference does that same in-sync job. `montage-shot` on `shot_type` `b_roll` makes a place montage with no him ($1.849). Recipe F is only `montage-shot` on a **performance** shot **with** a silent reference. Three different runs. The card must name which one. |
 | **Dress this shot** | The finished clothes change | Genjutsu's whole frame. The finished picture is the put-back, which has no button. |
 | **Put it back** on Swap in a box | The face-preserving put-back | A browser paste of the swapped crop (`src/lib/regionSwap/submit.ts`). |
 | Format Remake Scenario checkboxes and the confirm | A generation | An estimate. `commitScenarioSpend` has no caller (`docs/FORMAT_REMAKE.md`). |
@@ -363,59 +363,94 @@ One object per method. Recipe F is the shape, transcribed from `docs/_shared/VER
 |---|---|
 | `id` | `recipe-f-silent-broll` (the registry anchor is `broll-with-him`) |
 | `version` | Integer. Starts at 1 the day the JSON is cut from the markdown. A settings change he approves bumps it. |
-| `shot_question` | `Make silent B-roll` |
+| `shot_question` | `Him in the scene, not rapping` |
 | `status` | `verified` |
-| `required_inputs` | A silent window: a `project_assets` video of him not rapping, in the outfit, sent as `@Video1`. His face pictures, default, as `@Image2…`. Two to four scene lines, at most 1,200 characters. The shot's slot on the list. |
+| `required_inputs` | `shot_type` must already be `performance`. A silent window marked on the asset (section 8): video, not rejected, `silent: true`, length, outfit. His face pictures, default. Two to four scene lines, at most 1,200 characters. |
 | `order` | 1. Pre-spend check. 2. `dryRun: true` on `montage-shot`. 3. He approves that price if it is not already inside a budget he named. 4. The same call with `dryRun: false`. 5. The tick files the clip on the shot, unselected. 6. `mouth_scan.py` before anyone looks. |
 | `approved_settings` | 720×1280. 4 s minimum. `sync: "loose"`. `motion: "calm"` or `"lively"`. `mouth` omitted. `framing` omitted (waist up). `whole_body` exists and has not been run on a paid render. |
 | `known_mistakes` | A rapping take as `@Video1` (the A–E tests, ledger 184–196, came out stiff). `mouth: "still"` together with `sync: "loose"` is refused. A generated still of him, or text-to-video, as the face. A written face beat. Generated lip-sync. `grok-broll-proxy` and `grok-imagine-video*` for this job. The storyboard button labeled Montage, which asks for mouth sync. |
-| `finished_output` | A clip on that shot, unselected, from `provider-jobs-tick`. Mouth scan says the mouth is at rest. The face sheet is posted with the clip. He decides if the face is him. |
+| `finished_output` | A clip on that shot, unselected, `derived_from.method` `silent_broll`, not filed as a performance take and not given a confirmed sync row until he selects it. Mouth scan says the mouth is at rest. He decides if the face is him. |
 | `proof` | Registry row. Recipe page. Ledger 198 ("F is the best", then "Proceed", 27 Oct 2026). Passed examples named there: c026 `081a4ddf`, c033 `20b8c185`, c039 `d90d6f29`. |
 
 `status` also allows `approved-direction`, `needs-confirmation`, `experimental`, `candidate`, and `retired`. The new-shot door lists `verified` only. `candidate` is section 10. `retired` still returns from the get tool so an agent cannot treat it as new.
 
-### Per-project overrides
+### Three runs that share the word montage
 
-A project may override a field. The record stores the default. The project stores only the diff.
+| Run | When the code does it | What he should see |
+|---|---|---|
+| In-sync restage | The shot button **Montage**, and `montage-shot` with **no** `reference` on a performance shot. The prompt asks for his mouth in sync with the take (`MONTAGE_SYNC`). | "Re-shoot this performance, mouth in sync." Not Recipe F. |
+| Place, no him | `shot_type` is not `performance` (`storeContract.ts` lines 432–434 map `ai_broll` and `no_fendi` to `b_roll`). `montage-shot` sets `broll` (`index.ts` line 254), skips the reference (`index.ts` lines 287–293), and calls `planBrollMontage`. List **$1.849** for 4 s (`plan.test.ts` line 494). | "The place, without me." |
+| Recipe F | `shot_type` is `performance` **and** a silent `reference` is sent. `sync: "loose"`. Mouth left off the request so the function sets silent from that clip. | "Him in the scene, not rapping." |
 
-Meditate already has overrides in the registry, and they are not Recipe F's settings. Stills on Meditate are Gemini in his browser. The built plate is the Mac chain. Those are different method ids. An override of Recipe F on Meditate would be a named silent window or `motion: "lively"` for a standing shot, written as:
+The outcome card uses the third sentence. It is not offered when `shot_type` is not `performance`. Sending a reference on a non-performance shot must be refused. It must not be turned into the $1.849 place montage.
+
+### Per-project overrides, and silent defaults already in the code
+
+A project may override a field. The record stores the default. The project stores only the diff. The card shows the default, the line that changed, and the value now.
+
+Two defaults already fire when a caller omits the model or the resolution. They are fallbacks, not the verified settings. The card shows them as such.
+
+| Silent default | What the code does | Verified setting |
+|---|---|---|
+| Generate image | `previewStillRequest` sends no `model` (`src/lib/storyboard/generate.ts` about 403–420). `world-still-proxy` then uses `grok-imagine-image-quality` (`index.ts` line 51). | Gemini for a photoreal still. Meditate: Gemini in his browser. Grok is the fantasy tool. |
+| Animate the plate | `DEFAULT_PLATE_MODEL_ID` is Seedance 2.5 image-to-video at 1080p for 5 s, list **$3.259** (`0.6518 × 5` in `src/lib/composite/plateMotion.ts`). | `montage-shot/index.ts` lines 33–34: a 1080p Seedance price has never been charged and is not verified. |
+
+An override that changes the tool, the provider, or the price is a fallback. It needs his words on that run.
+
+### The check has to live on the server
+
+A page that refuses to spend does not stop Claude. `avt-mcp` states it has no budgets or caps (`supabase/functions/avt-mcp/index.ts` line 10). `avt_call` can invoke `montage-shot` without a dry run. `avt_verified_method_get` and `avt_verified_method_list` do not exist yet.
+
+**RECOMMENDATION.** Enforce this inside `montage-shot`, which both the page and `avt_call` hit. Refuse. Do not reroute.
+
+| Rule | Refuse when |
+|---|---|
+| Shot type | A `reference` is present and `shot_type` is not `performance`. Do not call `planBrollMontage`. |
+| Dry run first | `dryRun` is not true, and this shot has no stored dry-run price for this same body. |
+| Price ceiling | `estimateUsd` is above the ceiling he set for the test. |
+| Reference length | The silent clip is longer than the cap he set. |
+| Silent marker | The reference asset is not marked silent (below). `referenceClipOf` today only checks that the file is a video and is not rejected (`index.ts` lines 762–785). |
+
+The dry-run answer (prompt, references, `estimateUsd`) is shown on the card. It is not left in the browser console. Today's Dress and Montage dry runs only `console.info` (`useStoryboardController.tsx`).
+
+List prices from `seedanceUsd("720p", seconds, seconds)`, the same function `plan.test.ts` locks at 2.219 for 4 s. These are the maximums for a reference as long as the output, not a promise of the invoice.
+
+| Output and reference | List |
+|---|---|
+| 4 s | $2.219 |
+| 5 s | $2.773 |
+| 6 s | $3.328 |
+| 8 s | $4.438 |
+| 12 s | $6.656 |
+
+A place montage with no reference stays $1.849 at 4 s. That is a different run.
+
+**OBSERVED, two different "what we were charged" notes, neither re-measured here.** `docs/handoffs/HANDOFF_YSL_CLOSET_SHOTS_FIX_2026-11-07.md` line 51: list $2.219, "the API has charged ≈ $1.85". `supabase/functions/montage-shot/index.ts` lines 31–32: "the API has charged ≈ $1.55". The card shows the list ceiling and the dry-run figure. It does not pick between those two notes.
+
+### A silent clip has to be marked
+
+"Choose the silent clip" and "this is a rapping take" cannot be checked until the asset says so. Add on `project_assets.metadata_json`, which already exists:
 
 ```json
-{ "method_id": "recipe-f-silent-broll", "version": 1, "replace": { "motion": "lively" } }
+{ "silent_window": { "silent": true, "duration_seconds": 4, "outfit": "the outfit name on the asset" } }
 ```
 
-The card shows the default, then the line that changed, then the value now. An override that changes the tool, the provider, or the price is not an override. It is a fallback.
-
-### Pre-spend check
-
-Before `dryRun: false`, the page and `avt_verified_method_get` both return a check. Spend is refused while any line is blocking.
-
-| Check | Blocking when |
-|---|---|
-| Method status | Not `verified`, or `retired` |
-| Required input | Silent window missing, or the asset is not a video on this project |
-| Known mistake | The chosen window is a rapping take, or someone asked for lip-sync, Grok b-roll, or the storyboard Montage button |
-| Map | This video's approved model map does not include Seedance for this shot (his 8 Dec rule). The card stops and names the map. |
-| Price | The dry run has not been shown, or the price it printed is outside a budget he already named |
-| Fallback | The only way to proceed would change the method or the cost |
-
-The dry run itself is the price quote. `montage-shot` already supports `dryRun: true` and returns the request without spending (`docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`).
-
-### Fallback
-
-A fallback that changes the method or the cost needs his explicit approval, in the same way a verified status does: his words, stored on the run. Examples that are not silent switches: rendering at 1080p (the code says only 720p has been charged, `supabase/functions/_shared/montagePrompt.ts` above `seedanceUsd`), using `whole_body`, or leaving Recipe F for the in-sync Montage button or for Alter. The card asks. It does not pick.
+No new column. `referenceClipOf` then requires `silent_window.silent === true` and a length. A rapping take is any performance clip that is not marked silent. The first delivery cannot pass the check until he marks one clip.
 
 ### What a run saves
 
-On the provider job and on the filed asset, in JSON fields that already exist:
+The stamp is written in one server place for both paths.
 
-- `method_id`, `method_version`
-- the settings actually sent, including any override diff
-- the dry-run price and the price he approved
-- `shot` identity: project id, shot-list asset id, slot
-- the output asset id once the tick files it
+| Where | Who writes it | Why both |
+|---|---|---|
+| `provider_jobs` settings, at insert | `montage-shot` | The job exists before the file. Claude and the page both hit this function. |
+| `project_assets.metadata_json` | `provider-jobs-tick` → `fileRestagedClip` in `supabase/functions/_shared/jobProgress.ts` | Today the asset only receives `derived_from` (line 474) with `method` `montage` when the variant version starts with `montage` (lines 471–473), then `footage_role: "performance"` and a confirmed sync row (lines 482–498). That is the same filing as the Montage button. |
 
-A good result is reproduced by sending that saved body again. A bad one is diagnosed by comparing that body to the record's `approved_settings` and `known_mistakes`.
+Recipe F's asset stamp uses `derived_from.method: "silent_broll"`. It does not set `footage_role` to `performance` and it does not insert a confirmed sync row. The clip stays off the performance-take pool until he selects it.
+
+A candidate run writes the same fields plus `status: "candidate"` and `compared_to: "<verified method id>"`, so the two files can be compared.
+
+Fields: `method_id`, `method_version`, settings sent, override diff, dry-run price, approved ceiling, project id, shot id, slot, output asset id when the tick finishes.
 
 ## 9. Design for someone making a video
 
@@ -428,15 +463,15 @@ Mockups, desktop and phone together in each file. They use Meditate's shot list 
 | Shot reopened: latest result, processing pattern, where he left off | `docs/proposals/mockups/03-reopened-shot.html` |
 | All tools, search | `docs/proposals/mockups/04-all-tools.html` |
 
-**New shot.** Slot **X1**, status `open`, subject `ai_broll`, story "Beatdown", screen line "Wide. He rises from his own seated frame…", song 140.167–141.500 s, 32 frames. He picks an outcome in ordinary language: "Change my outfit", "Put me in a new location", "Make silent B-roll". One card is selected. Model names are behind "Settings and models".
+**New shot.** Slot **A1**, status `open`, subject `fendi_performance` (that maps to `shot_type` `performance`), story "Meditating performer (intercut)", screen "He sits on the terrace, eyes closed, calm", source "take 6547 (seated)", song 0.000–1.583 s, 38 frames. He is seated, so the suggested motion is calm. Motion is a choice, not a lock. The card "Him in the scene, not rapping" is shown because the type is performance. "Change my outfit" keeps his filmed take and changes clothes. It does not generate a new picture of him. Slot X1 stays off this card: it is `ai_broll`, a fight, and the function would drop the silent clip.
 
-**The checklist.** X1 has no silent-window asset id in the fixture, so the mockup's next action is "Choose the silent clip", and Run stays off. That is the pre-spend check, not a broken button. Cost is the list price of the shortest approved render once a 4 s reference is chosen: **$2.219**. The formula is `seedanceUsd` in `supabase/functions/_shared/montagePrompt.ts` (`720p`, output 4 s, input 4 s). `supabase/functions/montage-shot/plan.test.ts` expects `estimateUsd` 2.219. A longer window changes the token count. The number on a real run is the dry run's number, not a guess. X1's slot is 32 frames (about 1.3 s). The recipe says a short slot still renders 4 s.
+**The checklist.** A1 has no asset marked `silent_window` in the fixture, so the next action is "Choose the silent clip" and the run control says that missing clip is why it is off. The price block shows the ceiling, not only the minimum: 4 s $2.219 up to 12 s $6.656. The dry-run text is on the card, with a line that no dry run has been done yet.
 
-**Reopened shot.** Slot **B3**, status `review`, story "Meditating performer (intercut)", screen "Back to him chanting, a touch tighter.", built text in the fixture: `b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)`. That is the latest result the fixture names. The fixture records no live job, so the processing row is labeled as the pattern for `provider-jobs-tick`, not as a job that exists. Where he left off is the fixture status `review`.
+**Reopened shot.** Slot **B3**, status `review`, screen "Back to him chanting, a touch tighter.", built line in the fixture: `b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)`. That token is text in the list. It is not a `project_assets` id in the fixture, and the fixture has no image. The mockup says "No playable file in the fixture" instead of a play button. The processing row is the pattern for `provider-jobs-tick`. The fixture records no live job. Where he left off is status `review`.
 
-**All tools.** A search field over the creator-facing rows in section 0.4. Typing "silent" keeps Recipe F and shows the Montage button as a different tool, with the warning from the misleading-controls table. Model names and run details sit on the tool's own row, opened on demand.
+**All tools.** Search. Unavailable tools are grey, still listed. "Him in the scene, not rapping" is available only on a performance shot. On this mockup the shot is A1, so that row is available and the Montage button is available but marked as the in-sync run. "Change my outfit" says it keeps the filmed take. Model names open on the row.
 
-**What stays on demand.** Resolution, `motion` calm versus lively, `whole_body`, the raw `montage-shot` body, and the job id. The front of the card is the outcome, what is missing, the cost if known, and one action.
+**What stays on demand.** Picture size, calm versus lively, whole body, the raw request, and the job id. The front of the card is the outcome, what is missing, the price ceiling, and one action. Words like "sync loose" stay inside that details block, in a sentence: "His movement follows the silent clip loosely. His mouth is not given a separate instruction."
 
 ## 10. One path for every upgrade
 
@@ -448,7 +483,7 @@ Mockups, desktop and phone together in each file. They use Meditate's shot list 
 | 2. MCP | `avt_verified_method_get` returns it. If it can run, the existing caller is named (`montage-shot`, `dress-clip`, a Mac script). A new paid function is a separate Class C change. | Claude can ask for the id and get the inputs, the order, the settings, the mistakes, and the check. |
 | 3. UI card | One outcome sentence on the new-shot door, or a row in All tools. | A person can open it from a project without a deep link. |
 | 4. Action | The card's one next action calls that caller, or it says the step is on the Mac or in Scenario and does not pretend. | Dry run first when the function has one. |
-| 5. Proof | The output asset's `metadata_json` carries `method_id`, `method_version`, and the shot slot. | The file is on that project and that shot. Unselected, until he picks it. |
+| 5. Proof | `montage-shot` stamps the job. `provider-jobs-tick` stamps the asset with `method_id`, `method_version`, and `silent_broll` or `candidate`. | The file is on that project and that shot. Unselected. A Recipe F clip is not in the performance-take pool until he selects it. |
 
 **Three statuses, kept separate.**
 
@@ -458,7 +493,7 @@ Mockups, desktop and phone together in each file. They use Meditate's shot list 
 | Deployed | Lovable **Publish** for the site, and a named edge redeploy if a function changed. Publish does not redeploy functions. | Not checked against `aivideotool.lovable.app` in this revision. |
 | Verified on the live site | Someone signed in, opened the screen, and the result played from that shot. | Not done. Section 11 is the test. |
 
-**A new model or workflow, quickly.** Add a `candidate` record that points at the current verified id (`replaces_candidate_for`). All tools shows both. The new-shot door still opens the verified card. A "Compare" control runs the same shot's inputs through both and shows the two prices before anything is sent. He decides when the candidate becomes the default. Until that sentence is in the record, the verified card does not move.
+**A new model or workflow, quickly.** Add a `candidate` record that points at the current verified id (`replaces_candidate_for`). All tools shows both. The new-shot door still opens the verified card. A compare control dry-runs the same inputs through both and shows both prices on the card before anything is sent. Each candidate run carries the same stamp as a verified run, plus `status: "candidate"` and `compared_to`. He decides when the candidate becomes the default. Until that sentence is in the record, the verified card does not move.
 
 **Where future code goes.**
 
@@ -472,51 +507,52 @@ Mockups, desktop and phone together in each file. They use Meditate's shot list 
 | All tools | `src/pages/AllToolsPage.tsx`, route `/projects/$id/tools` |
 | Caller that already exists | Left where it is. The card calls it. It is not rewritten into a new function. |
 
-## 11. First delivery: silent B-roll
+## 11. First delivery: him in the scene, not rapping
 
 This is the build that proves the path. It is not done in this PR.
 
-**The shot.** Meditate, project `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`, shot list `8a8e7170-33cf-463b-b62e-e66dfb01ffbd`, slot **X1** (open, `ai_broll`, "Beatdown"). If X1's story is the wrong silent-B-roll test once he looks at it, he names another open `ai_broll` slot. The steps do not change.
+**The shot.** Meditate, project `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`, shot list `8a8e7170-33cf-463b-b62e-e66dfb01ffbd`, slot **A1**. Subject `fendi_performance`, which `shotTypeOf` maps to `performance`. He sits, eyes closed, take 6547, song 0–1.583 s, 38 frames, status open, nothing built. Slot X1 is the wrong proof: `ai_broll` becomes `b_roll`, the silent clip is ignored, and the price becomes $1.849. A1's own "made" line is his real seated take. Generating him there instead of placing that take is a fallback from the built-plate method. The test does not start until he says A1 is the slot, or names another performance slot that is a seated or standing hold.
 
-**Steps, after he approves the build and the budget.**
+**Steps, after he approves the build, the slot, and the budget.**
 
-1. Publish the site and redeploy the functions listed below. Open `https://aivideotool.lovable.app` signed in, project Meditate, slot X1.
-2. The new-shot door offers "Make silent B-roll". The card is method `recipe-f-silent-broll` version 1.
-3. The pre-spend check lists the silent window. The fixture does not contain one. He chooses a real non-rapping window that is already a `project_assets` id on this project, or the check stays red and nothing is spent.
-4. He reads the locked settings: 720×1280, `sync: "loose"`, `motion` calm or lively, mouth omitted, waist up. Lines come from X1's screen line, trimmed under 1,200 characters.
-5. Dry run. The page shows the price `montage-shot` returns. He approves that figure in his own words if it is not already inside a budget he named.
-6. The same request with `dryRun: false`. The job row stores `method_id`, `method_version`, and the settings sent.
-7. When the tick finishes, the clip is on X1, unselected. He plays it from that shot.
-8. Claude, in a new session, calls `avt_verified_method_get` with `recipe-f-silent-broll` and the project id. The tool returns the same version, the same settings, the same missing-input check, and the saved run if step 6 has happened. Claude does not read the recipe page to invent a different body.
+1. Publish the site. Redeploy `avt-mcp`, `montage-shot`, and `provider-jobs-tick`. Open the published site, signed in, Meditate, slot A1.
+2. The door checks `shot_type`. It offers "Him in the scene, not rapping" only because A1 is performance. The card says this run is `montage-shot` with a silent reference. It is not the Montage button and it is not a place with no him.
+3. He marks a silent clip (`silent_window` on that asset) or the check stays red. `referenceClipOf` as it works today cannot tell a rapping take from a silent one.
+4. He reads the picture size, and he chooses calm or lively. Calm is suggested because he is seated. The run control stays off until the silent clip is chosen, and the button says that.
+5. Dry run. The card shows the prompt, the references, and `estimateUsd` from the function. He approves that figure if it is inside the ceiling he set.
+6. The same request with `dryRun: false`. `montage-shot` refuses if the dry run is missing, if the price is over the ceiling, if the reference is too long, or if the shot is not performance. It writes the stamp on the job.
+7. `provider-jobs-tick` files the clip on A1, unselected, method `silent_broll`, not as a performance take. He plays it from that shot. There is no playable file for A1 in the fixture today.
+8. Claude calls `avt_verified_method_get` (this tool has to be built; it is not in `avt-mcp` now) with `recipe-f-silent-broll` and the project. The tool returns the same version, the same settings, and the same server check. Claude does not assemble a different body.
 
-**Cost to approve.** One paid render. The shortest approved shape is 4 s out and 4 s of reference at 720p. `seedanceUsd("720p", 4, 4)` is the list figure the test locks at **$2.219**. OBSERVED, not a new measurement: a November handoff says eight of these were listed at $2.219 and the API charged about $1.85 (`docs/handoffs/HANDOFF_YSL_CLOSET_SHOTS_FIX_2026-11-07.md`). The decision is the list price, or the dry-run price if the window is longer than 4 s, because a longer input changes the token count. This proposal does not treat either number as approved. The dry run is $0.
+**Cost to approve.** Not spent here. List ceiling from `seedanceUsd` at 720p with a reference as long as the output: **$2.219 at 4 s, $6.656 at 12 s**. About **$7** covers a 12 s worst case. **$2.22 plus one re-roll** covers a reference fixed at 4 s. The invoices in the repo do not match each other (about $1.85 in the closet handoff, about $1.55 in `montage-shot/index.ts`). The dry run is $0.
 
-**Production changes the first delivery needs. Each one waits for him.**
+**Production changes. Each waits for him.**
 
 | Change | Why | Class |
 |---|---|---|
-| Lovable **Publish** | The new-shot page, the checklist, the reopened-shot state, and All tools are frontend. | B |
-| Redeploy **`avt-mcp`** | `avt_verified_method_get` and `avt_verified_method_list`. | B |
-| Redeploy **`montage-shot`** only if the run stamp (`method_id`, `method_version`, settings) is written inside that function. If the page writes the stamp into `provider_jobs.request_payload_json` through columns that already exist, this redeploy is not required. | So the saved run matches the record. | B |
-| **No new table and no new column** in the recommended path. The stamp uses JSON that `provider_jobs` and `project_assets` already store. | Avoids a migration. | — |
-| A new `method_runs` table, or a new column | Only if he wants the stamp outside those JSON fields. Not recommended for this delivery. | C, Lovable SQL |
-| The paid `montage-shot` call | The test itself. | His budget, section above |
-| No Scenario, Fal-direct, or Grok call | Recipe F's Don'ts. | — |
+| Lovable **Publish** | The new-shot page, the checklist, the reopened shot, and All tools. | B |
+| Redeploy **`avt-mcp`** | Add `avt_verified_method_get` and `avt_verified_method_list`. They do not exist. The function also has no spend cap today. The refuse rules live in `montage-shot`, not only here. | B |
+| Redeploy **`montage-shot`** | Refuse a reference on a non-performance shot. Require a dry run. Enforce the price ceiling and the reference-length cap. Write the job stamp. | B |
+| Redeploy **`provider-jobs-tick`** | `fileRestagedClip` must write `silent_broll` and must not file Recipe F as a performance take with a confirmed sync. | B |
+| No new table | The silent-window marker and the stamp use `metadata_json` and the job settings JSON that already exist. | — |
+| A new table or column | Only if he wants the stamp outside those JSON fields. | C, Lovable SQL |
+| The paid call | One render inside the ceiling he picks below. | His budget |
 
-`mouth_scan.py` stays a Mac check after the clip exists. The first delivery does not pretend the browser runs it. The card says the clip is not finished until that scan is posted.
+`mouth_scan.py` stays a Mac check after the clip exists. The card says the clip is not finished until that scan is posted.
 
 ## Plain-language summary
 
-He wants one way to make a shot, whether he asks Claude or opens the site. Both start from the same card: what has to be in place, the order, the settings that already worked, the mistakes that already cost money, and what "done" looks like. For a new shot he picks an outcome in plain language, sees what is missing and what it costs, and gets one next step. If something is missing, the site stops before it spends. If a different method or a different price would be used instead, it asks him first. Opening a shot he already started shows the last picture, anything still working, and where he stopped. A search can still reach every tool. The first real test is silent B-roll on Meditate slot X1: the verified method, not the Montage button that is on the shot today. That test is one render. The price the code lists for the shortest version is $2.219, and a longer clip of him changes it. Nothing runs until he approves that price. The site change needs a publish, and Claude's copy of the card needs the AVT connection updated. It does not need a new database table.
+He wants one way to make a shot, whether he asks Claude or opens the site. The card only offers "him in the scene, not rapping" when the shot is a performance shot, and only with a clip of him that has been marked silent. The fight slot X1 cannot be that test: the tool would ignore the silent clip and charge the cheaper place-only price. The Montage button is a different job, one that keeps his mouth in sync. The check that blocks a bad spend has to live in the server function both the site and Claude call, and the price he sees is the dry-run result on the card, up to about $7 if the clip is 12 seconds, or about $2.22 if it stays at 4 seconds. The finished clip is filed on that shot and is not treated as his performance take until he picks it. Putting this on the live site needs a publish and three function updates. It does not need a new database table.
 
 ## Decisions for Fendi
 
-1. Silent B-roll on slot X1 is the first test. If you want a different open shot, name the slot.
-2. Approve a test budget. The list price of the shortest approved render is $2.219 (4 seconds at 720p with a 4 second reference). The dry run will print the real figure for the clip you choose. Say which number you are approving, or say not yet.
+1. The first test shot is **A1** (seated, eyes closed, performance). X1 is a fight and the wrong type. Say A1, or name another performance slot that is a seated or standing hold. A1's list says the picture should be his real take, so say if this test is allowed to generate him there.
+2. Test budget. About **$7** covers a 12 second worst case ($6.656 list). **$2.22 plus one re-roll** covers a reference fixed at 4 seconds ($2.219 list, twice). Say which ceiling, or say not yet. The dry run is free. Past invoices in the repo say about $1.85 and about $1.55 for a $2.219 list price. Those two notes disagree.
 3. The machine copy of the registry is a JSON file checked against `VERIFIED_METHODS.md`, not a new database table. Confirm that.
-4. A run stores the method version and the settings inside the job and the file we already save. A separate table only if you want one.
-5. "What shot am I making?" is the front door for a new shot. Today's buttons, including Montage, stay under All tools and are labeled as what they actually do.
-6. Hero Frame, Prompt Lab, Runs, and the camera library stay in All tools, not on the new-shot door.
-7. A new model can sit beside the current method as a candidate. You decide when it becomes the default.
-8. Only you, in your own words, can mark a method verified, retired, or the new default. A fallback that changes the method or the price waits for that too.
+4. The job stamp is written by `montage-shot`. The file stamp is written by `provider-jobs-tick`. Recipe F is stored as `silent_broll` and stays out of the performance-take pool until you select it.
+5. "What shot am I making?" is the front door for a new shot. The three montage runs are labeled as three different jobs.
+6. Hero Frame, Prompt Lab, Runs, and the camera library stay in All tools. Tools that cannot run on this shot are grey.
+7. A new model can sit beside the current method as a candidate, with the same stamp, until you make it the default.
+8. Only you, in your own words, can mark a method verified, retired, or the new default. A fallback that changes the method or the price waits for that too. That includes Generate image silently using Grok, and Animate the plate silently using 1080p.
+
 

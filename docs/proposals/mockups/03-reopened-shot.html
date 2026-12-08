@@ -22,7 +22,7 @@
   .grid { display: grid; grid-template-columns: 200px 1fr; gap: 14px; }
   .poster { border-radius: 12px; min-height: 280px; background: linear-gradient(180deg, #243044, #141820 60%, #1c1814); border: 1px solid rgba(255,255,255,.12); padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
   .poster b { color: #e7c27a; }
-  .play { align-self: flex-start; border: 0; background: #f4f1ea; color: #14120e; border-radius: 999px; padding: 8px 12px; font: 600 13px/1 inherit; }
+  .play { align-self: flex-start; border: 1px dashed rgba(255,255,255,.35); background: transparent; color: #c9c3b6; border-radius: 999px; padding: 8px 12px; font: 600 13px/1 inherit; }
   .panel { display: grid; gap: 8px; }
   .box { border-radius: 12px; padding: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); }
   .box strong { display: block; margin-bottom: 4px; }
@@ -48,12 +48,12 @@
         <div class="poster">
           <b>B3</b>
           <span>Back to him chanting, a touch tighter.</span>
-          <button class="play" type="button">Play latest</button>
+          <span class="play">No playable file in the fixture</span>
         </div>
         <div class="panel">
-          <div class="box"><strong>Latest result</strong>b5003359 · rap_b3_v1 · 6547 terrace comp · 5 Dec. Named in the shot list. Not a new render.</div>
+          <div class="box"><strong>Latest result named in the list</strong>The words “b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)” are text on slot B3. They are not a file id in this fixture, so nothing plays.</div>
           <div class="box wait"><strong>Still working</strong>No processing job is recorded on this fixture. When a clip is in provider-jobs-tick, this row names the job and stays until the file is on the shot.</div>
-          <div class="box"><strong class="left">Where you left off</strong>The list says review. Next: watch rap_b3_v1 and mark it, or start a new outcome.</div>
+          <div class="box"><strong class="left">Where you left off</strong>The list says review. There is no file in the fixture to watch. Next is to mark the named comp once a real file is attached, or start a new outcome.</div>
           <button class="ghost" type="button">Make another outcome</button>
         </div>
       </div>
@@ -65,12 +65,12 @@
       <h2>B3</h2>
       <p class="sub">Review · chant, a touch tighter</p>
       <div class="poster">
-        <b>Latest · rap_b3_v1</b>
-        <button class="play" type="button">Play</button>
+        <b>B3 · terrace comp named in the list</b>
+        <span class="play">No playable file in the fixture</span>
       </div>
       <div class="panel">
         <div class="box wait"><strong>Still working</strong>Pattern only. This fixture has no live job.</div>
-        <div class="box"><strong class="left">Left off at review</strong>Watch the terrace comp, or pick a new outcome.</div>
+        <div class="box"><strong class="left">Left off at review</strong>No file to play. Mark it once a real file is attached, or pick a new outcome.</div>
       </div>
     </div></div>
   </div>

@@ -24,6 +24,8 @@
   li b { display: block; }
   li span { color: #c9c3b6; font-size: 13px; }
   li.warn { border-color: rgba(231,160,138,.6); }
+  li.off { opacity: .45; }
+  li.off b::after { content: " · not on this shot"; font-weight: 500; color: #c9c3b6; }
   .hide { display: none; }
   details { margin-top: 6px; color: #c9c3b6; font-size: 13px; }
 </style>
@@ -53,21 +55,21 @@
 </div>
 <script>
 const tools = [
-  ["Make silent B-roll", "Verified. montage-shot. Mouth at rest. Not on the site today.", "Seedance 2.5, 720p, sync loose. $2.219 list for 4s with a 4s reference.", false],
-  ["Montage button", "On the shot today. Restage with mouth in sync. A different job.", "Uses the storyboard restage path, not montage-shot.", true],
-  ["Change my outfit", "Dress this shot pays Genjutsu. The finished picture is the Mac put-back.", "Genjutsu, then body_only_swap.py.", false],
-  ["Put me in a new location", "His real take in a built plate. Mac and Blender. No page.", "Meditate terrace chain, not in this repo.", false],
-  ["Animate the plate", "A still of the place starts moving. On the shot.", "Seedance, Wan, Kling, Veo, or Grok. Picked on the button.", false],
-  ["Hero Frame", "SAM, Grok outfit, repair lanes. Under Advanced today.", "Not the verified performance final.", false],
-  ["Camera moves", "137 moves. The page does not send.", "No approved shot was made from a pill.", false],
-  ["Runs", "Sends a whole list. Under Advanced today.", "provider_jobs.", false]
+  ["Him in the scene, not rapping", "A new picture of him from a silent clip. Only on a performance shot. Available on A1.", "montage-shot with a silent reference. List $2.219 at 4s, up to $6.656 at 12s.", "on"],
+  ["Change my outfit", "Keeps the filmed take and changes the clothes. Does not generate a new picture of him.", "Genjutsu, then the Mac put-back. The put-back has no page yet.", "on"],
+  ["Montage button", "Re-shoots the performance with his mouth in sync. A different job from the card above.", "The shot button, and montage-shot with no silent clip.", "warn"],
+  ["The place, without me", "Not available on A1. A1 is a performance shot. This run is for a shot he is not in, and it ignores a silent clip.", "planBrollMontage. List $1.849 at 4s.", "off"],
+  ["Put me in a new location", "Places the filmed take in a built scene. The Meditate chain is on the studio Mac, not on a page.", "Blender on the Mac. Not in this repo.", "off"],
+  ["Animate the plate", "A still of the place starts moving. On the shot today. Default is 1080p, a price that has not been charged.", "Seedance, Wan, Kling, Veo, or Grok.", "on"],
+  ["Hero Frame", "Repair and outfit lanes. Not the verified way to finish a performance.", "Advanced today.", "off"],
+  ["Camera moves", "137 moves. The page does not send. No approved shot came from one.", "Library only.", "off"]
 ];
 function draw(ul, q) {
   const n = q.trim().toLowerCase();
   ul.innerHTML = "";
   tools.filter(t => !n || (t[0] + t[1] + t[2]).toLowerCase().includes(n)).forEach(t => {
     const li = document.createElement("li");
-    if (t[3]) li.className = "warn";
+    li.className = t[3] === "warn" ? "warn" : t[3] === "off" ? "off" : "";
     li.innerHTML = "<b></b><span></span><details><summary>Model and run details</summary><p></p></details>";
     li.querySelector("b").textContent = t[0];
     li.querySelector("span").textContent = t[1];

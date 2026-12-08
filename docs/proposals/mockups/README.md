@@ -8,7 +8,7 @@ The shot is real. It is Meditate slot data from `supabase/functions/_shared/fixt
 |---|---|
 | Project | `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3` |
 | Shot list asset | `8a8e7170-33cf-463b-b62e-e66dfb01ffbd` |
-| New shot / silent B-roll | Slot **X1**, status `open`, subject `ai_broll`, story "Beatdown" |
+| New shot / him in the scene, not rapping | Slot **A1**, status `open`, subject `fendi_performance` (maps to shot type performance), seated, eyes closed |
 | Reopened shot | Slot **B3**, status `review`, built line `b5003359 rap_b3_v1` |
 
 The fixture has no image bytes and no per-slot `shots.id`. The poster is the slot's own screen line. It is not a generated picture.
