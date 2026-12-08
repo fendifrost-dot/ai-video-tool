@@ -1,5 +1,7 @@
 # The montage music video — the workflow for every song
 
+> **Superseded for choosing a tool.** [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md) overrides this page. Step 7's performance row (a generated him, mouth in sync) is not the method. Recipe F or his real take is. The b-roll row and the beat-grid edit still stand.
+
 Decided with Fendi, 17 Oct 2026, after the Oak Street intro ("The intro is perfect … let's knock it all out using the
 same montage format … are we going to keep doing 4 second clips or cut to the exact song taking into account
 transitions and beats of the song. Whichever is the best solution we should write that workflow into the tool so we

@@ -1,5 +1,7 @@
 # Plates that read as real: the prompt recipe (15 Oct 2026)
 
+> **Not an approved plate method.** [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md) is the registry. He judged the first plate on this page as AI-generated. The second set was not posted for his judgement. Meditate stills follow the build book, not this prompt.
+
 Fendi, 15 Oct: "I'm not opposed to the AI generated background scenes, but they need to look real … we need to figure
 out better prompts to create better realism."
 

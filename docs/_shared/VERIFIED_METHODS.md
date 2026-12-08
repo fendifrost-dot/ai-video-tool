@@ -1,0 +1,366 @@
+# Verified methods
+
+The registry of methods the repo shows as verified or approved. Keyed by shot type and task. It overrides older handoffs where they name a different tool. A video's current state stays in [`../videos/_index.md`](../videos/_index.md). Symptom fixes stay in [`../PROBLEM_INDEX.md`](../PROBLEM_INDEX.md). The order of steps for a shot with him in a generated place stays in [`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md).
+
+A row is here only with a handoff, ledger, recipe, PR, the problem index, or a confirmation Fendi gave in his own words. Anything not settled is under [Needs confirmation](#needs-confirmation). A direction he gave, with no approved result yet, is under [Approved direction](#approved-direction). Nothing here is a new method.
+
+Labels mean what [`HARD_RULES.md`](HARD_RULES.md) says they mean: **VERIFIED** (cited), **DECISION** (his words), **OBSERVED** (seen, not a pass).
+
+## How to record an approval
+
+Append one record. Do not mark a result approved without his words. Times are America/Chicago.
+
+| Field | What to write |
+|---|---|
+| Method id | A stable slug, used as the heading anchor. |
+| Status | `verified`, `approved-direction`, `needs-confirmation`, or `retired`. |
+| When | Date and time CT. If the clock time was not recorded, say so. |
+| His words | The exact sentence. Do not paraphrase it into a pass. |
+| Where | Chat or call, and which agent heard it. |
+| Assets | Clip or asset ids. If none were named, write "none named". |
+| Steps and settings | Only settings from the approval or a file it cites. |
+| Don'ts | What that approval forbids. |
+| Proof | A repo path or a PR URL. Do not invent a path. |
+
+Older rows below use a shorter table. A new approval uses this record, then the index count is updated in the same change.
+
+## Index
+
+| Category | Entries |
+|---|---|
+| [Performance wardrobe](#performance-wardrobe) | 2 |
+| [Creature or prop on his take](#creature-or-prop) | 1 |
+| [Him placed in a scene](#him-in-a-scene) | 2 |
+| [Action added while he raps](#alter-action) | 1 |
+| [B-roll with him](#broll-with-him) | 1 |
+| [B-roll without him](#broll-without-him) | 1 |
+| [New generation](#new-generation) | 3 |
+| [Camera moves](#camera-moves) | 1 |
+| [Recut from raw renders](#recut) | 1 |
+| [Lens look](#lens-look) | 1 |
+| [Someone else's likeness](#allen) | 1 |
+| [Lip-sync](#lip-sync) | 1 (rejected) |
+| [Upscale](#upscale) | 1 (rejected) |
+| [Checks before a post](#checks) | 1 |
+| [End card](#end-card) | 1 |
+
+<a id="performance-wardrobe"></a>
+
+## Performance wardrobe
+
+### Face-preserving clothing swap
+
+| | |
+|---|---|
+| Status | VERIFIED. Approved by Fendi, 18 Oct 2026, on c033 ("make it the canonical reference for preserving my real facial performance during clothing swaps"). Second approval: c041 TENTH, 4 Nov 2026 ("C041 can pass"). |
+| Tool | Higgsfield **Genjutsu** object-swap, then the offline put-back. In the tool the paid call is `avt_call` `dress-clip` (`dryRun: true`, then `false`). The final picture is `scripts/edit/body_only_swap.py`. |
+| Run | [`../recipes/FACE_PRESERVING_CLOTHING_SWAP.md`](../recipes/FACE_PRESERVING_CLOTHING_SWAP.md) ("Run on a new take"). Skill: [`../../.claude/skills/avt-clothing-swap/SKILL.md`](../../.claude/skills/avt-clothing-swap/SKILL.md). |
+| Settings | Conform the swap to the source, then `swap_rate.py` interpolates it to the source rate (24 Oct 2026). MediaPipe is the approved segmenter. `AVT_HEAD_ZOOM=4` when he fills the frame. Head fit off (`AVT_HEAD_FIT` is not the approved path). Leave the glasses piece out. Proof printed before encode: `max \|out-original\| on face/hair/skin: 0`. Encode libx264 CRF 16. About $0.68 per source second, 4 s minimum, then $0. |
+| Verified | c033 final `5482b35b` (18 Oct; reproduce script matched it). c041 final `6f4edd50` (4 Nov). Test write-up: [`../research/results/2026-10-18-body-only-swap/BODY_ONLY_SWAP_TEST_2026-10-18.md`](../research/results/2026-10-18-body-only-swap/BODY_ONLY_SWAP_TEST_2026-10-18.md). |
+| Don't | File a whole-frame Dress output as the performance picture. Region swap (the box includes his face). Face paste-back with alignment. `AVT_HEAD_FIT=1` (it morphed the hat on c041 v2). SAM 3 as the segmenter until he approves a SAM 3 put-back ([`../research/results/2026-10-23-sam3-person-masks/SAM3_PERSON_MASKS_2026-10-23.md`](../research/results/2026-10-23-sam3-person-masks/SAM3_PERSON_MASKS_2026-10-23.md)). Grok garment lanes (retired 9 and 12 Nov; [`../recipes/WARDROBE_SWAP_RECIPE.md`](../recipes/WARDROBE_SWAP_RECIPE.md)). Per-frame VTON / `switchx-restyle` as the full-length path ([`../VIDEO_SWAP_ARCHITECTURE.md`](../VIDEO_SWAP_ARCHITECTURE.md)). For a wardrobe or scene swap on a performance take, his 27 Nov split names [Scenario Alter Swap](#scenario-alter-swap) first. |
+
+<a id="scenario-alter-swap"></a>
+
+### Scenario (Alter) Swap mode
+
+| Field | Record |
+|---|---|
+| Method id | `scenario-alter-swap` |
+| Status | verified |
+| When | 2026-11-26, 8:56 PM CT. The platform split is 2026-11-27; no clock time was in the confirmation. Recorded in this registry 2026-12-08 after he confirmed it. |
+| His words | "Yes" and "100%" on the sweater test (face passed at 100%, wardrobe swap passed). On 27 Nov he set the split: Alter Swap for wardrobe and scene swaps on performance shots, Higgsfield for new Seedance generations and Genjutsu. |
+| Where | His AVT chat. The AVT Execution Manager supplied the record; he confirmed it on 2026-12-08. |
+| Assets | None named. The test was a black tee to a cream cable-knit sweater. |
+| Steps and settings | Seedance 2.5 via Alter (Scenario) Swap mode, on the source take. 480p draft first. The test was 6 s at 480p, 198 credits. The draft came back about 5% fast (137 frames for 144). Retime it evenly to the source frame count before the original audio goes on, and before any 1080p or 4K render. Mouth-sync must pass: the test scored 0.90 against a 0.60 pass mark. He confirms a 100% face identity check. A rapping shot runs only when both checks pass. |
+| Don'ts | Do not alter his footage, his cuts, or the song audio. Do not AI-upscale him. If the face identity check fails, composite his original face pixels back. Do not use this as the action-edit route: that pass is Higgsfield `seedance-2.5-edit` ([Alter action](#alter-action)). `docs/alter/METHOD.md` still says AVT does not call the Scenario MCP. This approval is of the Scenario tool, not of an AVT button. |
+| Proof | [PR #534](https://github.com/fendifrost-dot/ai-video-tool/pull/534), the Alter handoff. The 30 Nov reference page is not the proof: [`../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md`](../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md). |
+
+<a id="creature-or-prop"></a>
+
+## Creature or prop on his take
+
+### Genjutsu object-swap, swap frame as the base, only his face put back
+
+| | |
+|---|---|
+| Status | VERIFIED for the steps. Fendi, 12 Nov 2026: "Just like in the clothing swap we only replace my face pixels and not the body" and "we know that the pipeline works". The recipe header still says his verdict on the Hyenas result is to come. A "Perfect" the next morning is the dark-key leg fix, and a later line the same morning still saw flicker on the edges and shoes. See [Needs confirmation](#needs-confirmation). |
+| Tool | `avt_call` `proxy-provider-call` → Control Center `video-providers-higgsfield-model`, `mode: "video_to_video"`, `modelVariant: "genjutsu-object-swap"`, `resolution: "720p"`. Put-back: `body_only_swap.py --base swap`. |
+| Run | [`../recipes/CREATURE_OR_PROP_SWAP_ON_HIS_TAKE.md`](../recipes/CREATURE_OR_PROP_SWAP_ON_HIS_TAKE.md). |
+| Settings | Window at least 4 s, cut once, 720p send and the working copy from the same frames. `AVT_HEAD_ZOOM=3` on a full-body frame (2 of 96 faces found without it; 96 of 96 with it). The in-set build also passed `--hat-gap-fill off` ([`../handoffs/HANDOFF_GROKBOT_HYENAS_PERFORMANCE_IN_SET_2026-11-13.md`](../handoffs/HANDOFF_GROKBOT_HYENAS_PERFORMANCE_IN_SET_2026-11-13.md)). One Gemini reference still of the creature in the pose and size it holds in the take. $0.681 per second. He approves the swap before the put-back. |
+| Verified | Hyenas verse, 12 Nov 2026, poodle on a rope → hyena on a chain, steps 1 to 4. The pose gate is his 13 Nov line: the swap must move like the animal it replaces, checked side by side before any put-back. |
+| Don't | Composite the original him over the swap (two ropes). Cut the creature out and lay it on the take. Judge the swap from stills. A bigger creature covering him (legs flickered). Hold, freeze, or flow-carry the matte. |
+
+<a id="him-in-a-scene"></a>
+
+## Him placed in a scene
+
+Two placements that keep his real pixels. A wardrobe or scene swap that redraws a performance take is [Scenario Alter Swap](#scenario-alter-swap), not restage. Restage is not an approved production method ([`../recipes/DRESS_AND_INSERT_WORKFLOW.md`](../recipes/DRESS_AND_INSERT_WORKFLOW.md)).
+
+### His real take in a built, moving plate
+
+| | |
+|---|---|
+| Status | VERIFIED on one shot. Fendi, 3 Dec 2026, Meditate shot 1 c16: "from my eye this is ready." |
+| Tool | Offline on the Mac Studio (Blender 5.3 and the `integrate` scripts). Not in this repo yet. The plate's people are a Seedance video of the approved still. His pixels are relit, not redrawn. |
+| Run | [`../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`](../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md). Meditate detail, read before any step: [`../videos/meditate/build/README.md`](../videos/meditate/build/README.md) and [`../videos/meditate/build/01_THE_CHAIN.md`](../videos/meditate/build/01_THE_CHAIN.md). |
+| Settings | Read every target off the plate. Scale 0.9 on that shot (his number). Lens blur f/11 in `comp_scene.py`, not a look f-stop (f/4). Light wrap 0.15. One grain pass, last, from his take. Sun 4 degrees wide, shadow at 0.28 of lit (his Director's look on that shot). Re-read the plate for the next shot; do not copy the numbers blindly. |
+| Verified | Asset `51480f42`, 8 s, 2160×3840, song 16.886–24.886. Handoff [`../handoffs/HANDOFF_MEDITATE_AFTER_C16_LOCK_2026-12-03.md`](../handoffs/HANDOFF_MEDITATE_AFTER_C16_LOCK_2026-12-03.md). |
+| Don't | A redraw of his face. AI upscale of him or of the composite. A 2D blend over a stretched 1080p plate (the 8 Dec miss on cameras 6550 A2 and B4/B5). Post the `face_check.py` sheet when the picture is his real take (Fendi, 7 Dec: "Why are you checking for my face this is my actual footage"; [`../videos/meditate/build/09_CHECKS_AND_POSTING.md`](../videos/meditate/build/09_CHECKS_AND_POSTING.md)). |
+
+### His real take in place of a generated him
+
+| | |
+|---|---|
+| Status | VERIFIED as the route he asked for on c044, 23 Oct 2026: "just use my leg on wall performance shot in place of seedance generated performance shot." |
+| Tool | Matte both (Fal through Control Center), then `scripts/edit/replace_him_in_clip.py`. |
+| Run | [`../recipes/FACE_PRESERVING_CLOTHING_SWAP.md`](../recipes/FACE_PRESERVING_CLOTHING_SWAP.md) ("Putting the dressed real him into a generated scene"). |
+| Settings | Segments name the frame ranges and anchors. Cutaways stay the montage's. |
+| Verified | Result `21b9b341` on c044. Ledger rows 164–175, cited by that recipe. |
+| Don't | Treat the YSL showroom composite `8a527bab` as approved. The recipe says it awaits his eye. Kling image-to-video room motion was rejected 19 Oct ("looks AI generated and antithetical to our whole approach"). |
+
+<a id="alter-action"></a>
+
+## Action added while he raps
+
+### Seedance 2.5 video edit, draft conformed, face judged by him
+
+| | |
+|---|---|
+| Status | Passed once. Not a blanket approval. Fendi, 26 Nov 2026: "the face redraw as generated looked clean. That's definitely a pass." 27 Nov: the wording timing was accurate. His limit: "This is a short clip." |
+| Tool | Higgsfield `seedance-2.5-edit` (`bytedance/seedance-2.5/video-edit`) via `avt_alter_plan` then `avt_call`. AVT does not call the Scenario MCP. Conform and score: `scripts/alter/run_draft.py`. |
+| Run | [`../recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md`](../recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md). Design: [`../alter/METHOD.md`](../alter/METHOD.md). Record: [`../alter/TEST_2026-11-26.md`](../alter/TEST_2026-11-26.md). |
+| Settings | Preset `action`. Cut from the 4K original, constant 24 or 30 fps. Draft at 480p. The clip comes back about 7% fast: conform before scoring. Mouth timing at least 0.65 within 1 frame. Full resolution (720p or 1080p) is a new render after his pass, not an upscale. List about $0.14/s at 480p and $0.79/s at 1080p ([`../recipes/README.md`](../recipes/README.md)); the test page has the per-second readings. |
+| Verified | Meditate `IMG_6550` 0:40–0:44. Assets `f87ceffe` (raw draft), `d252fa41` (comparison). |
+| Don't | The edit wording on `seedance-2.5-reference`, `montage-shot`, or any reference-to-video endpoint (refused, request `01a21ac7`, 26 Nov). Lay his face back on this action redraw (`track_mouth.py putback`): "The face was warping on clip 3." That failure is this action draft, not the Scenario Swap identity rule. Score the draft as delivered. A side-on or low take (the tracker cannot read it). fal for this edit. Scenario Swap is a different verified method (wardrobe or scene). This action pass was rendered on Higgsfield. |
+
+<a id="broll-with-him"></a>
+
+## B-roll with him
+
+### Recipe F: silent real footage, face exact, mouth at rest
+
+| | |
+|---|---|
+| Status | VERIFIED. Fendi, 27 Oct 2026, on stiffness tests A–F: "F is the best", then "Proceed". Generating him in actions he never filmed is approved: c026 `081a4ddf`, c033 `20b8c185`, c039 `d90d6f29`, all "PERFECT!" (6 Nov). |
+| Tool | `avt_call` `montage-shot`. Seedance 2.5 reference-to-video through Control Center, Higgsfield. |
+| Run | [`../recipes/BROLL_WITH_HIM_STILL_MOUTH.md`](../recipes/BROLL_WITH_HIM_STILL_MOUTH.md). |
+| Settings | 720×1280, 4 s minimum. `sync: "loose"`. `motion: "calm"` or `"lively"`. `mouth` omitted (a silent reference sets `mouth: "silent"`; `mouth: "still"` is refused with `sync: "loose"`). Face pictures are the default `@Image2…`. `@Video1` is a silent window of him not rapping. `dryRun: true` first. Lines at most 1,200 characters. $2.219 list per 4 s at 720p with a reference clip. Check with `mouth_scan.py` before anyone looks. |
+| Verified | Ledger 198 (the F approval). Windows and shot ids are in the recipe. `whole_body` framing is in the tool and has not been run on a paid render. |
+| Don't | A rapping take as `@Video1`. A generated still of him, or text-to-video, as the face. A written face beat (smile, word, glance). Generated lip-sync. `grok-broll-proxy` and `grok-imagine-video*` for this job. |
+
+<a id="broll-without-him"></a>
+
+## B-roll without him
+
+### Montage of the place and its people
+
+| | |
+|---|---|
+| Status | DECISION, Fendi, 17 Oct 2026, after the Oak Street intro ("The intro is perfect"). The workflow page is the method for a shot he is not in. |
+| Tool | `montage-shot` / `avt_montage`. Seedance. |
+| Run | [`../recipes/MONTAGE_MUSIC_VIDEO_WORKFLOW.md`](../recipes/MONTAGE_MUSIC_VIDEO_WORKFLOW.md) step 7, b-roll row. |
+| Settings | Lines required. No close-up of shoes or feet. About $1.85 per 4 s. One render per shot, at least 4 s. Cuts on the song's beats. |
+| Verified | The 17 Oct decision and the first-half boards that used it. The performance row of that same step (a generated him, mouth in sync) is superseded (5 Nov). |
+| Don't | One render across several shots. The in-sync performance montage. |
+
+<a id="new-generation"></a>
+
+## New generation
+
+The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Sends on an approved map do not wait for a per-generation ask. A shot whose model is not on the map goes back to him. No tool hard-codes the choice. Policy home: [`HARD_RULES.md`](HARD_RULES.md).
+
+### Photoreal still
+
+| | |
+|---|---|
+| Status | DECISION, two scopes. Do not collapse them. |
+| Meditate | Gemini in his Chrome, on his plan. Fendi, 5 Dec 2026: "You should be using higgsfield api and all image generations get built in browser using my Gemini subscription." Recorded as the route in use: [`../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`](../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md). |
+| Any other video, until its map says otherwise | Gemini `gemini-nano-banana-2.1` via `world-still-proxy`, `model` named on every request. That is the row [`HARD_RULES.md`](HARD_RULES.md) still carries, including after the 8 Dec mapping edit. Omitting `model` runs Grok. |
+| Don't | Grok for a still that must look like a photograph. A still with people standing where he will stand. The plate-realism prompt's second set was not posted for his judgement ([`../recipes/PLATE_REALISM_PROMPT.md`](../recipes/PLATE_REALISM_PROMPT.md)). |
+
+### Animate a still, or a generated clip of a place or a fight
+
+| | |
+|---|---|
+| Status | VERIFIED in use on YSL and on Meditate (build book, 7–8 Dec). |
+| Tool | Seedance through `avt_call` `montage-shot` → Control Center → Higgsfield. "Animate the plate" is the storyboard control for a plate. |
+| Run | [`../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`](../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md). Order step 3: [`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md). |
+| Settings | Dry run, read to the last word. On Meditate every send writes the light in the action text. `continuous` mode otherwise appends YSL's dusk line (`continuousPrompt.ts`). Fights: a verb per figure, no lockstep, no blood, under 1,200 characters. The connector balance is not the gate. |
+| Don't | `grok-broll-proxy` and `grok-imagine-video*` for a photoreal clip. A still used as the plate (Hyenas; Meditate's eight paid generations). Kling as a production route since 12 Nov: the storyboard's Animate control still sends `kling-2.5-turbo-pro-i2v`, and using it is his call ([`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md) tool-gap note). |
+
+### Fantasy, virtual reality, surreal
+
+| | |
+|---|---|
+| Status | DECISION, Fendi, 8 Dec 2026: Grok is the tool for that look, and is not the tool for realism. No recipe records a delivered fantasy shot as approved, so there is no model id or setting to copy. The map for that video names the Imagine surface. Billing: [`GROK_LANES.md`](GROK_LANES.md). |
+| Don't | Treat the May 2026 production-media page as permission to ship a photoreal Grok clip ([`../grok_api_status.md`](../grok_api_status.md)). |
+
+<a id="camera-moves"></a>
+
+## Camera moves
+
+### Crane and lens inside the Meditate set
+
+| | |
+|---|---|
+| Status | VERIFIED on the locked Meditate shots. A rap shot is not a static frame and not only a flat zoom. |
+| Tool | Blender, `terrace_set2.py`: `--rise --push --side` in metres, `--tilt` in degrees, `--pan`, sine ease, or `--ease linear`. The same move on the scene pass, the depth pass, and his card. |
+| Run | [`../videos/meditate/build/06_CAMERA_MOVES.md`](../videos/meditate/build/06_CAMERA_MOVES.md). |
+| Settings | Locked examples: shot 1 c16, rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, 4K. S05, lens zoom 1.12 to 1.07. Ending Z1, push 0.08, side 0.025, linear. Proven range: rise or drop about 0.3 m, push 0.22 m, side 0.05 m, tilt 6°. A bigger change of view is a cut. Lens zoom 1×–2.2×. Punch-in is a lens zoom with no travel. |
+| Verified | Those locked shots, 3–4 Dec 2026, and his crane directions of 28 Nov–5 Dec, quoted on that page. |
+| Don't | The 5 Dec rap chain that passed no crane flags (he called the frames tiny). A layered still that travels at 2× (it tears). The fal Seedance camera-move planner as a send: it builds a body and sets `submit: false` ([`../camera-moves/FAL_SEEDANCE.md`](../camera-moves/FAL_SEEDANCE.md)). |
+
+<a id="recut"></a>
+
+## Recut from raw renders
+
+### One encode from the raw renders; copy a locked shot's packets
+
+| | |
+|---|---|
+| Status | VERIFIED. Meditate ending, build 3 draft 2, 4 Dec 2026. Fendi: "It's perfect." |
+| Tool | ffmpeg and the Studio scripts in `ending_b3/` (`build_b3_frames.py`, `build_b3_grade.py`, `build_b3_encode.py`, `check_b3.py`). Not in this repo. |
+| Run | [`../recipes/RECUT_FROM_RAW_RENDERS.md`](../recipes/RECUT_FROM_RAW_RENDERS.md). |
+| Settings | Decode and encode with ffmpeg, `-sws_flags accurate_rnd+full_chroma_int+bicubic`, once. Locked stretch: concat demuxer, `-c copy`, inpoint on a keyframe. Proof: decoded frames differ by 0, audio packet md5 equal. In-between frames (`minterpolate`) only on slow stretches. A prop key is one fixed hue, chroma, and lightness per shot, and it never touches him. |
+| Verified | Build 3 colour offset 0.10 / 0.02 / 0.09. Repeated frames 41 before, 0 after. |
+| Don't | A second read-then-encode. Re-encoding a locked shot "at high quality". Grading the drift away. Frame repeats. In-between frames on fast action (the arm smeared, the staff ghosted). |
+
+<a id="lens-look"></a>
+
+## Lens look
+
+### Phone shoot card, then a deterministic lens on a finished clip
+
+| | |
+|---|---|
+| Status | VERIFIED as a look he accepted. Fendi, 25 Nov 2026, Hyenas close-up, 85 mm f/1.8: the one-plane blur "looks right"; the depth map "looks right and it's not a matter of preference". |
+| Tool | `scripts/edit/shoot_guide.py` before the shoot. `scripts/edit/lens_look.py` last on a finished clip. $0. |
+| Run | [`../recipes/LENS_LOOK.md`](../recipes/LENS_LOOK.md). |
+| Settings | Both modes stay available. Pick per song. This does not change perspective. It is not a Seedance re-photograph. |
+| Don't | Spend credits on METHOD A or METHOD B in [`../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md`](../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md). That page is a reference. It is not proven on his footage. |
+
+<a id="allen"></a>
+
+## Someone else's likeness
+
+### Allen
+
+| | |
+|---|---|
+| Status | Listed as proven in [`../PROBLEM_INDEX.md`](../PROBLEM_INDEX.md). |
+| Tool | A still from his photo: clothes-only Gemini edit, then `scripts/edit/still_face_putback.py`. In a scene: the whole head, `AVT_FACE_EXACT`. |
+| Verified | Assets `34bd95ac`, `077a3515`, as named in that row. |
+| Don't | The default face mode. |
+
+<a id="lip-sync"></a>
+
+## Lip-sync
+
+### Generated lip-sync is not a method
+
+| | |
+|---|---|
+| Status | Rejected. [`HARD_RULES.md`](HARD_RULES.md): a mouth generated from audio stays out. Amended 25 Nov 2026 only for a redraw that is judged by the result. That redraw is [Alter](#alter-action), driven by his take, not by the song. |
+| Don't | Invent mouth shapes from a still plus the song. METHOD A (Seedance video-to-video "lip-sync hold") until he says go in his own words. The 28 Nov public X example is not a test on his footage. Call the Alter pass "lip-sync" and then lay his face back on it. |
+| Where a mouth is allowed | His real take, or recipe F with the mouth at rest. `mouth_scan.py` on every generated clip of him. A talking lookalike is a reject (c013). |
+
+<a id="upscale"></a>
+
+## Upscale
+
+### Do not AI-upscale him
+
+| | |
+|---|---|
+| Status | Rejected as a finishing step. Repeated in the Meditate standing rules (6 and 7 Dec handoffs), in [`../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`](../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md), and in the problem index ("AI upscaling of him"). |
+| What to do instead | Shoot and composite at the plate's real size. Bring a soft scene up by carrying detail from the sharp still (built-plate step 6), not by an upscaler. A higher Alter resolution is a new render. |
+| Don't | An AI upscaler on him or on the finished composite. `cv2.resize` of a 1080p plate to 4K as a stand-in for the built set (8 Dec). Treat Lanczos upscales inside `plate4k_v1` as an approved method; the grade handoff only notes that G3, G5, and P_pickup were upscaled that way. |
+
+<a id="checks"></a>
+
+## Checks before a post
+
+| Check | Script | When |
+|---|---|---|
+| Face next to his pictures | `scripts/edit/face_check.py` | A generated face, or a redraw. Not posted for his real Meditate take (7 Dec). |
+| Mouth moving | `scripts/edit/mouth_scan.py` | Every generated clip of him. Moving means mean > 0.08 and spread > 0.03. |
+| Put-back proof | `body_only_swap.py` printout | Must be 0 on face, hair, and skin. |
+| Seam and hat | `ring_flicker.py`, `hat_geometry.py` | Every put-back, against the original's own numbers. |
+| Matte | `matte_stability.py` | Any changed matte, bottom region included. |
+| Shot rules | [`../SHOT_RULES.md`](../SHOT_RULES.md) | Said in the post. |
+| Delivered cut | build skill §6 | Frames, audio, PSNR, mouth scan. [`../../.claude/skills/avt-music-video-build/SKILL.md`](../../.claude/skills/avt-music-video-build/SKILL.md). |
+
+One change per pass. The symptom row's tool is used unchanged ([`../PROBLEM_INDEX.md`](../PROBLEM_INDEX.md)).
+
+<a id="end-card"></a>
+
+## End card
+
+### Ursa Hause animated logo card v1
+
+| Field | Record |
+|---|---|
+| Method id | `ursa-hause-card-v1` |
+| Status | verified |
+| When | 2026-12-04, 11:32 PM CT ("I love it"). 2026-12-07 he said to add it at the end of Meditate; no clock time was in that sentence. Recorded here 2026-12-08 after he confirmed the approval. |
+| His words | "I love it." On 7 Dec: add it at the end of Meditate. |
+| Where | The 4 Dec line and the 7 Dec line were supplied by the AVT Execution Manager. He confirmed the approval on 2026-12-08. The 7 Dec handoff already names the card: [`../handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md`](../handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md). |
+| Assets | None in this repo. Built by `render_ursa_card.py`, from the logo's own pixels, at $0. The script is not in this repo. Files are on the bot box at `/workspace/brand/ursa_hause/animated_v1/`, with backups on the Mac and the T7. Do not invent a repo path. |
+| Steps and settings | Variants: 9:16 at 720×1280 and 1080×1920, plus 16:9 at 1920×1080. Each has a hit version and a quiet version. Every file is 3.5 s, 84 frames at 24 fps, H.264. Mosaic tiles lock at about 1.3 s, then a gold glint, a blur-to-sharp wordmark, about a 1 s hold, and a fade to black. The hit version has a whoosh and a soft hit at 1.32 s, at −18 LUFS. The quiet version has a silent track. |
+| Don'ts | End of every new video. Hit by default. Quiet where the audio does not fit. Meditate uses quiet, after the last shot, with no song under it. Already-locked videos stay as they are unless he says otherwise. |
+| Proof | His 8 Dec confirmation of the 4 Dec and 7 Dec lines. The standing mention is the 7 Dec handoff above. |
+
+<a id="approved-direction"></a>
+
+## Approved direction
+
+He set the direction. No result has been approved. Do not file a grade, a LUT, or a master as passed.
+
+### Plate grade, Blender plate to the fight B-roll
+
+| Field | Record |
+|---|---|
+| Method id | `plate-grade-fight-broll` |
+| Status | approved-direction |
+| When | 2026-12-06, voice call, about 5:07 PM CT (the handoff's clock). |
+| His words | Grade the Blender background plate down to the fight B-roll's soft, natural palette. The handoff is the written order. No sentence of his was recorded as a pass on a graded file. |
+| Where | Voice call. Written up by the AVT Execution Manager in [PR #568](https://github.com/fendifrost-dot/ai-video-tool/pull/568). |
+| Assets | None for a graded result. The anchor is the fight B-roll. The current 4K build named in the handoff is `plate4k_v1`. |
+| Steps and settings | Lower saturation and brightness, including black level and highlight roll-off. Match colour balance and hue to the fight clip. Softening the plate slightly is allowed. No sharpening, no local contrast, no clarity. Apply the grade to the plate layer before the comp, never after it lands on him. |
+| Don'ts | Do not touch his performance footage. No sharpen, no AI upscale, no relight, no re-grade of him in this pass. B-roll selection is his. No graded result has been approved. |
+| Proof | [`../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md). [PR #568](https://github.com/fendifrost-dot/ai-video-tool/pull/568). |
+
+<a id="needs-confirmation"></a>
+
+## Needs confirmation
+
+These are named in the repo and are not a verified method. Do not spend on them, and do not describe them as approved.
+
+| Item | What the files actually say |
+|---|---|
+| Garment logo composite as the performance final | `logoComposite.ts` is the locked Architecture C stripe/logo step. It is not the Ursa Hause end card. On his real takes the approved finals are the Genjutsu put-back and Scenario Alter Swap. The single-frame composite's "working" note lives in an archived June handoff. |
+| White-guard recolor | needs-confirmation. Method: $0 masked recolor, Mask R-CNN plus SAM 2.1 masks, then a Lab recolor at 720×1280. Run on clips `ceb2051f` and `134e82e8`. Guard ref `6a077c44`. v2 keeps dust out of the mask (assets `a47a83cf`, `3ca8153c`). [PR #572](https://github.com/fendifrost-dot/ai-video-tool/pull/572) says do not set them primary until he signs off. He has not. Proof that would confirm it: his own words on v2, with the time CT and which clip. Handoff: [`../handoffs/HANDOFF_BLENDER_MCP_LIVE_AND_MEDITATE_WHITE_GUARDS_2026-12-07.md`](../handoffs/HANDOFF_BLENDER_MCP_LIVE_AND_MEDITATE_WHITE_GUARDS_2026-12-07.md). |
+| Hyenas creature picture as a finished approval | Steps 1–4 are verified. The recipe header says his verdict on the result is still to come. "Perfect" on 13 Nov is the dark-key leg fix (flicker 9.84 → 5.28). Later the same morning: the 11.1 s test still flickered on the edges and shoes. |
+| Gemini video on a non-fight Meditate shot | Fendi, 6 Dec: "it can be used for both but just not in fighting it seems." The build skill still says Gemini video is not a production route. No approved clip, model id, or settings. |
+| Camera-move library as a generation | 137 moves. The planner was checked against fal's schema on 26 Nov 2026 and does not submit. No approved shot was made from a pill. [`../camera-moves/FAL_SEEDANCE.md`](../camera-moves/FAL_SEEDANCE.md). |
+| METHOD A re-photograph | Still a reference, not a verified method. Scenario Swap mode is verified separately. METHOD A (new angles, mouth held from the take) has no "go" from him. [`../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md`](../recipes/AVT_METHOD_Seedance_V2V_lipsync_and_50mm_lens_match.md). |
+| YSL showroom composite and its Blender placement | Composite `8a527bab` and the Blender versions await his eye. Kling room motion is rejected. |
+| Forest still-to-motion | The 13 Oct page says nothing there is a production selection. Assets are TEST ONLY. [`../handoffs/FOREST_STILL_TO_MOTION_RECIPE_2026-10-13.md`](../handoffs/FOREST_STILL_TO_MOTION_RECIPE_2026-10-13.md). |
+| Plate prompt `plate-real-v2-2026-10-15` | The agent thought the second set read as phone photos. He had not judged it when the page was written. |
+| Alter above 480p, or longer than 4 s | The pass is 480p, 4 s. Higher tiers are a new render after a pass, and a longer draft is judged again. |
+| SAM 3 put-back | Opt-in. The approved recipe stays MediaPipe. |
+| Seedance multi-angle restage of a sung line | 2 Oct tests scored a judge pass. Later: a generated him moving his mouth is not usable (5 Nov), and restage is not an approved production method. |
+| `whole_body` on recipe F | The switch exists. The recipe says it has not been run on a paid render. |
+
+## Conflicts this registry settles
+
+Kept wording, and why. The longer table is the PR that added this file.
+
+| Fact | Kept | Why |
+|---|---|---|
+| What the final wardrobe picture is | Two verified routes, and his 27 Nov split picks between them. Genjutsu output is still an intermediate: the put-back is that picture (`5482b35b`, 18 Oct). A wardrobe or scene swap on a performance take is Scenario Alter Swap (26 Nov, "Yes" and "100%"). Higgsfield stays the route for new Seedance generations and for Genjutsu. | He said the split on 27 Nov. Whole-frame Dress, the July keyframe lane, and the Grok garment tests stay out. |
+| Photoreal stills | Meditate: Gemini in his browser, on his plan. Elsewhere: `world-still-proxy` with `gemini-nano-banana-2.1` named, until that video's map says otherwise. | Both sentences are his, and both are dated in files that were current on 8 Dec. The map is the override he asked for the same day. |
+| A generated him on a lyric | Recipe F, mouth at rest, or his real take. | 5 Nov mouth rule. The 17 Oct montage step that re-shot him in sync is the older row, and that page already marks it superseded. |
+| Grok | Realism: not the tool. Fantasy, VR, surreal: the tool. | His 8 Dec words. The May 2026 API status page and the "no Grok on anything that ships" line are older. |
+| Lip-sync | Out, when the mouth is invented from audio. Scenario Swap keeps a mouth-sync check (0.90 against a 0.60 mark on the sweater test). The action redraw is take-driven, and laying his face back on that redraw failed on 27 Nov. | A generated mouth from the song is still banned. The two redraws are not the same job. |
+| Ledger for a paid call | The ledger named on that video's record. Append a row. | One ledger per video. The recipes index used to send every call to the YSL ledger. |

@@ -32,4 +32,4 @@ Fendi's words, with the date, or "none recorded in the latest handoff."
 If the files do not say which video this is, do not invent a slug. List the files under `docs/videos/unassigned/CONTEXT.md`.
 ```
 
-YAML frontmatter on handoffs, and retiring `docs/handoffs/CLAUDE_LATEST.md` and `CURSOR_LATEST.md`, are not part of this stamp.
+YAML frontmatter on handoffs is not part of this stamp. `CLAUDE_LATEST.md` and `CURSOR_LATEST.md` are in `docs/_archive/handoffs/`. Do not treat them as current. Methods: `docs/_shared/VERIFIED_METHODS.md`.

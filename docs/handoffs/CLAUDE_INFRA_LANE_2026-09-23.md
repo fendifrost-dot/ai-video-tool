@@ -2,8 +2,8 @@
 
 **Date:** 2026-09-23 · **Lane:** parallel infrastructure (agent 2) · **Spend:** **$0** — no provider call, no Astra call, no SQL.
 
-> Kept separate from `CLAUDE_LATEST.md` on purpose: agent 1 rewrites that file every round
-> (rev 23 → 26 in three days). Fold anything useful into the next rev.
+> Kept separate from `CLAUDE_LATEST.md` on purpose: agent 1 rewrote that file every round
+> (rev 23 → 26 in three days). The file is now `docs/_archive/handoffs/CLAUDE_LATEST.md` and is not the current method list.
 
 ---
 
@@ -145,7 +145,7 @@ deployed environment.
 2. **Then redeploy AVT `proxy-provider-call` + `runway-video-edit-proxy`.** No SQL, no migration,
    **no new secret in either project**.
 3. **Do NOT add `RUNWAY_API_KEY` to AVT.** The stale instructions saying otherwise have been
-   corrected in the capability-check doc and in `CLAUDE_LATEST.md`'s Fendi row.
+   corrected in the capability-check doc and in the Fendi row of `docs/_archive/handoffs/CLAUDE_LATEST.md` (frozen catalog, not the current method list).
 4. Optional, highest-value adoption: **record `dependencies[]` alongside `renders_vN.json`**
    (Look version, ShotSpec hash, provider/model, prompt hash, tracker version, sync id). Without
    recorded inputs, "which shots does this change affect?" has no answer except *all of them*.

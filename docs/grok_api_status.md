@@ -1,5 +1,7 @@
 # Grok / xAI Imagine API status — verified 2026-05-16, AVT wiring 2026-06-20
 
+> **Not the method list.** What may ship, and which look uses Grok, is [`_shared/HARD_RULES.md`](_shared/HARD_RULES.md) and [`_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md). This page is the May–June 2026 wiring note. Code and the Grok skill still cite the path, so it stays here.
+
 **Upstream API: OPEN** (xAI video generation, May 2026).  
 **AVT client: wired** via Control Center proxy — generation is live when CC has
 `Frost_Grok` (or equivalent) configured.

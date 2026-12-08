@@ -1,5 +1,7 @@
 # LOCKED — Video Garment-Swap Architecture
 
+> **Superseded for a performance take of him.** [`_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md) overrides this page for that shot. The approved picture is Genjutsu plus the face-preserving put-back. This page stays the lock against per-frame VTON as the full-length path. Where it says Grok keyframes, [`HARD_RULES.md`](_shared/HARD_RULES.md) already reads Gemini (9 and 12 Nov 2026).
+
 **Status:** LOCKED. Do not drift. Documentation only — changing this file does not change runtime code, but no runtime work may contradict it without an explicit, dated supersede in this same file.
 
 **Decision date:** 2026-07-27

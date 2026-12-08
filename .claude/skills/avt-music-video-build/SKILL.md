@@ -6,8 +6,9 @@ description: Build a montage music video in AVT from song to delivered cut, the 
 # Building the next video in AVT
 
 For Claude, Grokbot's three agents (Director, Claudia, AVT agent), Cursor, and anyone else who touches a shot.
-Read it whole before the first paid call. Where this page and a recipe page disagree, the recipe page is older:
-this page carries what we learned after it.
+Read it whole before the first paid call. Choosing a tool: `docs/_shared/VERIFIED_METHODS.md` overrides this skill
+and older handoffs where they name different tools (the "No Grok" cell in the step table, and "Gemini video is not
+a production route"). Where this page and a recipe disagree and the registry is silent, this page is the later run-book.
 
 Companion pages: `.claude/skills/avt-clothing-swap/SKILL.md` (every `avt_*` tool, the paid functions, costs, the
 face-preserving swap), `docs/SHOT_RULES.md` (locked), `docs/recipes/README.md` (which method when),

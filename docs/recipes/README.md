@@ -1,8 +1,10 @@
 # Recipes: which method, when
 
-The methods Fendi approved, one page each, written so any agent (Claude, Grokbot's Director, Claudia, Cursor) can run
-them from the repo and the AVT tool without this session. Read the page before the first paid call. Every paid call is
-quoted, dry-run first, and recorded in `docs/LEDGER_YSL_TESTING_BUDGET.md`.
+The run pages for the methods in [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md). That registry
+overrides this index and older handoffs when they name a different tool. Read the page before the first paid call.
+Every paid call is quoted, dry-run first, and recorded in the ledger named on that video's record
+([`../videos/_index.md`](../videos/_index.md)). Append a row. Do not load a ledger whole. The YSL ledger is only the
+YSL record's ledger.
 
 **The order of steps for a shot with him in a generated place, ticked in chat before any paid call: [`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md).**
 

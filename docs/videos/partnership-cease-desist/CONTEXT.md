@@ -7,6 +7,7 @@ The newest handoff is the 21 Nov 2026 update for Grokbot on the second half. It 
 
 ## Read these
 
+- Methods: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md). The storm plan and the shot list are this video's sheets, not a second method registry.
 - Latest handoff: [`docs/handoffs/HANDOFF_GROKBOT_PARTNERSHIP_SECOND_HALF_v2_2026-11-21.md`](../../handoffs/HANDOFF_GROKBOT_PARTNERSHIP_SECOND_HALF_v2_2026-11-21.md)
 - Still in force, per that file: [`docs/handoffs/HANDOFF_GROKBOT_PARTNERSHIP_STORM_SECOND_HALF_2026-11-18.md`](../../handoffs/HANDOFF_GROKBOT_PARTNERSHIP_STORM_SECOND_HALF_2026-11-18.md)
 - Ledger: [`docs/LEDGER_PARTNERSHIP_CEASE_DESIST_2026-11-11.md`](../../LEDGER_PARTNERSHIP_CEASE_DESIST_2026-11-11.md)

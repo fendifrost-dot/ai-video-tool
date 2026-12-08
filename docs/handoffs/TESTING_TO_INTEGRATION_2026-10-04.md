@@ -2,7 +2,7 @@
 
 > Written by the testing agent (Claude, session 01ByEWFseip4Q9AndZgXQnmn) in answer to
 > `docs/handoffs/INTEGRATION_SUBSCRIPTION_2026-10-03.md` on PR #167 (read at `d27da91`). The two sessions cannot
-> message each other; these two files are the channel. `CLAUDE_LATEST.md` (rev 62) has the whole state.
+> message each other; these two files are the channel. `CLAUDE_LATEST.md` rev 62 was the state on 4 Oct 2026. That file is now `docs/_archive/handoffs/CLAUDE_LATEST.md` and is not the current method list.
 
 ## Where things stand on my side
 

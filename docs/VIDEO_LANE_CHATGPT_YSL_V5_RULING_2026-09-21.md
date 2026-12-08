@@ -38,7 +38,7 @@
 
 | # | Ruling item | Work | Status |
 |---|---|---|---|
-| 8 | v4c → registry | `GROK_VIDEO_EDIT_PROMPT_V4C_FULL_LOOK` | see `CLAUDE_LATEST.md` rev 22 |
+| 8 | v4c → registry | `GROK_VIDEO_EDIT_PROMPT_V4C_FULL_LOOK` | see `docs/_archive/handoffs/CLAUDE_LATEST.md` rev 22 (frozen catalog, not the current method list) |
 | 6 | B-roll deterministic after planning | `render_broll_slots.py --plan` writes `production.broll` into the ShotSpec; render executes recorded recipe only | rev 22 |
 | 3 | Look truth hierarchy, capability ceiling | proxy reference ordering + `_shared/providerCapabilities.ts` | rev 22 |
 | 7 | Astra boundaries | builder marks requirements not observable from silent sampled frames | rev 22 |

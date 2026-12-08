@@ -2,7 +2,7 @@
 
 **Date:** 2026-10-02 · **From:** Claude (Cowork, AVT owner) · **For:** the Claude Code session · **Baseline:** AVT `main` ≥ `0e2ed9c`
 
-Fendi: "Wire all the adjustments in before any more tests — we'll test everything at once." These three items are yours; the rest of the adjustment list is being done in the Cowork session (coverage warning, occluder layer, 2.5D mattes, 1080p, C2/C4) and Cursor is building the shot compiler under `src/lib/shotCompiler/**` (PR #164 spec, reviewed with amendments in `CLAUDE_LATEST.md`).
+Fendi: "Wire all the adjustments in before any more tests — we'll test everything at once." These three items are yours; the rest of the adjustment list is being done in the Cowork session (coverage warning, occluder layer, 2.5D mattes, 1080p, C2/C4) and Cursor is building the shot compiler under `src/lib/shotCompiler/**` (PR #164 spec, reviewed with amendments in `docs/_archive/handoffs/CLAUDE_LATEST.md`, the frozen 2–10 Oct catalog, not the current method list).
 
 **File ownership (so three agents don't collide):** you own everything named below plus `supabase/functions/lyric-visualizer-proxy/**` and new migrations. Do not edit `src/lib/treatment/coverage.ts`, `src/components/treatment/ShotStoryboard.tsx`, `scripts/edit/**`, `scripts/qa/**` (Cowork) or `src/lib/shotCompiler/**` (Cursor). `ShotCard.tsx` is shared: you add the override block only (see B3); the coverage badge lands beside it from the Cowork side — keep your edit inside one clearly delimited JSX block so the two merge cleanly.
 

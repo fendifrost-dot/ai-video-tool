@@ -2,7 +2,7 @@
 
 **Date:** 2026-09-21 · **Author:** Claude (full takeover of the video lane) · **Requested by:** Fendi ("put a handoff together for ChatGPT to review") · **Repo state:** `main` @ `7dde6fe` (PR #153 merged + one follow-up commit) · **Nothing in this handoff needs a paid call to review.**
 
-> Convention reminder: `docs/handoffs/CLAUDE_LATEST.md` is always Claude's most recent general handoff (rev 21 as of this document). This file is the review-specific brief for ChatGPT. Astra (GPT-6 Astra via the API) is the automated visual reviewer inside the loop; ChatGPT in chat is the design/architecture reviewer. This document is for the latter.
+> Convention reminder, as of this document: `docs/handoffs/CLAUDE_LATEST.md` was Claude's most recent general handoff (rev 21). That file is now `docs/_archive/handoffs/CLAUDE_LATEST.md` and is not the current method list. This file is the review-specific brief for ChatGPT. Astra (GPT-6 Astra via the API) is the automated visual reviewer inside the loop; ChatGPT in chat is the design/architecture reviewer. This document is for the latter.
 
 ---
 
@@ -115,7 +115,7 @@ Not edited: `fendi-control-center`, `grok-video-research-proxy` auth, any RLS/au
 
 ## 8. Files to read, in order
 
-1. `docs/handoffs/CLAUDE_LATEST.md` — rev 21, the full state paragraph and open-items table.
+1. `docs/_archive/handoffs/CLAUDE_LATEST.md` — rev 21, the state paragraph and open-items table as of 21 Sep 2026. Not the current method list.
 2. `docs/research/results/2026-09-20-ysl-real-video-1/YSL_REAL_VIDEO_1_SECTION_BARS24-46_RESULT_2026-09-21.md` — §Astra visual-QA loop, §Full-outfit pass → v5, §Review #3.
 3. `docs/research/results/2026-09-20-ysl-real-video-1/astra/astra_review_v5.json` — the aggregate with `_diff_vs_prev`; `review_v5_parts/` for the raw parts; `repair_notes_v5.txt` for the claims Astra was asked to verify; `pkg_v5_manifest.json` for exactly what it saw.
 4. `docs/research/results/2026-09-20-ysl-real-video-1/section_v5_contact_sheet.jpg`, `look1_v4c_zipped_first_pass.jpg`, `look1_v4b_details_pass.jpg`, `look2_v4_full_outfit_pass1.jpg`, `section_v5_S11_S12_matte_check.jpg`, `track_detail_collar_zip.jpg`, `track_detail_sleeve_inside_flat.jpg`.
@@ -124,4 +124,4 @@ Not edited: `fendi-control-center`, `grok-video-research-proxy` auth, any RLS/au
 
 ## 9. What a reply should contain
 
-Rulings on 6.1–6.4, any design objections to 3.1–3.3, and anything in the PR you consider still project-shaped. If you disagree with my reading of the ceiling in section 4, say which owner you think can still move with the current generator and why. Code changes you recommend go to Cursor or back to Claude via `CLAUDE_LATEST.md` as usual; nothing in this handoff should be built on until Fendi rules on the section 5 items and redeploys the proxy.
+Rulings on 6.1–6.4, any design objections to 3.1–3.3, and anything in the PR you consider still project-shaped. If you disagree with my reading of the ceiling in section 4, say which owner you think can still move with the current generator and why. Code changes you recommend go to Cursor or back to Claude in a dated handoff under `docs/handoffs/`, not via `CLAUDE_LATEST.md` (that catalog is archived and is not current). Nothing in this handoff should be built on until Fendi rules on the section 5 items and redeploys the proxy.

@@ -1,5 +1,7 @@
 # Dress and insert: the music-video workflow (started 15 Oct 2026)
 
+> **Superseded for choosing a tool.** [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md) overrides this page. Step 5 files the whole-frame Genjutsu output. That file is an intermediate. The performance picture is the face-preserving put-back. Restage is not an approved production method, and this page already says so.
+
 This page covers the director's six-step workflow for a music video: what the tool runs by itself, the rules it applies
 every time and why, what each step costs, and how to check it.
 

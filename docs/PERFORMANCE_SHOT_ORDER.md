@@ -11,6 +11,11 @@ This page is the order only; the detail and the commands stay on those pages.
 **On Meditate, the detail of every step is in [`videos/meditate/build/`](videos/meditate/build/README.md) (8 Dec 2026); tick its
 `01_THE_CHAIN.md` as well. Every video: check [`avt-toolset/`](avt-toolset/README.md) for a tool before building by hand.**
 
+**Where this page and [`_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md) disagree, the registry wins.** Two
+places they do: Meditate stills are Gemini in his browser (build book page 10, his words 5 Dec), and a `face_check.py`
+sheet is not posted when the picture is his real take (7 Dec). Step 2 and step 7 below still describe the older
+general rule.
+
 **How to use it:**
 1. Before the first paid call on a shot, copy steps 1 to 8 into the chat and tick each one **with its evidence** (the
    file, the asset id, the measurement). A step is met on its substance, never on a file type or a technicality.

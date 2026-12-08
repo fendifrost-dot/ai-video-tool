@@ -1,23 +1,10 @@
 # PROBLEM INDEX: symptom → the tool that already fixed it
 
-Fendi, 13 Nov 2026: "the agent
-overlooked the notes each time, and then when I pointed it out, the agent found the notes and fixed the issue almost
-immediately each time, but I still ended up wasting money in hours."
+Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost at once once he pointed at them, after the money was spent.
 
-**The rule:**
-1. Before you solve anything visible (flicker, edge, face, mouth, matte, timing, a model choice), find its row here.
-2. A row matches → use its tool and setting first, unchanged. No alternatives first. No scratch script for
-   something a repo script does.
-3. A row's tool fails on this shot → tell Fendi which row, what you measured, and what you want to try, before trying it.
-4. **Never** repeat anything in a row's "Never" column. Each one cost money once already.
-5. One change per pass. Measure the whole picture, not only the spot you fix: every region, his legs and feet too.
-   Look at the final file yourself before posting. A metric must not share thresholds with the fix it judges.
-6. A new fix Fendi approves gets a row here in the same PR as the fix.
+**The rule:** find the row before solving anything visible (flicker, edge, face, mouth, matte, timing, a model). Use its tool unchanged. No scratch script for a repo script. If it fails, tell Fendi the row, the measurement, and the next try before trying it. Never repeat a Never cell. One change per pass, on the whole picture, his legs included. Watch the final file. A metric must not share thresholds with the fix it judges. A new approved fix gets a row here in the same PR.
 
-**Him in a generated place: `PERFORMANCE_SHOT_ORDER.md` first.**
-
-Deep docs: `recipes/README.md`, `recipes/HIS_FACE_IN_ANY_SCENE.md`, `SHOT_RULES.md`, build skill
-`avt-music-video-build`.
+**Him in a generated place: `PERFORMANCE_SHOT_ORDER.md` first.** The tool for a shot: `docs/_shared/VERIFIED_METHODS.md` (it overrides older handoffs).
 
 ## Mattes and composites
 

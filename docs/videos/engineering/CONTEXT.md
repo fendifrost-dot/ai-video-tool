@@ -7,6 +7,7 @@ Tool handoffs. Not a video. Grouped by the job in the title. Nothing here was mo
 
 ## Read these
 
+- Methods: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md). These handoffs are not a current-method catalog.
 - Stack and commands: [`docs/_shared/ENGINEERING.md`](../../_shared/ENGINEERING.md)
 - What may ship: [`docs/_shared/HARD_RULES.md`](../../_shared/HARD_RULES.md)
 - Grok lanes: [`docs/_shared/GROK_LANES.md`](../../_shared/GROK_LANES.md)
@@ -79,4 +80,4 @@ These three are in [`docs/_archive/handoffs/`](../../_archive/handoffs/). They a
 - `PROMPT_BEAT_CONFORM_NEXT_2026-10-14.md`
 - `PROMPT_FASTCUT_SWAP_NEXT_2026-10-15.md`
 
-`docs/handoffs/CLAUDE_LATEST.md` and `CURSOR_LATEST.md` stay where they are. They are stale catalogs (10 Oct and 2 Oct 2026). Retiring them is a later phase.
+`CLAUDE_LATEST.md` and `CURSOR_LATEST.md` are archived under [`docs/_archive/handoffs/`](../../_archive/handoffs/). They are frozen catalogs (10 Oct and 2 Oct 2026), not the current method list.

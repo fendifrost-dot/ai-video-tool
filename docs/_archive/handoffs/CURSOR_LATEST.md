@@ -1,6 +1,8 @@
 # CURSOR → repo · latest handoff
 
-> **Convention.** This file is always Cursor's most recent handoff. Cursor overwrites it each time it lands work; dated notes live alongside in `docs/`. Claude and ChatGPT: "check Cursor's work" means read this file first, then the commits it names. Claude's side is `docs/handoffs/CLAUDE_LATEST.md`.
+> **Superseded.** Frozen catalog, last updated 2026-10-02 (rev D). Not the current method list and not a video's current state. Choosing a tool: [`docs/_shared/VERIFIED_METHODS.md`](../../_shared/VERIFIED_METHODS.md). A video's state: [`docs/videos/_index.md`](../../videos/_index.md). Moved here 2026-12-08 (ICM phase 2). The body below is the 2 Oct text.
+
+> **Convention, as of October 2026, no longer in force.** This file used to be overwritten as Cursor's most recent handoff. Claude's pair is [`CLAUDE_LATEST.md`](CLAUDE_LATEST.md) in this same archive folder.
 
 **Updated:** 2026-10-02 (rev D — shot compiler phases 1–2 landed) · **Canonical truth:** GitHub `main` only. Lovable deploys from `main`.
 

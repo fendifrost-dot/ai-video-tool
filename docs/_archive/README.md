@@ -31,7 +31,7 @@ Dead files moved here with `git mv`. Nothing in this folder was deleted. A file 
 | `docs/library_taxonomy.md` | No referrer. |
 | `docs/phase_a_plan.md` | No referrer. |
 | `docs/ARCHITECTURE_C_V2_VERDICT.md` | Only an archived root handoff mentioned it. |
-| `docs/ARCHITECTURE_C_CHATGPT_STAGE1F_DIRECTIVE_2026-09-05.md` | Only `docs/handoffs/CLAUDE_LATEST.md` mentioned it. That pointer now uses this path. `CLAUDE_LATEST.md` itself stays until a later phase. |
+| `docs/ARCHITECTURE_C_CHATGPT_STAGE1F_DIRECTIVE_2026-09-05.md` | Only `docs/handoffs/CLAUDE_LATEST.md` mentioned it. That pointer now uses this path. |
 | `docs/ux/brief_for_cursor.md` | No referrer. |
 | `docs/ux/brief_for_chatgpt.md` | No referrer. |
 | `docs/ux/cursor_handoff_structural_pivot.md` | No referrer. |
@@ -44,5 +44,7 @@ Dead files moved here with `git mv`. Nothing in this folder was deleted. A file 
 | `docs/handoffs/PROMPT_FOREST_MOTION_NEXT_2026-10-13.md` | Next-session prompt, 13 Oct 2026. Video not assigned. |
 | `docs/handoffs/PROMPT_GEMINI_FOREST_NEXT_2026-10-13.md` | Next-session prompt, 13 Oct 2026. Video not assigned. |
 | `docs/handoffs/PROMPT_PRODUCTION_NEXT_2026-10-15.md` | Next-session prompt for YSL Ice On, 15 Oct 2026. |
+| `docs/handoffs/CLAUDE_LATEST.md` | Frozen "latest" catalog, 10 Oct 2026 (rev 65). It told agents to treat it as the current handoff. No code, test, script, hook, or function reads the path. |
+| `docs/handoffs/CURSOR_LATEST.md` | Frozen "latest" catalog, 2 Oct 2026 (rev D). Same convention. No runtime reader. |
 
-`docs/handoffs/CLAUDE_LATEST.md` and `docs/handoffs/CURSOR_LATEST.md` are not in this folder. Retiring them is a later phase.
+`docs/_shared/VERIFIED_METHODS.md` is the method registry. `docs/videos/` is a video's current state. These two catalogs are not.
