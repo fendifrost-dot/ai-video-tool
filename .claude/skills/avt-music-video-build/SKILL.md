@@ -126,15 +126,13 @@ Policy home: `docs/_shared/HARD_RULES.md`. This section is the run-book (routes 
 | Clothing on his real footage | **Genjutsu** via `dress-clip`, then the face put-back (`.claude/skills/avt-clothing-swap/SKILL.md`) | | ~$0.68 per source second |
 | Kling, Gemini video, others | **not a production route**: candidates in `docs/capability/GAPS.md`, used only after a benchmark passes and Fendi accepts it | | |
 | A video clip with him | **§3b, the likeness ladder.** Never a model given only stills of him | | |
-| Grok, when it is the right tool | Fendi's call: he makes it in Grok Imagine, or approves it in words (`grok_approval`) | name why Grok fits this picture | his subscription, or $0.07 still / ~$0.28 clip |
+| Grok, when it is the right tool (fantasy, virtual reality, surreal) | picked for the shot on the approved map, or he makes it in Grok Imagine | name why Grok fits this picture | his subscription, or $0.07 still / ~$0.28 clip |
 
-Grok is Fendi's call, not an agent's default ("grok is good for certain things so I don't want to make it impossible
-to use", 12 Nov). When Grok is the right tool for a picture, say so and why; he makes it himself in Grok Imagine on his
-subscription and you file it with `avt_upload_asset`, or he approves it in words and you pass them as `grok_approval`.
-The AVT MCP server enforces this: `avt_call` refuses a Grok generation (the `grok-*` functions, or `world-still-proxy`
-without `model: "gemini-nano-banana-2.1"`) unless `grok_approval` carries his words; a dry run is always allowed. The
-app's own buttons are unaffected. If a Grok output he did not approve is found on a project, mark it
-`approval_status: rejected`.
+**The model for every shot is picked with Fendi while the video is mapped** (Fendi, 8 Dec 2026: "An agent needs my words before sending any job we should be consulting and picking the best model for the video we are doing. Each job is unique", then "Not each generation but before during the mapping process" and "This should not be hard coded in the tool".) Each job is unique:
+for each shot on the map, propose the model that fits this video's look, say why and the cost, and get his words on the
+map. Sends on the approved map then go without asking per generation; a shot whose model is not on the map goes back to
+him first. This is the mapping step, not a hard-coded gate (the MCP's `grok_approval` check was removed, 8 Dec 2026).
+`world-still-proxy` without `model: "gemini-nano-banana-2.1"` runs Grok: name the model on every request.
 
 ## 5. The handoff to the cutter (Grokbot or anyone)
 
@@ -169,7 +167,7 @@ ffmpeg -i CUT.mp4 -i PREV.mp4 -lavfi "[0:v][1:v]psnr=stats_file=psnr.txt" -f nul
 
 ## 7. Checklists
 
-**Before a paid call:** model checked against §4 (the look named, the model that fits it); for a shot with him, the likeness rung named (§3b); dry run done and quoted; plate inspected (nothing in it that was excluded); the shot's intent row
+**Before a paid call:** the shot's model is the one on the approved map (§4: picked with Fendi while mapping); for a shot with him, the likeness rung named (§3b); dry run done and quoted; plate inspected (nothing in it that was excluded); the shot's intent row
 filled (lane, scenery, motion budget, beat); for a shot with him, the method named (real take + swap, or recipe F).
 
 **Before posting a clip:** SHOT_RULES 1–7 said in the post; face sheet; mouth scan on every face that could be his;

@@ -82,7 +82,7 @@ These four ids are not in the manifest. This table is their only copy.
 | Fantasy, virtual reality, surreal, stylised | **Grok** (Imagine image and video) is the tool | his words, 8 Dec |
 | A video clip with him in it | his real footage where it exists; otherwise recipe F (point 2 below) | never a model given only stills of him |
 
-Say which look a shot is and why the model fits it. The AVT MCP server still asks for his words (`grok_approval`) before an agent sends a Grok generation; that gate predates the 8 Dec decision and stays until he says otherwise (dry runs are free). Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
+**The model is picked with him while the video is mapped, one shot at a time** (Fendi, 8 Dec 2026: "An agent needs my words before sending any job we should be consulting and picking the best model for the video we are doing. Each job is unique", then "Not each generation but before during the mapping process" and "This should not be hard coded in the tool"). While mapping, the agent proposes, for each shot, the model that fits this video's look, why, and the cost; he approves the map in his words; sends on the approved map then go without asking per generation. A shot whose model is not on the approved map goes back to him first. No tool hard-codes this: it is the mapping step, not a gate in AVT (the MCP's per-call `grok_approval` gate was removed on his word, 8 Dec 2026). Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
 
 **2. Him in generated b-roll: generate it, with his face built from HIS sources** (Fendi, 12 Nov: "the face redraw isn't an issue").
 
