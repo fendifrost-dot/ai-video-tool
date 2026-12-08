@@ -8,11 +8,12 @@
 
 import { acceptTimedBeats, TIMED_BEATS_PROPERTY, timedBeatsRules } from "../_shared/timedBeats.ts";
 import { BEAT_RULES, BETWEEN_SCENES_RULE, briefedShot, type ShotBrief } from "./beats.ts";
+import { priceOf } from "../_shared/textModelList.ts";
 
 export const SHOT_TYPES = ["performance", "b_roll", "narrative", "lyric_visual", "transition", "vfx"] as const;
 
 /** List prices per million tokens; a model not listed is priced at the dearest known, so an estimate never flatters. */
-export const PRICE_PER_M: Record<string, { input: number; output: number }> = { "grok-4.6": { input: 3, output: 15 }, "grok-4-fast": { input: 0.2, output: 0.5 } };
+
 export const SHOTS_PER_CALL = 9;
 
 /** The treatment's fingerprint, the same as the app's (src/lib/treatment/treatmentDoc.ts): length and a djb2 hash. */
@@ -25,7 +26,7 @@ export function fingerprint(text: string): string {
 
 /** What a run should cost at the model's list price, from the sizes of what is sent and asked — an estimate, kept apart from the actual. */
 export function estimateCostUsd(model: string, shots: number, treatmentChars: number, contextChars: number): number {
-  const price = PRICE_PER_M[model] ?? { input: 5, output: 25 };
+  const price = priceOf(model);
   const perCall = Math.ceil((treatmentChars + contextChars + shots * 90) / 4) + 1800; // prompt tokens of one shots call (~4 chars a token + the rules)
   const calls = Math.ceil(shots / SHOTS_PER_CALL) + 1; // + the beats call
   const inputTokens = calls * perCall + Math.ceil(treatmentChars / 4);
@@ -35,7 +36,7 @@ export function estimateCostUsd(model: string, shots: number, treatmentChars: nu
 
 /** The cost of what the provider counted, at list price. */
 export function costOf(model: string, usage: { prompt_tokens: number; completion_tokens: number }): number {
-  const price = PRICE_PER_M[model] ?? { input: 5, output: 25 };
+  const price = priceOf(model);
   return Number(((usage.prompt_tokens * price.input + usage.completion_tokens * price.output) / 1_000_000).toFixed(4));
 }
 

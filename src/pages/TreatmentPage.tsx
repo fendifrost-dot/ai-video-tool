@@ -28,6 +28,8 @@ import { footageSummary, setupStatus } from "@/lib/storyboard/setup";
 import { directorNotes, hasTreatment, parseTreatmentDoc, storyboardIsStale, type TreatmentDoc } from "@/lib/treatment/treatmentDoc";
 import { contextFromEarlierTreatment, currentSnapshot, versionReason, type TreatmentVersion } from "@/lib/treatment/versions";
 import { cn } from "@/lib/utils";
+import { WriterModelSelect } from "@/components/treatment/WriterModelSelect";
+import { readWriterModel } from "@/lib/treatment/writerModels";
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -193,6 +195,7 @@ export default function TreatmentPage({ projectId }: { projectId: string }) {
         // the project's places, props and lighting states: the writer points shots at them instead of describing them again
         context: {
           ...inputs.treatmentContext(notesValue, footageNote, setup.counts.takesSynced > 0),
+          model: readWriterModel(),
           // outfits are what he wears, resolved from the writer's own wardrobe words afterwards (wardrobe/outfits.ts) — not pointed at by the writer
           entities: (entitiesQuery.data ?? []).filter((e) => !e.archived && e.kind !== "outfit").map((e) => ({ key: e.key, kind: e.kind as "location" | "prop" | "lighting" | "character", name: e.name, description: e.description })),
         },
@@ -503,10 +506,13 @@ export default function TreatmentPage({ projectId }: { projectId: string }) {
                   <p className="text-xs leading-relaxed text-foreground/60">
                     The AI writes the treatment from the lyrics, the context above and your real footage, and writes the storyboard's shots from it in the same pass.
                   </p>
-                  <Button onClick={() => askWrite(true)} disabled={busy} data-testid="treatment-generate">
-                    {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-                    Generate treatment
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button onClick={() => askWrite(true)} disabled={busy} data-testid="treatment-generate">
+                      {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+                      Generate treatment
+                    </Button>
+                    <WriterModelSelect disabled={busy} testId="treatment-writer-model" />
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -531,6 +537,7 @@ export default function TreatmentPage({ projectId }: { projectId: string }) {
                 <Button size="sm" variant="outline" onClick={() => askWrite(true)} disabled={busy} data-testid="treatment-regenerate">
                   <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Regenerate
                 </Button>
+                <WriterModelSelect disabled={busy} testId="treatment-writer-model-saved" />
                 <Button size="sm" variant="ghost" className="text-rose-300 hover:text-rose-200" onClick={askDelete} disabled={busy} data-testid="treatment-delete">
                   <Trash2 className="mr-1.5 h-3.5 w-3.5" /> Delete treatment
                 </Button>

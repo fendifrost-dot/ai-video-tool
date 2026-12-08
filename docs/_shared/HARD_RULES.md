@@ -58,7 +58,7 @@ Do **not** ask Fendi to paste/run SQL, and do **not** hunt for a separate "Supab
 
 Agents run authorized SQL / publish / redeploy themselves via Lovable — do not hand work back asking "where does Supabase live?"
 
-AVT reaches Fal via Control Center `switchx-restyle` (`fal-run`) + `fal-queue-poll`. Grok image uses `XAI_API_KEY` on **AVT** (drafts only; Grok ships nothing, see below). Do not edit Control Center while thinking you are in AVT.
+AVT reaches Fal via Control Center `switchx-restyle` (`fal-run`) + `fal-queue-poll`. Grok image uses `XAI_API_KEY` on **AVT** (pick the model by the look, see below). Do not edit Control Center while thinking you are in AVT.
 
 ### Other Lovable apps (do not mix IDs)
 
@@ -73,15 +73,16 @@ These four ids are not in the manifest. This table is their only copy.
 
 ## ⛔ MODELS AND HIS LIKENESS — decisions by Fendi, binding on every agent (9 and 12 Nov 2026)
 
-**1. No Grok on anything that ships.** "We need to demote grok image creator and replace with gemini" (9 Nov). "Gemini is preferred" (12 Nov). The workflow: shot stills in Gemini, animated with Seedance or Genjutsu (Fendi, 12 Nov). Kling is a candidate under test, not a production route.
+**1. Pick the model by the look; every tool stays available.** Fendi, 8 Dec 2026: "I never said no Grok. That's not a rule. But for realism, Grok is not the tool to use. But if we shoot a video where we want virtual reality, fantasy, something of that nature, Grok will be the perfect tool." Earlier wording here ("no Grok on anything that ships", from "We need to demote grok image creator and replace with gemini", 9 Nov, and "Gemini is preferred", 12 Nov) read a preference for realism as a ban; it is withdrawn. Also 8 Dec: every generation button offers every model AVT has (Seedance, Wan 3, Kling, Gemini/Veo, Grok) and the user picks.
 
-| Need | Use | Never |
+| The look | Reach for | Why |
 |---|---|---|
-| A still that must read as a photograph (plate, scene, cutaway, reference) | **Gemini** `gemini-nano-banana-2.1` via `world-still-proxy` (`model` named on every request: the tool's default is still Grok) | `grok-imagine-image*` |
-| Animating a still, or any generated clip | **Seedance** (`montage-shot`, the storyboard's Animate the plate) and **Genjutsu** (`dress-clip`, clothing on real footage): the routes Fendi approved on YSL | `grok-broll-proxy`, any `grok-imagine-video*` |
-| A video clip with him in it | his real footage where it exists; otherwise recipe F (point 2 below) | any model given only stills of him |
+| Photoreal still (plate, scene, cutaway, reference) | **Gemini** (`gemini-nano-banana-2.1` via `world-still-proxy`, `model` named; on Meditate in his browser plan) | his realism choice (9 and 12 Nov) |
+| Photoreal motion from a still, any realistic generated clip | **Seedance** (`montage-shot`, Animate the plate) and **Genjutsu** (`dress-clip`, clothing on real footage); Wan 3, Kling and Veo are options to try | approved on YSL and Meditate |
+| Fantasy, virtual reality, surreal, stylised | **Grok** (Imagine image and video) is the tool | his words, 8 Dec |
+| A video clip with him in it | his real footage where it exists; otherwise recipe F (point 2 below) | never a model given only stills of him |
 
-Grok is Fendi's call, not yours ("grok is good for certain things so I don't want to make it impossible to use", 12 Nov). If Grok is the right tool, say so: he makes it in Grok Imagine on his subscription and you file it, or he approves it in words and you pass them as `grok_approval` on `avt_call` (the MCP server refuses a Grok generation without them; dry runs are free). Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
+Say which look a shot is and why the model fits it. The AVT MCP server still asks for his words (`grok_approval`) before an agent sends a Grok generation; that gate predates the 8 Dec decision and stays until he says otherwise (dry runs are free). Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
 
 **2. Him in generated b-roll: generate it, with his face built from HIS sources** (Fendi, 12 Nov: "the face redraw isn't an issue").
 

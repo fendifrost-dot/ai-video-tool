@@ -45,7 +45,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
+import { answerText, postChat, routeOf, textModelOf, unknownModelMessage } from "../_shared/textModels.ts";
 import { streamed } from "./stream.ts";
 import { costOf, estimateCostUsd, fingerprint, gridHasWords, SHOTS_PER_CALL, acceptShots, writerEntities, writerExemplars, chunkGrid, linkedShots, linkUserMessage, montageScenes, montageTreatmentText, montageUserMessage, scenesOverLimit, MONTAGE_TREATMENT_SCHEMA, promptFingerprint, repeatedScenes, rewriteUserMessage, sceneParagraph, shotsSystemPrompt, shotsUserMessage, SHOTS_SCHEMA, treatmentStyleOf, treatmentSystemPrompt, TREATMENT_SCHEMA, withRewrites, type GridShot, type MontageScene, type WriterContext } from "./contract.ts";
 import { acceptBeats, allocateBeats, BEATS_SCHEMA, beatsFromScenes, montageSceneParagraphs, beatsSystemPrompt, coverageOf, fewestBeats, MONTAGE_BEAT_CAP, normalizeTieKinds, paragraphsOf, shotBriefs, withFeasibleProduction, withRequiredLinks, type Allocation, type Beat, type ShotBrief, type TieCorrection } from "./beats.ts";
@@ -56,8 +56,8 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const XAI_BASE_URL = "https://api.x.ai/v1";
-const DEFAULT_MODEL = Deno.env.get("TREATMENT_WRITER_MODEL")?.trim() || "grok-4-fast";
+// a default set in the environment counts only when it names a listed model (textModelList.ts)
+const DEFAULT_MODEL = textModelOf(Deno.env.get("TREATMENT_WRITER_MODEL")?.trim())?.id ?? "grok-4-fast";
 const MAX_SHOTS = 160;
 const MAX_TEXT = 12000;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -76,11 +76,9 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return fail(405, "INVALID_INPUT", "Method must be POST");
 
-  const xaiKey = resolveXaiApiKey();
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!xaiKey) return fail(500, "PROVIDER_KEY_NOT_CONFIGURED", xaiKeyMissingMessage());
   if (!supabaseUrl || !anonKey || !serviceRoleKey) return fail(500, "INTERNAL", "The function is missing its Supabase settings");
 
   const authHeader = req.headers.get("authorization") ?? "";
@@ -94,6 +92,12 @@ serve(async (req) => {
   const projectId = String(body.avt_project_id ?? "");
   if (!UUID_RE.test(projectId)) return fail(400, "INVALID_INPUT", "avt_project_id is missing");
   if (body.mode !== "full_treatment") return fail(400, "INVALID_INPUT", "mode must be full_treatment");
+  // the writer model the director picked (Fendi, 8 Dec 2026: every model, the user picks); the default when none
+  const modelName = typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
+  const chosen = textModelOf(modelName);
+  if (!chosen) return fail(400, "INVALID_INPUT", unknownModelMessage(modelName));
+  const route = routeOf(chosen);
+  if ("missing" in route) return fail(500, "PROVIDER_KEY_NOT_CONFIGURED", route.missing);
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
   const { data: project, error: pErr } = await admin.from("video_projects").select("id, user_id, creative_exemplars").eq("id", projectId).maybeSingle();
@@ -137,18 +141,14 @@ serve(async (req) => {
   // from here the work is long: it answers as a stream (see `streamed`)
   return streamed(async () => {
 
-  const model = typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_MODEL;
+  const model = chosen.id;
   const usage: Usage = { prompt_tokens: 0, completion_tokens: 0 };
 
   async function ask(system: string, user: string, schema: unknown, maxTokens: number): Promise<{ ok: true; value: unknown } | { ok: false; why: string }> {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const res = await fetch(`${XAI_BASE_URL}/chat/completions`, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${xaiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model, temperature: 0.9, max_tokens: maxTokens, response_format: { type: "json_schema", json_schema: schema }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
-        });
-        const payload = (await res.json().catch(() => ({}))) as { choices?: Array<{ message?: { content?: string } }>; usage?: Partial<Usage>; error?: { message?: string } | string };
+        const res = await postChat(chosen!, route as { url: string; key: string }, { temperature: 0.9, max_tokens: maxTokens, schema, messages: [{ role: "system", content: system }, { role: "user", content: user }] });
+        const payload = res.payload as { choices?: Array<{ message?: { content?: string } }>; usage?: Partial<Usage>; error?: { message?: string } | string };
         if (!res.ok) {
           const why = typeof payload.error === "string" ? payload.error : (payload.error?.message ?? "no reason given");
           // a refusal that will not change on a second try
@@ -159,7 +159,7 @@ serve(async (req) => {
         usage.prompt_tokens += payload.usage?.prompt_tokens ?? 0;
         usage.completion_tokens += payload.usage?.completion_tokens ?? 0;
         try {
-          return { ok: true, value: JSON.parse(String(payload.choices?.[0]?.message?.content ?? "")) };
+          return { ok: true, value: JSON.parse(answerText(payload as Record<string, unknown>)) };
         } catch {
           if (attempt === 1) return { ok: false, why: "the model's answer could not be read" };
         }

@@ -159,6 +159,8 @@ export function sceneToOverride(scene: MotionScene, shot: { seconds: number; sun
 
 export type RegenerateInput = {
   projectId: string;
+  /** The writer model the director picked (writerModels.ts); absent = the server's default. */
+  model?: string | null;
   spec: ShotSpec;
   lyricLines: LyricLine[] | undefined;
   /** Seed template name or template_json basename. Defaults to the motion-design guide. */
@@ -273,6 +275,7 @@ export async function regenerateShotFromLyrics(input: RegenerateInput): Promise<
     {
       body: {
         projectId: input.projectId,
+        ...(input.model ? { model: input.model } : {}),
         mode: input.mode ?? modeForSpec(input.spec),
         template: input.template === null ? undefined : (input.template ?? DEFAULT_MOTION_TEMPLATE),
         templateContext: input.templateContext,

@@ -27,6 +27,7 @@ import { LyricSyncPanel } from "./LyricSync";
 import { ReframePanel } from "./Reframe";
 import { Overlay } from "./Overlay";
 import { useStoryboard } from "./useStoryboardController";
+import { PLATE_MODELS } from "@/lib/composite/plateMotion";
 
 type Tab = "details" | "media" | "versions";
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -233,6 +234,23 @@ export function FocusView() {
                 <Button variant="outline" disabled={!!busy || !comp.plan} onClick={() => sb.compositeShot(box)} title={comp.why ?? undefined} data-testid="focus-composite-shot">
                   <Layers className="mr-2 h-4 w-4" /> Composite over plate{comp.plan ? ` · $${comp.plan.cost.usd.toFixed(3)}` : ""}
                 </Button>
+              )}
+              {(comp.plateMotion.plan || comp.plan) && (
+                <select
+                  value={sb.plateModelId}
+                  onChange={(e) => sb.setPlateModelId(e.target.value)}
+                  disabled={!!busy || comp.plateMotion.inFlight}
+                  aria-label="Video model for Animate the plate"
+                  title="The video model that animates the plate: pick it by the look (Grok for fantasy, virtual reality or surreal; the others for realism)"
+                  className="h-9 rounded-md border border-border bg-background/60 px-2 text-xs text-foreground/80"
+                  data-testid="focus-animate-plate-model"
+                >
+                  {PLATE_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label} · {m.look}
+                    </option>
+                  ))}
+                </select>
               )}
               {(comp.plateMotion.plan || comp.plan) && (
                 <Button

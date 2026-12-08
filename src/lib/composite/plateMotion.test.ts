@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { MediaAsset } from "@/lib/storyboard/media";
 import {
   PLATE_EVENT_MAX,
-  PLATE_MOTION_MODEL,
+  PLATE_MODELS,
   PLATE_MOTION_ROUTE,
+  plateModelOf,
   plateMotionPrompt,
   animatePlate,
   composePlateMotionRequest,
@@ -59,14 +60,15 @@ describe("a scene still with its own people (v5)", () => {
 });
 
 describe("planPlateMotion", () => {
-  it("animates a realism still and prices five seconds of Kling; a moving plate is not animated again", () => {
+  it("animates a realism still and prices five seconds of the default (Seedance); a moving plate is not animated again", () => {
     const still = asset({ id: "still-1" });
     const r = planPlateMotion({ still, assets: [still] });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.plan.seconds).toBe(5);
-    expect(r.plan.cost.usd).toBeCloseTo(0.35, 3);
-    expect(r.plan.model).toBe(PLATE_MOTION_MODEL);
+    expect(r.plan.cost.usd).toBeCloseTo(3.259, 3);
+    expect(r.plan.model).toBe("seedance-2.5-i2v");
+    expect(r.plan.option.id).toBe(PLATE_MODELS[0].id);
     expect(r.plan.existing).toEqual([]);
     const video = asset({ id: "v1", isImage: false, isVideo: true, bucket: "project-clips", path: "u/p/j/generated_higgsfield_x.mp4", plate: { kind: "video", sceneTitle: "79th & Lafayette", shotLabel: "plate_x", usable: true, stillAssetId: "still-1" } });
     expect(planPlateMotion({ still: video, assets: [still, video] })).toMatchObject({ ok: false, why: expect.stringMatching(/realism plate/) });
@@ -76,11 +78,44 @@ describe("planPlateMotion", () => {
   });
 });
 
+describe("the model picker (Fendi, 8 Dec 2026: every model we have, the user picks)", () => {
+  it("offers Seedance, Wan 3, Kling, Gemini Veo and Grok, each priced and routed to its own endpoint", () => {
+    const labels = PLATE_MODELS.map((m) => m.label).join(" | ");
+    for (const name of ["Seedance", "Wan 3", "Kling", "Veo", "Grok"]) expect(labels).toContain(name);
+    expect(new Set(PLATE_MODELS.map((m) => m.id)).size).toBe(PLATE_MODELS.length);
+    expect(plateModelOf("nope").id).toBe(PLATE_MODELS[0].id);
+    expect(plateModelOf(null).id).toBe(PLATE_MODELS[0].id);
+    expect(plateModelOf("grok-imagine-video").look).toMatch(/fantasy/);
+    const still = asset({ id: "still-1" });
+    const kling = planPlateMotion({ still, assets: [still], modelId: "kling-2.5-turbo-pro-i2v" });
+    expect(kling.ok && kling.plan.cost.usd).toBeCloseTo(0.35, 3);
+    const veo = planPlateMotion({ still, assets: [still], modelId: "veo-3.1" });
+    expect(veo.ok && veo.plan.seconds).toBe(6);
+    expect(veo.ok && veo.plan.cost.text).toMatch(/Gemini Veo 3\.1/);
+  });
+
+  it("sends each model to its own endpoint and provider, with the project's frame where the model takes one", () => {
+    const veo = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 6, projectId: "proj", option: plateModelOf("veo-3.1"), aspect: "9:16" });
+    expect(veo.endpoint).toBe("video-providers-veo-generate");
+    expect(veo.provider).toBe("veo");
+    expect(veo.body).toMatchObject({ modelVariant: "veo-3.1-generate-preview", aspectRatio: "9:16", duration: 6 });
+    const grok = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 5, projectId: "proj", option: plateModelOf("grok-imagine-video"), aspect: "16:9" });
+    expect(grok.endpoint).toBe("video-providers-grok-generate");
+    expect(grok.provider).toBe("grok");
+    expect(grok.body).toMatchObject({ modelVariant: "grok-imagine-video", aspectRatio: "16:9" });
+    const wan = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 5, projectId: "proj", option: plateModelOf("wan-3.0-i2v") });
+    expect(wan.endpoint).toBe("video-providers-higgsfield-model");
+    expect(wan.body).toMatchObject({ modelVariant: "wan-3.0-i2v", resolution: "1080p", generate_audio: false });
+    const s = plateMotionSettings({ still: asset({ id: "still-1" }), seconds: 6, prompt: "P", option: plateModelOf("veo-3.1") });
+    expect(s).toMatchObject({ model: "veo-3.1-generate-preview", model_id: "veo-3.1", provider: "veo" });
+  });
+});
+
 describe("the request and the job's settings", () => {
   it("is image-to-video of the still with a locked-off camera, no shot on the job, and the still named for the server", () => {
     const req = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/still.png", seconds: 5, projectId: "proj" });
     expect(req.endpoint).toBe("video-providers-higgsfield-model");
-    expect(req.body).toEqual({ promptText: "P", mode: "image_to_video", modelVariant: PLATE_MOTION_MODEL, referenceImageUrl: "https://x/still.png", duration: 5, avt_project_id: "proj" });
+    expect(req.body).toEqual({ promptText: "P", mode: "image_to_video", modelVariant: "seedance-2.5-i2v", referenceImageUrl: "https://x/still.png", duration: 5, avt_project_id: "proj", resolution: "1080p", generate_audio: false });
     const s = plateMotionSettings({ still: asset({ id: "still-1" }), seconds: 5, prompt: "P" });
     expect(s.route).toBe(PLATE_MOTION_ROUTE);
     expect(s.plate).toEqual({ still_asset_id: "still-1", still_path: "u/p/worlds/plate_x_1.png", scene_title: "79th & Lafayette", shot_label: "plate_x" });

@@ -7,7 +7,7 @@
 | Any still (place, cast, reference) | **Gemini in his Chrome, on his plan** ("+", Create image, upload, prompt, download 1530x2720) | 5 Dec: "You should be using higgsfield api and all image generations get built in browser using my Gemini subscription" |
 | Animating a still, any generated clip, every fight | **Seedance**: `avt_call montage-shot` -> Control Center -> Higgsfield API | same; the connector's balance is never the gate (memory `higgsfield-api-not-the-connector`) |
 | Gemini video | allowed for non-fight shots | 6 Dec: "it can be used for both but just not in fighting it seems" |
-| Grok | nothing that ships | HARD_RULES; the white-guard recolor is a $0 mask operation, not a Grok generation |
+| Grok | not for Meditate's realism; the tool for fantasy, VR or surreal looks | 8 Dec: "I never said no Grok. That's not a rule. But for realism, Grok is not the tool to use." |
 | Him moving his mouth | his real take only | no lip-sync, ever |
 
 Stills that must match a camera: edit a literal layout alone; placeholders for objects; white-paint mattes; "figure

@@ -180,6 +180,8 @@ export type StructuredTreatment = {
 
 export type TreatmentContext = {
   projectId: string;
+  /** The writer model the director picked (writerModels.ts); absent = the server's default. */
+  model?: string | null;
   /** The video variation the board belongs to — kept with the writer run's evidence. */
   variationId?: string | null;
   projectType: ProjectType;
@@ -215,6 +217,7 @@ function contextBody(input: TreatmentContext): Record<string, unknown> {
     continuity_entities: (input.entities ?? []).map((e) => ({ key: e.key, kind: e.kind, name: e.name, description: e.description ?? null })),
     // sent only when the director chose one: with none, the writer decides by who writes the text
     ...(input.treatmentStyle ? { treatment_style: input.treatmentStyle } : {}),
+    ...(input.model ? { model: input.model } : {}),
   };
 }
 

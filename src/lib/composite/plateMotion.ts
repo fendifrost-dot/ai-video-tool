@@ -1,7 +1,7 @@
 /**
  * The moving plate: the scene's plate still animated into a few seconds of the place with its own life — traffic,
- * lights, a passer-by — by the image-to-video lane the storyboard already uses for clips (Kling through Control
- * Center), so a composite is a man in a place that moves, not a man pinned to a photograph. One moving plate serves
+ * lights, a passer-by — by an image-to-video model the director picks (PLATE_MODELS: Seedance, Wan, Kling, Gemini's Veo,
+ * Grok, all through Control Center; Fendi, 8 Dec 2026: the button offers every model we have and the user picks), so a composite is a man in a place that moves, not a man pinned to a photograph. One moving plate serves
  * every shot of the scene; the composite (plan.ts) takes the newest usable one of its still.
  *
  * What is decided is pure (planPlateMotion, composePlateMotionRequest, plateMotionSettings); animatePlate submits:
@@ -21,11 +21,80 @@ import { videoPlatesOf } from "./plan";
 
 /** The route a moving-plate job records; the server files its clip by it. */
 export const PLATE_MOTION_ROUTE = "plate_motion";
-export const PLATE_MOTION_ENDPOINT = "video-providers-higgsfield-model";
-export const PLATE_MOTION_PROVIDER = "higgsfield" as const;
-export const PLATE_MOTION_MODEL = "kling-2.5-turbo-pro-i2v";
-/** Kling bills whole clips of 5 or 10 s; the windows are under 5 s, and a longer take holds the plate's last frame. */
-export const PLATE_MOTION_SECONDS = 5;
+
+/**
+ * One video model the director may pick for a moving plate. Every one starts ON the still (image-to-video, the still is
+ * the first frame). Prices are list figures for the estimate only; the provider's own bill is authoritative.
+ */
+export type PlateModel = {
+  id: string;
+  label: string;
+  /** What the model is for, in a few words (the picker shows it). */
+  look: string;
+  endpoint: "video-providers-higgsfield-model" | "video-providers-veo-generate" | "video-providers-grok-generate";
+  provider: "higgsfield" | "veo" | "grok";
+  modelVariant: string;
+  /** The clip length asked for: the windows are under 5 s and a longer take holds the plate's last frame. */
+  seconds: number;
+  usdPerSecond: number;
+  /** How sure the price is, said with the estimate. */
+  priceNote: string;
+  /** Model-specific fields of the request body, given the project's frame. */
+  extra: (aspect: string) => Record<string, unknown>;
+};
+
+const portraitOrWide = (aspect: string) => (aspect === "9:16" ? "9:16" : "16:9");
+
+/**
+ * The models, the first the default. Fendi, 8 Dec 2026: "I never said no Grok. That's not a rule. But for realism, Grok
+ * is not the tool to use. But if we shoot a video where we want virtual reality, fantasy, something of that nature, Grok
+ * will be the perfect tool." Higgsfield paths and inputs: Control Center video-providers-higgsfield-model (PR #89).
+ */
+export const PLATE_MODELS: readonly PlateModel[] = [
+  {
+    id: "seedance-2.5-i2v", label: "Seedance 2.5", look: "realism (the approved route)",
+    endpoint: "video-providers-higgsfield-model", provider: "higgsfield", modelVariant: "seedance-2.5-i2v",
+    seconds: 5, usdPerSecond: 0.6518, priceNote: "1080p list price, no audio input",
+    extra: () => ({ resolution: "1080p", generate_audio: false }),
+  },
+  {
+    id: "wan-3.0-i2v", label: "Wan 3.0", look: "realism, low cost",
+    endpoint: "video-providers-higgsfield-model", provider: "higgsfield", modelVariant: "wan-3.0-i2v",
+    seconds: 5, usdPerSecond: 0.0375, priceNote: "the provider's lowest listed rate; 1080p may cost more",
+    extra: () => ({ resolution: "1080p", generate_audio: false }),
+  },
+  {
+    id: "kling-4.0-i2v", label: "Kling 4.0", look: "realism",
+    endpoint: "video-providers-higgsfield-model", provider: "higgsfield", modelVariant: "kling-4.0-i2v",
+    seconds: 5, usdPerSecond: 0.1257, priceNote: "the provider's lowest listed rate",
+    extra: () => ({ resolution: "1080p" }),
+  },
+  {
+    id: "kling-2.5-turbo-pro-i2v", label: "Kling 2.5 Turbo Pro", look: "realism (the earlier default)",
+    endpoint: "video-providers-higgsfield-model", provider: "higgsfield", modelVariant: "kling-2.5-turbo-pro-i2v",
+    seconds: 5, usdPerSecond: PROVIDER_RATES.kling_usd_per_s, priceNote: "list price",
+    extra: () => ({}),
+  },
+  {
+    id: "veo-3.1", label: "Gemini Veo 3.1", look: "realism",
+    endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-generate-preview",
+    seconds: 6, usdPerSecond: 0.5, priceNote: "Control Center's estimate",
+    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect) }),
+  },
+  {
+    id: "grok-imagine-video", label: "Grok Imagine", look: "fantasy, virtual reality, surreal",
+    endpoint: "video-providers-grok-generate", provider: "grok", modelVariant: "grok-imagine-video",
+    seconds: 5, usdPerSecond: 0.12, priceNote: "Control Center's placeholder estimate",
+    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect) }),
+  },
+];
+export const DEFAULT_PLATE_MODEL_ID = PLATE_MODELS[0].id;
+
+/** The model with this id, or the default. */
+export function plateModelOf(id: string | null | undefined): PlateModel {
+  return PLATE_MODELS.find((m) => m.id === id) ?? PLATE_MODELS[0];
+}
+
 export const PLATE_MOTION_VERSION = "plate-motion-v5-2026-10-17";
 /** The longest event the director may ask for, in characters. */
 export const PLATE_EVENT_MAX = 400;
@@ -92,7 +161,10 @@ export type PlateMotionPlan = {
   /** The moving plates already made from it, newest first. */
   existing: MediaAsset[];
   seconds: number;
+  /** The provider's model name (what the job records). */
   model: string;
+  /** The model picked, with its route and price. */
+  option: PlateModel;
   /** The absurd thing asked for, or null. */
   event: string | null;
   /** The still is a scene with its own people (worlds/scene_*): they act, the camera follows (v5). */
@@ -101,8 +173,8 @@ export type PlateMotionPlan = {
   cost: { usd: number; text: string };
 };
 
-export function plateMotionEstimateUsd(seconds: number): number {
-  return Math.round(PROVIDER_RATES.kling_usd_per_s * seconds * 1000) / 1000;
+export function plateMotionEstimateUsd(seconds: number, option: PlateModel = PLATE_MODELS[0]): number {
+  return Math.round(option.usdPerSecond * seconds * 1000) / 1000;
 }
 
 /** Whether a plate can be animated, and what that would send. Pure. */
@@ -111,34 +183,38 @@ export function planPlateMotion(f: {
   assets: readonly MediaAsset[];
   /** What happens in the place, in the director's words — or nothing: the street's ordinary life. */
   event?: string | null;
+  /** The video model the director picked (PLATE_MODELS id); the default when absent. */
+  modelId?: string | null;
 }): { ok: true; plan: PlateMotionPlan } | { ok: false; why: string } {
   const still = f.still;
   if (!still) return { ok: false, why: "this shot has no plate to animate — generate the place first" };
   if (!still.isImage || still.plate?.kind !== "still")
     return { ok: false, why: "only a realism plate of the scene (a still under worlds/) is animated" };
-  const usd = plateMotionEstimateUsd(PLATE_MOTION_SECONDS);
+  const option = plateModelOf(f.modelId);
+  const usd = plateMotionEstimateUsd(option.seconds, option);
   const cast = !!still.plate.cast;
   return {
     ok: true,
     plan: {
       still,
       existing: videoPlatesOf(f.assets, still.id),
-      seconds: PLATE_MOTION_SECONDS,
-      model: PLATE_MOTION_MODEL,
+      seconds: option.seconds,
+      model: option.modelVariant,
+      option,
       event: normalizeEvent(f.event),
       cast,
       prompt: plateMotionPrompt(f.event, cast),
       cost: {
         usd,
-        text: `About $${usd.toFixed(3)} by the provider's own pricing rule (${PLATE_MOTION_SECONDS} s of ${PLATE_MOTION_MODEL} at $${PROVIDER_RATES.kling_usd_per_s}/s)`,
+        text: `About $${usd.toFixed(3)} (${option.seconds} s of ${option.label} at $${option.usdPerSecond}/s, ${option.priceNote})`,
       },
     },
   };
 }
 
 export type PlateMotionRequest = {
-  endpoint: typeof PLATE_MOTION_ENDPOINT;
-  provider: typeof PLATE_MOTION_PROVIDER;
+  endpoint: PlateModel["endpoint"];
+  provider: PlateModel["provider"];
   modelVariant: string;
   body: Record<string, unknown>;
 };
@@ -149,24 +225,31 @@ export function composePlateMotionRequest(input: {
   stillUrl: string;
   seconds: number;
   projectId: string;
+  /** The model picked; the default when absent. */
+  option?: PlateModel;
+  /** The project's frame (9:16, 16:9, …): models that take an aspect are told it. */
+  aspect?: string;
 }): PlateMotionRequest {
+  const option = input.option ?? PLATE_MODELS[0];
   return {
-    endpoint: PLATE_MOTION_ENDPOINT,
-    provider: PLATE_MOTION_PROVIDER,
-    modelVariant: PLATE_MOTION_MODEL,
+    endpoint: option.endpoint,
+    provider: option.provider,
+    modelVariant: option.modelVariant,
     body: {
       promptText: input.prompt,
       mode: "image_to_video",
-      modelVariant: PLATE_MOTION_MODEL,
+      modelVariant: option.modelVariant,
       referenceImageUrl: input.stillUrl,
       duration: input.seconds,
       avt_project_id: input.projectId,
+      ...option.extra(input.aspect ?? "9:16"),
     },
   };
 }
 
 /** The job's settings: how the server knows to file the clip as a moving plate of the scene, and of which still. */
-export function plateMotionSettings(input: { still: MediaAsset; seconds: number; prompt: string; event?: string | null }): Record<string, unknown> {
+export function plateMotionSettings(input: { still: MediaAsset; seconds: number; prompt: string; event?: string | null; option?: PlateModel }): Record<string, unknown> {
+  const option = input.option ?? PLATE_MODELS[0];
   return {
     route: PLATE_MOTION_ROUTE,
     version: PLATE_MOTION_VERSION,
@@ -181,7 +264,9 @@ export function plateMotionSettings(input: { still: MediaAsset; seconds: number;
       scene_title: input.still.plate?.sceneTitle ?? null,
       shot_label: input.still.plate?.shotLabel ?? null,
     },
-    model: PLATE_MOTION_MODEL,
+    model: option.modelVariant,
+    model_id: option.id,
+    provider: option.provider,
     seconds: input.seconds,
     prompt: input.prompt,
   };
@@ -204,6 +289,8 @@ export type PlateMotionInput = {
   variationId: string | null;
   plan: PlateMotionPlan;
   onStage?: (text: string) => void;
+  /** The project's frame, for models that take an aspect. */
+  aspect?: string;
   /** Plan everything, send nothing, spend nothing: returns what would be sent. */
   dryRun?: boolean;
 };
@@ -240,7 +327,7 @@ export async function animatePlate(
 ): Promise<PlateMotionResult> {
   const say = input.onStage ?? (() => undefined);
   const { plan } = input;
-  const settings = plateMotionSettings({ still: plan.still, seconds: plan.seconds, prompt: plan.prompt, event: plan.event });
+  const settings = plateMotionSettings({ still: plan.still, seconds: plan.seconds, prompt: plan.prompt, event: plan.event, option: plan.option });
   if (input.dryRun) {
     return {
       dryRun: true,
@@ -249,6 +336,8 @@ export async function animatePlate(
         stillUrl: `<signed project-references/${plan.still.path}>`,
         seconds: plan.seconds,
         projectId: input.projectId,
+        option: plan.option,
+        aspect: input.aspect,
       }),
       settings,
     };
@@ -261,19 +350,19 @@ export async function animatePlate(
 
   say("signing the plate…");
   const stillUrl = await signedUrl(plan.still.bucket as never, plan.still.path, 3600);
-  const req = composePlateMotionRequest({ prompt: plan.prompt, stillUrl, seconds: plan.seconds, projectId: input.projectId });
+  const req = composePlateMotionRequest({ prompt: plan.prompt, stillUrl, seconds: plan.seconds, projectId: input.projectId, option: plan.option, aspect: input.aspect });
 
   // WRITE-AHEAD: the record exists before the money moves. No shotId: the clip is a plate of the scene, not a shot's clip.
-  say("sending the plate to the video model…");
+  say(`sending the plate to ${plan.option.label}…`);
   const rowId = await deps.insertJob({
     project_id: input.projectId,
     ...(input.variationId ? { variation_id: input.variationId } : {}),
-    provider: PLATE_MOTION_PROVIDER,
+    provider: plan.option.provider,
     status: "queued",
     request_payload_json: {
       promptText: plan.prompt,
       mode: "image_to_video",
-      modelVariant: PLATE_MOTION_MODEL,
+      modelVariant: plan.option.modelVariant,
       duration: plan.seconds,
       referenceImagePath: plan.still.path,
       settings,
