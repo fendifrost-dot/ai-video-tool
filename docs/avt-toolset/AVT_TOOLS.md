@@ -5,7 +5,8 @@ named; **EF** = `supabase/functions/<name>/index.ts` (header at :1); **CC** = Co
 `avt_*` store/read tool is $0 and calls no provider unless the row says so. When a tool is added or changes, update its
 row in the same PR.
 
-**Guards on paid work (VERIFIED):** `avt_call` refuses any Grok generation (`grok-*`, or `world-still-proxy` without
+**Model choice (Fendi, 8 Dec 2026):** every model stays available; pick by the look (realism: Gemini stills,
+Seedance/Genjutsu motion; fantasy, VR, surreal: Grok). **Guards on paid work (VERIFIED):** `avt_call` refuses any Grok generation (`grok-*`, or `world-still-proxy` without
 `model:"gemini-nano-banana-2.1"`) unless `grok_approval` carries Fendi's words; dry runs and a grok-broll poll are
 always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-token-proxy`, every `*-callback`,
 `grok-resolution-test`, `grok-video-research-proxy` (`contract.ts:168-174`). Allowed RPCs: `duplicate_variation`,
@@ -29,10 +30,10 @@ always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-tok
 
 | Tool | What it does | Cost / provider | DR | Source |
 |---|---|---|---|---|
-| `treatment-writer-proxy` | Writes the treatment plus each storyboard shot's scene; the grid owns timing | xAI Grok text (grok-4-fast / 4.6) | no | EF |
-| `lyric-visualizer-proxy` | Each lyric line to literal, surreal and performance concepts + i2v prompts | xAI Grok text | yes | EF |
+| `treatment-writer-proxy` | Writes the treatment plus each storyboard shot's scene; the grid owns timing | picked by the user: Grok 4 Fast / 4.6 (xAI), Gemini 3.1 Pro / 3 Flash, GPT-5.5 (Lovable AI gateway); `src/lib/treatment/writerModels.ts` | no | EF |
+| `lyric-visualizer-proxy` | Each lyric line to literal, surreal and performance concepts + i2v prompts | picked by the user (same list as the treatment writer) | yes | EF |
 | `avt_shot_list_get` / `avt_shot_list_save` | Versioned avt.shot_list with slot fields (in/out frame, section, story, camera, move, source, made_by) | $0, audited | n/a | MCP:1072, 1077 |
-| `avt_shot_list_apply` | One board shot per slot into a named variation; old variation archived | $0; **not on the live MCP yet** | n/a | MCP:1086 |
+| `avt_shot_list_apply` | One board shot per slot into a named variation; old variation archived | $0; redeployed 8 Dec 2026 | n/a | MCP:1086 |
 | `avt_project_rules_get` / `_save` | avt.project_rules that QC reads (face, mouth, likeness fixed; preview 1080x1920) | $0 | n/a | MCP:1194, 1199 |
 | `avt_rpc duplicate_variation` | Copy a board variation | $0 | n/a | MCP:93 |
 | `grok-voice-director-proxy` | Read-only voice director: STT, project briefing, phrasing, TTS | xAI | n/a | EF |
@@ -46,13 +47,13 @@ always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-tok
 
 | Tool | What it does | Cost / provider | DR | Source |
 |---|---|---|---|---|
-| `world-still-proxy` | Photoreal scene/plate still, filed under worlds/ | **Gemini `gemini-nano-banana-2.1` named** (about $0.27); default is Grok: not for shipping | yes | EF:29, :55 |
+| `world-still-proxy` | Photoreal scene/plate still, filed under worlds/ | **Gemini `gemini-nano-banana-2.1` named** (about $0.27); default is Grok (fantasy/surreal looks) | yes | EF:29, :55 |
 | Gemini in the browser | Stills on Fendi's Gemini plan (Meditate rule, 5 Dec 2026) | his subscription | n/a | memory `gemini-subscription-via-browser` |
 | `asset-derivative` | Server-side crop of an own image into a new linked asset | $0 | n/a | EF |
 | `fetch-reference-image` | SSRF-safe fetch of a reference image URL into a bucket | $0 | n/a | EF |
 | `compose-look-proxy` (+ callback) | Look composite: LoRA, Leffa-VTON, Seedream polish via CC/Fal | Fal | no | EF |
 | `train-style-lora-proxy` (+ callback) | Personal style LoRA (flux-lora-fast-training) | Fal | no | EF |
-| `grok-image-look-composite`, `grok-image-garment-proxy` | Generative look / garment hero stills | xAI: **Grok, not for shipping** | yes / n/a | EF |
+| `grok-image-look-composite`, `grok-image-garment-proxy` | Generative look / garment hero stills | xAI Grok: fantasy/surreal looks, not realism | yes / n/a | EF |
 | `faceswap-proxy` (+ callback) | Fal advanced face swap onto a scene image | Fal; a redraw of him is judged by the result (HARD_RULES) | no | EF |
 | Hero Frame / Prompt Lab / Cover Flight pages | Hero-frame studio; prompt builder; cover camera-flight guides | n/a | n/a | `src/pages/HeroFrameStudioPage.tsx`; `src/lib/coverFlight/types.ts:1` |
 | Library pages | Locations and props | $0 | n/a | `src/routes/library.locations.tsx`, `library.props.tsx` |
@@ -69,9 +70,9 @@ always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-tok
 | `avt_alter_plan` | Exact `avt_call` args for a 480p ALTER draft (seedance-2.5-edit); full res needs draft_check + face_approval | plan $0; send $0.14/s at 480p, $0.79/s at 1080p | it is the plan | :25 |
 | `avt_alter_check` | Judges a conformed draft's report.json against the gates | $0 | n/a | :56 |
 | ALTER page | Draft and check one change on a take; does not send | $0 | n/a | `src/routes/projects.$id.alter.tsx:9` |
-| Storyboard "Animate the plate" | Plate still to moving plate | **Kling 2.5 turbo pro i2v** in code (candidate only) | quoted | `src/lib/composite/plateMotion.ts:24-26` |
-| `proxy-provider-call` ("Generate clip") | Wrapper to CC video providers: runway-generate, runway-video-edit, veo, pika, fal, grok, higgsfield-generate, higgsfield-model, job-status, job-result | varies; Grok not for shipping; Kling candidate | per endpoint | EF:16-61 |
-| `grok-broll-proxy`, `grok-video-edit-proxy` | Grok i2v b-roll; Grok video edit | xAI: **not for shipping** | yes | EF |
+| Storyboard "Animate the plate" | Plate still to moving plate | picked by the user beside the button: Seedance 2.5 (default), Wan 3.0, Kling 4.0, Kling 2.5, Gemini Veo 3.1, Grok Imagine | quoted per model | `src/lib/composite/plateMotion.ts` `PLATE_MODELS` |
+| `proxy-provider-call` ("Generate clip") | Wrapper to CC video providers: runway-generate, runway-video-edit, veo, pika, fal, grok, higgsfield-generate, higgsfield-model, job-status, job-result | varies; pick by the look | per endpoint | EF:16-61 |
+| `grok-broll-proxy`, `grok-video-edit-proxy` | Grok i2v b-roll; Grok video edit | xAI Grok: fantasy/surreal looks, not realism | yes | EF |
 | `runway-video-edit-proxy` | Runway Aleph v2v on a take with Look references | Runway, cost-gated; candidate | yes | EF |
 | `switchx-background-proxy` | Beeble SwitchX background regen + relight; benchmark only | Beeble via CC | yes | EF |
 | `wardrobe-video-lucy-proxy` | Decart Lucy v2v, benchmark lane C | Fal | n/a | EF |
@@ -111,7 +112,7 @@ always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-tok
 |---|---|---|---|
 | `avt_style_profile_get` / `_save` | avt.style_profile: shot rhythm, grade, transitions, FX flags | $0 | MCP:1116, 1121 |
 | `avt_style_plan` | Profile + clips + beat grid to an EDL, a .cube LUT and an ffmpeg command; performance speed stays 1, glitch/heavy shake withheld on his takes | $0, no render | MCP:1130 |
-| `avt_style_library_list/_search/_get/_save/_apply` | Learned effects library; search by words or timestamp; apply a stored rhythm | $0; **save waits on an unapplied migration** | MCP:1149-1177 |
+| `avt_style_library_list/_search/_get/_save/_apply` | Learned effects library; search by words or timestamp; apply a stored rhythm | $0; tables applied 8 Dec 2026 | MCP:1149-1177 |
 | `avt_effect_list/_get/_draft/_publish` | Versioned effect presets; publish needs a passing validation | $0 | MCP:1007-1035 |
 | Style Learn page | Paste extract_style JSON and plan a cut | $0 | `src/routes/projects.$id.style.tsx:9` |
 | `scripts/style/extract_style.py`, `recipes.py`, `apply_style.ts` | Learn cuts, beats, grade from a reference video; recipes pixel_sort, row_glitch, chromatic, mirror, kaleidoscope, halation, light_leak, vhs, lens, motion_blur, signal_replay | $0 | :1 |

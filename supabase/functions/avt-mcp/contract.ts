@@ -1166,7 +1166,7 @@ export const TOOLS = [
   },
   {
     name: "avt_style_library_save",
-    description: "Store a style profile and its effects in the style library. Near-duplicate recipes are linked as variants, not copied. $0. Audited. Does not render and does not call a model. The tables are in a migration that has not been applied.",
+    description: "Store a style profile and its effects in the style library. Near-duplicate recipes are linked as variants, not copied. $0. Audited. Does not render and does not call a model. The tables were applied on 8 Dec 2026.",
     inputSchema: {
       type: "object",
       properties: { project_id: { type: "string" }, profile: { type: "object" } },

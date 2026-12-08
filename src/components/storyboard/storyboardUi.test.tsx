@@ -147,6 +147,8 @@ function controller(over: Partial<StoryboardController> = {}): StoryboardControl
     compositeOf: () => ({ plan: null, why: "only a performance shot is composited", composited: [], plateMotion: { plan: null, why: "this shot has no plate to animate", inFlight: false } }),
     compositeShot: vi.fn(),
     animatePlate: vi.fn(),
+    plateModelId: "seedance-2.5-i2v",
+    setPlateModelId: vi.fn(),
     montageShot: vi.fn(),
     workflow: [],
     focusId: null,

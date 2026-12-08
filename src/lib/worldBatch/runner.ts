@@ -107,7 +107,7 @@ export type RunnerDeps = {
     project_id: string;
     /** The video variation the job is submitted against. Recorded on the row once; the user may switch while it runs. */
     variation_id?: string | null;
-    provider: "higgsfield" | "runway" | "grok";
+    provider: "higgsfield" | "runway" | "grok" | "veo";
     status: "queued";
     request_payload_json: Record<string, unknown>;
   }): Promise<string>;

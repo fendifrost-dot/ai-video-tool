@@ -34,7 +34,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
+import { answerText, postChat, priceOf, routeOf, textModelOf, unknownModelMessage } from "../_shared/textModels.ts";
 import {
   buildSystemPrompt,
   isLyricMode,
@@ -54,13 +54,12 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const XAI_BASE_URL = "https://api.x.ai/v1";
-const DEFAULT_MODEL = Deno.env.get("LYRIC_VISUALIZER_MODEL")?.trim() || "grok-4-fast";   // grok-4.6 took > 150 s per line (gateway idle timeout); grok-4-fast ≈ 18 s with the same schema
+// a default set in the environment counts only when it names a listed model (textModelList.ts)
+const DEFAULT_MODEL = textModelOf(Deno.env.get("LYRIC_VISUALIZER_MODEL")?.trim())?.id ?? "grok-4-fast";   // grok-4.6 took > 150 s per line (gateway idle timeout); grok-4-fast ≈ 18 s with the same schema
 const MAX_LINES = 40;
 const MAX_LYRIC_CHARS = 6000;
 const MAX_OUTPUT_TOKENS = 12000;
 // xAI list prices per 1M tokens for the default model (2026-09); the gate is an estimate, the ledger uses usage
-const PRICE_PER_M: Record<string, { input: number; output: number }> = { "grok-4.6": { input: 3, output: 15 }, "grok-4-fast": { input: 0.2, output: 0.5 } };
 const DEFAULT_MAX_COST_USD = 0.5;
 /** A treatment is a page, not a book: a longer one is cut rather than refused (the box still gets written). */
 const MAX_TREATMENT_CHARS = 8000;
@@ -201,11 +200,9 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
   if (req.method !== "POST") return json(405, { error: "method_not_allowed" });
 
-  const xaiKey = resolveXaiApiKey();
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!xaiKey) return json(500, { error: "xai_api_key_missing", detail: xaiKeyMissingMessage() });
   if (!supabaseUrl || !anonKey || !serviceRoleKey) return json(500, { error: "server_misconfigured" });
 
   const authHeader = req.headers.get("authorization") ?? "";
@@ -229,7 +226,11 @@ serve(async (req) => {
   if (pErr) return json(500, { error: "project_query_failed", detail: pErr.message });
   if (!project || project.user_id !== userId) return json(403, { error: "project_forbidden" });
 
-  const model = body.model ?? DEFAULT_MODEL;
+  // the writer model the director picked (Fendi, 8 Dec 2026: every model, the user picks); the default when none
+  const chosen = textModelOf(typeof body.model === "string" && body.model.trim() ? body.model.trim() : DEFAULT_MODEL);
+  if (!chosen) return json(400, { error: "unknown_model", detail: unknownModelMessage(String(body.model)) });
+  const model = chosen.id;
+  const route = routeOf(chosen);
   const clipSeconds = Math.max(4, Math.min(15, Number(body.clipSeconds ?? 6)));
   const rules = (body.lockedRules ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
   const limits = (body.rendererLimits ?? []).map((r) => `- ${r}`).join("\n") || "- (none stated)";
@@ -274,26 +275,24 @@ serve(async (req) => {
   const activeSchema = mode === "all" ? SCHEMA : SCENE_SCHEMA;
   const estInputTokens = body.lines.length * Math.ceil((system.length + JSON.stringify(context).length + 200 + JSON.stringify(activeSchema).length) / 3.5);
   const estOutputTokens = Math.min(MAX_OUTPUT_TOKENS, body.lines.length * scenesPerLine(mode) * 450 + 200);
-  const price = PRICE_PER_M[model] ?? { input: 5, output: 25 };
+  const price = priceOf(model);
   const estimatedCostUsd = Number(((estInputTokens * price.input + estOutputTokens * price.output) / 1_000_000).toFixed(4));
   const maxCostUsd = Number(body.maxCostUsd ?? DEFAULT_MAX_COST_USD);
   const plan = { lines: body.lines.length, mode, template: templateName, clipSeconds, estInputTokens, estOutputTokens, estimatedCostUsd, maxCostUsd, parallel: PARALLEL };
   if (estimatedCostUsd > maxCostUsd) return json(200, { ok: false, error: "cost_gate", model, ...plan });
   if (body.dryRun) return json(200, { ok: true, dryRun: true, billed: false, model, ...plan });
+  if ("missing" in route) return json(500, { error: "model_key_missing", detail: route.missing });
+  const reach = route;
 
   async function oneLine(line: Body["lines"][number]) {
-    const res = await fetch(`${XAI_BASE_URL}/chat/completions`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${xaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model, temperature: 1.0, max_tokens: 4000,
-        response_format: { type: "json_schema", json_schema: mode === "all" ? SCHEMA : SCENE_SCHEMA },
-        messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ ...context, line }) }],
-      }),
+    const res = await postChat(chosen!, reach, {
+      temperature: 1.0, max_tokens: 4000,
+      schema: mode === "all" ? SCHEMA : SCENE_SCHEMA,
+      messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify({ ...context, line }) }],
     });
-    const payload = (await res.json().catch(() => ({}))) as { choices?: Array<{ message?: { content?: string } }>; usage?: Record<string, number>; error?: { message?: string } };
-    if (!res.ok) return { ref: line.ref, error: `xai_${res.status}`, detail: payload.error?.message ?? null, usage: null, result: null };
-    const text = String(payload.choices?.[0]?.message?.content ?? "");
+    const payload = res.payload as { choices?: Array<{ message?: { content?: string } }>; usage?: Record<string, number>; error?: { message?: string } };
+    if (!res.ok) return { ref: line.ref, error: `${chosen!.via}_${res.status}`, detail: payload.error?.message ?? null, usage: null, result: null };
+    const text = answerText(res.payload);
     let parsed: unknown = null;
     try { parsed = JSON.parse(text); } catch { /* reported as parse_error below */ }
     return { ref: line.ref, error: parsed ? null : "parse_error", detail: parsed ? null : text.slice(0, 500), usage: payload.usage ?? null, result: parsed };

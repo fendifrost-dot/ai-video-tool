@@ -1,6 +1,6 @@
 # Grok lanes
 
-Moved from `AGENTS.md` without rewriting the lane table. What may ship is in [`HARD_RULES.md`](HARD_RULES.md) (Fendi, 9 and 12 Nov 2026: no Grok on anything that ships). This file is the billing and surface split. Where the Production media row and `HARD_RULES.md` disagree, `HARD_RULES.md` is the later decision. The row is left as written.
+Moved from `AGENTS.md` without rewriting the lane table. What may ship is in [`HARD_RULES.md`](HARD_RULES.md) (Fendi, 8 Dec 2026: Grok is not the tool for realism, and the perfect tool for fantasy, virtual reality and the like). This file is the billing and surface split. Where the Production media row and `HARD_RULES.md` disagree, `HARD_RULES.md` is the later decision. The row is left as written.
 
 ## Grok lanes (do not mix)
 

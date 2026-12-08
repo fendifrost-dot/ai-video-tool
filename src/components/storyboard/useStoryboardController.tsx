@@ -94,7 +94,7 @@ import { restageBox, restageEstimateUsd, restageSeconds, restageSource, restageT
 import { MONTAGE_LINES_MAX, castLine, defaultMontageLines, montagePrompt, montageRecord, planMontageScenes, thingOfLabel } from "@/lib/storyboard/montage";
 import { compositeBox } from "@/lib/composite/compositeSubmit";
 import { compositesOn, planComposite, platesOfScene, stillsOfScene, type CompositePlan } from "@/lib/composite/plan";
-import { animatePlate as submitPlateMotion, findLivePlateJob, planPlateMotion, PLATE_EVENT_MAX, type PlateMotionPlan } from "@/lib/composite/plateMotion";
+import { animatePlate as submitPlateMotion, DEFAULT_PLATE_MODEL_ID, findLivePlateJob, planPlateMotion, PLATE_EVENT_MAX, type PlateMotionPlan } from "@/lib/composite/plateMotion";
 import { planFootageEdit, slippedSync, type FootageEditAction } from "@/lib/storyboard/footageEdit";
 import {
   boxMedia,
@@ -121,6 +121,7 @@ import { DEFAULT_MOTION_TEMPLATE, regenerateShotFromLyrics, type RegenerateMode 
 import { directorNotes, fingerprint, hasTreatment, parseTreatmentDoc } from "@/lib/treatment/treatmentDoc";
 import { mediaRefKey, playbackRef, useSignedRefs, type MediaRef } from "./signedUrls";
 import { signedUrl } from "@/lib/storage";
+import { readWriterPick } from "@/lib/treatment/writerModels";
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
@@ -359,6 +360,9 @@ export type StoryboardController = {
   compositeOf: (box: StoryboardBox) => CompositeState;
   /** "Animate the plate": the scene's plate still into a short moving plate every composite of the scene then uses. */
   animatePlate: (box: StoryboardBox) => void;
+  /** The video model "Animate the plate" uses (PLATE_MODELS id): the director picks it (Fendi, 8 Dec 2026). */
+  plateModelId: string;
+  setPlateModelId: (id: string) => void;
   /**
    * The performance shot re-shot as a fast-cut montage of angles and cutaways in the place of its plate — ONE
    * reference-to-video call, the dressed take as the performer, filed on the shot unselected (storyboard/montage.ts).
@@ -689,6 +693,7 @@ export function useStoryboardController(projectId: string): StoryboardController
         });
         const r = await regenerateShotFromLyrics({
           projectId,
+          model: readWriterPick(),
           spec: box.spec,
           mode,
           lyricLines,
@@ -1731,6 +1736,7 @@ export function useStoryboardController(projectId: string): StoryboardController
     [estimatesOf, mediaByBox, syncs, outfitOf, media.list, placeStill, continuityOf, clock, numberById, urlFor, projectId, lyricLines, aspect, run, setBusyFor, afterGeneration, wardrobeQuery.data],
   );
   // --- step 6: the dressed take over the scene's plate, made in this browser (composite/) --------------------------
+  const [plateModelId, setPlateModelId] = useState<string>(DEFAULT_PLATE_MODEL_ID);
   const compositeOf = useCallback(
     (box: StoryboardBox): CompositeState => {
       const items = (mediaByBox.get(box.id) ?? EMPTY_MEDIA).items;
@@ -1741,7 +1747,7 @@ export function useStoryboardController(projectId: string): StoryboardController
       // the still to animate is the composite's plate — or, before there is a dressed take (or in a scene he is not in),
       // the scene's newest still: an empty plate, or a scene still with its own people (they act, plateMotion v5)
       const still = planned.ok ? planned.plan.plate : (stillsOfScene(media.list, scene?.name ?? null)[0] ?? null);
-      const motion = planPlateMotion({ still, assets: media.list });
+      const motion = planPlateMotion({ still, assets: media.list, modelId: plateModelId });
       const plateMotion = {
         plan: motion.ok ? motion.plan : null,
         why: motion.ok ? null : motion.why,
@@ -1749,7 +1755,7 @@ export function useStoryboardController(projectId: string): StoryboardController
       };
       return planned.ok ? { plan: planned.plan, why: null, composited, plateMotion } : { plan: null, why: planned.why, composited, plateMotion };
     },
-    [mediaByBox, outfitOf, continuityOf, media.list, jobs.jobs],
+    [mediaByBox, outfitOf, continuityOf, media.list, jobs.jobs, plateModelId],
   );
   const animatePlate = useCallback(
     (box: StoryboardBox) => {
@@ -1765,10 +1771,10 @@ export function useStoryboardController(projectId: string): StoryboardController
       }
       // the plan is remade at the press with what the director typed: the event is part of the prompt and the record
       const withEvent = (typed?: string) => {
-        const again = planPlateMotion({ still: plan.still, assets: media.list, event: typed ?? null });
+        const again = planPlateMotion({ still: plan.still, assets: media.list, event: typed ?? null, modelId: plan.option.id });
         return again.ok ? again.plan : plan;
       };
-      const input = { projectId, variationId: box.variationId ?? null };
+      const input = { projectId, variationId: box.variationId ?? null, aspect };
       void signedUrl(plan.still.bucket as never, plan.still.path, 600)
         .catch(() => undefined)
         .then((url) =>
@@ -1788,15 +1794,15 @@ export function useStoryboardController(projectId: string): StoryboardController
               testId: "confirm-animate-plate-event",
             },
             body: plan.cast
-              ? `${plan.cost.text}. The scene still (${plan.still.name}) is your picture with its own people: they are the ones who act, the same faces and clothes from the first frame to the last, and the camera follows like a news camera. ` +
+              ? `${plan.cost.text}. The scene still (${plan.still.name}) goes to ${plan.option.label} (${plan.option.look}). It is your picture with its own people: they are the ones who act, the same faces and clothes from the first frame to the last, and the camera follows like a news camera. ` +
                 `The ${plan.seconds} s clip is filed on the scene; it lands on no shot and selects nothing. It takes a few minutes and finishes even if you close this page.`
               :
-              `${plan.cost.text}. The plate still (${plan.still.name}) is sent to the video model with a locked-off camera: the street's traffic, lights and passers-by move, the framing does not. ` +
+              `${plan.cost.text}. The plate still (${plan.still.name}) is sent to ${plan.option.label} (${plan.option.look}) with a locked-off camera: the street's traffic, lights and passers-by move, the framing does not. ` +
               `The ${plan.seconds} s clip is filed as a moving plate of the scene — every composite of this scene made after it goes over it instead of the still (a take longer than the clip holds its last frame). ` +
               "It lands on no shot and selects nothing. It takes a few minutes and finishes even if you close this page." +
               (plan.existing.length ? ` This plate already has ${plan.existing.length} moving plate${plan.existing.length === 1 ? "" : "s"}; the newest is used.` : ""),
             picture: { url, caption: `The plate to animate: ${plan.still.name}` },
-            confirmLabel: `Animate the plate · $${plan.cost.usd.toFixed(3)}`,
+            confirmLabel: `Animate the plate with ${plan.option.label} · $${plan.cost.usd.toFixed(3)}`,
             testId: "confirm-animate-plate",
             onConfirm: (typed) =>
               run(box, "animating the plate…", async () => {
@@ -1816,7 +1822,7 @@ export function useStoryboardController(projectId: string): StoryboardController
           }),
         );
     },
-    [compositeOf, projectId, numberById, run, setBusyFor, afterGeneration],
+    [compositeOf, projectId, numberById, run, setBusyFor, afterGeneration, media.list, aspect],
   );
   const compositeShot = useCallback(
     (box: StoryboardBox) => {
@@ -1990,6 +1996,8 @@ export function useStoryboardController(projectId: string): StoryboardController
     compositeOf,
     compositeShot,
     animatePlate,
+    plateModelId,
+    setPlateModelId,
     montageShot,
     workflow,
     focusId,

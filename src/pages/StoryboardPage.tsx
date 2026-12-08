@@ -18,6 +18,7 @@ import { formatDuration, formatTimecode } from "@/components/treatment/shotLabel
 import { measureCoverage, DEFAULT_COVERAGE_PRESETS } from "@/lib/treatment/coverage";
 import { useLyricLines } from "@/lib/queries/lyricLines";
 import { cn } from "@/lib/utils";
+import { WriterModelSelect } from "@/components/treatment/WriterModelSelect";
 
 /**
  * The storyboard — the production desk. Every box is one permanent shot record: its window on the song, the words
@@ -63,6 +64,7 @@ export default function StoryboardPage({ projectId }: { projectId: string }) {
                 {sb.boxes.length} shots · {formatDuration(runtime)} · {filled} with footage
               </span>
               <div className="ml-auto flex items-center gap-2">
+                <WriterModelSelect testId="storyboard-writer-model" />
                 <div className="flex items-center gap-1 rounded-lg bg-white/5 p-0.5">
                   <button type="button" onClick={() => setView("cards")} className={cn("flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium", view === "cards" ? "glass-raised text-foreground" : "text-foreground/50")} data-testid="view-cards">
                     <LayoutGrid className="h-3.5 w-3.5" /> Board

@@ -14,9 +14,9 @@ Blender script, grouped by production stage, each with cost, dry run and source.
    (`docs/PROBLEM_INDEX.md` rule 2).
 2. **Before a paid call**, the tool's dry run (where it has one) and the video's send ritual (for Meditate:
    `docs/videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`).
-3. **The rules still decide which tools may ship** (`docs/_shared/HARD_RULES.md`): no Grok image or video on anything
-   that ships; no generated lip-sync on him; Kling is a candidate, not a production route; his face stays his.
-   Tools that exist but are barred are listed and marked; existing is not permission.
+3. **Pick the model by the look** (`docs/_shared/HARD_RULES.md`): for realism Gemini stills and Seedance/Genjutsu
+   motion; for fantasy, virtual reality or surreal looks Grok is the tool (Fendi, 8 Dec 2026: "I never said no Grok.
+   That's not a rule."). Every model stays available. Still fixed: no generated lip-sync on him; his face stays his.
 4. **After a stage**, file the result through the store tools (assets, shot list, edit sequence, locks) so the next
    agent finds it, and record a pass/fail with `avt_validation_record` when a skill or effect was proven.
 5. A tool you find missing or broken goes to `docs/capability/GAPS.md`, not into a workaround.
@@ -26,7 +26,7 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 | Stage | Reach for first |
 |---|---|
 | Song | `avt_beat_grid_get/save`, `lyric-align-proxy`, `performance-sync`, `avt_rpc lyric_lines_in_window` |
-| Treatment, board, shot list | Treatment page, `avt_shot_list_get/save` (`_apply` once deployed), Format Remake, `avt_project_rules_save` |
+| Treatment, board, shot list | Treatment page, `avt_shot_list_get/save/apply`, Format Remake, `avt_project_rules_save` |
 | Stills and plates | Gemini (his plan in the browser on Meditate; `world-still-proxy` with the Gemini model named elsewhere), `asset-derivative` |
 | Motion | `avt_montage` / `montage-shot` (Seedance), `avt_alter_*` (480p drafts), `dress-clip` (Genjutsu) |
 | Camera moves | `avt_camera_move_list/match/prompt/plan` (137 moves), the Camera moves page; for his shots the move is built in the video's Blender set |
@@ -38,16 +38,16 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 
 ## Problems found while cataloguing (8 Dec 2026)
 
-1. **Animate the plate is Kling in the code** (`src/lib/composite/plateMotion.ts:24-26`:
-   `kling-2.5-turbo-pro-i2v`), while HARD_RULES lists the storyboard's Animate the plate as a Seedance route. VERIFIED.
-   Until fixed, use Seedance through `montage-shot` for plates (Meditate page 10).
-2. **`avt_shot_list_apply` is in the repo** (`supabase/functions/avt-mcp/contract.ts:1086`) **but not on the live MCP**
-   tool list. HYPOTHESIS: avt-mcp was not redeployed after PR #569 (Lovable → Edge Functions → redeploy avt-mcp).
-3. **The style library cannot save yet**: `avt_style_library_save` says its tables "are in a migration that has not
-   been applied" (`contract.ts:1169`). VERIFIED.
+1. **Animate the plate was Kling-only in the code** (`src/lib/composite/plateMotion.ts:24-26`:
+   `kling-2.5-turbo-pro-i2v`), while HARD_RULES lists the storyboard's Animate the plate as a Seedance route. VERIFIED. Fendi, 8 Dec: the button
+   offers every model (Seedance, Wan 3, Kling, Gemini/Veo, Grok) and the user picks (being added).
+2. **`avt_shot_list_apply`** (`supabase/functions/avt-mcp/contract.ts:1086`) was missing from this session's live tool
+   list; avt-mcp is redeployed from main on 8 Dec.
+3. **The style library tables** were applied on 8 Dec 2026 on Fendi's word ("Do the pending database change for the
+   style library"): `style_learn_profiles`, `style_learn_effects`, owner-only RLS (VERIFIED by query).
 4. **`lipsync-shot` exists** (Sync Lipsync 2.0): barred on Fendi.
-5. **`treatment-writer-proxy` and `lyric-visualizer-proxy` use Grok text models.** HYPOTHESIS: the Grok rule covers
-   images and video, not text; Fendi's call.
+5. **`treatment-writer-proxy` and `lyric-visualizer-proxy` were Grok-only.** Fendi, 8 Dec: they "should have all options
+   available, not just Grok" (being added).
 6. **The Meditate Blender chain is not in this repo** (`terrace_set2.py`, `carry_still.py`, the rap scripts live on the
    Studio/T7; `docs/videos/meditate/build/`). Encoding it as a pinned AVT skill with a validation would close it.
 

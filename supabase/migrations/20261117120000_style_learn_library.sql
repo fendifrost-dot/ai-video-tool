@@ -1,6 +1,6 @@
--- Style Learn library. NOT APPLIED.
--- Class C (a new assembly record beside the timeline). Do not run this in Lovable
--- until Fendi approves it. This file does not touch storage policies and it does
+-- Style Learn library. APPLIED 8 Dec 2026 through Lovable's database tool on Fendi's
+-- word ("Do the pending database change for the style library"); tables and owner-only
+-- policies verified by query the same day. Class C (a new assembly record beside the timeline). This file does not touch storage policies and it does
 -- not grant service_role.
 --
 -- These tables are not public.style_profiles. That table is the timeline's
