@@ -6,9 +6,8 @@ named; **EF** = `supabase/functions/<name>/index.ts` (header at :1); **CC** = Co
 row in the same PR.
 
 **Model choice (Fendi, 8 Dec 2026):** every model stays available; pick by the look (realism: Gemini stills,
-Seedance/Genjutsu motion; fantasy, VR, surreal: Grok). **Guards on paid work (VERIFIED):** `avt_call` refuses any Grok generation (`grok-*`, or `world-still-proxy` without
-`model:"gemini-nano-banana-2.1"`) unless `grok_approval` carries Fendi's words; dry runs and a grok-broll poll are
-always allowed (`contract.ts:205-216`). Blocked to agents: `avt-mcp`, `batch-token-proxy`, every `*-callback`,
+Seedance/Genjutsu motion; fantasy, VR, surreal: Grok), chosen with Fendi per shot while the video is mapped; no tool
+hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agents: `avt-mcp`, `batch-token-proxy`, every `*-callback`,
 `grok-resolution-test`, `grok-video-research-proxy` (`contract.ts:168-174`). Allowed RPCs: `duplicate_variation`,
 `lyric_lines_in_window` (`contract.ts:93`).
 

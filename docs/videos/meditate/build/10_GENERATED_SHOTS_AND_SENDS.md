@@ -45,7 +45,8 @@ removed" for what is behind (memory `gemini-camera-exact-stills`).
 1. `PERFORMANCE_SHOT_ORDER.md` steps ticked in the chat with evidence.
 2. Dry run; read it to its last word (prompt, references, model, cost).
 3. Send without asking on the approved Meditate map (Fendi, 4 Dec: "please don't keep asking me to spend credits …").
-   Outside the map, a ruled-out route, Grok, lip-sync, top-ups or deletes: his word first.
+   The map names each shot's model, picked with him while mapping (8 Dec: "Not each generation but before during the
+   mapping process"). A shot whose model is not on the map, a ruled-out route, lip-sync, top-ups or deletes: his word first.
 4. Ledger row the same hour: `| time CT | what | why | est | actual |` in `LEDGER` (and the repo copy
    `docs/LEDGER_MEDITATE_2026-11-26.md` when committing).
 5. Post the result inline with the check-off; at most two re-rolls per clip before telling him.
