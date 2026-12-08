@@ -1,10 +1,10 @@
 # Proposal: verified methods inside AVT
 
-Investigation only. No product code, no migration, no deploy, no paid call. Written 8 Dec 2026 from `main` at `a7a450cd`.
+Investigation and a design. This revision does not add product code, a migration, a deploy, or a paid call. First draft merged as PR #582 from `a7a450cd`. This revision is written from `main` at `5c2bbc6f`, after PR #581 put `docs/_shared/VERIFIED_METHODS.md` on `main`.
 
-Labels follow `docs/_shared/HARD_RULES.md`: **VERIFIED** means the file was read and the path is cited. **OBSERVED** means seen in a file, not re-run. **RECOMMENDATION** is this proposal. Nothing in this file is a new method, and nothing here promotes a method to verified.
+Labels follow `docs/_shared/HARD_RULES.md`: **VERIFIED** means the file was read and the path is cited. **OBSERVED** means seen in a file, not re-run. **DECISION** is his words. **RECOMMENDATION** is this proposal. Nothing here is a new method, and nothing here promotes a method to verified.
 
-The seed this design waits on is not on `main`. A separate branch, `cursor/verified-methods-registry-668d` at `551d515` ("docs: record Fendi's Scenario Swap and Ursa Hause approvals"), adds `docs/_shared/VERIFIED_METHODS.md`. GitHub code search for `VERIFIED_METHODS` on the default branch returned nothing on 8 Dec 2026. Open pull requests at that time did not include it (21 open; none titled as that registry). Treat that file as the likely seed. If it changes before it merges, phase 1 re-reads it. This proposal does not copy its method bodies into a second list.
+**DECISION, Fendi, 8 Dec 2026.** "What shot am I making?" is the front door for a **new** shot. Before anything is built, the design has to solve three problems: one record that Claude and the site both start from, a screen for a person making a video, and one path for every upgrade. The first build that proves the path is silent B-roll. That direction is sections 8–11 and the mockups in `docs/proposals/mockups/`. Sections 0–7 are the earlier investigation. They still hold. The registry they were waiting on is now the file PR #581 merged.
 
 ## 0. Backend-to-frontend reachability audit
 
@@ -43,13 +43,13 @@ Recommended fix, for later, not this PR: **guide** (show it inside the plain-lan
 | Format Remake | `src/lib/formatRemake/`; no edge function (PR #577, merged) | PARTIAL | Sidebar step 3, `/projects/$id/format-remake`. Builds a shot list in the browser and copies an `avt_shot_list_apply` payload. Does not call the tool. Scenario image/clip/sound toggles change an estimate only (`docs/FORMAT_REMAKE.md`). | The structure of a reel. The verified picture methods are not chosen here. | guide: "his own footage" stays the default. Do not add a send button for Scenario in this phase. Filing the shot list is a decision (it archives the previous variation). |
 | Shots / storyboard | `src/pages/StoryboardPage.tsx`; `FocusView.tsx` | IN UI | Sidebar step 4. This is the production desk. | Where every paid button is, with no shot-type question in front. | guide sits in front of this grid |
 | Generate image | `world-still-proxy` via `src/lib/storyboard/generate.ts` | IN UI | Focus view, "Generate image" / "Generate the place" | Photoreal stills: Gemini named on that proxy; Meditate stills are his Gemini plan in the browser (`docs/avt-toolset/AVT_TOOLS.md` section C). | guide, with the model the map already chose |
-| Generate clip (performance take) | `restageBox` → `submitShot` → `proxy-provider-call` → Higgsfield `seedance_ref` (`src/lib/storyboard/restage.ts`) | IN UI | "Generate clip" / "Restage the take" | Restage of a sung line is not an approved production method (`docs/recipes/DRESS_AND_INSERT_WORKFLOW.md`, and the unmerged registry's Needs confirmation). | retire from the default path. Keep behind Advanced until he says otherwise. |
+| Generate clip (performance take) | `restageBox` → `submitShot` → `proxy-provider-call` → Higgsfield `seedance_ref` (`src/lib/storyboard/restage.ts`) | IN UI | "Generate clip" / "Restage the take" | Restage of a sung line is not an approved production method (`docs/recipes/DRESS_AND_INSERT_WORKFLOW.md`, and the registry's Needs confirmation). | retire from the default path. Keep behind Advanced until he says otherwise. |
 | Generate clip (no take) | `generateBoxClip` in `src/lib/storyboard/generate.ts` | IN UI | Same button when the shot is not a restage | B-roll of a place. The verified route for "the place and its people, without him" is the montage workflow's step 7, `montage-shot` (`docs/recipes/README.md`). This button is not that function. | guide should call the verified route, not this button, once a send exists |
 | Storyboard Montage button | Same `restageBox` path, with a montage prompt variant (`useStoryboardController.tsx` around the `montageShot` callback). The string `montage-shot` does not appear under `src/`. | IN UI | "Montage" on a performance shot that has a take. The confirm text asks for his mouth in sync with the take. | Not recipe F. Recipe F is silent real footage, mouth at rest (`docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`) and is the `montage-shot` edge function. | retire this label from the default path. The guide's "b-roll with him" card points at recipe F, which is not this button. |
 | Dress this shot | `dress-clip` (Genjutsu) via `src/lib/storyboard/dress.ts` | PARTIAL | Focus view. Files the whole-frame redraw. | The paid half of the face-preserving clothing swap. The final picture is the put-back, which this button does not run (`docs/recipes/README.md` "Known gap"; `docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md`). | guide: show Dress as step 1 of 2, and say step 2 is not in the browser yet. Do not let a whole-frame Dress be filed as the performance picture. |
 | Composite over plate | `src/lib/composite/plan.ts`; `matte-video-proxy` | IN UI | Focus view | Used after a dressed take. The verified "him over a generated him" path is `scripts/edit/replace_him_in_clip.py` (`docs/recipes/README.md`). The in-app composite is a related, not identical, step. | guide, labeled as the in-app matte, with the offline script named when that is the verified finish |
 | Animate the plate | `proxy-provider-call` via `src/lib/composite/plateMotion.ts` | IN UI | Focus view, six models, user picks | A still made into video is step 3 of `docs/PERFORMANCE_SHOT_ORDER.md`. Model stays the map's choice. | guide |
-| Swap in a box | `/projects/$id/swap` → `src/pages/RegionSwapPage.tsx`. Not in the sidebar. Opened from "Swap in a box…" on a performance clip. `putRegionBack` pastes the swapped crop into the box (`src/lib/regionSwap/submit.ts`). | DEEP LINK | About $3.41 on the button. "Put it back" is this paste, not `body_only_swap.py`. | The unmerged registry's Don't for the clothing swap includes region swap when the box includes his face. | advanced. Do not present it as the verified wardrobe method. |
+| Swap in a box | `/projects/$id/swap` → `src/pages/RegionSwapPage.tsx`. Not in the sidebar. Opened from "Swap in a box…" on a performance clip. `putRegionBack` pastes the swapped crop into the box (`src/lib/regionSwap/submit.ts`). | DEEP LINK | About $3.41 on the button. "Put it back" is this paste, not `body_only_swap.py`. | The registry's Don't for the clothing swap includes region swap when the box includes his face. | advanced. Do not present it as the verified wardrobe method. |
 | Timeline (CapCut-style cut) | `edit-render`; `src/pages/EditorPage.tsx` | IN UI | Sidebar "Timeline", `/projects/$id/editor` | Edit, not a generation method. | leave |
 | Music Video Editor | `src/routes/projects.$id.timeline.tsx` | ADVANCED | A second timeline. | Easy to confuse with Timeline. | advanced, or retire the duplicate label after he picks one editor |
 | Review | `src/pages/StoryboardReviewPage.tsx` | IN UI | Sidebar | Plays the board. "Ask Astra" calls `astra-visual-review-proxy` (paid, OpenAI). | leave the player. Put Astra behind an explicit confirm, which it already has. |
@@ -59,12 +59,12 @@ Recommended fix, for later, not this PR: **guide** (show it inside the plain-lan
 | Produce Video | `src/pages/VideoComposerPage.tsx` | ADVANCED | `/projects/$id/video` | A composer, not a verified recipe. | advanced |
 | Shot list (the table, not the board) | `src/pages/ShotListPage.tsx`, `ShotDetailPage.tsx` | ADVANCED | `/projects/$id/shots` | `avt_shot_list_apply` writes this table from MCP. The page does not run that tool. | guide files through the tool only after he asks. The table stays advanced. |
 | Cover Flight | `src/pages/CoverFlightPage.tsx` | ADVANCED | `/projects/$id/cover-flight` | Cover camera paths. Not a performance method. | advanced |
-| Hero Frame Studio | `sam3-segment-proxy`, `jacket-inpaint-proxy`, `faceswap-proxy`, `grok-image-garment-proxy`, `wardrobe-video-*-proxy`, `temporal-propagate-proxy`, `grok-video-edit-proxy`, `architecture-c-still-repair-proxy` | ADVANCED | `/projects/$id/hero-frame`. Subtitle still says "Phase 1 — SAM-3 → Grok full-outfit". Runners mounted at the bottom of `HeroFrameStudioPage.tsx`. | The July keyframe lane. On his real takes the verified finals are the Genjutsu put-back and, on the unmerged registry, Scenario Alter Swap. Grok garment lanes are not the realism route (`docs/_shared/HARD_RULES.md`). | advanced. Do not put this studio on a verified card. |
+| Hero Frame Studio | `sam3-segment-proxy`, `jacket-inpaint-proxy`, `faceswap-proxy`, `grok-image-garment-proxy`, `wardrobe-video-*-proxy`, `temporal-propagate-proxy`, `grok-video-edit-proxy`, `architecture-c-still-repair-proxy` | ADVANCED | `/projects/$id/hero-frame`. Subtitle still says "Phase 1 — SAM-3 → Grok full-outfit". Runners mounted at the bottom of `HeroFrameStudioPage.tsx`. | The July keyframe lane. On his real takes the verified finals are the Genjutsu put-back and, on the registry, Scenario Alter Swap. Grok garment lanes are not the realism route (`docs/_shared/HARD_RULES.md`). | advanced. Do not put this studio on a verified card. |
 | Prompt Lab | `src/routes/projects.$id.prompt.tsx` | ADVANCED | `/projects/$id/prompt` | Prompt engineering. | advanced |
 | Continuity | `src/pages` continuity route | ADVANCED | `/projects/$id/continuity` | Locks. Useful, not a shot recipe. | advanced |
 | Clip scorecards | `/projects/$id/scorecards` | ADVANCED | Review board | QA notes. The pass/fail scripts (`face_check.py`, `mouth_scan.py`) are not this page. | guide shows the check names. The scorecard page stays advanced. |
 | Style Learn | `src/pages/StyleLearnPage.tsx`. Paste JSON from `scripts/style/extract_style.py`. "This page does not render." It does not call `avt_style_plan`. | PARTIAL | ADVANCED, `/projects/$id/style` | $0 planning. The MCP style tools are a second copy of the same idea. | advanced until one of the two is the writer |
-| Camera moves | `src/lib/cameraMoves.ts`; `src/pages/CameraMovesPage.tsx`. 137 moves. "This page does not call fal." | PARTIAL | ADVANCED, `/projects/$id/camera-moves` | The unmerged registry's verified camera row is the crane and lens inside the Meditate set, built in Blender, not a pill. "Camera-move library as a generation" is under Needs confirmation. | advanced. The guide's camera card describes the Blender set and does not offer a fal send. |
+| Camera moves | `src/lib/cameraMoves.ts`; `src/pages/CameraMovesPage.tsx`. 137 moves. "This page does not call fal." | PARTIAL | ADVANCED, `/projects/$id/camera-moves` | The registry's verified camera row is the crane and lens inside the Meditate set, built in Blender, not a pill. "Camera-move library as a generation" is under Needs confirmation. | advanced. The guide's camera card describes the Blender set and does not offer a fal send. |
 | Alter | `src/lib/alter`; `src/pages/AlterPage.tsx` | PARTIAL | ADVANCED. Prepares a 480p plan and does not send. | The verified action-on-a-rap redraw is `avt_alter_plan` then a paid `avt_call` (`docs/recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md`). The page stops before the send. Scenario Swap is a different approval and is not this form. | guide shows the checklist and the Don'ts. The send stays a later decision. |
 | Runs | `src/pages/BatchRunsPage.tsx` compiles a shot list to `submitShot` | ADVANCED | `/projects/$id/runs` | Batch send. Easy to spend a board in one action. | advanced. Not on the guided path. |
 | Style LoRA training | `train-style-lora-proxy` from `StyleReferencesTab` | IN UI | Artist page, not the project (`src/pages/ArtistDetail.tsx`) | Not a verified shot method. Fal. | advanced |
@@ -83,7 +83,7 @@ Recommended fix, for later, not this PR: **guide** (show it inside the plain-lan
 | Worker door | `edit-render-worker-api` | WORKER | Claim/progress/finish for the Mac. | Put-back and edit renders. | leave |
 | Grok b-roll function | `grok-broll-proxy` | NOT IN UI | No `src/` reference. Grok on Animate the plate goes through `proxy-provider-call`, not this function. | Fantasy / VR / surreal is the Grok lane (`HARD_RULES.md`, 8 Dec). This function is a second door. | advanced only if a guide card needs it; otherwise leave |
 | Grok resolution test | `grok-resolution-test` | NOT IN UI | Blocked to agents (`docs/avt-toolset/AVT_TOOLS.md` guards). | Not a method. | leave |
-| Lip-sync | `lipsync-shot` (Sync Lipsync 2.0) | BARRED | No `src/` reference. | Not a method. `docs/recipes/README.md`: never generated lip-sync on him. The unmerged registry has a rejected row. | retire from any picker. Do not delete the function in this proposal. |
+| Lip-sync | `lipsync-shot` (Sync Lipsync 2.0) | BARRED | No `src/` reference. | Not a method. `docs/recipes/README.md`: never generated lip-sync on him. The registry has a rejected row. | retire from any picker. Do not delete the function in this proposal. |
 | Runway Aleph video edit | `runway-video-edit-proxy` | NOT IN UI | No `src/` reference. Runway can still be reached inside `proxy-provider-call` from batch routes. | Not a verified performance method. | advanced |
 | Beeble SwitchX background | `switchx-background-proxy` | NOT IN UI | No `src/` reference. | Problem index: paid light-match attempts. Not the approved light path (the approved tools are named in the 19 Nov handoff: `place_him_over_plate.py --gain --contrast`, `cover_regrade_figure.py`). | leave. Do not offer it on a card. |
 | LoRA training callback | `train-style-lora-callback` | WORKER | Callback. The start is the artist page. | Not a shot method. | leave |
@@ -103,7 +103,7 @@ These are real, on `main`, in `supabase/functions/avt-mcp/contract.ts` and `jobC
 | Asset tags, origin, license | `project_assets.tags`, `origin`, `license_id`; `asset_licenses`. Repeated for the live database in `supabase/migrations/20261207140000_mcp_tool_columns.sql` because those columns were missing on 7 Dec. | NOT IN UI | Assets page filters `approval_status`, not `tags`. | Proof and lock of a filed clip. | guide can show a locked tag later. Not phase 1. |
 | Edit lock and clip time-remap columns | `edit_sequences.locked`, `edit_clips` lock / grade / layer stack. Tools `avt_edit_save`, `avt_edit_lock`, `avt_edit_render`. | PARTIAL | The Timeline page calls `edit-render`. It does not speak the MCP lock tools. | A locked cut. | leave |
 | Jobs and workers | `avt_job_*`, `avt_worker_*`, `avt_cache_report` | NOT IN UI | The Mac worker is registered out of band (19 Nov handoff). | Put-back, blender, beat_cut, qc, vfx. | a status line later. Not a new studio. |
-| Camera-move MCP | `avt_camera_move_list/get/prompt/match/plan` in `_shared/cameraMoves/toolDefs.ts` | PARTIAL | The page browses the same catalog and does not submit the plan. | 137 moves. No approved shot was made from a pill (unmerged registry, Needs confirmation). | advanced |
+| Camera-move MCP | `avt_camera_move_list/get/prompt/match/plan` in `_shared/cameraMoves/toolDefs.ts` | PARTIAL | The page browses the same catalog and does not submit the plan. | 137 moves. No approved shot was made from a pill (registry, Needs confirmation). | advanced |
 | Alter MCP | `avt_alter_presets/prompt/plan/check` | PARTIAL | The page plans. The paid send is `avt_call`, which the page does not make. | The one passed action redraw (26–27 Nov, 4 s, 480p). | guide checklist. Send is later. |
 | Generic data and call tools | `avt_select/insert/update/delete/rpc/call/functions` | NOT IN UI | Agent-only. `avt_call` is how agents spend money. | The guide must not become a second `avt_call` with the Don'ts stripped off. | leave |
 
@@ -116,10 +116,10 @@ These are real, on `main`, in `supabase/functions/avt-mcp/contract.ts` and `jobC
 | Him in a built plate | `docs/recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`. Scripts on the Mac Studio, not in this repo. Meditate chain `docs/videos/meditate/build/`. | NOT IN UI | Blender files in `scripts/edit/blender/` cover showroom, Hyenas, and the storm set. The terrace set is named as not in the repo (`docs/avt-toolset/AVT_TOOLS.md` section K). | VERIFIED on one shot: Meditate shot 1, 3 Dec 2026, "from my eye this is ready." | guide. Do not rebuild the set as a web form. |
 | Recut from raw renders | `docs/recipes/RECUT_FROM_RAW_RENDERS.md`. ffmpeg on the Mac. | NOT IN UI | Approved once: Meditate ending build 3, 4 Dec 2026. | A finish method. | guide |
 | Lens look | `scripts/edit/lens_look.py`, `shoot_guide.py`; `docs/recipes/LENS_LOOK.md` | NOT IN UI | Both 85 mm looks judged right, 25 Nov 2026 (recipe index). | A finish on a clip already made. | guide |
-| Blender job | `avt_job_submit` job kind `blender`; `scripts/vfx/blender_job.py`; `scripts/edit/blender/` | NOT IN UI | No page. The interactive Blender MCP is a separate process (7 Dec handoff). | The showroom composite is still awaiting his eye (unmerged registry, Needs confirmation). The Meditate set is the verified camera path. | leave the job door. guide describes the set. |
-| Plate grade to the fight b-roll | `docs/handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`, PR #568 | NOT IN UI | Direction, no graded file approved (unmerged registry, Approved direction). | Do not show as verified. | guide may list it as "direction, not a pass" only after the registry is the source |
-| Ursa Hause end card | Script `render_ursa_card.py`, not in this repo (unmerged registry). | NOT IN UI | Files named on the bot box and the T7, not in AVT. | Verified on that registry as a card he loved, 4 Dec. | guide, after the registry merges. No generator in AVT. |
-| Scenario (Alter) Swap | Not an AVT function. `docs/alter/METHOD.md` still says AVT does not call the Scenario MCP (cited by the unmerged registry). Format Remake's `commitScenarioSpend` has no caller (`docs/FORMAT_REMAKE.md`). | NOT IN UI | The toggles are an estimate. | The unmerged registry records his 26 Nov "Yes" and "100%" and the 27 Nov split: Alter Swap for wardrobe and scene swaps on a performance; Higgsfield for new Seedance generations and Genjutsu. That approval is of the Scenario tool, not of an AVT button. | guide says where to do it, in his words. Building a Scenario send is Class C and needs his approval. |
+| Blender job | `avt_job_submit` job kind `blender`; `scripts/vfx/blender_job.py`; `scripts/edit/blender/` | NOT IN UI | No page. The interactive Blender MCP is a separate process (7 Dec handoff). | The showroom composite is still awaiting his eye (registry, Needs confirmation). The Meditate set is the verified camera path. | leave the job door. guide describes the set. |
+| Plate grade to the fight b-roll | `docs/handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`, PR #568 | NOT IN UI | Direction, no graded file approved (registry, Approved direction). | Do not show as verified. | guide may list it as "direction, not a pass" only after the registry is the source |
+| Ursa Hause end card | Script `render_ursa_card.py`, not in this repo (`docs/_shared/VERIFIED_METHODS.md`). | NOT IN UI | Files named on the bot box and the T7, not in AVT. | Verified there as a card he loved, 4 Dec. | guide. No generator in AVT. |
+| Scenario (Alter) Swap | Not an AVT function. `docs/alter/METHOD.md` still says AVT does not call the Scenario MCP (cited by the registry). Format Remake's `commitScenarioSpend` has no caller (`docs/FORMAT_REMAKE.md`). | NOT IN UI | The toggles are an estimate. | The registry records his 26 Nov "Yes" and "100%" and the 27 Nov split: Alter Swap for wardrobe and scene swaps on a performance; Higgsfield for new Seedance generations and Genjutsu. That approval is of the Scenario tool, not of an AVT button. | guide says where to do it, in his words. Building a Scenario send is Class C and needs his approval. |
 
 ### 0.3 The ten gaps that block a verified method
 
@@ -129,12 +129,59 @@ These are the ones that matter if the site is supposed to show the proven way to
 2. **Scenario Swap, the route he split onto performance wardrobe on 27 Nov, is not in AVT.** The Alter page and the Format Remake checkboxes both stop before a send. The registry says the approval is of Scenario, not of an AVT button.
 3. **The Montage button is not recipe F.** Recipe F (`montage-shot`, mouth at rest) has no page. The button re-shoots the take and asks for mouth sync.
 4. **His take in the built Meditate plate has no screen,** and the scripts are not in this repo.
-5. **Recut, lens look, and the end card have no screen.** They are finish steps he has already accepted in words, on the recipe pages or the unmerged registry.
+5. **Recut, lens look, and the end card have no screen.** They are finish steps he has already accepted in words, on the recipe pages or the registry.
 6. **Format Remake does not file the shot list.** It copies a payload. That was deliberate in PR #577.
 7. **The camera page is the 137-move library, which has not made an approved shot.** The verified camera path for his performance is the Blender set.
 8. **The asset store, skills, effects, validations, and shot-list columns are agent-only.** The Assets page is a file browser and does not show them.
 9. **The pass/fail checks are scripts.** The shot screen's analysis panels are not `face_check.py` or `mouth_scan.py`.
 10. **The shot screen asks him to pick a tool** (image, clip, montage, dress, composite, plate model) **before anyone has said what kind of shot it is.**
+
+### 0.4 Where it runs, and where the output lands
+
+Same capabilities as section 0.2, with the two fields that were missing: the machine that runs the work, and the place a finished file or row is supposed to land. "Creator reaches it" repeats the UI status in one line so this table can be read alone.
+
+| Capability | What it does | Where it runs | Creator reaches it | Output lands |
+|---|---|---|---|---|
+| Setup, lyric timing, take sync | Times the song and places a take on it | Browser (`src/lib/songAnalysis/analyzer.ts`); `lyric-align-proxy` and `performance-sync` on Supabase edge | IN UI, `/projects/$id/setup` | `song_analyses`, `lyric_lines`, `performance_syncs` |
+| Treatment writer | Writes treatment text | Edge `treatment-writer-proxy` (model picked on the page) | IN UI, `/projects/$id/treatment` | The treatment version / storyboard text. Not a picture. |
+| Format Remake | Turns a reel's structure into a shot-list document | Browser `src/lib/formatRemake/`. No edge function. | IN UI, `/projects/$id/format-remake`. Does not file it. | Nowhere until someone runs `avt_shot_list_apply`. The copy stays on the clipboard. |
+| Generate image | Photoreal still of a place | Edge `world-still-proxy` | IN UI, shot focus, "Generate image" | `project_assets` under worlds/, then the shot's media |
+| Generate clip on a performance take | Re-shoots the take in the place | Browser cuts the take; edge `proxy-provider-call` to Higgsfield `seedance_ref` (`src/lib/storyboard/restage.ts`) | IN UI, "Generate clip" / "Restage the take" | `provider_jobs`, then a performance clip filed in sync on the shot |
+| Storyboard button labeled Montage | Fast-cut re-shoot that asks for his mouth in sync with the take (`MONTAGE_SYNC` in `supabase/functions/_shared/montagePrompt.ts`) | Same restage path. It does **not** call `montage-shot`. | IN UI, "Montage" on a performance shot | Same as restage, `method: "montage"` on the asset (`src/lib/storyboard/restage.ts` `fileRestagedClip`) |
+| Recipe F, silent B-roll with him | One Seedance reference clip, mouth at rest, face from his pictures and a silent window | Edge `montage-shot`, reached by agents as `avt_call` / `avt_montage`. Higgsfield through Control Center. | **NOT IN UI.** No `src/` reference to the name `montage-shot`. | `provider_jobs`; the tick runner files the clip on the shot **unselected** (`supabase/functions/montage-shot/index.ts` lines 28 and 681) |
+| Dress this shot | Genjutsu object-swap of the whole frame | Edge `dress-clip` | IN UI, "Dress this shot" | Whole-frame redraw on the shot. Not the put-back. |
+| Face-preserving put-back | Keeps his face pixels; clothes come from the swap | Mac worker via `avt_job_submit` `job_kind: "putback"`; script `scripts/edit/body_only_swap.py` | **NOT IN UI** | `edit_renders` job; asset filed only when the proof line is 0. Not selected as the shot primary by the job itself. |
+| Swap in a box | Swaps inside a drawn box, then pastes that crop back | Edge `dress-clip` for the crop; paste in the browser (`putRegionBack`) | DEEP LINK `/projects/$id/swap` from "Swap in a box…" | A region result on the shot, unselected. This paste is not `body_only_swap.py`. |
+| Composite over plate | Mattes a dressed take over the plate | Edge `matte-video-proxy`; composite planned in `src/lib/composite/plan.ts` | IN UI, "Composite over plate" | Shot media. The verified "real him over a generated him" script is `scripts/edit/replace_him_in_clip.py`, Mac, no page. |
+| Animate the plate | Still of a place becomes a moving plate | Edge `proxy-provider-call`. Model from `PLATE_MODELS` (Seedance, Wan, Kling, Veo, Grok). | IN UI, shot focus, model dropdown plus the button | Scene plate video, not selected on a shot (`plateMotion.ts`) |
+| Alter plan | One change on a take, 480p draft plan | Browser `src/lib/alter`. The paid send is `avt_alter_plan` then `avt_call` to Higgsfield `seedance-2.5-edit`. | ADVANCED `/projects/$id/alter`. The page does not send. | Nothing from the page. A real send would land as a provider job and a clip. |
+| Scenario Swap | Wardrobe or scene swap on a performance, in Scenario | External. AVT does not call the Scenario MCP (`docs/_shared/VERIFIED_METHODS.md`, method `scenario-alter-swap`). | Format Remake toggles change an estimate only. | Not in AVT. |
+| Camera-move library | 137 moves and an unsent Seedance body | Browser `src/lib/cameraMoves.ts`. MCP `avt_camera_move_*` reads the same catalog. | ADVANCED `/projects/$id/camera-moves`. "This page does not call fal." | Nothing. A pill file would be `project-references/…/camera-moves/<id>/pill.mp4` if someone renders it. |
+| His take in a built plate | Relights his pixels into a Blender plate | Mac Studio, Blender. Terrace scripts are not in this repo (`docs/avt-toolset/AVT_TOOLS.md` section K). | **NOT IN UI** | Files on the studio machine. The shot list names a built token in the slot rules (B3: `b5003359`). That token is text in the fixture, not a `shots.id`. |
+| Recut, lens look, end card | Finish steps he has already accepted in words | Mac ffmpeg / scripts. End-card script is not in the repo (registry). | **NOT IN UI** | Local files. Not a shot field. |
+| Timeline cut | Edit the song picture | Browser editor; edge `edit-render`; worker `edit-render-worker-api` when a render is queued | IN UI `/projects/$id/editor`. A second editor is ADVANCED `/projects/$id/timeline`. | `edit_sequences`, `edit_clips`, export files in `project-exports` |
+| Review player and Astra | Plays the board; Astra reads frames | Browser; Astra is edge `astra-visual-review-proxy` (OpenAI) | IN UI `/projects/$id/review` | Astra's note on the review. It does not change the board. |
+| Assets library | Browse and upload files | Browser; upload edge `upload-asset` | ADVANCED `/projects/$id/assets` | `project_assets` plus the storage bucket on the row. Tags, origin, and license are written by MCP, not by this page. |
+| Shot list table | Shot rows | Browser reads `shots` | ADVANCED `/projects/$id/shots` | `shots`. `avt_shot_list_apply` is the writer and has no button. |
+| Hero Frame and the lanes on that page | SAM-3, jacket inpaint, Grok garment, wardrobe video, temporal propagate, Grok video edit, Architecture C repair | Those edge functions, Fal or xAI through Control Center or the function's own provider | ADVANCED `/projects/$id/hero-frame` | Hero stills and lane outputs on `project_assets` / provider jobs. Not the verified performance final. |
+| Style Learn | Plans a cut from pasted JSON | Browser. Does not call `avt_style_plan`. | ADVANCED `/projects/$id/style` | A plan on the page. MCP style rows live in `style_learn_profiles` / `style_learn_effects` and are a second store. |
+| Runs | Sends a compiled shot list | Browser `submitShot` → `proxy-provider-call` | ADVANCED `/projects/$id/runs` | `provider_jobs` and filed clips |
+| Skills, effects, validations, pins | Records a proven chain. A row does not run. | MCP only. Tables from `supabase/migrations/20261113120000_asset_store_extensions.sql`. | **NOT IN UI** | `production_skills`, `production_skill_versions`, `project_skill_pins`, `effect_presets`, `skill_validations`, `mcp_write_events` |
+| Lip-sync function | Invents a mouth from audio | Edge `lipsync-shot` | **NOT IN UI.** Barred on him. | Must not land on a shot of him. |
+| Grok b-roll function, Runway Aleph edit, SwitchX background, `asset-derivative`, `grok-resolution-test` | Extra provider doors | Edge functions. No `src/` caller. | **NOT IN UI** | A job only if an agent calls them. |
+| Voice Director | Spoken notes | Edge `grok-voice-director-proxy` | IN UI, mounted on every project layout (`src/routes/projects.$id.tsx`) | The chat on the page. Not a picture. |
+| Looks, VTON, still face-swap, style LoRA | Garment line and a still of a look | Edges `compose-look-proxy`, `wardrobe-vton-proxy`, `faceswap-proxy`, `train-style-lora-proxy` | IN UI on Virtual Samples, look detail, and the artist page | `artist_looks` / look assets. Not a performance shot. |
+
+**Misleading controls, called out.**
+
+| What he sees | What he may think it is | What it actually calls |
+|---|---|---|
+| **Montage** on the shot | The verified silent B-roll method | `restageBox`, mouth in sync with the take. The verified method is `montage-shot` with a silent window, `sync: "loose"`, mouth omitted (`docs/_shared/VERIFIED_METHODS.md`, Recipe F). |
+| **Dress this shot** | The finished clothes change | Genjutsu's whole frame. The finished picture is the put-back, which has no button. |
+| **Put it back** on Swap in a box | The face-preserving put-back | A browser paste of the swapped crop (`src/lib/regionSwap/submit.ts`). |
+| Format Remake Scenario checkboxes and the confirm | A generation | An estimate. `commitScenarioSpend` has no caller (`docs/FORMAT_REMAKE.md`). |
+| Alter "prepare" | The verified action redraw, or Scenario Swap | A local plan. It does not send. Scenario Swap is not this form. |
+| Camera moves "prepare" | A shot he approved | An unsent fal body. No approved shot was made from a pill (registry, Needs confirmation). |
 
 ## 1. Where a method lives today
 
@@ -151,12 +198,12 @@ There is no single record. The same method is a recipe page, a skill, a problem-
 | Skills | `.claude/skills/avt-music-video-build/SKILL.md`, `avt-clothing-swap/SKILL.md`, `avt-capability-scan/SKILL.md` | Run-books agents load. | They point at the recipes. They are not in the site. |
 | Handoffs | `docs/handoffs/` (dozens of dated files) | One session's state. | A handoff is not a method unless a recipe or the registry cites it. |
 | Ledgers | `docs/LEDGER_*.md` | What was spent. | Money, not a procedure. `docs/audit/METHODS_ACCOUNTING_2026-11.md` is the Nov accounting. |
-| Unmerged registry | branch `cursor/verified-methods-registry-668d` @ `551d515`, file `docs/_shared/VERIFIED_METHODS.md` | Shot-type index with status, tool, settings, Don'ts, proof. Statuses used there: `verified`, `approved-direction`, `needs-confirmation`, and a rejected lip-sync and upscale. | Not on `main`. This is the seed. Do not treat this proposal as a second approval. |
+| Registry | `docs/_shared/VERIFIED_METHODS.md` (PR #581, on `main`) | Shot-type index with status, tool, settings, Don'ts, proof. Statuses in that file: `verified`, `approved-direction`, `needs-confirmation`, and rejected lip-sync and upscale rows. | The human source. Section 8 says how it becomes the record the site and Claude both read, without a second list. |
 | In-app plans that do not send | `src/lib/alter`, `src/lib/cameraMoves.ts`, `src/lib/formatRemake/` | Presets and payloads. | Plans. The Alter action recipe is the one with a pass. The camera library as a generation is not. Format Remake is a structure tool. |
 | Provider config | `src/lib/providers/`, `provider_capabilities` table, `src/lib/composite/plateMotion.ts` `PLATE_MODELS` | What a button can call. | Capability, not approval. |
 | MCP skill catalog | `production_skills` and `effect_presets` | Versioned rows an agent can pin. Empty of the recipe index. A row does not run. | Not verified methods. |
 
-**Do not invent a status.** Where the recipe index says approved, this proposal says the repo says approved. Where the unmerged registry says needs-confirmation, this proposal does not upgrade it. Lip-sync and AI upscale of him stay out.
+**Do not invent a status.** Where the recipe index or `docs/_shared/VERIFIED_METHODS.md` says approved, this proposal says that. Where the registry says needs-confirmation, this proposal does not upgrade it. Lip-sync and AI upscale of him stay out.
 
 ## 2. What a person faces when making a shot
 
@@ -176,7 +223,7 @@ Also on screen, and not a shot method: Voice Director on the project layout; Vir
 
 ## 3. Data model
 
-**RECOMMENDATION.** One versioned JSON document in the repo is the source of truth. The site and the MCP tool both read that file. The markdown registry is rendered from it, so a prose edit cannot drift from the card.
+**RECOMMENDATION.** One versioned JSON document in the repo is the source of truth. The site and the MCP tool both read that file. Section 8 is the record after his 8 Dec direction: required inputs, order, settings, known mistakes, finished output, the project diff, and the pre-spend check. The markdown registry stays the human page. A check keeps the two from drifting. The JSON is not rendered over his quoted words.
 
 Do not add a `verified_methods` table in the first build. A table is a second copy the moment someone edits the markdown, the JSON, or a row and forgets the others. Git already holds the approval history he uses. A table also needs Lovable SQL and his approval (`docs/AGENT_BOOTSTRAP.md`). That can wait until he wants to approve a method from the site without a pull request.
 
@@ -188,7 +235,7 @@ Phase 1 can ship the page from the frontend bundle alone. Phase 2 copies the sam
 
 ### Record
 
-Match the registry's "How to record an approval" table (on that branch, not yet on `main`). One object per method:
+Match the "How to record an approval" table at the top of `docs/_shared/VERIFIED_METHODS.md`. One object per method:
 
 | Field | Use |
 |---|---|
@@ -286,11 +333,11 @@ Calendar estimates are omitted. Effort is the surface that changes. Class is fro
 | 4 | Only if he wants to approve a method in the site without a PR. A table the JSON is exported from, or the reverse. Not both as writers. | Migration, RLS, an editor, a dump back to the repo. | C | **Lovable SQL.** His approval. Not the recommended source. |
 | 5 | Close a finish gap he asks for, one at a time: a put-back status on the shot; a Format Remake button that runs `avt_shot_list_apply`; a Scenario lane. Each is its own PR. | The Scenario lane is a new provider. The apply button archives a variation. | C for Scenario and for any new storage. B for a status line that only reads. | Scenario: provider work, his approval, no spend until he confirms a CU total. Apply button: no SQL, his approval because it archives. |
 
-**Phase 1 is the smallest slice that helps him on the site:** open the project, answer "what shot am I making?", read the steps and the Don'ts, and not be offered the other thirteen studios first. It does not make the picture. The picture still uses today's tools. The win is that the proven order is the thing on screen.
+Section 7 was the first proposal's order: a read-only page, then the MCP tool, then a send. His 8 Dec direction changes the first build. Section 11 is that build: silent B-roll, the same record on the site and in Claude, a real run only after he approves the dry-run price. The read-only page is no longer the whole of phase 1. It is the screen you see when the pre-spend check fails.
 
 **Risks**
 
-- A second registry. This file, the recipe index, `AVT_TOOLS.md`, and the unmerged `VERIFIED_METHODS.md` will disagree if phase 1 starts before that branch merges, or if phase 1 copies prose instead of ids.
+- A second registry. `VERIFIED_METHODS.md` is now the human source. A JSON copy drifts the day someone edits one and not the other. Section 8's check is the guard.
 - The Montage button and `montage-shot` stay confused if the guide uses the word "montage" for recipe F.
 - A Run button on Dress that does not say "this is not the final picture" spends Genjutsu money and files the wrong frame.
 - Hard-coding a model on the card would cross his 8 Dec rule. The card shows the tool the record names and yields to the video's map.
@@ -298,17 +345,178 @@ Calendar estimates are omitted. Effort is the surface that changes. Class is fro
 - The put-back worker can run a command from the owner's job (`RISK_REGISTER.md` SEC-6, closed at the database, runner still noted in the 19 Nov handoff). A status line must not grow a free-form command field.
 - `20261113120000_asset_store_extensions.sql` and `20261207140000_mcp_tool_columns.sql` are the columns the MCP tools write. This proposal does not apply them. Whether they are fully applied on the live database was not re-queried here. The 7 Dec migration comment says the columns were missing that day; `docs/avt-toolset/README.md` says the style-library tables were applied on 8 Dec. Those are different statements. Do not infer the rest.
 
+## 8. One record for Claude and the site
+
+**DECISION.** When he asks Claude to make a shot, and when he makes that shot on the site, both start from the same verified method record.
+
+**Where it lives.** The human page stays `docs/_shared/VERIFIED_METHODS.md`. That file is already what `CLAUDE.md` loads, and `AGENTS.md` already sends a tool choice there first. It is prose. The site and `avt-mcp` cannot safely parse a markdown table that was written to be read.
+
+**RECOMMENDATION.** Add `docs/_shared/verified_methods.json` as the only machine copy. The page, `avt_verified_method_get`, and `avt_verified_method_list` import that file (the edge copy lives in `supabase/functions/_shared/` because a function deploys with `_shared` only). A check, next to `scripts/edit/tests/test_verified_methods_links.py`, fails if a method id or a status in the markdown is missing from the JSON, or the other way around. Settings the card shows are written in the JSON only. The markdown settings cell for that id is generated from the JSON in the same change. His words, the date, and the proof links stay in the markdown, which the JSON points at. Nobody keeps a third list in a skill or in this proposal.
+
+Do not put the record in a new table for the first build. `provider_jobs.request_payload_json` and `project_assets.metadata_json` already exist. A run writes the method id, the version, and the settings it actually used into those JSON fields. A new column or a `verified_methods` table is a later choice and needs his SQL approval.
+
+### Record schema
+
+One object per method. Recipe F is the shape, transcribed from `docs/_shared/VERIFIED_METHODS.md` (B-roll with him) and `docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`. This is not a second approval.
+
+| Field | Recipe F, as the files state it |
+|---|---|
+| `id` | `recipe-f-silent-broll` (the registry anchor is `broll-with-him`) |
+| `version` | Integer. Starts at 1 the day the JSON is cut from the markdown. A settings change he approves bumps it. |
+| `shot_question` | `Make silent B-roll` |
+| `status` | `verified` |
+| `required_inputs` | A silent window: a `project_assets` video of him not rapping, in the outfit, sent as `@Video1`. His face pictures, default, as `@Image2…`. Two to four scene lines, at most 1,200 characters. The shot's slot on the list. |
+| `order` | 1. Pre-spend check. 2. `dryRun: true` on `montage-shot`. 3. He approves that price if it is not already inside a budget he named. 4. The same call with `dryRun: false`. 5. The tick files the clip on the shot, unselected. 6. `mouth_scan.py` before anyone looks. |
+| `approved_settings` | 720×1280. 4 s minimum. `sync: "loose"`. `motion: "calm"` or `"lively"`. `mouth` omitted. `framing` omitted (waist up). `whole_body` exists and has not been run on a paid render. |
+| `known_mistakes` | A rapping take as `@Video1` (the A–E tests, ledger 184–196, came out stiff). `mouth: "still"` together with `sync: "loose"` is refused. A generated still of him, or text-to-video, as the face. A written face beat. Generated lip-sync. `grok-broll-proxy` and `grok-imagine-video*` for this job. The storyboard button labeled Montage, which asks for mouth sync. |
+| `finished_output` | A clip on that shot, unselected, from `provider-jobs-tick`. Mouth scan says the mouth is at rest. The face sheet is posted with the clip. He decides if the face is him. |
+| `proof` | Registry row. Recipe page. Ledger 198 ("F is the best", then "Proceed", 27 Oct 2026). Passed examples named there: c026 `081a4ddf`, c033 `20b8c185`, c039 `d90d6f29`. |
+
+`status` also allows `approved-direction`, `needs-confirmation`, `experimental`, `candidate`, and `retired`. The new-shot door lists `verified` only. `candidate` is section 10. `retired` still returns from the get tool so an agent cannot treat it as new.
+
+### Per-project overrides
+
+A project may override a field. The record stores the default. The project stores only the diff.
+
+Meditate already has overrides in the registry, and they are not Recipe F's settings. Stills on Meditate are Gemini in his browser. The built plate is the Mac chain. Those are different method ids. An override of Recipe F on Meditate would be a named silent window or `motion: "lively"` for a standing shot, written as:
+
+```json
+{ "method_id": "recipe-f-silent-broll", "version": 1, "replace": { "motion": "lively" } }
+```
+
+The card shows the default, then the line that changed, then the value now. An override that changes the tool, the provider, or the price is not an override. It is a fallback.
+
+### Pre-spend check
+
+Before `dryRun: false`, the page and `avt_verified_method_get` both return a check. Spend is refused while any line is blocking.
+
+| Check | Blocking when |
+|---|---|
+| Method status | Not `verified`, or `retired` |
+| Required input | Silent window missing, or the asset is not a video on this project |
+| Known mistake | The chosen window is a rapping take, or someone asked for lip-sync, Grok b-roll, or the storyboard Montage button |
+| Map | This video's approved model map does not include Seedance for this shot (his 8 Dec rule). The card stops and names the map. |
+| Price | The dry run has not been shown, or the price it printed is outside a budget he already named |
+| Fallback | The only way to proceed would change the method or the cost |
+
+The dry run itself is the price quote. `montage-shot` already supports `dryRun: true` and returns the request without spending (`docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`).
+
+### Fallback
+
+A fallback that changes the method or the cost needs his explicit approval, in the same way a verified status does: his words, stored on the run. Examples that are not silent switches: rendering at 1080p (the code says only 720p has been charged, `supabase/functions/_shared/montagePrompt.ts` above `seedanceUsd`), using `whole_body`, or leaving Recipe F for the in-sync Montage button or for Alter. The card asks. It does not pick.
+
+### What a run saves
+
+On the provider job and on the filed asset, in JSON fields that already exist:
+
+- `method_id`, `method_version`
+- the settings actually sent, including any override diff
+- the dry-run price and the price he approved
+- `shot` identity: project id, shot-list asset id, slot
+- the output asset id once the tick files it
+
+A good result is reproduced by sending that saved body again. A bad one is diagnosed by comparing that body to the record's `approved_settings` and `known_mistakes`.
+
+## 9. Design for someone making a video
+
+Mockups, desktop and phone together in each file. They use Meditate's shot list fixture `supabase/functions/_shared/fixtures/meditate-shot-list-8a8e7170.json`. Project `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`. Shot list asset `8a8e7170-33cf-463b-b62e-e66dfb01ffbd` (the id in `supabase/functions/avt-mcp/store.test.ts` and in `docs/handoffs/HANDOFF_MEDITATE_OFFICIAL_TREATMENT_IN_AVT_2026-12-07.md`). The fixture has no image bytes and no per-slot `shots.id`. The poster is the slot's own screen line. It is not a generated picture of him.
+
+| Screen | File |
+|---|---|
+| New shot, outcome picker | `docs/proposals/mockups/01-new-shot.html` |
+| Silent B-roll checklist, cost, one next action | `docs/proposals/mockups/02-silent-broll.html` |
+| Shot reopened: latest result, processing pattern, where he left off | `docs/proposals/mockups/03-reopened-shot.html` |
+| All tools, search | `docs/proposals/mockups/04-all-tools.html` |
+
+**New shot.** Slot **X1**, status `open`, subject `ai_broll`, story "Beatdown", screen line "Wide. He rises from his own seated frame…", song 140.167–141.500 s, 32 frames. He picks an outcome in ordinary language: "Change my outfit", "Put me in a new location", "Make silent B-roll". One card is selected. Model names are behind "Settings and models".
+
+**The checklist.** X1 has no silent-window asset id in the fixture, so the mockup's next action is "Choose the silent clip", and Run stays off. That is the pre-spend check, not a broken button. Cost is the list price of the shortest approved render once a 4 s reference is chosen: **$2.219**. The formula is `seedanceUsd` in `supabase/functions/_shared/montagePrompt.ts` (`720p`, output 4 s, input 4 s). `supabase/functions/montage-shot/plan.test.ts` expects `estimateUsd` 2.219. A longer window changes the token count. The number on a real run is the dry run's number, not a guess. X1's slot is 32 frames (about 1.3 s). The recipe says a short slot still renders 4 s.
+
+**Reopened shot.** Slot **B3**, status `review`, story "Meditating performer (intercut)", screen "Back to him chanting, a touch tighter.", built text in the fixture: `b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)`. That is the latest result the fixture names. The fixture records no live job, so the processing row is labeled as the pattern for `provider-jobs-tick`, not as a job that exists. Where he left off is the fixture status `review`.
+
+**All tools.** A search field over the creator-facing rows in section 0.4. Typing "silent" keeps Recipe F and shows the Montage button as a different tool, with the warning from the misleading-controls table. Model names and run details sit on the tool's own row, opened on demand.
+
+**What stays on demand.** Resolution, `motion` calm versus lively, `whole_body`, the raw `montage-shot` body, and the job id. The front of the card is the outcome, what is missing, the cost if known, and one action.
+
+## 10. One path for every upgrade
+
+**RECOMMENDATION.** A new tool or a new method enters in this order. Skipping a step is how a function ships with no page.
+
+| Step | Where it belongs | What "done" means for that step |
+|---|---|---|
+| 1. Registry | A record in `VERIFIED_METHODS.md` and the same id in `verified_methods.json`. New work starts as `candidate` or `needs-confirmation`, not `verified`. | His words are quoted only if he said them. A candidate names the method it is being tested against. |
+| 2. MCP | `avt_verified_method_get` returns it. If it can run, the existing caller is named (`montage-shot`, `dress-clip`, a Mac script). A new paid function is a separate Class C change. | Claude can ask for the id and get the inputs, the order, the settings, the mistakes, and the check. |
+| 3. UI card | One outcome sentence on the new-shot door, or a row in All tools. | A person can open it from a project without a deep link. |
+| 4. Action | The card's one next action calls that caller, or it says the step is on the Mac or in Scenario and does not pretend. | Dry run first when the function has one. |
+| 5. Proof | The output asset's `metadata_json` carries `method_id`, `method_version`, and the shot slot. | The file is on that project and that shot. Unselected, until he picks it. |
+
+**Three statuses, kept separate.**
+
+| Status | Means | Recipe F today |
+|---|---|---|
+| Merged | The change is on `main` | The edge function and the registry are on `main`. The card is not. |
+| Deployed | Lovable **Publish** for the site, and a named edge redeploy if a function changed. Publish does not redeploy functions. | Not checked against `aivideotool.lovable.app` in this revision. |
+| Verified on the live site | Someone signed in, opened the screen, and the result played from that shot. | Not done. Section 11 is the test. |
+
+**A new model or workflow, quickly.** Add a `candidate` record that points at the current verified id (`replaces_candidate_for`). All tools shows both. The new-shot door still opens the verified card. A "Compare" control runs the same shot's inputs through both and shows the two prices before anything is sent. He decides when the candidate becomes the default. Until that sentence is in the record, the verified card does not move.
+
+**Where future code goes.**
+
+| Kind | Path |
+|---|---|
+| Human method | `docs/_shared/VERIFIED_METHODS.md` |
+| Machine method | `docs/_shared/verified_methods.json`, copied to `supabase/functions/_shared/verified_methods.json` |
+| Drift check | `scripts/edit/tests/`, beside the link test |
+| MCP read | `supabase/functions/avt-mcp/contract.ts` |
+| Screen | `src/pages/MakeShotPage.tsx`, route `/projects/$id/make`, primary sidebar for a new shot |
+| All tools | `src/pages/AllToolsPage.tsx`, route `/projects/$id/tools` |
+| Caller that already exists | Left where it is. The card calls it. It is not rewritten into a new function. |
+
+## 11. First delivery: silent B-roll
+
+This is the build that proves the path. It is not done in this PR.
+
+**The shot.** Meditate, project `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`, shot list `8a8e7170-33cf-463b-b62e-e66dfb01ffbd`, slot **X1** (open, `ai_broll`, "Beatdown"). If X1's story is the wrong silent-B-roll test once he looks at it, he names another open `ai_broll` slot. The steps do not change.
+
+**Steps, after he approves the build and the budget.**
+
+1. Publish the site and redeploy the functions listed below. Open `https://aivideotool.lovable.app` signed in, project Meditate, slot X1.
+2. The new-shot door offers "Make silent B-roll". The card is method `recipe-f-silent-broll` version 1.
+3. The pre-spend check lists the silent window. The fixture does not contain one. He chooses a real non-rapping window that is already a `project_assets` id on this project, or the check stays red and nothing is spent.
+4. He reads the locked settings: 720×1280, `sync: "loose"`, `motion` calm or lively, mouth omitted, waist up. Lines come from X1's screen line, trimmed under 1,200 characters.
+5. Dry run. The page shows the price `montage-shot` returns. He approves that figure in his own words if it is not already inside a budget he named.
+6. The same request with `dryRun: false`. The job row stores `method_id`, `method_version`, and the settings sent.
+7. When the tick finishes, the clip is on X1, unselected. He plays it from that shot.
+8. Claude, in a new session, calls `avt_verified_method_get` with `recipe-f-silent-broll` and the project id. The tool returns the same version, the same settings, the same missing-input check, and the saved run if step 6 has happened. Claude does not read the recipe page to invent a different body.
+
+**Cost to approve.** One paid render. The shortest approved shape is 4 s out and 4 s of reference at 720p. `seedanceUsd("720p", 4, 4)` is the list figure the test locks at **$2.219**. OBSERVED, not a new measurement: a November handoff says eight of these were listed at $2.219 and the API charged about $1.85 (`docs/handoffs/HANDOFF_YSL_CLOSET_SHOTS_FIX_2026-11-07.md`). The decision is the list price, or the dry-run price if the window is longer than 4 s, because a longer input changes the token count. This proposal does not treat either number as approved. The dry run is $0.
+
+**Production changes the first delivery needs. Each one waits for him.**
+
+| Change | Why | Class |
+|---|---|---|
+| Lovable **Publish** | The new-shot page, the checklist, the reopened-shot state, and All tools are frontend. | B |
+| Redeploy **`avt-mcp`** | `avt_verified_method_get` and `avt_verified_method_list`. | B |
+| Redeploy **`montage-shot`** only if the run stamp (`method_id`, `method_version`, settings) is written inside that function. If the page writes the stamp into `provider_jobs.request_payload_json` through columns that already exist, this redeploy is not required. | So the saved run matches the record. | B |
+| **No new table and no new column** in the recommended path. The stamp uses JSON that `provider_jobs` and `project_assets` already store. | Avoids a migration. | — |
+| A new `method_runs` table, or a new column | Only if he wants the stamp outside those JSON fields. Not recommended for this delivery. | C, Lovable SQL |
+| The paid `montage-shot` call | The test itself. | His budget, section above |
+| No Scenario, Fal-direct, or Grok call | Recipe F's Don'ts. | — |
+
+`mouth_scan.py` stays a Mac check after the clip exists. The first delivery does not pretend the browser runs it. The card says the clip is not finished until that scan is posted.
+
 ## Plain-language summary
 
-AVT already knows, in notes and scripts, the ways of making a shot that have worked. The website does not lead with those ways. It leads with a long row of buttons on each shot, and it hides another thirteen tools under Advanced. Several of the proven finish steps were built and never given a button at all: the step that puts his real face back after a clothes change, the silent b-roll method, the built-plate composite that lives on the studio Mac, and the Scenario clothes swap he already approved, which the site can describe and cannot run. The proposal is a single list both the site and Claude read. He picks the kind of shot in ordinary words, then follows a short checklist with the settings already filled in and the things not to do written on the card. The first version only shows that checklist. It does not spend money and it does not add a database. The ten gaps that matter most are: the face put-back is not a button; Scenario Swap is not a button; the Montage button is a different, riskier job than the silent b-roll method; the built plate, the recut, the lens look, and the end card are not on the site; Format Remake does not file its shot list; the camera page is a library that has not produced an approved shot; the asset store and the skill catalog are only visible to agents; the real pass/fail checks are scripts; and the shot screen asks for a tool before anyone has said what the shot is.
+He wants one way to make a shot, whether he asks Claude or opens the site. Both start from the same card: what has to be in place, the order, the settings that already worked, the mistakes that already cost money, and what "done" looks like. For a new shot he picks an outcome in plain language, sees what is missing and what it costs, and gets one next step. If something is missing, the site stops before it spends. If a different method or a different price would be used instead, it asks him first. Opening a shot he already started shows the last picture, anything still working, and where he stopped. A search can still reach every tool. The first real test is silent B-roll on Meditate slot X1: the verified method, not the Montage button that is on the shot today. That test is one render. The price the code lists for the shortest version is $2.219, and a longer clip of him changes it. Nothing runs until he approves that price. The site change needs a publish, and Claude's copy of the card needs the AVT connection updated. It does not need a new database table.
 
 ## Decisions for Fendi
 
-1. Is the unmerged registry (`docs/_shared/VERIFIED_METHODS.md` on `cursor/verified-methods-registry-668d`) the list this screen should show, once that work is merged?
-2. Is a read-only checklist the right first version, with no new button that spends money?
-3. Should "What shot am I making?" be the front door of Shots, with today's buttons kept under Advanced?
-4. Should Hero Frame, Prompt Lab, Runs, and the camera-move library stay under Advanced?
-5. Do you want a button that files the Format Remake shot list onto the board? It archives the previous version of the board.
-6. Should Scenario Swap stay a checklist line ("do this in Scenario") until you ask for it as a button inside AVT?
-7. Do you want the clothes-swap card to show whether the Mac put-back job has finished, without trying to run that job in the browser?
-8. Confirm that only you, in your own words, can mark a method verified or retired.
+1. Silent B-roll on slot X1 is the first test. If you want a different open shot, name the slot.
+2. Approve a test budget. The list price of the shortest approved render is $2.219 (4 seconds at 720p with a 4 second reference). The dry run will print the real figure for the clip you choose. Say which number you are approving, or say not yet.
+3. The machine copy of the registry is a JSON file checked against `VERIFIED_METHODS.md`, not a new database table. Confirm that.
+4. A run stores the method version and the settings inside the job and the file we already save. A separate table only if you want one.
+5. "What shot am I making?" is the front door for a new shot. Today's buttons, including Montage, stay under All tools and are labeled as what they actually do.
+6. Hero Frame, Prompt Lab, Runs, and the camera library stay in All tools, not on the new-shot door.
+7. A new model can sit beside the current method as a candidate. You decide when it becomes the default.
+8. Only you, in your own words, can mark a method verified, retired, or the new default. A fallback that changes the method or the price waits for that too.
+
