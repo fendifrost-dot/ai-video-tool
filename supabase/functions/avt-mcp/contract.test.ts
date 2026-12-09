@@ -117,7 +117,8 @@ describe("functions", () => {
   it("offers no budget, cap or ledger tool", () => {
     expect(TOOLS.map((t) => t.name).filter((n) => /budget|spend|cap/.test(n))).toEqual([]);
     expect(TOOLS.find((t) => t.name === "avt_call")!.inputSchema.properties).not.toHaveProperty("budget_id");
-    expect(TOOLS).toHaveLength(79);
+    expect(TOOLS).toHaveLength(82);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_override_request", "avt_override_approve", "avt_skill_check_record"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["get_shot_crane", "set_shot_crane", "queue_crane_preview", "queue_crane_render"]));
     expect(TOOLS.map((t) => t.name)).not.toEqual(expect.arrayContaining(["list_crane_presets", "save_crane_preset"]));
   });
