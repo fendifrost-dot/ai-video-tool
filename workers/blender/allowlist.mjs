@@ -301,7 +301,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const lockAims = Boolean(lock && ((lock.x != null && lock.y != null && lock.follow != null) || (Array.isArray(lock.keys) && lock.keys.length)));
     if (subjectLock && !lockAims) notes.push("The aim lock is on and has no target, so it adds nothing.");
     if (lockAims && (aimRow == null || aimCol == null || fgDistance == null)) {
-      notes.push("The aim lock needs a plate point and how far he sits. Neither number is filled in, so the lock adds nothing.");
+      missing.push("The aim lock is on and no plate point was measured or supplied, so the job stops.");
     }
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass

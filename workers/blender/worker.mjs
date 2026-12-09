@@ -282,6 +282,13 @@ export function scratchDir() {
   return mkdtempSync(join(root, "avt-blender-"));
 }
 
+export function hasAimPoint(settings) {
+  const present = (row, col) => row != null && row !== "" && col != null && col !== "";
+  return present(settings.subject_row, settings.subject_col)
+    || present(settings.lock_target_row, settings.lock_target_col)
+    || present(settings.lock_target_u, settings.lock_target_v);
+}
+
 async function measureSubject(python, root, rel, spawnImpl, range = {}) {
   if (typeof rel !== "string" || !rel.trim()) return { error: "his card folder is not set" };
   const folder = rel.startsWith("/") ? rel : join(root, rel);
@@ -333,12 +340,16 @@ export async function pollOnce({
     }, 30000);
     if (typeof beat.unref === "function") beat.unref();
     let settings = { ...(render.settings?.inputs ?? {}) };
-    if (settings.subject_auto === true && (settings.subject_row == null || settings.subject_row === "")) {
+    const lockOn = settings.subject_lock === true;
+    const pointSupplied = hasAimPoint(settings);
+    if ((settings.subject_auto === true || lockOn) && !pointSupplied) {
       const lock = settings.lock && typeof settings.lock === "object" ? settings.lock : {};
       const point = await measureSubject(python, root, settings.fg_dir, spawnImpl, { from: lock.from, to: lock.to });
       if (point?.row != null && point?.source === "face") {
         settings = { ...settings, subject_row: point.row, subject_col: point.col };
         await say("subject", { detail: `face row ${point.row} col ${point.col} ${point.detector || ""} ${point.frames || 0} frames`.trim() });
+      } else if (lockOn) {
+        throw new Error(`The aim lock is on and no face point was measured or supplied. ${point?.error || "no face on the card"}`);
       } else {
         await say("subject", { detail: point?.error || "no face on the card" });
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, framesOutsideList, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -147,6 +147,53 @@ describe("blender worker poll", () => {
     expect(done.probe.method_id).toBe("meditate-crane");
     expect(done.probe.silent).toBe(true);
     expect(done.probe.cost_usd).toBe(0);
+  });
+
+  it("fails the job when the aim lock has no point and the detector crashes", async () => {
+    const api = vi.fn(async (body) => {
+      if (body.action === "claim") {
+        return {
+          render: {
+            id: "job-lock",
+            settings: {
+              method_id: "meditate-crane",
+              inputs: { ...craneInputs, preview: true, subject_lock: true, subject_auto: true, fg_dir: "him/card", fg_distance: 2.2, lock: { x: 0.5, y: 0.35, follow: 100, from: 40, to: 192 } },
+            },
+          },
+        };
+      }
+      return { ok: true };
+    });
+    const spawnImpl = vi.fn(() => ({
+      stdout: { on: () => {} },
+      stderr: {
+        on: (ev: string, cb: (chunk: string) => void) => {
+          if (ev === "data") cb("AttributeError: module 'cv2' has no attribute 'CascadeClassifier'\n");
+        },
+      },
+      on: (ev: string, cb: (code?: number) => void) => {
+        if (ev === "close") cb(1);
+      },
+    }));
+    const result = await pollOnce({
+      api,
+      workerId: "mac",
+      root: "/studio",
+      blender: "blender",
+      exists: craneOnDisk,
+      spawnImpl,
+      outDir: "/tmp/out",
+    });
+    expect(result).toEqual({ id: "job-lock", ok: false });
+    expect(spawnImpl).toHaveBeenCalledTimes(1);
+    expect(spawnImpl.mock.calls[0][0]).toMatch(/python/);
+    expect(String(spawnImpl.mock.calls[0][1])).toMatch(/detect_subject.py/);
+    const fail = api.mock.calls.map((c) => c[0]).find((b) => b.action === "fail");
+    expect(fail.error).toMatch(/aim lock is on/);
+    expect(fail.error).toMatch(/CascadeClassifier/);
+    expect(hasAimPoint({ subject_row: 1, subject_col: 2 })).toBe(true);
+    expect(hasAimPoint({ lock_target_u: 0.5, lock_target_v: 0.2 })).toBe(true);
+    expect(hasAimPoint({})).toBe(false);
   });
 });
 

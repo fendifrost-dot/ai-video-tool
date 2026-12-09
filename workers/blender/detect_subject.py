@@ -148,21 +148,70 @@ def _largest(faces):
     return (int(box[0]), int(box[1]), int(box[2]), int(box[3]))
 
 
-def _matte_bgr(image):
-    import cv2
+YUNET_MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "face_detection_yunet_2023mar.onnx")
 
-    if image.ndim == 2:
+
+def _as_uint8(image):
+    # A real ndarray goes through unchanged. Tests can pass a list-backed stand-in.
+    return image
+
+
+def _matte_bgr(cv2, image):
+    if getattr(image, "ndim", 3) == 2:
         return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    if image.shape[2] == 4:
+    channels = image.shape[2]
+    if channels == 4:
         bgr = image[:, :, :3].astype("float32")
         alpha = image[:, :, 3:4].astype("float32") / 255.0
         return (bgr * alpha + 128.0 * (1.0 - alpha)).astype("uint8")
     return image[:, :, :3]
 
 
-def _haar_boxes(gray):
-    import cv2
+def _yunet_create(cv2):
+    create = getattr(cv2, "FaceDetectorYN_create", None)
+    if create is None:
+        face = getattr(cv2, "FaceDetectorYN", None)
+        create = getattr(face, "create", None) if face is not None else None
+    if create is None:
+        raise AttributeError("cv2 has no FaceDetectorYN")
+    return create
 
+
+def _box_from_yunet(faces):
+    if faces is None:
+        return None
+    rows = list(faces)
+    if len(rows) == 0:
+        return None
+    best = None
+    best_score = -1.0
+    for row in rows:
+        values = list(row)
+        if len(values) < 4:
+            continue
+        score = float(values[14]) if len(values) > 14 else float(values[2]) * float(values[3])
+        if score > best_score:
+            best_score = score
+            best = (int(values[0]), int(values[1]), int(values[2]), int(values[3]))
+    return best
+
+
+def yunet_box(cv2, bgr, model_path=YUNET_MODEL):
+    """YuNet through cv2.FaceDetectorYN. OpenCV 5 has this and no CascadeClassifier."""
+    if not os.path.isfile(model_path):
+        raise FileNotFoundError(f"yunet model is not on this machine: {model_path}")
+    height, width = bgr.shape[:2]
+    create = _yunet_create(cv2)
+    detector = create(model_path, "", (width, height), 0.6, 0.3, 5000)
+    if hasattr(detector, "setInputSize"):
+        detector.setInputSize((width, height))
+    result = detector.detect(_as_uint8(bgr))
+    faces = result[1] if isinstance(result, tuple) else result
+    return _box_from_yunet(faces)
+
+
+def haar_box(cv2, gray):
+    """OpenCV 4 cascades. OpenCV 5 raises AttributeError here; the caller catches it."""
     found = []
     frontal = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     if not frontal.empty():
@@ -175,17 +224,14 @@ def _haar_boxes(gray):
             for box in profile.detectMultiScale(flipped, scaleFactor=1.1, minNeighbors=4, minSize=(32, 32)):
                 x, y, w, h = (int(v) for v in box)
                 found.append((gray.shape[1] - x - w, y, w, h))
-    return found
+    return _largest(found)
 
 
-def _mediapipe_box(bgr):
-    try:
-        import cv2
-        import mediapipe as mp
-    except ImportError:
-        return None
+def mediapipe_box(cv2, bgr):
+    import mediapipe as mp
+
     if not hasattr(mp, "solutions"):
-        return None
+        raise AttributeError("mediapipe has no solutions")
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     height, width = rgb.shape[:2]
     with mp.solutions.face_detection.FaceDetection(model_selection=1, min_detection_confidence=0.4) as detector:
@@ -205,24 +251,56 @@ def _mediapipe_box(bgr):
     return best
 
 
-def detect_face_box(path):
-    """Largest face on the alpha-matted frame, or None. Raises if no detector is installed."""
+def run_detectors(steps):
+    """Each step is (name, fn). A raised error is recorded and the next step runs."""
+    errors = []
+    for name, fn in steps:
+        try:
+            box = fn()
+        except Exception as error:
+            errors.append(f"{name}: {type(error).__name__}: {error}")
+            continue
+        if box:
+            return {"box": box, "detector": name, "errors": errors}, errors
+    return None, errors
+
+
+def detect_face_box(path, cv2_module=None, model_path=None, steps=None):
+    """Largest face on the alpha-matted frame. Tries YuNet, then Haar, then MediaPipe.
+
+    Each detector is wrapped, so OpenCV 5 missing CascadeClassifier does not kill the script.
+    """
+    errors = []
+    if steps is not None:
+        found, errors = run_detectors(steps)
+        if found:
+            return found
+        return {"box": None, "error": "; ".join(errors) or "no face on this frame", "errors": errors}
     try:
-        import cv2
-    except ImportError as error:
-        raise RuntimeError("face detector is not installed (opencv or mediapipe)") from error
-    image = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        cv2 = cv2_module if cv2_module is not None else __import__("cv2")
+    except Exception as error:
+        return {"box": None, "error": f"opencv: {type(error).__name__}: {error}", "errors": [str(error)]}
+    try:
+        image = cv2.imread(path, getattr(cv2, "IMREAD_UNCHANGED", -1))
+    except Exception as error:
+        return {"box": None, "error": f"imread: {type(error).__name__}: {error}", "errors": [str(error)]}
     if image is None:
-        return None
-    bgr = _matte_bgr(image)
-    gray = cv2.equalizeHist(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
-    box = _largest(_haar_boxes(gray))
-    if box is not None:
-        return {"box": box, "detector": "haar"}
-    other = _mediapipe_box(bgr)
-    if other is not None:
-        return {"box": other, "detector": "mediapipe"}
-    return None
+        return {"box": None, "error": "the frame could not be read", "errors": []}
+    try:
+        bgr = _matte_bgr(cv2, image)
+        gray = cv2.equalizeHist(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)) if hasattr(cv2, "equalizeHist") else bgr
+    except Exception as error:
+        return {"box": None, "error": f"matte: {type(error).__name__}: {error}", "errors": [str(error)]}
+    weights = model_path or YUNET_MODEL
+    found, errors = run_detectors([
+        ("yunet", lambda: yunet_box(cv2, bgr, weights)),
+        ("haar", lambda: haar_box(cv2, gray)),
+        ("mediapipe", lambda: mediapipe_box(cv2, bgr)),
+    ])
+    if found:
+        return found
+    detail = "; ".join(errors) or "no face on this frame"
+    return {"box": None, "error": detail, "errors": errors}
 
 
 def measure_folder(folder, frame_from=None, frame_to=None, detect=None):
@@ -234,21 +312,27 @@ def measure_folder(folder, frame_from=None, frame_to=None, detect=None):
     centres = []
     width = height = None
     detector = None
+    errors = []
     for path in paths:
         try:
             width, height = png_size(path)
             found = detect(path)
-        except (OSError, ValueError, zlib.error, RuntimeError) as error:
-            return {"row": None, "error": str(error), "source": "face"}
+        except Exception as error:
+            return {"row": None, "error": f"{type(error).__name__}: {error}", "source": "face"}
         if not found:
             continue
+        if isinstance(found, dict) and found.get("error"):
+            errors.append(str(found["error"]))
         box = found["box"] if isinstance(found, dict) else found
+        if not box:
+            continue
         if isinstance(found, dict) and found.get("detector"):
             detector = found["detector"]
         x, y, w, h = box
         centres.append((x + w / 2.0, y + h / 2.0))
     if not centres or width is None:
-        return {"row": None, "error": "no face on the card in the lock range", "source": "face", "frames": 0}
+        detail = errors[-1] if errors else "no face on the card in the lock range"
+        return {"row": None, "error": detail, "source": "face", "frames": 0}
     image_col = _median(point[0] for point in centres)
     image_row = _median(point[1] for point in centres)
     col, row = plate_point(image_col, image_row, width, height)
