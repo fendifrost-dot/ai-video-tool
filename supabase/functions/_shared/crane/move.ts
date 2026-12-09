@@ -545,9 +545,14 @@ export function appliedMove(move) {
 }
 
 export function jobInputs(move, { preview = false } = {}) {
-  const tracked = trackingKeys(move);
-  const keys = tracked ?? (move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : []);
-  const aimNote = aimWarning(tracked);
+  // The close-up aim is solved in Blender from his card, one frame at a time.
+  // A hand-solved zoom row is not sent. That solve walked onto the floor.
+  const lock = Boolean(move.closeUp && move.subjectRow != null && move.subjectCol != null);
+  const keys = move.keyframes.length >= 2
+    ? [...move.keyframes]
+        .sort((a, b) => a.frame - b.frame)
+        .map((key) => (lock ? { ...key, zoomRow: null, zoomCol: null } : key))
+    : [];
   return {
     plate: move.plate ?? "",
     clean: move.clean ?? "",
@@ -560,12 +565,11 @@ export function jobInputs(move, { preview = false } = {}) {
     tilt: move.tilt ?? "",
     pan: move.pan ?? "",
     ease: move.ease ?? "",
-    ...(tracked ? {} : {
-      ...(move.zoomStart != null ? { zoom_start: move.zoomStart } : {}),
-      ...(move.zoomEnd != null ? { zoom_end: move.zoomEnd } : {}),
-      ...(move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
-      ...(move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
-    }),
+    ...(move.zoomStart != null ? { zoom_start: move.zoomStart } : {}),
+    ...(move.zoomEnd != null ? { zoom_end: move.zoomEnd } : {}),
+    ...(!lock && move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
+    ...(!lock && move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
+    ...(lock ? { subject_lock: true } : {}),
     ...(move.prow != null ? { prow: move.prow } : {}),
     ...(move.interp ? { interp: move.interp } : {}),
     ...(move.cards ? { cards: move.cards, cards_distance: move.cardsDistance ?? 6.03 } : {}),
@@ -573,7 +577,6 @@ export function jobInputs(move, { preview = false } = {}) {
     ...(move.subjectRow != null ? { subject_row: move.subjectRow } : {}),
     ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
-    ...(aimNote ? { aim_warning: aimNote } : {}),
     ...(preview ? { preview: true } : {}),
   };
 }

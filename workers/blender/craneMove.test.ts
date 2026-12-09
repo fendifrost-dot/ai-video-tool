@@ -54,7 +54,7 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(inside.insideReport).toMatch(/fills the frame|stays in frame/);
   });
 
-  it("keeps this close-up aim on the 6547 plate", () => {
+  it("does not send a hand-solved zoom aim for the T1 close-up", () => {
     const move = {
       ...worker.blankCrane(),
       frames: 192,
@@ -71,23 +71,34 @@ print(json.dumps(parse_keys(sys.argv[1])))
       subjectCol: 500,
       fgDistance: 2.2461,
     };
-    const keys = worker.trackingKeys(move);
-    const start = keys.find((k) => k.frame === 1);
-    const end = keys.find((k) => k.frame === 192);
-    expect(start.zoomRow).toBe(1080);
-    expect(start.zoomCol).toBe(500);
-    for (const key of keys) {
-      expect(key.zoomRow).toBeGreaterThanOrEqual(0);
-      expect(key.zoomRow).toBeLessThan(worker.PLATE.height);
-      expect(key.zoomCol).toBeGreaterThanOrEqual(0);
-      expect(key.zoomCol).toBeLessThan(worker.PLATE.width);
-    }
-    const card = worker.projectSubject(move, { rise: 1.2, push: 1.5, side: 0, tilt: -12, pan: 0 });
-    const fitted = worker.clampAim(card.row, card.col);
-    expect(end.zoomRow).toBe(Math.round(fitted.row));
-    expect(end.zoomCol).toBe(Math.round(fitted.col));
-    expect(card.row).toBeGreaterThan(3000);
-    expect(card.row).toBeLessThan(worker.PLATE.height);
+    const inputs = worker.jobInputs(move);
+    expect(inputs.subject_lock).toBe(true);
+    expect(inputs.subject_row).toBe(1080);
+    expect(inputs.subject_col).toBe(500);
+    expect(inputs.zoom_row).toBeUndefined();
+    expect(inputs.zoom_col).toBeUndefined();
+    expect(JSON.stringify(inputs)).not.toContain("3578");
+  });
+
+  it("frames C1 with the zoom included, and the same numbers every time", () => {
+    // Shot C1 a1fdce07, the saved move, not rewritten here.
+    // Rise 2.5, push 4, side 0.05, tilt -6, pan 0.6, zoom 1 to 3, sine, 192 frames.
+    // Frame 48 and 14% is that camera before the zoom (the rise passes 0.35 m, and 0.35/2.5 is 14%).
+    // The picture is the zoomed frame, so the warning is frame 57 and 42%. That is the number to show.
+    const warning = worker.setWarning({
+      frames: 192,
+      rise: 2.5,
+      push: 4,
+      side: 0.05,
+      tilt: -6,
+      pan: 0.6,
+      ease: "sine",
+      zoomStart: 1,
+      zoomEnd: 3,
+      closeUp: true,
+      keyframes: [],
+    });
+    expect(warning).toBe("The camera leaves the set at about frame 57. At the end of the move the set covers about 42% of the frame.");
   });
 
   it("does not fill c16 when the move is empty", () => {

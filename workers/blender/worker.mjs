@@ -13,7 +13,7 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { planCommands } from "./allowlist.mjs";
@@ -169,31 +169,45 @@ export async function probeReviewDuration(ffprobe, file, spawnImpl) {
   }
 }
 
-/** A silent review. -an is fixed. No audio input is accepted. fps holds a skipped frame (6 fps holds every 4th frame at 24). */
-export function silentReviewArgv(ffmpeg, source, outMp4, { fps = 24 } = {}) {
+/**
+ * A silent review. -an is fixed. No audio input is accepted.
+ * hold is how many shot frames each painted frame stands in for.
+ * 192 frames at 24 fps is 8 seconds, so a preview that painted every 4th frame holds each one for 4.
+ */
+export function silentReviewArgv(ffmpeg, source, outMp4, { fps = 24, hold = 1 } = {}) {
   if (source.kind === "mp4") return [ffmpeg, "-y", "-i", source.file, "-an", "-c:v", "copy", outMp4];
+  const each = fps / Math.max(1, hold);
   return [
     ffmpeg, "-y",
-    "-framerate", String(fps),
+    "-framerate", String(each),
     "-start_number", String(source.start),
     "-i", join(source.dir, source.pattern),
     "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    "-r", String(fps),
     outMp4,
   ];
 }
 
-/** His card over the set. Both folders are consecutive f_0001 sequences. The result is the review. */
-export function overlayReviewArgv(ffmpeg, envDir, fgDir, outMp4, fps = 24) {
+/** His card over the set. Both folders are consecutive f_0001 sequences. The result lasts the shot, not the painted-frame count. */
+export function overlayReviewArgv(ffmpeg, envDir, fgDir, outMp4, { fps = 24, hold = 1 } = {}) {
+  const each = fps / Math.max(1, hold);
   return [
     ffmpeg, "-y",
-    "-framerate", String(fps),
+    "-framerate", String(each),
     "-i", join(envDir, "f_%04d.png"),
-    "-framerate", String(fps),
+    "-framerate", String(each),
     "-i", join(fgDir, "f_%04d.png"),
     "-filter_complex", "[0:v][1:v]overlay=format=auto",
     "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    "-r", String(fps),
     outMp4,
   ];
+}
+
+/** Names of painted frames that are not in the preview list. Those files are dropped before the review. */
+export function framesOutsideList(names, frames) {
+  const keep = new Set((frames ?? []).map((n) => `f_${String(n).padStart(4, "0")}.png`));
+  return names.filter((name) => /^f_\d+\.png$/.test(name) && !keep.has(name));
 }
 
 function onlyFrameOf(argv) {
@@ -220,6 +234,16 @@ export function settleOnlyFrame(argv, { exists = existsSync, rename = renameSync
   if (!exists(first)) return null;
   rename(first, wanted);
   return wanted;
+}
+
+function dropUnlistedFrames(dir, frames) {
+  let names = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of framesOutsideList(names, frames)) unlinkSync(join(dir, name));
 }
 
 function dirHasFrames(dir) {
@@ -301,8 +325,12 @@ export async function pollOnce({
       await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
       settleOnlyFrame(argv);
     }
-    const fps = plan.frameStep > 1 ? 24 / plan.frameStep : 24;
-    if (plan.frameStep > 1) {
+    const hold = plan.frameStep > 1 ? plan.frameStep : 1;
+    const fps = 24;
+    if (plan.sampled?.length) {
+      for (const dir of Object.values(plan.passDirs ?? {})) dropUnlistedFrames(dir, plan.sampled);
+    }
+    if (hold > 1) {
       for (const dir of Object.values(plan.passDirs ?? {})) packSparseFrames(dir);
     }
     const fgDir = plan.passDirs?.fg;
@@ -310,13 +338,13 @@ export async function pollOnce({
     const review = join(workDir, "review.mp4");
     let reviewArgv;
     if (plan.composite && fgDir && envDir && dirHasFrames(fgDir) && dirHasFrames(envDir)) {
-      reviewArgv = overlayReviewArgv(ffmpeg, envDir, fgDir, review, fps);
+      reviewArgv = overlayReviewArgv(ffmpeg, envDir, fgDir, review, { fps, hold });
     } else {
       // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
       // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
       const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);
       if (!source) throw new Error(`the script finished and wrote nothing in ${workDir}`);
-      reviewArgv = silentReviewArgv(ffmpeg, source, review, { fps });
+      reviewArgv = silentReviewArgv(ffmpeg, source, review, { fps, hold });
     }
     if (!uploadFile) throw new Error("the script finished but this worker has no upload step");
     if (!claim.upload?.signedUrl) throw new Error("the claim did not include an upload URL");
