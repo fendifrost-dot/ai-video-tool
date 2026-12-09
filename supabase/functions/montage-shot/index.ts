@@ -48,6 +48,7 @@ import {
   type ShotFacts,
   type TakeFacts,
   type MontageFace,
+  type UsedReference,
 } from "./plan.ts";
 import type { FaceWords } from "../_shared/montagePrompt.ts";
 import { continuousSeconds, continuousSongStart, lyricsInTake, type TakeLyric } from "../_shared/continuousPrompt.ts";
@@ -358,6 +359,15 @@ serve(async (req) => {
         path: String(castRow.file_url),
       }
     : null;
+  const assigned = await referenceAssignmentsOf(user, projectId, shot.id);
+  if (!assigned.ok) return json(assigned.status, assigned.body);
+  const assignedPlate = assigned.references.find((r) => r.kind === "plate");
+  if (assignedPlate && assignedPlate.id !== plate.id) {
+    plate.id = assignedPlate.id;
+    plate.bucket = assignedPlate.bucket;
+    plate.path = assignedPlate.path;
+    plate.sceneTitle = assignedPlate.label;
+  }
 
   // his face pictures (Body.face): the artist's character_features of feature_type "face", bucket artist-assets
   // (compose-look-proxy's rule: non-wardrobe features live there)
@@ -511,6 +521,12 @@ serve(async (req) => {
         lines,
         light,
         beats,
+        references: assigned.references,
+        // broll-without-him is one shot of the place. The found-footage montage and its internal cuts do not apply.
+        singleShot: body.methodId === "broll-without-him",
+        camera: str((spec.cameraMotion as Row | null)?.description),
+        purpose: str(spec.purpose),
+        treatment: str(spec.performanceDirection),
       });
   if (!planned.ok)
     return json(planned.status, { ok: false, error: planned.error, detail: planned.detail });
@@ -520,7 +536,10 @@ serve(async (req) => {
   const settingsRow = plan.payload.settings as Row;
   if (body.methodId) settingsRow.method_id = body.methodId;
   if (body.methodId === "recipe-f-silent-broll") settingsRow.method_version = 1;
-  if (body.preflight) settingsRow.preflight = body.preflight;
+  const preflight = plan.references
+    ? { ...(body.preflight ?? {}), references: plan.references }
+    : body.preflight ?? null;
+  if (preflight) settingsRow.preflight = preflight;
   const advisory = broll && body.methodId === "recipe-f-silent-broll"
     ? "The verified method for a shot he is not performing in is the place montage, without him. This call is recipe-f-silent-broll. On this shot type the function does not use a silent clip. The call proceeds."
     : null;
@@ -554,7 +573,8 @@ serve(async (req) => {
     thing: plan.thing,
     estimateUsd: plan.estimateUsd,
     ...(advisory ? { advisory } : {}),
-    preflight: body.preflight ?? null,
+    references: plan.references ?? null,
+    preflight,
     ...(plan.body.resolution === "1080p"
       ? { estimateNote: "1080p: the published token rule, never yet charged; an estimate, not a verified price" }
       : {}),
@@ -810,6 +830,56 @@ async function referenceClipOf(
       sync: { offsetSeconds: shotStart, driftPpm: 0 },
     },
   };
+}
+
+/**
+ * Reference-role assignments on this shot: cast stills and plates. A read only.
+ * A plate path (or a note that says plate) is the place; every other still is a cast picture.
+ */
+async function referenceAssignmentsOf(
+  user: import("https://esm.sh/@supabase/supabase-js@2.45.0").SupabaseClient,
+  projectId: string,
+  shotId: string,
+): Promise<{ ok: true; references: UsedReference[] } | { ok: false; status: number; body: Record<string, unknown> }> {
+  const fail = (status: number, error: string, detail: string) => ({
+    ok: false as const,
+    status,
+    body: { ok: false, error, detail },
+  });
+  const { data: rows, error } = await user
+    .from("shot_asset_assignments")
+    .select("asset_id, notes, sort_order")
+    .eq("shot_id", shotId)
+    .eq("role", "reference")
+    .order("sort_order", { ascending: true });
+  if (error) return fail(500, "references_lookup_failed", error.message);
+  const ids = ((rows ?? []) as Row[]).map((r) => String(r.asset_id)).filter((id) => UUID_RE.test(id));
+  if (ids.length === 0) return { ok: true, references: [] };
+  const { data: assets, error: assetErr } = await user
+    .from("project_assets")
+    .select("id, file_url, notes, metadata_json")
+    .in("id", ids)
+    .eq("project_id", projectId);
+  if (assetErr) return fail(500, "references_lookup_failed", assetErr.message);
+  const byId = new Map(((assets ?? []) as Row[]).map((a) => [String(a.id), a]));
+  const references: UsedReference[] = [];
+  for (const row of (rows ?? []) as Row[]) {
+    const asset = byId.get(String(row.asset_id));
+    if (!asset) continue;
+    const path = String(asset.file_url ?? "");
+    if (/\.(mp4|mov|webm)$/i.test(path)) continue;
+    const note = str(row.notes) ?? str(asset.notes) ?? "";
+    const kind: UsedReference["kind"] = /\/plate_|\/worlds\/plate|\bplate\b/i.test(`${path} ${note}`) ? "plate" : "cast";
+    const file = path.split("/").pop()?.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ") ?? "reference";
+    references.push({
+      id: String(asset.id),
+      bucket: str(((asset.metadata_json ?? {}) as Row).bucket) ?? "project-references",
+      path,
+      kind,
+      label: note || file,
+    });
+  }
+  return { ok: true, references };
 }
 
 /** The dressed take on the shot, the selected one first, else the newest; and its place on the song. */

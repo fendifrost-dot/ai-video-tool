@@ -11,6 +11,7 @@ import {
   RESTAGE_MIN_SECONDS,
   RESTAGE_RESOLUTION,
   DEFAULT_LOOK_SUFFIX,
+  brollCameraLanguage,
   brollMontagePrompt,
   castLine,
   defaultMontageLines,
@@ -21,6 +22,7 @@ import {
   planBeatLockedScenes,
   planMontageScenes,
   planShotMontageScenes,
+  singleShotBrollPrompt,
   restageKeep,
   restageSeconds,
   seedanceAnglePrompt,
@@ -138,6 +140,8 @@ export type MontagePlan = {
   cast: CastFacts | null;
   prompt: string;
   estimateUsd: number;
+  /** Reference stills this plan sends. Set on a B-roll plan; the dry run copies them onto the preflight. */
+  references?: UsedReference[];
   /** The provider request, less the signed URLs (the I/O half signs and adds them: the take, the plate, the shoes). */
   body: Record<string, unknown>;
   /** request_payload_json of the provider_jobs row: what jobProgress.ts reads to file the clip on its shot, unselected. */
@@ -353,6 +357,15 @@ export function picturesAfterPlace(
   return { extra, castImage, faceImage };
 }
 
+/** A reference-role assignment on the shot: a cast still or a plate. Shown on the dry-run preflight. */
+export type UsedReference = {
+  id: string;
+  bucket: string;
+  path: string;
+  kind: "plate" | "cast";
+  label: string;
+};
+
 export type BrollInput = {
   projectId: string;
   userId: string;
@@ -364,7 +377,40 @@ export type BrollInput = {
   light?: string | null;
   /** The song's beats, song seconds: the lines are cut on them. */
   beats?: readonly number[] | null;
+  /**
+   * One generation of this shot, not a fast-cut montage. The camera comes from the treatment.
+   * There is no internal cut. method broll-without-him sets this.
+   */
+  singleShot?: boolean;
+  /** spec cameraMotion.description */
+  camera?: string | null;
+  /** spec purpose */
+  purpose?: string | null;
+  /** spec performanceDirection, the action of the take */
+  treatment?: string | null;
+  /** shot_asset_assignments role "reference" */
+  references?: readonly UsedReference[];
 };
+
+/** The plate plus every reference the shot assigned, each id once, for the dry-run preflight. */
+export function referencesForPreflight(plate: PlateFacts, references: readonly UsedReference[] = []): UsedReference[] {
+  const out: UsedReference[] = [];
+  const seen = new Set<string>();
+  const add = (r: UsedReference) => {
+    if (seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push(r);
+  };
+  add({
+    id: plate.id,
+    bucket: plate.bucket,
+    path: plate.path,
+    kind: "plate",
+    label: plate.sceneTitle || plate.shotLabel || "the plate",
+  });
+  for (const r of references) add(r);
+  return out;
+}
 
 /**
  * A montage of a shot he is not in (b-roll): the same fast cuts from the place and its people, with no take — Fendi,
@@ -391,32 +437,82 @@ export function planBrollMontage(input: BrollInput): { ok: true; plan: MontagePl
       `a shot of ${shotSeconds.toFixed(1)} s is too long to shoot in one piece — split it first`,
     );
   const thing = thingOfLabel(plate.shotLabel);
-  if (!input.lines?.trim())
+  const treatment = input.treatment?.trim() || "";
+  const linesRaw = input.lines?.trim() || "";
+  if (!input.singleShot && !linesRaw)
     return refuse(
       422,
       "lines_required",
       "a shot he is not in has no prefill: write its scenes, one per line (what the place and its people do, cut by cut)",
     );
-  const lines = input.lines.slice(0, MONTAGE_LINES_MAX);
-  const locked = planBeatLockedScenes(lines, {
-    renderSeconds: seconds,
-    shotIn: 0,
-    shotOut: shotSeconds,
-    beats: (input.beats ?? []).map((t) => t - shot.start),
-  });
-  const planned = locked ?? planShotMontageScenes(lines, shotSeconds, seconds);
-  if (!planned.ok) return refuse(422, "scenes_refused", `${planned.why}. Nothing was generated.`);
-  const cutOn = locked && locked.ok ? { beats: locked.locked, cuts: locked.scenes.length - 1 } : null;
+  if (input.singleShot && !treatment && !linesRaw && !input.purpose?.trim())
+    return refuse(
+      422,
+      "lines_required",
+      "this shot has no treatment and no scene line — nothing was generated",
+    );
   const cast = input.cast ?? null;
   const pictures = picturesAfterPlace(plate, null, cast);
+  const extra = [...pictures.extra];
+  const pictureLines: string[] = [];
+  let imageN = 1 + extra.length;
+  for (const ref of input.references ?? []) {
+    if (ref.kind === "plate" || ref.id === plate.id || ref.path === plate.path) continue;
+    if (extra.some((e) => e.path === ref.path)) continue;
+    extra.push({ bucket: ref.bucket, path: ref.path });
+    imageN += 1;
+    pictureLines.push(`@Image${imageN} is ${ref.label}.`);
+  }
+  const references = referencesForPreflight(plate, input.references ?? []);
   const light = input.light?.trim() ? `The light: ${input.light.trim()}` : "";
-  const prompt = [
-    brollMontagePrompt(planned.scenes, cast ? pictures.castImage : null),
-    light,
-    DEFAULT_LOOK_SUFFIX,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  let plannedScenes: MontageScene[];
+  let cutOn: { beats: number; cuts: number } | null = null;
+  let prompt: string;
+  if (input.singleShot) {
+    const lang = brollCameraLanguage({
+      purpose: input.purpose,
+      camera: input.camera,
+      treatment: treatment || linesRaw,
+    });
+    const pastedCuts = /\bHARD CUT\b/i.test(linesRaw);
+    const action = (pastedCuts ? treatment || input.purpose || "" : treatment || linesRaw || input.purpose || "")
+      .replace(/\bHARD CUT to\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    plannedScenes = [{ from: 0, to: seconds, text: action || lang.camera }];
+    prompt = [
+      singleShotBrollPrompt({
+        seconds,
+        camera: lang.camera,
+        action,
+        pictures: pictureLines,
+        castImage: cast && pictures.castImage !== 1 ? pictures.castImage : null,
+      }),
+      light,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  } else {
+    const lines = linesRaw.slice(0, MONTAGE_LINES_MAX);
+    const locked = planBeatLockedScenes(lines, {
+      renderSeconds: seconds,
+      shotIn: 0,
+      shotOut: shotSeconds,
+      beats: (input.beats ?? []).map((t) => t - shot.start),
+    });
+    const planned = locked ?? planShotMontageScenes(lines, shotSeconds, seconds);
+    if (!planned.ok) return refuse(422, "scenes_refused", `${planned.why}. Nothing was generated.`);
+    plannedScenes = planned.scenes;
+    cutOn = locked && locked.ok ? { beats: locked.locked, cuts: locked.scenes.length - 1 } : null;
+    prompt = [
+      brollMontagePrompt(planned.scenes, cast ? pictures.castImage : null),
+      ...pictureLines,
+      light,
+      DEFAULT_LOOK_SUFFIX,
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
   const estimateUsd = Number(seedanceUsd(RESTAGE_RESOLUTION, seconds, 0).toFixed(3));
   const aspect = clipAspect(input.aspect);
   const body = {
@@ -438,10 +534,10 @@ export function planBrollMontage(input: BrollInput): { ok: true; plan: MontagePl
     estimateUsd,
     lookPreset: DEFAULT_LOOK_PRESET_ID,
     stillPath: plate.path,
-    ...(pictures.extra.length > 0 ? { extraImages: pictures.extra } : {}),
+    ...(extra.length > 0 ? { extraImages: extra } : {}),
     masterStart: r3(shot.start),
     alternate: true as const,
-    variant: montageRecord(planned.scenes, thing, null, { cast, broll: true, cutOn }),
+    variant: montageRecord(plannedScenes, thing, null, { cast, broll: true, cutOn }),
     ...(shot.madeFrom ? { madeFrom: shot.madeFrom } : {}),
     submittedBy: "montage-shot",
     lead: 0,
@@ -462,12 +558,13 @@ export function planBrollMontage(input: BrollInput): { ok: true; plan: MontagePl
       seconds,
       songStart: r3(shot.start),
       lead: 0,
-      scenes: planned.scenes,
+      scenes: plannedScenes,
       thing,
       footwear: null,
       cast,
       prompt,
       estimateUsd,
+      references,
       body,
       payload,
     },

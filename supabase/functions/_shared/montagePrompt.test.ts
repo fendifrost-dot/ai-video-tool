@@ -101,6 +101,15 @@ describe("the Deno copy of the montage's words is the app's, word for word", () 
       expect(edge.brollMontagePrompt(planned.scenes, cast)).toBe(
         app.brollMontagePrompt(planned.scenes, cast),
       );
+    expect(edge.FIGHT_CAMERA).toBe(app.FIGHT_CAMERA);
+    expect(edge.CALM_CAMERA).toBe(app.CALM_CAMERA);
+    expect(edge.ONE_SHOT).toBe(app.ONE_SHOT);
+    const shot = { purpose: "Fight through temple", camera: "a slow lateral wide. a slow lateral wide.", treatment: "one take" };
+    expect(edge.brollCameraLanguage(shot)).toEqual(app.brollCameraLanguage(shot));
+    expect(edge.brollCameraLanguage({ purpose: "meditation" })).toEqual(app.brollCameraLanguage({ purpose: "meditation" }));
+    const one = { seconds: 7, camera: shot.camera, action: "guards against invaders", pictures: ["@Image2 is the guards."], castImage: null as number | null };
+    expect(edge.singleShotBrollPrompt(one)).toBe(app.singleShotBrollPrompt(one));
+    expect(edge.singleShotBrollPrompt(one)).not.toMatch(/shaky handheld|found-footage|HARD CUT/);
     expect(edge.montageRecord(planned.scenes, null, null, { cast: { id: "c" }, broll: true })).toEqual(
       app.montageRecord(planned.scenes, null, null, { cast: { id: "c" }, broll: true }),
     );
