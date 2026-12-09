@@ -120,6 +120,35 @@ describe("a file from AVT", () => {
     await expect(fetchInput(file, { dir: mkdtempSync(join(tmpdir(), "avt-takesync-")), fetchImpl: refused as never, retryWaitMs: 0 })).rejects.toThrow(/could not be fetched from AVT \(403\)/);
     expect(refused).toHaveBeenCalledTimes(1);
 
+    // 5b. a 206 that does not start at the byte asked for is never written as the file
+    const dir5 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let k = 0;
+    const wrongPiece = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      k++;
+      if (k === 1) return { ok: true, status: 200, body: cutAfter(8) };
+      if (k === 2) return { ok: true, status: 206, headers: new Headers({ "content-range": `bytes 12-19/20` }), body: body(text.slice(12)) };
+      return init?.headers?.Range === "bytes=8-" ? ranged(8) : { ok: true, status: 200, body: body(text) };
+    });
+    expect(readFileSync((await fetchInput(file, { dir: dir5, fetchImpl: wrongPiece as never, retryWaitMs: 0 })).path, "utf8")).toBe(text);
+    expect(wrongPiece).toHaveBeenCalledTimes(3);
+
+    // 5c. a file with no hash is never carried on, even inside one job: the object could have been replaced
+    const dir5c = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    const asked: (string | undefined)[] = [];
+    const replaced = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      asked.push(init?.headers?.Range);
+      return asked.length === 1 ? { ok: true, status: 200, body: cutAfter(8) } : { ok: true, status: 200, body: body("a new song") };
+    });
+    const noHash = { role: "song", assetId: TAKE_ID, name: "s.wav", sha256: null, bytes: null, signedUrl: SIGNED };
+    expect(readFileSync((await fetchInput(noHash, { dir: dir5c, fetchImpl: replaced as never, retryWaitMs: 0 })).path, "utf8")).toBe("a new song");
+    expect(asked).toEqual([undefined, undefined]);
+    // and when it never finishes, nothing of it is left behind
+    const dir5d = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let d = 0;
+    const neverDone = vi.fn(async () => (++d === 1 ? { ok: true, status: 200, body: cutAfter(8) } : Promise.reject(new Error("terminated"))));
+    await expect(fetchInput(noHash, { dir: dir5d, fetchImpl: neverDone as never, retryWaitMs: 0 })).rejects.toThrow(/did not finish downloading from AVT \(terminated\)\. Queue it again\.$/);
+    expect(readdirSync(dir5d)).toEqual([]);
+
     // 6. a file with no hash on its row is never carried on from an old part
     const dir6 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
     writeFileSync(join(dir6, `asset-${TAKE_ID}.wav.part`), "old");

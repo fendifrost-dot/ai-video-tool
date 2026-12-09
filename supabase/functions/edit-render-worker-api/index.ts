@@ -331,7 +331,7 @@ serve(async (req) => {
     if (!stored.ok) return json(500, { ok: false, error: "sync_write_failed", message: stored.error });
     const decision = { write: stored.stored, why: stored.why ?? "" };
     const syncId = stored.syncId;
-    const summary = `sync: offset ${measured.value.offsetSeconds.toFixed(4)} s, drift ${measured.value.driftPpm.toFixed(1)} ppm, ${measured.value.confidence.windowsConsistent}/${measured.value.confidence.windowsTotal} windows agree${measured.value.confident ? "" : " (NOT confident)"}${decision.write ? "" : `; not stored: ${decision.why}`}`;
+    const summary = `sync: offset ${measured.value.offsetSeconds.toFixed(4)} s, drift ${measured.value.driftPpm.toFixed(1)} ppm, ${measured.value.confidence.windowsConsistent}/${measured.value.confidence.windowsTotal} windows agree${measured.value.confidence.rhythmWindowsTotal ? `, by rhythm ${measured.value.confidence.rhythmWindowsConsistent}/${measured.value.confidence.rhythmWindowsTotal}` : ""}${measured.value.confident ? "" : " (NOT confident)"}${decision.write ? "" : `; not stored: ${decision.why}`}`;
     const previous = String(row.log_text ?? "");
     const { error } = await db
       .from("edit_renders")

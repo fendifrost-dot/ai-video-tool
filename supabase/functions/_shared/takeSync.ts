@@ -137,6 +137,7 @@ export function acceptSyncMeasurement(raw: unknown): { ok: true; value: SyncMeas
     return { ok: false, error: "the window counts do not add up" };
   }
   const hash = (v: unknown) => (typeof v === "string" && SHA256.test(v) ? v : null);
+  const method = typeof rec.method === "string" && /^[a-z0-9_]{1,64}$/.test(rec.method) ? rec.method : "worker_envelope_gcc_phat";
   // the rhythm vote is kept only whole and only when it adds up; a partial or odd one is dropped, not refused
   const rTotal = c.rhythmWindowsTotal;
   const rAgree = c.rhythmWindowsConsistent;
@@ -151,8 +152,9 @@ export function acceptSyncMeasurement(raw: unknown): { ok: true; value: SyncMeas
     value: {
       offsetSeconds: rec.offsetSeconds,
       driftPpm: rec.driftPpm,
-      method: typeof rec.method === "string" && /^[a-z0-9_]{1,64}$/.test(rec.method) ? rec.method : "worker_envelope_gcc_phat",
-      confident: rec.confident === true,
+      method,
+      // lined up by rhythm alone is good to about a frame: never confident, whatever the worker says
+      confident: rec.confident === true && !method.endsWith("_rhythm"),
       confidence: {
         windowsTotal: total,
         windowsConsistent: consistent,

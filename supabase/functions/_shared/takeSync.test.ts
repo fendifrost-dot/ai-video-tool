@@ -87,6 +87,10 @@ describe("take sync job", () => {
       expect(out.ok).toBe(true);
       if (out.ok) expect(Object.keys(out.value.confidence).some((k) => k.startsWith("rhythm"))).toBe(false);
     }
+    // lined up by rhythm alone is never confident, whatever the worker sends
+    const pushy = acceptSyncMeasurement({ ...good, method: "server_bandpass_envelope_gcc_phat_rhythm", confident: true });
+    expect(pushy).toMatchObject({ ok: true, value: { confident: false } });
+    expect(acceptSyncMeasurement({ ...good, confident: true })).toMatchObject({ ok: true, value: { confident: true } });
     // the IMG_6548 failure (9 Dec 2026): min and max of no windows arrived as null, and the job was refused. Still refused.
     expect(acceptSyncMeasurement({ ...good, confidence: { ...good.confidence, minOffsetSeconds: null } }).ok).toBe(false);
   });

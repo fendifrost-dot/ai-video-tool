@@ -172,6 +172,12 @@ export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fet
     }
     if (!res.ok || !res.body) throw new Error(`the ${input.role} file could not be fetched from AVT (${res.status})`);
     const carriesOn = bytes > 0 && res.status === 206 && rangeStartsAt(res, bytes);
+    if (res.status === 206 && !carriesOn) {
+      // a piece of the file that is not the piece asked for: never written as the file
+      lastError = new Error(`the ${input.role} file came back as a part that was not asked for`);
+      await res.body.cancel?.().catch(() => {});
+      continue;
+    }
     if (bytes > 0 && !carriesOn) ({ digest, bytes } = freshPart(part, exists, remove)); // the whole file came again
     const tap = new Transform({
       transform(chunk, _enc, next) {
@@ -185,12 +191,18 @@ export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fet
       done = true;
     } catch (e) {
       lastError = e;
-      // the count above can be ahead of what reached the disk: read the part back and carry on from what is there
-      ({ digest, bytes } = exists(part) ? await partState(part) : freshPart(part, exists, remove));
+      // The count above can be ahead of what reached the disk: read the part back and carry on from what is there.
+      // Only for a file named by its hash. With no hash the object could have been replaced between two tries, and
+      // nothing would catch a file spliced from the old head and the new tail: that one starts again from zero.
+      ({ digest, bytes } = hasHash && exists(part) ? await partState(part) : freshPart(part, exists, remove));
     }
   }
   if (!done) {
     const why = lastError instanceof Error ? lastError.message : "it ran out of time";
+    if (!hasHash) {
+      freshPart(part, exists, remove); // nothing to hold a part to: it is not kept
+      throw new Error(`the ${input.role} file did not finish downloading from AVT (${why}). Queue it again.`);
+    }
     throw new Error(`the ${input.role} file did not finish downloading from AVT (${why}; ${bytes} bytes arrived and are kept). Queue it again to carry on.`);
   }
   const found = { bytes, sha256: digest.digest("hex") };

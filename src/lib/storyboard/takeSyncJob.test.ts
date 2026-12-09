@@ -26,6 +26,12 @@ describe("a take measured on the Studio", () => {
     // IMG_6548 on Meditate: a close-up, his voice over the playback
     const both = studioSyncState({ status: "complete", settings: { result: { ...result, offsetSeconds: -12.1203, confident: false, confidence: { windowsTotal: 10, windowsConsistent: 1, rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6 } } } });
     expect(both).toMatchObject({ ok: true, offsetSeconds: -12.1203, note: "Measured on the Studio, but only 1 of 10 parts of the take agree exactly and 6 of 9 parts agree by rhythm. Check the preview carefully before confirming." });
+    // a rhythm vote that points somewhere else is said to disagree, never listed as support
+    const apart = studioSyncState({
+      status: "complete",
+      settings: { result: { ...result, offsetSeconds: -12.1203, confident: false, confidence: { windowsTotal: 10, windowsConsistent: 2, rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6, rhythmMedianOffsetSeconds: -12.2 } } },
+    });
+    expect(apart).toMatchObject({ ok: true, note: expect.stringMatching(/only 2 of 10 parts of the take agree exactly, but the rhythm of the take points 0\.08 s away \(6 of 9 parts\)/) });
     const only = studioSyncState({
       status: "complete",
       settings: { result: { ...result, method: "server_bandpass_envelope_gcc_phat_rhythm", confident: false, confidence: { windowsTotal: 10, windowsConsistent: 0, rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6 } } },
