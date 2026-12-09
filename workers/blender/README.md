@@ -98,3 +98,38 @@ on the Setup page). $0.
 
 The cache holds originals (hundreds of MB each). It is on the scratch volume, never in the repo. Removing a file
 from it is safe: the next job fetches it again.
+
+## A 3D subject (method `subject-3d-build`, and the per-shot switch on the crane)
+
+Not a render and not a generation. $0. His picture in a shot is always the front take's own pixels.
+
+**Build it once per performer per video** (`queue_subject_3d_build`: the MCP tool, or "Build 3D subject" on the Setup
+page). The job row names one front take and one to six other views by asset id, and nothing else. Every take has to be
+lined up to the song first.
+
+1. The claim carries the signed takes from AVT Storage with each take's offset on the song. The worker downloads them
+   the same way as for `take-song-sync` (the input cache, checked against the sha256 on each row).
+2. `subject3d_build.py` runs in `AVT_BLENDER_PYTHON`. At 24 moments of the song that every take covers it finds him in
+   each take (`selfie_multiclass_256x256.tflite`), and reads how far each height of him reaches forward and back from
+   the view that stands most to his side. The middle of all the moments is kept, so one gesture does not move it.
+3. It measures how far the takes disagree: one side view against another, his hands' height and his mouth against the
+   front take at the same song moment. The takes are separate performances, so only his shape is taken from a side view.
+4. The worker uploads the report sheet (a JPEG) and sends the profile (96 numbers forward, 96 back, in fractions of his
+   height) and the report. `edit-render-worker-api` range-checks them and writes the `subjects_3d` row.
+
+**Use it on a shot** (`subject3d_on`, `subject3d_id`, `subject3d_depth`, `subject3d_smooth`, `subject3d_setback` on the
+crane; a keyframe may carry `depth`). Off unless the shot switches it on. Nothing in it frames him or moves the camera.
+
+1. At the claim the API hands the worker that subject's profile, read from the owner's own row. A path in the job is
+   never read.
+2. `subject3d_relief.py` lays the profile over THIS shot's foreground frames: his outline from their alpha, his size in
+   metres from where the shot placed him. It writes `fg_relief.npy` in the job folder.
+3. `terrace_set2.py --fg-relief` builds his card as a relief instead of a sheet. Every point stays on its own ray from
+   the still camera, so frame 1 is the same picture as the flat card. The mesh is still named `him`, so the aim lock's
+   ray hits his face where it really is. `--fg-relief-gain` 0 is the flat card.
+
+The two models live in `AVT_MODELS_DIR` (on the Studio `~/avt_worker/models`): `selfie_multiclass_256x256.tflite` and
+`face_landmarker.task` (MediaPipe, Apache-2.0). They are not in the repo. Without the first the build stops and says
+so; a shot then reads what he sits on as part of him. Limits, stated in every report: no view from behind him means a
+camera that passes behind him has no real pixels to show; a side camera that sat low and close bends the profile a
+little, and the report's cross-check between two side views says by how much.

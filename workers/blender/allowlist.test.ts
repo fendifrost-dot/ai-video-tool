@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cameraMoveArgs, planCommands, repoTerracePath, studioPath } from "./allowlist.mjs";
+import { cameraMoveArgs, planCommands, reliefScriptPath, repoTerracePath, studioPath } from "./allowlist.mjs";
 import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
@@ -555,6 +555,69 @@ describe("blender allowlist", () => {
     expect(plan.composite).toBe(true);
   });
 
+  describe("the 3D subject on a shot", () => {
+    const fg = "him/fg4k_c13f";
+    const plan3d = (subject3d: unknown, extra: Record<string, unknown> = {}, file: string | null = "/tmp/out/subject.json") =>
+      planCommands("meditate-crane", {
+        root: "/studio",
+        blender: "blender",
+        python: "/venv/python",
+        outDir: "/tmp/out",
+        settings: { ...craneSettings, fg_dir: fg, fg_distance: 2.2461, preview: true, ...(subject3d ? { subject3d } : {}), ...extra },
+        exists: (p: string) => craneExists(p) || p === `/studio/${fg}`,
+        subject3dFile: file,
+      });
+
+    it("adds nothing when the shot does not ask for it", () => {
+      const plan = plan3d(null);
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.commands.flat().some((a) => String(a).includes("relief"))).toBe(false);
+      expect(plan.commands.every((argv) => argv[0] === "blender")).toBe(true);
+    });
+
+    it("measures his depth for this shot first, then gives it to his pass only", () => {
+      const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", depth: 0.8, smooth: 0.02, setback: 0.1, keys: [{ frame: 96, depth: 1 }, { frame: 1, depth: 0 }] });
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      const [first, ...rest] = plan.commands;
+      expect(first[0]).toBe("/venv/python");
+      expect(first[2]).toBe(reliefScriptPath());
+      expect(first.join(" ")).toContain(`--subject /tmp/out/subject.json --fg-dir /studio/${fg} --out /tmp/out/fg_relief.npy --frames 192 --card-m 2.2461 --smooth 0.02 --setback 0.1`);
+      const fgCmd = rest.find((argv) => argv.includes("fg"));
+      const envCmd = rest.find((argv) => argv.includes("env"));
+      expect(fgCmd?.join(" ")).toContain("--fg-relief /tmp/out/fg_relief.npy --fg-relief-gain 0.8 --fg-relief-keys 1:0,96:1");
+      expect(envCmd?.join(" ")).not.toContain("relief");
+      expect(cameraMoveArgs(envCmd ?? [])).toEqual(cameraMoveArgs(fgCmd ?? []));
+    });
+
+    it("takes the depth as measured when the shot names none", () => {
+      const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b" });
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.commands.find((argv) => argv.includes("fg"))?.join(" ")).toContain("--fg-relief-gain 1");
+    });
+
+    it("never reads the subject from a path in the job", () => {
+      const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", file: "/etc/passwd", subject: "/etc/passwd" }, { subject3d_file: "/etc/passwd" }, null);
+      expect(plan.ok).toBe(false);
+      if (plan.ok) return;
+      expect(plan.error).toContain("AVT did not hand it to this worker");
+    });
+
+    it("stops when the shot has no card of him, or a depth outside its range", () => {
+      const noCard = planCommands("meditate-crane", {
+        root: "/studio", blender: "blender", python: "python3", outDir: "/tmp/out", exists: craneExists, subject3dFile: "/tmp/out/subject.json",
+        settings: { ...craneSettings, preview: true, subject3d: { id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b" } },
+      });
+      expect(noCard.ok).toBe(false);
+      if (!noCard.ok) expect(noCard.error).toContain("no card of him");
+      const tooDeep = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", depth: 9 });
+      expect(tooDeep.ok).toBe(false);
+      if (!tooDeep.ok) expect(tooDeep.error).toContain("relief_depth must be a number from 0 to 3");
+    });
+  });
+
   it("sends stored keyframes and the midpoint of a snap is still near the start", () => {
     const keys = [
       { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: 1, ease: "sine" },
@@ -614,7 +677,8 @@ function terraceCli() {
     options: new Set([
       "F", "H", "tilt-cam", "prow", "cards", "frames", "rise", "push", "side", "tilt", "pan", "pct", "interp",
       "zoom0", "zoom1", "zoom-row", "zoom-col", "ease", "t0", "t1", "keys", "mblur", "samples", "pass",
-      "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "filter", "track", "step", "only", "frames-list",
+      "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "fg-relief", "fg-relief-gain", "fg-relief-keys",
+      "filter", "track", "step", "only", "frames-list",
       "layers",
     ]),
     passChoices: new Set(["env", "fg", "depth", "previz"]),

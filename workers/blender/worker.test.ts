@@ -280,3 +280,41 @@ describe("silent review", () => {
     expect(found).toEqual({ kind: "png", dir: "/scratch/static_fg_d1", pattern: "f_%04d.png", start: 1 });
   });
 });
+
+describe("the 3D subject handed over with a crane claim", () => {
+  const side = Array.from({ length: 96 }, (_, i) => -0.3 + i * 0.001);
+  const profile = { front: side, back: side.map((v) => v - 0.2) };
+  const id = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+
+  it("is not touched when the shot asks for none", async () => {
+    const { subject3dFileFor } = await import("./worker.mjs");
+    const written: string[] = [];
+    expect(subject3dFileFor({ subject3d: { id, profile } }, { plate: "p.jpg" }, "/nowhere", (f: string) => written.push(f))).toBeNull();
+    expect(written).toEqual([]);
+  });
+
+  it("is written into the job's own folder, and only the profile", async () => {
+    const { subject3dFileFor } = await import("./worker.mjs");
+    const { mkdtempSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "avt-s3d-"));
+    try {
+      const written: Record<string, string> = {};
+      const file = subject3dFileFor({ subject3d: { id, profile, path: "/etc/passwd" } }, { subject3d: { id, file: "/etc/passwd" } }, dir, (f: string, text: string) => { written[f] = text; });
+      expect(file).toBe(join(dir, "subject3d.json"));
+      expect(JSON.parse(written[file as string])).toEqual({ id, profile });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops the job when the shot asks and nothing usable was handed over", async () => {
+    const { subject3dFileFor } = await import("./worker.mjs");
+    const never = () => { throw new Error("must not write"); };
+    expect(() => subject3dFileFor({}, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
+    expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.slice(1), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
+    expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.map(() => 99), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
+    expect(() => subject3dFileFor({ subject3d: { id: "1b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", profile } }, { subject3d: { id } }, "/nowhere", never)).toThrow("a different 3D subject");
+  });
+});

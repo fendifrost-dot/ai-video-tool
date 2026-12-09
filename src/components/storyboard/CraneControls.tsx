@@ -24,6 +24,7 @@ type KeyDraft = {
   tilt: string;
   pan: string;
   zoom: string;
+  depth: string;
   ease: string;
 };
 
@@ -76,12 +77,19 @@ type Draft = {
   plate: string;
   clean: string;
   layers: string;
+  subject3dOn: boolean;
+  subject3dId: string;
+  subject3dDepth: string;
+  subject3dSmooth: string;
+  subject3dSetback: string;
   keyframes: KeyDraft[];
 };
 
+type Subject3d = { id: string; name: string; status: string };
+
 type OtherShot = { id: string; shot_number: number; crane_json: unknown };
 
-const EMPTY_KEY: KeyDraft = { frame: "", rise: "", push: "", side: "", tilt: "", pan: "", zoom: "", ease: "sine" };
+const EMPTY_KEY: KeyDraft = { frame: "", rise: "", push: "", side: "", tilt: "", pan: "", zoom: "", depth: "", ease: "sine" };
 
 function blankDraft(): Draft {
   return {
@@ -131,6 +139,11 @@ function blankDraft(): Draft {
     plate: "",
     clean: "",
     layers: "",
+    subject3dOn: false,
+    subject3dId: "",
+    subject3dDepth: "",
+    subject3dSmooth: "",
+    subject3dSetback: "",
     keyframes: [],
   };
 }
@@ -189,7 +202,12 @@ function draftFrom(move: {
   plate: string | null;
   clean: string | null;
   layers: string | null;
-  keyframes: { frame: number; rise: number; push: number; side: number; tilt: number; pan: number; zoom: number | null; ease: string }[];
+  subject3dOn?: boolean;
+  subject3dId?: string | null;
+  subject3dDepth?: number | null;
+  subject3dSmooth?: number | null;
+  subject3dSetback?: number | null;
+  keyframes: { frame: number; rise: number; push: number; side: number; tilt: number; pan: number; zoom: number | null; depth?: number | null; ease: string }[];
 }): Draft {
   const frames = text(move.frames);
   const n = Number(frames);
@@ -240,6 +258,11 @@ function draftFrom(move: {
     plate: move.plate ?? "",
     clean: move.clean ?? "",
     layers: move.layers ?? "",
+    subject3dOn: move.subject3dOn === true,
+    subject3dId: move.subject3dId ?? "",
+    subject3dDepth: text(move.subject3dDepth),
+    subject3dSmooth: text(move.subject3dSmooth),
+    subject3dSetback: text(move.subject3dSetback),
     keyframes: (move.keyframes ?? []).map((k) => ({
       frame: text(k.frame),
       rise: text(k.rise),
@@ -248,6 +271,7 @@ function draftFrom(move: {
       tilt: text(k.tilt),
       pan: text(k.pan),
       zoom: text(k.zoom),
+      depth: text(k.depth),
       ease: k.ease || "sine",
     })),
   };
@@ -300,6 +324,11 @@ function rawFrom(draft: Draft) {
     plate: draft.plate,
     clean: draft.clean,
     layers: draft.layers,
+    subject3dOn: draft.subject3dOn,
+    subject3dId: draft.subject3dId,
+    subject3dDepth: num(draft.subject3dDepth),
+    subject3dSmooth: num(draft.subject3dSmooth),
+    subject3dSetback: num(draft.subject3dSetback),
     keyframes: draft.keyframes.map((k) => ({
       frame: num(k.frame),
       rise: num(k.rise),
@@ -308,6 +337,7 @@ function rawFrom(draft: Draft) {
       tilt: num(k.tilt),
       pan: num(k.pan),
       zoom: num(k.zoom),
+      depth: num(k.depth),
       ease: k.ease || "sine",
     })),
   };
@@ -364,6 +394,7 @@ function Field({
 export function CraneControls({ projectId, shotId }: { projectId: string; shotId: string }) {
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [others, setOthers] = useState<OtherShot[]>([]);
+  const [subjects, setSubjects] = useState<Subject3d[]>([]);
   const [note, setNote] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [clip, setClip] = useState<string | null>(null);
@@ -386,6 +417,11 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           .filter((row) => row.id !== shotId && row.crane_json)
           .map((row) => ({ id: row.id, shot_number: row.shot_number, crane_json: row.crane_json })),
       );
+      // The project's 3D subjects, built on Setup. The table is newer than the generated types.
+      const built = await supabase.from("subjects_3d" as never).select("id, name, status, created_at").eq("project_id", projectId);
+      if (generation.current !== mine || built.error) return;
+      const rows = ((built.data ?? []) as unknown as (Subject3d & { created_at?: string })[]).filter((row) => row.status === "ready" && typeof row.name === "string");
+      setSubjects(rows.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))));
     })();
     return () => {
       generation.current += 1;
@@ -608,6 +644,35 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           Show what would keep this inside the set
         </Button>
       </div>
+      <div className="space-y-2 rounded-md border border-border/60 p-2" data-testid="crane-subject3d">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">3D subject, optional</p>
+        <p className="text-[11px] text-foreground/55">Off unless you turn it on. It gives him the depth measured from his own takes, so a moving camera sees him as solid and not as a flat card. His pixels are not redrawn, and the first frame is the same picture. It does not frame him or move the camera.</p>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={draft.subject3dOn} data-testid="crane-subject3d-on" onChange={(e) => set("subject3dOn", e.target.checked)} />
+          Use a 3D subject on this shot
+        </label>
+        <label className="block space-y-1">
+          <span className="text-[11px] text-foreground/60">Which one</span>
+          <select
+            className="h-9 w-full rounded-md border border-border bg-background/60 px-2 text-sm"
+            value={draft.subject3dId}
+            data-testid="crane-subject3d-id"
+            onChange={(e) => set("subject3dId", e.target.value)}
+          >
+            <option value="">None picked</option>
+            {draft.subject3dId && !subjects.some((row) => row.id === draft.subject3dId) && <option value={draft.subject3dId}>Saved on this shot (not in the list of ready ones)</option>}
+            {subjects.map((row) => (
+              <option key={row.id} value={row.id}>{row.name}</option>
+            ))}
+          </select>
+          {subjects.length === 0 && <span className="block text-[11px] text-foreground/50">None is built yet. Build one on the Setup page, under 3D subject.</span>}
+        </label>
+        <div className="grid grid-cols-3 gap-2">
+          <Field label="Depth" value={draft.subject3dDepth} onChange={(v) => set("subject3dDepth", v)} min={BOUNDS.relief_depth[0]} max={BOUNDS.relief_depth[1]} step={0.05} testId="crane-subject3d-depth" note="0 is the flat card. 1 is as measured. Empty means 1. A keyframe can carry its own." />
+          <Field label="Smoothing" value={draft.subject3dSmooth} onChange={(v) => set("subject3dSmooth", v)} min={BOUNDS.relief_smooth[0]} max={BOUNDS.relief_smooth[1]} step={0.002} testId="crane-subject3d-smooth" note="A share of his height. More is softer between his hands and his chest. Empty means 0.012." />
+          <Field label="Shins behind the card, metres" value={draft.subject3dSetback} onChange={(v) => set("subject3dSetback", v)} min={BOUNDS.relief_setback[0]} max={BOUNDS.relief_setback[1]} step={0.01} testId="crane-subject3d-setback" note="Empty means 0.08." />
+        </div>
+      </div>
       <div className="space-y-2 rounded-md border border-border/60 p-2">
         <p className="text-[11px] uppercase tracking-wide text-foreground/50">Aim lock, optional</p>
         <p className="text-[11px] text-foreground/55">Off unless you turn it on. It does not change your keyframes or your zoom. 0 follow, or a frame outside the range, lets the camera go past him.</p>
@@ -686,7 +751,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
         <p className="text-[11px] text-foreground/55">Two or more replace the single rise, push, side, tilt, and pan. The easing on a key is the easing into that key.</p>
         {draft.keyframes.map((key, index) => (
           <div key={index} className="grid grid-cols-4 gap-1" data-testid="crane-key">
-            {(["frame", "rise", "push", "side", "tilt", "pan", "zoom"] as const).map((field) => (
+            {(["frame", "rise", "push", "side", "tilt", "pan", "zoom", "depth"] as const).map((field) => (
               <input
                 key={field}
                 className="h-8 rounded-md border border-border bg-background/60 px-2 text-xs"

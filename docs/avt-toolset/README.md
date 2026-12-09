@@ -29,6 +29,7 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 | Treatment, board, shot list | Treatment page, `avt_shot_list_get/save/apply`, Format Remake, `avt_project_rules_save` |
 | Stills and plates | Gemini (his plan in the browser on Meditate; `world-still-proxy` with the Gemini model named elsewhere), `asset-derivative` |
 | Motion | `avt_montage` / `montage-shot` (Seedance), `avt_alter_*` (480p drafts), `dress-clip` (Genjutsu) |
+| Him as a solid, not a card | Setup page "3D subject" / `queue_subject_3d_build`, `get_subject_3d` (once per performer per video, $0, on the Studio), then the shot's crane: "3D subject, optional" / `set_shot_crane` `subject3d_*` |
 | Camera moves | `avt_camera_move_list/match/prompt/plan` (137 moves), the Camera moves page; for his shots the move is built in the video's Blender set |
 | Him in shots | `dress-clip` + put-back (`avt_job_submit putback`), `matte-video-proxy`, the recipes in `docs/recipes/README.md` |
 | Look, effects, grade | `avt_style_plan`, `avt_style_library_*`, `avt_effect_*`, `scripts/vfx/library.py`, `scripts/edit/transitions.py`, `grade_to_bank.py`, `lens_look.py` |

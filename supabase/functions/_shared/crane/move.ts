@@ -29,6 +29,10 @@ export const BOUNDS = {
   cards_distance: [0.1, 400],
   step: [1, 24],
   fg_distance: [0.1, 40],
+  // The 3D subject. depth scales his measured depth: 0 is the flat card, 1 is as measured.
+  relief_depth: [0, 3],
+  relief_smooth: [0.002, 0.08],
+  relief_setback: [0, 1],
 };
 
 const EASE_LETTER = {
@@ -87,6 +91,12 @@ export function blankCrane() {
     plate: null,
     clean: null,
     layers: null,
+    // The 3D subject: off unless this shot switches it on. Nothing here frames him.
+    subject3dOn: false,
+    subject3dId: null,
+    subject3dDepth: null,
+    subject3dSmooth: null,
+    subject3dSetback: null,
     keyframes: [],
   };
 }
@@ -133,6 +143,8 @@ function inBounds(n, key) {
   const [min, max] = BOUNDS[key];
   return Number.isFinite(n) && n >= min && n <= max;
 }
+
+const SUBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const UNBOUNDED = new Set(["rise", "push", "side", "tilt", "pan", "zoom", "zoom_row", "zoom_col"]);
 
@@ -218,6 +230,13 @@ export function parseCrane(raw) {
   move.plate = typeof src.plate === "string" ? src.plate.trim() : null;
   move.clean = typeof src.clean === "string" ? src.clean.trim() : null;
   move.layers = typeof src.layers === "string" ? src.layers.trim() : null;
+  const subjectId = src.subject3dId ?? src.subject3d_id;
+  move.subject3dId = typeof subjectId === "string" && SUBJECT_ID.test(subjectId.trim()) ? subjectId.trim().toLowerCase() : null;
+  if (typeof subjectId === "string" && subjectId.trim() !== "" && move.subject3dId === null) errors.push("The 3D subject is not one AVT built");
+  move.subject3dOn = src.subject3dOn === true || src.subject3d_on === true;
+  move.subject3dDepth = readNumber(src.subject3dDepth ?? src.subject3d_depth, "relief_depth", "How deep he is", errors);
+  move.subject3dSmooth = readNumber(src.subject3dSmooth ?? src.subject3d_smooth, "relief_smooth", "How much his depth is smoothed", errors);
+  move.subject3dSetback = readNumber(src.subject3dSetback ?? src.subject3d_setback, "relief_setback", "How far his shins sit behind his card", errors);
   const keys = Array.isArray(src.keyframes) ? src.keyframes : [];
   move.keyframes = keys.map((k, i) => readKeyframe(k, i, errors)).filter(Boolean);
   return { ok: errors.length === 0, move, errors };
@@ -254,8 +273,10 @@ function readKeyframe(raw, index, errors) {
   if (raw.ease != null && raw.ease !== "" && !normalizeEase(raw.ease)) {
     errors.push(`keyframe ${index + 1} easing is not one of ${EASES.join(", ")}`);
   }
+  // depth: how deep the 3D subject is at this key. Only kept when the key names one.
+  const depth = readNumber(raw.depth, "relief_depth", `keyframe ${index + 1} depth`, errors);
   if (frame === null || rise === null || push === null || side === null || tilt === null || pan === null) return null;
-  return { frame, rise, push, side, tilt, pan, zoom, ease };
+  return { frame, rise, push, side, tilt, pan, zoom, ease, ...(depth !== null ? { depth } : {}) };
 }
 
 export function queueErrors(move, { preview = false } = {}) {
@@ -263,6 +284,8 @@ export function queueErrors(move, { preview = false } = {}) {
   if (!move.plate) errors.push("Plate is not set");
   if (!move.clean) errors.push("Clean plate is not set");
   if (!move.layers) errors.push("Layers folder is not set");
+  if (move.subject3dOn === true && !move.subject3dId) errors.push("The 3D subject is on and none is picked. Pick one, or switch it off.");
+  if (move.subject3dOn === true && move.subject3dId && !move.fgDir) errors.push("The 3D subject needs his card folder. Set it, or switch the 3D subject off.");
   if (move.keyframes.length >= 2) {
     const frames = move.keyframes.map((k) => k.frame);
     if (new Set(frames).size !== frames.length) errors.push("two keyframes share a frame");
@@ -591,6 +614,15 @@ export function withCarriedEntry(source, into) {
 
 export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
   const keys = move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : [];
+  // The 3D subject goes to the job only when this shot switched it on, picked one, and has his card.
+  const depthKeys = keys.filter((k) => k.depth != null).map((k) => ({ frame: k.frame, depth: k.depth }));
+  const subject3d = move.subject3dOn === true && move.subject3dId && move.fgDir ? {
+    id: move.subject3dId,
+    depth: move.subject3dDepth ?? 1,
+    ...(move.subject3dSmooth != null ? { smooth: move.subject3dSmooth } : {}),
+    ...(move.subject3dSetback != null ? { setback: move.subject3dSetback } : {}),
+    ...(depthKeys.length ? { keys: depthKeys } : {}),
+  } : null;
   const lock = move.lockOn === true ? {
     ...(move.lockX != null ? { x: move.lockX } : {}),
     ...(move.lockY != null ? { y: move.lockY } : {}),
@@ -634,6 +666,7 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.lockTargetCol != null ? { lock_target_col: move.lockTargetCol } : {}),
     ...(move.lockTargetU != null ? { lock_target_u: move.lockTargetU } : {}),
     ...(move.lockTargetV != null ? { lock_target_v: move.lockTargetV } : {}),
+    ...(subject3d ? { subject3d } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
     ...(preview ? { preview: true } : {}),
     ...(preview && quickCheck ? { quick_check: true } : {}),
