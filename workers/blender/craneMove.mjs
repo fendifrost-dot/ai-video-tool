@@ -14,6 +14,9 @@ export const BOUNDS = {
   tilt: [-80, 80],
   pan: [-180, 180],
   zoom: [0.05, 12],
+  lock_x: [0, 1],
+  lock_y: [0, 1],
+  lock_follow: [0, 100],
   zoom_start: [0.05, 12],
   zoom_end: [0.05, 12],
   zoom_row: [0, 8000],
@@ -57,6 +60,18 @@ export function blankCrane() {
     fgDistance: null,
     subjectRow: null,
     subjectCol: null,
+    subjectAuto: false,
+    lockOn: false,
+    lockX: null,
+    lockY: null,
+    lockFollow: null,
+    lockFrom: null,
+    lockTo: null,
+    lockKeys: [],
+    exitFrom: null,
+    exitLabel: null,
+    entryFromShot: null,
+    entryFrames: null,
     plate: null,
     clean: null,
     layers: null,
@@ -107,9 +122,16 @@ function inBounds(n, key) {
   return Number.isFinite(n) && n >= min && n <= max;
 }
 
+const UNBOUNDED = new Set(["rise", "push", "side", "tilt", "pan", "zoom", "zoom_row", "zoom_col"]);
+
 function readNumber(raw, key, label, errors) {
   const n = num(raw);
   if (n === null) return null;
+  if (!Number.isFinite(n)) {
+    errors.push(`${label} must be a finite number`);
+    return null;
+  }
+  if (UNBOUNDED.has(key)) return n;
   if (!inBounds(n, key)) {
     const [min, max] = BOUNDS[key];
     errors.push(`${label} must be from ${min} to ${max}`);
@@ -157,12 +179,42 @@ export function parseCrane(raw) {
   move.fgDistance = readNumber(src.fgDistance ?? src.fg_distance, "fg_distance", "How far he sits", errors);
   move.subjectRow = readNumber(src.subjectRow ?? src.subject_row, "zoom_row", "His row on the plate", errors);
   move.subjectCol = readNumber(src.subjectCol ?? src.subject_col, "zoom_col", "His column on the plate", errors);
+  move.subjectAuto = src.subjectAuto === true || src.subject_auto === true;
+  move.lockOn = src.lockOn === true || src.lock_on === true;
+  move.lockX = readNumber(src.lockX ?? src.lock_x, "lock_x", "Aim target across the frame", errors);
+  move.lockY = readNumber(src.lockY ?? src.lock_y, "lock_y", "Aim target down the frame", errors);
+  move.lockFollow = readNumber(src.lockFollow ?? src.lock_follow, "lock_follow", "How strongly the aim follows", errors);
+  move.lockFrom = readNumber(src.lockFrom ?? src.lock_from, "frames", "Aim lock start frame", errors);
+  move.lockTo = readNumber(src.lockTo ?? src.lock_to, "frames", "Aim lock end frame", errors);
+  move.exitFrom = readNumber(src.exitFrom ?? src.exit_from, "frames", "Exit start frame", errors);
+  move.exitLabel = typeof (src.exitLabel ?? src.exit_label) === "string" ? String(src.exitLabel ?? src.exit_label).trim() : null;
+  if (move.exitLabel === "") move.exitLabel = null;
+  move.entryFromShot = typeof (src.entryFromShot ?? src.entry_from_shot) === "string" ? String(src.entryFromShot ?? src.entry_from_shot).trim() : null;
+  if (move.entryFromShot === "") move.entryFromShot = null;
+  move.entryFrames = readNumber(src.entryFrames ?? src.entry_frames, "frames", "How long the entry keeps that speed", errors);
+  const lockKeys = Array.isArray(src.lockKeys ?? src.lock_keys) ? (src.lockKeys ?? src.lock_keys) : [];
+  move.lockKeys = lockKeys.map((key, i) => readLockKey(key, i, errors)).filter(Boolean);
   move.plate = typeof src.plate === "string" ? src.plate.trim() : null;
   move.clean = typeof src.clean === "string" ? src.clean.trim() : null;
   move.layers = typeof src.layers === "string" ? src.layers.trim() : null;
   const keys = Array.isArray(src.keyframes) ? src.keyframes : [];
   move.keyframes = keys.map((k, i) => readKeyframe(k, i, errors)).filter(Boolean);
   return { ok: errors.length === 0, move, errors };
+}
+
+function readLockKey(raw, index, errors) {
+  if (!raw || typeof raw !== "object") {
+    errors.push(`aim key ${index + 1} is not a key`);
+    return null;
+  }
+  const frame = readNumber(raw.frame, "frames", `aim key ${index + 1} frame`, errors);
+  const x = readNumber(raw.x, "lock_x", `aim key ${index + 1} across`, errors);
+  const y = readNumber(raw.y, "lock_y", `aim key ${index + 1} down`, errors);
+  const follow = readNumber(raw.follow, "lock_follow", `aim key ${index + 1} follow`, errors);
+  if (frame == null || x == null || y == null || follow == null) return null;
+  const ease = raw.ease ? normalizeEase(raw.ease) : "linear";
+  if (raw.ease && !ease) errors.push(`aim key ${index + 1} easing is not one of the six`);
+  return { frame, x, y, follow, ease: ease || "linear" };
 }
 
 function readKeyframe(raw, index, errors) {
@@ -330,65 +382,9 @@ export function plateOf(move) {
   };
 }
 
-/** Nearest pixel on the plate. clamped is true when the card centre itself is outside the picture. */
-export function clampAim(row, col, plate = PLATE) {
-  const nextRow = Math.min(plate.height - 1, Math.max(0, row));
-  const nextCol = Math.min(plate.width - 1, Math.max(0, col));
-  return {
-    row: nextRow,
-    col: nextCol,
-    clamped: nextRow !== row || nextCol !== col,
-  };
-}
-
-/** Keys whose zoom aim follows his card. Null when close-up has no subject position. */
-export function trackingKeys(move) {
-  if (!move.closeUp || move.subjectRow == null || move.subjectCol == null) return null;
-  const base = trackKeys(move);
-  const total = move.frames ?? base[base.length - 1].frame;
-  const step = Math.max(1, Math.round(total / 24));
-  const frames = [];
-  for (let frame = 1; frame <= total; frame += step) frames.push(frame);
-  if (frames[frames.length - 1] !== total) frames.push(total);
-  return frames.map((frame) => {
-    const at = sampleMove(base, frame) ?? { rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: 1 };
-    const aim = projectSubject(move, at);
-    const rawRow = aim ? aim.row : move.subjectRow;
-    const rawCol = aim ? aim.col : move.subjectCol;
-    const clamped = clampAim(rawRow, rawCol, plateOf(move));
-    return {
-      frame,
-      rise: at.rise,
-      push: at.push,
-      side: at.side,
-      tilt: at.tilt,
-      pan: at.pan,
-      zoom: at.zoom ?? move.zoomEnd ?? move.zoomStart ?? 1,
-      zoomRow: Math.round(clamped.row),
-      zoomCol: Math.round(clamped.col),
-      aimClamped: clamped.clamped,
-      ease: move.ease || "sine",
-    };
-  });
-}
-
-export function aimWarning(keys) {
-  if (!keys?.some((k) => k.aimClamped)) return null;
-  const first = keys.find((k) => k.aimClamped);
-  return `His card leaves the picture at about frame ${first.frame}. The zoom aim was kept on the frame instead of failing the job.`;
-}
-
-/** Turn the close-up option on and fill only the numbers that are still empty. Does not shrink a move. Aims the zoom at his card when that position is set. */
+/** Marks the shot as a close-up. Does not fill a push, a zoom, or an aim. */
 export function withCloseUp(move) {
-  return {
-    ...move,
-    closeUp: true,
-    push: move.push === null ? 2.4 : move.push,
-    zoomStart: move.zoomStart === null ? 1 : move.zoomStart,
-    zoomEnd: move.zoomEnd === null ? 3 : move.zoomEnd,
-    zoomRow: move.zoomRow === null ? move.subjectRow : move.zoomRow,
-    zoomCol: move.zoomCol === null ? move.subjectCol : move.zoomCol,
-  };
+  return { ...move, closeUp: true };
 }
 
 /**
@@ -490,67 +486,95 @@ function zoomNeeded(move) {
   return needed;
 }
 
+/** Says what zoom would fill the set. Does not change the move, and does not turn a close-up on. */
 export function withInsideSet(move) {
-  const aimed = withCloseUp({ ...move, closeUp: true });
-  const beforeZoom = aimed.zoomEnd ?? 1;
-  let zoomEnd = Math.min(12, Math.max(beforeZoom, zoomNeeded(aimed)));
-  let next = { ...aimed, zoomEnd };
-  let warning = setWarning(next);
-  let cutTravel = false;
-  if (warning && zoomEnd >= 12) {
-    next = {
-      ...next,
-      side: holdTo(aimed.side, SET_HOLD.side),
-      push: holdTo(aimed.push, SET_HOLD.push),
-      pan: holdTo(aimed.pan, SET_HOLD.pan),
-    };
-    cutTravel = next.side !== aimed.side || next.push !== aimed.push || next.pan !== aimed.pan;
-    zoomEnd = Math.min(12, Math.max(zoomEnd, zoomNeeded(next)));
-    next = { ...next, zoomEnd };
-    warning = setWarning(next);
-  }
+  const beforeZoom = move.zoomEnd ?? move.zoomStart ?? 1;
+  const zoomEnd = Math.min(BOUNDS.zoom[1], Math.max(beforeZoom, zoomNeeded({ ...move, zoomStart: move.zoomStart ?? 1, zoomEnd: beforeZoom })));
   const parts = [
-    `Kept the rise${aimed.rise == null ? "" : ` at ${aimed.rise} m`} and the tilt${aimed.tilt == null ? "" : ` at ${aimed.tilt}°`} (${keptPct(aimed.rise, next.rise)}% of the rise, ${keptPct(aimed.tilt, next.tilt)}% of the tilt).`,
+    `The rise stays${move.rise == null ? "" : ` at ${move.rise} m`} and the tilt stays${move.tilt == null ? "" : ` at ${move.tilt}°`}.`,
   ];
   if (Math.abs(zoomEnd - beforeZoom) > 0.01) {
-    parts.push(`Raised the end zoom from ${Math.round(beforeZoom * 100) / 100} to ${Math.round(zoomEnd * 100) / 100} so the set fills the frame.`);
+    parts.push(`An end zoom of ${Math.round(zoomEnd * 100) / 100} would fill the frame. The move was not changed.`);
   } else {
-    parts.push(`The end zoom stays ${Math.round(zoomEnd * 100) / 100}.`);
+    parts.push(`The end zoom can stay ${Math.round(beforeZoom * 100) / 100}. The move was not changed.`);
   }
-  if (cutTravel) parts.push("Side, push, or pan was shortened because zoom at 12 still left the set.");
-  if (warning) parts.push(`Could not keep the whole set in frame. ${warning}`);
-  else parts.push("The set stays in frame on every frame.");
-  return { ...next, insideReport: parts.join(" ") };
+  const warning = setWarning(move);
+  if (warning) parts.push(warning);
+  return { ...move, proposedZoomEnd: zoomEnd, insideReport: parts.join(" ") };
 }
 
-/** Lens widens as the camera pushes in, or tightens as it pulls back, when the end zoom is still empty. */
+/** Marks a dolly zoom. Does not choose an end zoom. */
 export function withDollyZoom(move) {
-  const push = move.push ?? 0;
-  const zoomEnd = move.zoomEnd === null ? (push >= 0 ? 0.65 : 1.8) : move.zoomEnd;
-  return {
-    ...move,
-    dollyZoom: true,
-    zoomStart: move.zoomStart === null ? 1 : move.zoomStart,
-    zoomEnd,
-  };
+  return { ...move, dollyZoom: true };
 }
 
-/** Close-up wins when both switches are on. Fills only empty numbers. */
+/** The shot's numbers are the move. A switch does not rewrite them. */
 export function appliedMove(move) {
-  if (move.closeUp) return withCloseUp(move);
-  if (move.dollyZoom) return withDollyZoom(move);
   return move;
 }
 
+/** Per-frame change at the end of the move, or from exit_from when that frame is set. */
+export function endVelocity(move) {
+  const total = move.frames ?? (move.keyframes?.length ? Math.max(...move.keyframes.map((key) => key.frame)) : 1);
+  const keys = trackKeys(move);
+  const startFrame = move.exitFrom != null ? Math.min(move.exitFrom, Math.max(1, total - 1)) : Math.max(1, total - 4);
+  const dt = Math.max(1, total - startFrame);
+  const before = sampleMove(keys, startFrame);
+  const after = sampleMove(keys, total);
+  const rate = (name) => ((after?.[name] ?? 0) - (before?.[name] ?? 0)) / dt;
+  return { rise: rate("rise"), push: rate("push"), side: rate("side"), tilt: rate("tilt"), pan: rate("pan"), frames: dt };
+}
+
+/**
+ * Asked for. Copies the other shot's end speed into the start of this one, then keeps this shot's end pose and zoom.
+ * A label such as whip or fly-past is not read. The numbers come from the other move.
+ */
+export function withCarriedEntry(source, into) {
+  const velocity = endVelocity(source);
+  const span = Math.max(1, into.entryFrames ?? velocity.frames);
+  const endFrame = into.frames ?? (into.keyframes?.length ? Math.max(...into.keyframes.map((key) => key.frame)) : 1);
+  const at = Math.min(endFrame, 1 + span);
+  const zoomStart = into.zoomStart;
+  const keys = [
+    { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: zoomStart, ease: "linear" },
+    {
+      frame: at,
+      rise: velocity.rise * (at - 1),
+      push: velocity.push * (at - 1),
+      side: velocity.side * (at - 1),
+      tilt: velocity.tilt * (at - 1),
+      pan: velocity.pan * (at - 1),
+      zoom: zoomStart,
+      ease: "linear",
+    },
+  ];
+  if (at < endFrame) {
+    keys.push({
+      frame: endFrame,
+      rise: into.rise ?? 0,
+      push: into.push ?? 0,
+      side: into.side ?? 0,
+      tilt: into.tilt ?? 0,
+      pan: into.pan ?? 0,
+      zoom: into.zoomEnd ?? zoomStart,
+      ease: into.ease || "linear",
+    });
+  }
+  const later = (into.keyframes ?? []).filter((key) => key.frame > at && key.frame !== endFrame);
+  const report = `The entry keeps the other shot's end speed for ${at - 1} frames (pan ${Math.round(velocity.pan * 1000) / 1000}° per frame, rise ${Math.round(velocity.rise * 1000) / 1000} m per frame). Then this shot's own end pose. The zoom was not changed.`;
+  return { ...into, keyframes: [...keys, ...later].sort((a, b) => a.frame - b.frame), carryReport: report };
+}
+
 export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
-  // The close-up aim is solved in Blender from his card, one frame at a time.
-  // A hand-solved zoom row is not sent. That solve walked onto the floor.
-  const lock = Boolean(move.closeUp && move.subjectRow != null && move.subjectCol != null);
-  const keys = move.keyframes.length >= 2
-    ? [...move.keyframes]
-        .sort((a, b) => a.frame - b.frame)
-        .map((key) => (lock ? { ...key, zoomRow: null, zoomCol: null } : key))
-    : [];
+  const keys = move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : [];
+  const lock = move.lockOn === true ? {
+    ...(move.lockX != null ? { x: move.lockX } : {}),
+    ...(move.lockY != null ? { y: move.lockY } : {}),
+    ...(move.lockFollow != null ? { follow: move.lockFollow } : {}),
+    ...(move.lockFrom != null ? { from: move.lockFrom } : {}),
+    ...(move.lockTo != null ? { to: move.lockTo } : {}),
+    ...(move.lockKeys?.length ? { keys: move.lockKeys } : {}),
+  } : null;
   return {
     plate: move.plate ?? "",
     clean: move.clean ?? "",
@@ -565,12 +589,13 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ease: move.ease ?? "",
     ...(move.zoomStart != null ? { zoom_start: move.zoomStart } : {}),
     ...(move.zoomEnd != null ? { zoom_end: move.zoomEnd } : {}),
-    ...(!lock && move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
-    ...(!lock && move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
-    ...(lock ? { subject_lock: true } : {}),
+    ...(move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
+    ...(move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
+    ...(lock ? { subject_lock: true, lock: lock } : {}),
     ...(move.prow != null ? { prow: move.prow } : {}),
     ...(move.interp ? { interp: move.interp } : {}),
-    ...(move.cards ? { cards: move.cards, cards_distance: move.cardsDistance ?? 6.03 } : {}),
+    ...(move.cards ? { cards: move.cards, ...(move.cardsDistance != null ? { cards_distance: move.cardsDistance } : {}) } : {}),
+    ...(move.subjectAuto ? { subject_auto: true } : {}),
     ...(move.fgDir ? { fg_dir: move.fgDir, ...(move.fgDistance != null ? { fg_distance: move.fgDistance } : {}) } : {}),
     ...(move.subjectRow != null ? { subject_row: move.subjectRow } : {}),
     ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),

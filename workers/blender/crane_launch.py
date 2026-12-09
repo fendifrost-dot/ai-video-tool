@@ -13,11 +13,14 @@ placed at his card distance) is projected with
 bpy_extras.object_utils.world_to_camera_view and the camera shift is solved
 so that point walks to the upper third by the last frame.
 """
+import json
 import os
 import runpy
 import sys
 
-from subject_lock import LOCK_TARGET, PLATE_H, PLATE_W, goal_ndc, plate_to_ndc
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from subject_lock import PLATE_H, PLATE_W, plate_to_ndc, sample_lock
 
 
 def take_option(argv, name):
@@ -37,20 +40,24 @@ def take_frames_list(argv):
 
 
 def take_lock(argv):
+    argv, raw = take_option(argv, "--lock-json")
     argv, row = take_option(argv, "--subject-row")
     argv, col = take_option(argv, "--subject-col")
-    argv, frames = take_option(argv, "--lock-frames")
-    argv, ease = take_option(argv, "--lock-ease")
     argv, distance = take_option(argv, "--lock-distance")
-    if row is None or col is None:
+    if not raw:
         return argv, None
-    return argv, {
-        "row": float(row),
-        "col": float(col),
-        "frames": int(float(frames)) if frames else 1,
-        "ease": ease or "sine",
-        "distance": float(distance) if distance else 2.2461,
-    }
+    try:
+        spec = json.loads(raw)
+    except json.JSONDecodeError:
+        return argv, None
+    if not isinstance(spec, dict):
+        return argv, None
+    if row is not None and col is not None:
+        spec["row"] = float(row)
+        spec["col"] = float(col)
+    if distance is not None:
+        spec["distance"] = float(distance)
+    return argv, spec
 
 
 def call_render(original, scene, wanted, args, kwargs):
@@ -136,12 +143,16 @@ def install(wanted, lock):
         cam = scene.camera
         if cam is None or lock is None:
             return
+        if "row" not in lock or "col" not in lock or "distance" not in lock:
+            return
         if state["point"] is None:
             state["point"] = unproject(cam, scene, lock["col"], lock["row"], lock["distance"])
             from bpy_extras.object_utils import world_to_camera_view
             seen = world_to_camera_view(scene, cam, state["point"])
             state["start"] = (seen.x, seen.y)
-        goal = goal_ndc(scene.frame_current, lock["frames"], lock["ease"], state["start"], LOCK_TARGET)
+        goal = sample_lock(scene.frame_current, lock, state["start"])
+        if goal is None:
+            return
         solve_shift(cam, scene, state["point"], goal)
 
     bpy.app.handlers.render_pre.append(render_pre)

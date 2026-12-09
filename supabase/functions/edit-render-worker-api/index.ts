@@ -250,11 +250,16 @@ serve(async (req) => {
   }
 
   if (body.action === "fail") {
+    const line = "stage: failed";
+    const previous = String(row.log_text ?? "");
+    const log = `${previous}${previous ? "\n" : ""}${line}`.slice(-8000);
     const { error } = await db
       .from("edit_renders")
       .update({
         status: "failed",
-        error: String(body.error ?? "failed").slice(0, 2000),
+        progress: 0,
+        log_text: log,
+        error: String(body.error ?? "Failed.").slice(0, 2000),
         finished_at: new Date().toISOString(),
       })
       .eq("id", renderId);

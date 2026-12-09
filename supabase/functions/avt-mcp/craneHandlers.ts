@@ -1,5 +1,5 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
-import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withInsideSet } from "../_shared/crane/move.ts";
+import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withCarriedEntry, withInsideSet } from "../_shared/crane/move.ts";
 
 export const CRANE_TOOLS = [
   {
@@ -15,15 +15,28 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move. keep_inside_set true applies the storyboard control Keep this close-up inside the set and returns drama_kept. Other fields, top-level or inside move: fg_dir (his card folder), fg_distance (metres), subject_row, subject_col, rise, push, side, tilt, pan, ease, frames, pct, zoom_start, zoom_end, zoom_row, zoom_col, close_up, dolly_zoom, keyframes. Ranges are wide. A deep push-in is stored, not clamped. $0. Does not render.",
+      "Save this shot's crane move. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures a point on the card and does not aim. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
         shot_id: { type: "string" },
         keep_inside_set: {
           type: "boolean",
-          description: "Apply the storyboard control Keep this close-up inside the set. Keeps the rise and the tilt, raises the zoom until the set fills every frame, and returns drama_kept. Does not render.",
+          description: "Optional aid. Off unless set. Reports a zoom that would fill the set. Does not change the move and does not render.",
         },
+        lock_on: { type: "boolean", description: "Optional aim lock. Off unless set. Does not change keyframes or zoom." },
+        lock_x: { type: "number", description: "Where the locked point sits across the frame, 0 at the left and 1 at the right. No default." },
+        lock_y: { type: "number", description: "Where the locked point sits down the frame, 0 at the top and 1 at the bottom. No default." },
+        lock_follow: { type: "number", description: "How strongly the aim follows, 0 to 100. 0 leaves the move alone." },
+        lock_from: { type: "number", description: "Frame the aim lock starts. Before this frame it adds nothing." },
+        lock_to: { type: "number", description: "Frame the aim lock lets go. After this frame it adds nothing." },
+        lock_keys: { type: "array", items: { type: "object" }, description: "Aim keys: frame, x, y, follow, ease. The lock can hold, let go, and catch again." },
+        subject_auto: { type: "boolean", description: "Measure a point on his card when the job runs. Does not aim the camera." },
+        exit_from: { type: "number", description: "Frame the exit starts. The end speed is measured from here. No move is filled in." },
+        exit_label: { type: "string", description: "A name for the exit, such as whip, push-through, pan-off, or fly-past. The name does not set numbers." },
+        entry_from_shot: { type: "string", description: "The shot whose ending speed this one can start from." },
+        entry_frames: { type: "number", description: "How many frames the carried speed runs before this shot's own end pose." },
+        carry_entry: { type: "boolean", description: "Write that ending speed into this shot's start. Off unless set. Does not change the zoom." },
         move: { type: "object" },
         frames: { type: "number" },
         pct: { type: "number" },
@@ -114,11 +127,23 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
   if (name === "set_shot_crane") {
     const id = shotId(args);
     let move = moveFromArgs(args);
-    if (args.keep_inside_set === true) move = withInsideSet(move);
+    const wouldChange = args.keep_inside_set === true ? withInsideSet(move).insideReport : null;
+    if (args.carry_entry === true) {
+      const fromId = String(args.entry_from_shot ?? move.entryFromShot ?? "").trim();
+      if (!fromId) throw new Error("entry_from_shot is required to carry an exit");
+      if (fromId === id) throw new Error("a shot cannot carry its own exit");
+      const other = await readShot(user, fromId);
+      const source = parseCrane(other.crane_json);
+      if (!source.ok) throw new Error(source.errors.join("; "));
+      move = withCarriedEntry(source.move, { ...move, entryFromShot: fromId });
+    }
     const { data, error } = await user.from("shots").update({ crane_json: move }).eq("id", id).select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new Error("shot not found");
-    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move), drama_kept: move.insideReport ?? null };
+    const subject = move.subjectAuto
+      ? "subject_auto is on. The Studio measures a point on the card when the job runs and writes it in the job log. The camera is not aimed."
+      : subjectNote(move);
+    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subject, would_change: wouldChange, carry_report: move.carryReport ?? null, applied: false };
   }
   if (name === "queue_crane_preview" || name === "queue_crane_render") {
     const id = shotId(args);

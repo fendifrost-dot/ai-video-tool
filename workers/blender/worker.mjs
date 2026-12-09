@@ -16,21 +16,31 @@ import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { planCommands } from "./allowlist.mjs";
+
+export function tailLines(text, count = 30) {
+  const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
+  return lines.slice(-count).join("\n");
+}
 
 export function spawnCommand(argv, { spawnImpl = spawn, cwd } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawnImpl(argv[0], argv.slice(1), { cwd, stdio: ["ignore", "pipe", "pipe"] });
-    let log = "";
-    const take = (chunk) => {
-      log += chunk;
-    };
-    child.stdout?.on("data", take);
-    child.stderr?.on("data", take);
+    let stdout = "";
+    let stderr = "";
+    child.stdout?.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk;
+    });
     child.on("error", reject);
     child.on("close", (code) => {
-      if (code !== 0) reject(new Error((log.trim() || `${argv[0]} exited ${code}`).slice(-2000)));
-      else resolve(log);
+      if (code !== 0) {
+        const tail = tailLines(stderr || stdout, 30);
+        reject(new Error(tail || `${argv[0]} exited ${code}`));
+      } else resolve({ stdout, stderr });
     });
   });
 }
@@ -163,7 +173,7 @@ export function probeDurationArgv(ffprobe, file) {
 export async function probeReviewDuration(ffprobe, file, spawnImpl) {
   try {
     const text = await spawnCommand(probeDurationArgv(ffprobe, file), { spawnImpl });
-    return parseProbeDuration(text);
+    return parseProbeDuration(typeof text === "string" ? text : text.stdout);
   } catch {
     return null;
   }
@@ -272,6 +282,19 @@ export function scratchDir() {
   return mkdtempSync(join(root, "avt-blender-"));
 }
 
+async function measureSubject(python, root, rel, spawnImpl) {
+  if (typeof rel !== "string" || !rel.trim()) return { error: "his card folder is not set" };
+  const folder = rel.startsWith("/") ? rel : join(root, rel);
+  const script = join(dirname(fileURLToPath(import.meta.url)), "detect_subject.py");
+  try {
+    const ran = await spawnCommand([python, script, folder], { spawnImpl });
+    const text = typeof ran === "string" ? ran : ran.stdout;
+    return JSON.parse(String(text).trim().split(/\n/).pop() || "{}");
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /** One claim. Returns the render id, or null when the queue is empty. */
 export async function pollOnce({
   api,
@@ -306,23 +329,35 @@ export async function pollOnce({
       api({ action: "progress", workerId, renderId: render.id, line: "heartbeat" }).catch(() => {});
     }, 30000);
     if (typeof beat.unref === "function") beat.unref();
+    let settings = { ...(render.settings?.inputs ?? {}) };
+    if (settings.subject_auto === true && (settings.subject_row == null || settings.subject_row === "")) {
+      const point = await measureSubject(python, root, settings.fg_dir, spawnImpl);
+      if (point?.row != null) {
+        settings = { ...settings, subject_row: point.row, subject_col: point.col };
+        await say("subject", { detail: `row ${point.row} col ${point.col}` });
+      } else {
+        await say("subject", { detail: point?.error || "the card did not yield a point" });
+      }
+    }
     const plan = planCommands(methodId, {
       root,
       blender: blenderBin,
       python,
       outDir: workDir,
       exists,
-      settings: render.settings?.inputs ?? {},
+      settings,
     });
     if (!plan.ok) throw new Error(plan.error);
     for (const note of plan.notes ?? []) await say("mirror", { detail: note });
     for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
     const total = plan.commands.length || 1;
+    let blenderErr = "";
     for (let i = 0; i < plan.commands.length; i += 1) {
       const argv = plan.commands[i];
       const only = onlyFrameOf(argv);
       await say("progress", { progress: i / total, detail: only ? `frame ${only}` : `pass ${i + 1}/${total}` });
-      await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
+      const ran = await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
+      if (ran?.stderr) blenderErr = ran.stderr;
       settleOnlyFrame(argv);
     }
     const hold = plan.frameStep > 1 ? plan.frameStep : 1;
@@ -343,7 +378,7 @@ export async function pollOnce({
       // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
       // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
       const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);
-      if (!source) throw new Error(`the script finished and wrote nothing in ${workDir}`);
+      if (!source) throw new Error(`Failed. The script finished and wrote nothing in ${workDir}.\n${tailLines(blenderErr, 30)}`.trim());
       reviewArgv = silentReviewArgv(ffmpeg, source, review, { fps, hold });
     }
     if (!uploadFile) throw new Error("the script finished but this worker has no upload step");
@@ -373,8 +408,9 @@ export async function pollOnce({
   } catch (error) {
     if (beat) clearInterval(beat);
     const message = error instanceof Error ? error.message : String(error);
-    console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: message }));
-    await api({ action: "fail", workerId, renderId: render.id, error: message });
+    const failed = message.startsWith("Failed") ? message : `Failed. ${message}`;
+    console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: failed }));
+    await api({ action: "fail", workerId, renderId: render.id, error: failed });
     return { id: render.id, ok: false };
   }
 }

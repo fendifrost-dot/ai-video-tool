@@ -222,7 +222,7 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 | Run | [`../videos/meditate/build/06_CAMERA_MOVES.md`](../videos/meditate/build/06_CAMERA_MOVES.md). |
 | Settings | Locked examples: shot 1 c16, rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, 4K. S05, lens zoom 1.12 to 1.07. Ending Z1, push 0.08, side 0.025, linear. Proven range: rise or drop about 0.3 m, push 0.22 m, side 0.05 m, tilt 6°. A bigger change of view is a cut. Lens zoom 1×–2.2×. Punch-in is a lens zoom with no travel. |
 | Verified | Those locked shots, 3–4 Dec 2026, and his crane directions of 28 Nov–5 Dec, quoted on that page. |
-| Don't | The 5 Dec rap chain that passed no crane flags (he called the frames tiny). A layered still that travels at 2× (it tears). The fal Seedance camera-move planner as a send: it builds a body and sets `submit: false` ([`../camera-moves/FAL_SEEDANCE.md`](../camera-moves/FAL_SEEDANCE.md)). |
+| Don't | The 5 Dec rap chain that passed no crane flags (he called the frames tiny). A layered still that travels at 2× (it tears). The fal Seedance camera-move planner as a send: it builds a body and sets `submit: false` ([`../camera-moves/FAL_SEEDANCE.md`](../camera-moves/FAL_SEEDANCE.md)). The ranges in this row are what those locked shots used. They are not a cap on a later shot. See [no baked crane rules](#no-baked-crane-rules). |
 
 <a id="recut"></a>
 
@@ -329,6 +329,22 @@ One change per pass. The symptom row's tool is used unchanged ([`../PROBLEM_INDE
 ## Approved direction
 
 He set the direction. No result has been approved. Do not file a grade, a LUT, or a master as passed.
+
+<a id="no-baked-crane-rules"></a>
+
+### No baked rules on a crane move
+
+| Field | Record |
+|---|---|
+| Method id | `no-baked-crane-rules` |
+| Status | approved-direction |
+| When | 9 Dec 2026, about 1:39 AM CT. The clock is the chat timestamp converted from UTC. |
+| His words | "Are you hard coding specific rules to lock my face on zoom ins? Because we want maximum flexibility with camera moves and tools every video and scene is dynamic and calls for different moves." Then: "Yea because I may want the camera to move past my face and move around to transition into the next scene." Then: "Just make sure we don't hard code specific rules for dynamic instances." |
+| Where | Chat, turns t806u, t807u, and t808u. |
+| Assets | None named. The note was about the crane on shot T1, not an approval of a clip. |
+| Steps and settings | An aim lock, a keep-inside-the-set report, a measured card point, and an exit carried into the next shot's start are optional and off until that shot asks. A leaves-the-set line is a warning. It does not change the move and it does not stop the job. |
+| Don'ts | Do not bake a framing target, a zoom, a rise cap, or a distance. Do not pull the camera back onto him. Do not treat the locked c16 ranges as a limit on another shot. Do not turn an aid on because a close-up is on. |
+| Proof | This record. The code change is the PR that adds it. |
 
 ### Plate grade, Blender plate to the fight B-roll
 

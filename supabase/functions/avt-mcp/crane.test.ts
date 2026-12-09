@@ -42,7 +42,7 @@ describe("crane mcp tools", () => {
     expect(tool).toBeTruthy();
     const props = tool!.inputSchema.properties as Record<string, { description?: string }>;
     expect(Object.keys(props)[1]).toBe("keep_inside_set");
-    expect(props.keep_inside_set.description).toMatch(/inside the set/);
+    expect(props.keep_inside_set.description).toMatch(/does not change the move/i);
     expect(tool!.description).toMatch(/keep_inside_set/);
   });
 
@@ -64,14 +64,14 @@ describe("crane mcp tools", () => {
       layers: "STUDIO/terrace/layers_6547_c16",
     });
     expect(saved.move.push).toBe(4);
-    expect(saved.move.zoomEnd).toBe(3);
+    expect(saved.move.zoomEnd).toBeNull();
     expect(saved.note).toMatch(/soft close-up/);
     const queued = await runCraneTool(user, "queue_crane_render", { project_id: "proj-1", shot_id: "shot-1" });
     expect(queued.job_id).toBe("job-1");
     expect(queued.cost_usd).toBe(0);
     const inputs = user.calls[0].args.p_inputs as { push: number; zoom_end: number; preview?: boolean };
     expect(inputs.push).toBe(4);
-    expect(inputs.zoom_end).toBe(3);
+    expect(inputs.zoom_end).toBeUndefined();
     expect(inputs.preview).toBeUndefined();
     const preview = await runCraneTool(user, "queue_crane_preview", { project_id: "proj-1", shot_id: "shot-1" });
     expect(preview.preview).toBe(true);

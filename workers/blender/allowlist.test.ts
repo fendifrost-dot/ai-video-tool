@@ -40,8 +40,10 @@ describe("blender allowlist", () => {
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.commands).toHaveLength(2);
-    expect(plan.commands[0].slice(0, 5)).toEqual([
+    expect(plan.commands[0].slice(0, 7)).toEqual([
       "/Applications/Blender.app/Contents/MacOS/Blender",
+      "--python-exit-code",
+      "1",
       "-b",
       "--factory-startup",
       "-P",
@@ -184,7 +186,7 @@ describe("blender allowlist", () => {
     expect(plan.commands[0].join(" ")).not.toContain("--cards");
   });
 
-  it("adds the verified c16 racks card as --cards <picture>:6.03", () => {
+  it("does not invent a distance for the racks card", () => {
     const card = "terrace/weapons_6547c/racks_rgba.png";
     const plan = planCommands("meditate-crane", {
       root: "/studio",
@@ -196,13 +198,10 @@ describe("blender allowlist", () => {
     });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    for (const argv of plan.commands) {
-      const i = argv.indexOf("--cards");
-      expect(i).toBeGreaterThan(0);
-      expect(argv[i + 1]).toBe(`/studio/${card}:6.03`);
-      const cli = terraceCli();
-      expect(cli.options.has("cards")).toBe(true);
-    }
+    expect(plan.commands[0].join(" ")).not.toContain("--cards");
+    expect(plan.notes.join(" ")).toMatch(/No distance is filled in/);
+    const cli = terraceCli();
+    expect(cli.options.has("cards")).toBe(true);
   });
 
   it("passes the verified 6547 camera row and interpolation: --prow 926 --interp Cubic", () => {
@@ -369,6 +368,7 @@ describe("blender allowlist", () => {
         zoom_start: 1,
         zoom_end: 3,
         subject_lock: true,
+        lock: { x: 0.2, y: 0.8, follow: 40 },
         subject_row: 1080,
         subject_col: 500,
         fg_distance: 2.2461,
@@ -381,8 +381,9 @@ describe("blender allowlist", () => {
     const joined = plan.commands.map((argv) => argv.join(" ")).join("\n");
     expect(joined).toContain("--subject-row 1080");
     expect(joined).toContain("--subject-col 500");
-    expect(joined).toContain("--lock-frames 192");
     expect(joined).toContain("--lock-distance 2.2461");
+    expect(joined).toContain("--lock-json");
+    expect(joined).toContain("--python-exit-code 1");
     expect(joined).not.toContain("--zoom-row");
     expect(joined).not.toContain("--zoom-col");
     expect(joined).toContain("crane_launch.py");
