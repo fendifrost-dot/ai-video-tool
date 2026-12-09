@@ -329,6 +329,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const sampled = quickCheck ? previewFrames(frames, frameStep) : null;
     const keysCarryAim = useKeys && keys.some((k) => k.zoomRow != null && k.zoomCol != null);
     const launch = preview || subjectLock;
+    // The fg pass is the one that can see him. It runs first and writes the lock point the env pass reads.
+    if (lockAims && cleanPasses.includes("fg")) {
+      cleanPasses = ["fg", ...cleanPasses.filter((pass) => pass !== "fg")];
+    }
     const commands = [];
     for (const pass of cleanPasses) {
       const passOut = `${out}/${pass}`;
