@@ -174,7 +174,21 @@ function readOptional(value, key, label, missing) {
   return needNumber(value, key, undefined, missing);
 }
 
-function parseKeyframeInputs(raw, missing) {
+/** An aim outside the picture is pulled back onto it. The job still runs. */
+function readAim(value, key, notes) {
+  if (value === undefined || value === null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  const [min, max] = BOUNDS[key];
+  if (n < min || n > max) {
+    const clamped = Math.min(max, Math.max(min, n));
+    notes.push(`The zoom aim ${key.replace("zoom_", "")} ${Math.round(n)} is outside the picture. Using ${clamped}.`);
+    return clamped;
+  }
+  return n;
+}
+
+function parseKeyframeInputs(raw, missing, notes = []) {
   if (raw == null || raw === "") return [];
   if (!Array.isArray(raw)) {
     missing.push("keyframes must be a list");
@@ -190,8 +204,8 @@ function parseKeyframeInputs(raw, missing) {
     const tilt = needNumber(k.tilt, "tilt", undefined, missing);
     const pan = needNumber(k.pan, "pan", undefined, missing);
     const zoom = k.zoom === undefined || k.zoom === null || k.zoom === "" ? null : needNumber(k.zoom, "zoom", undefined, missing);
-    const zoomRow = k.zoomRow == null && k.zoom_row == null ? null : needNumber(k.zoomRow ?? k.zoom_row, "zoom_row", undefined, missing);
-    const zoomCol = k.zoomCol == null && k.zoom_col == null ? null : needNumber(k.zoomCol ?? k.zoom_col, "zoom_col", undefined, missing);
+    const zoomRow = readAim(k.zoomRow ?? k.zoom_row, "zoom_row", notes);
+    const zoomCol = readAim(k.zoomCol ?? k.zoom_col, "zoom_col", notes);
     const namedEase = k.ease != null && k.ease !== "";
     const ease = normalizeEase(k.ease) ?? (namedEase ? null : "sine");
     if (namedEase && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
@@ -222,7 +236,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const out = typeof outDir === "string" && outDir.trim() ? String(outDir).replace(/\/$/, "") : null;
     if (!out) missing.push("out_dir is not set");
     const layers = needPath(root, inputs.layers, "layers", missing);
-    const keys = parseKeyframeInputs(inputs.keyframes, missing);
+    const keys = parseKeyframeInputs(inputs.keyframes, missing, notes);
     const useKeys = keys.length >= 2;
     const frames = needNumber(inputs.frames, "frames", useKeys ? keys[keys.length - 1].frame : undefined, missing);
     const preview = inputs.preview === true;
@@ -236,8 +250,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (!useKeys && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
     const zoomStart = readOptional(inputs.zoom_start, "zoom_start", "zoom at the start", missing);
     const zoomEnd = readOptional(inputs.zoom_end, "zoom_end", "zoom at the end", missing);
-    const zoomRow = readOptional(inputs.zoom_row, "zoom_row", "zoom aim row", missing);
-    const zoomCol = readOptional(inputs.zoom_col, "zoom_col", "zoom aim column", missing);
+    const zoomRow = readAim(inputs.zoom_row, "zoom_row", notes);
+    const zoomCol = readAim(inputs.zoom_col, "zoom_col", notes);
     const prow = readOptional(inputs.prow, "prow", "camera row", missing);
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
@@ -267,6 +281,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       const distance = needNumber(inputs.cards_distance, "cards_distance", CRANE_DEFAULTS.cardsDistance, missing);
       if (card) cards = `${card}:${fmt(distance)}`;
     }
+    if (typeof inputs.aim_warning === "string" && inputs.aim_warning.trim()) notes.push(inputs.aim_warning.trim());
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.

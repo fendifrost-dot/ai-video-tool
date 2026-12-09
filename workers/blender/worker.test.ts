@@ -56,7 +56,7 @@ describe("blender worker poll", () => {
       return { ok: true };
     });
     const spawnImpl = vi.fn();
-    const id = await pollOnce({
+    const result = await pollOnce({
       api,
       workerId: "mac",
       root: "/studio",
@@ -64,7 +64,7 @@ describe("blender worker poll", () => {
       spawnImpl,
       outDir: "/tmp/out",
     });
-    expect(id).toBe("job-1");
+    expect(result).toEqual({ id: "job-1", ok: false });
     expect(spawnImpl).not.toHaveBeenCalled();
     const fail = api.mock.calls.map((c) => c[0]).find((b) => b.action === "fail");
     expect(fail.error).toMatch(/relight_plate.py/);
