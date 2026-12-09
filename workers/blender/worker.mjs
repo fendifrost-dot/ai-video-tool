@@ -134,11 +134,14 @@ export function probeDurationArgv(ffprobe, file) {
   return [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", file];
 }
 
-async function probeReviewDuration(ffprobe, file, spawnImpl) {
-  const text = await spawnCommand(probeDurationArgv(ffprobe, file), { spawnImpl });
-  const seconds = parseProbeDuration(text);
-  if (seconds == null) throw new Error("ffprobe did not report the review clip's duration");
-  return seconds;
+/** The review clip's duration, or null when ffprobe is missing or reports none. Never fails the job. */
+export async function probeReviewDuration(ffprobe, file, spawnImpl) {
+  try {
+    const text = await spawnCommand(probeDurationArgv(ffprobe, file), { spawnImpl });
+    return parseProbeDuration(text);
+  } catch {
+    return null;
+  }
 }
 
 /** A silent review. -an is fixed. No audio input is accepted. */
