@@ -485,8 +485,10 @@ export const ASSIGNMENT_ROLES = ["performance", "b_roll", "generated_image", "ge
 
 function parseByteCount(raw: unknown, name: string): { ok: true; bytes: number | null } | { ok: false; error: string } {
   if (raw === undefined || raw === null) return { ok: true, bytes: null };
-  if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) return { ok: false, error: `${name} must be a positive integer` };
-  return { ok: true, bytes: raw };
+  // A client holding an older tool list does not know this field is an integer and sends its digits as text.
+  const value = typeof raw === "string" && /^[1-9]\d{0,15}$/.test(raw) ? Number(raw) : raw;
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) return { ok: false, error: `${name} must be a positive integer` };
+  return { ok: true, bytes: value };
 }
 
 export function parseExpectedSha256(raw: unknown): { ok: true; sha256: string | null } | { ok: false; error: string } {
