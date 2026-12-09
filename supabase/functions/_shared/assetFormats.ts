@@ -73,6 +73,11 @@ export type ProjectRulesDoc = {
   locked_looks: string[];
   plates: { id: string; asset_id: string }[];
   allowed_black_windows: BlackWindow[];
+  /** Slugs of published skills this project pins. Creative numbers inside a shot are not stored here. */
+  approved_skills?: string[];
+  /** Use the pinned skill for that task. A deviation is an explicit override, not a silent change. */
+  method_rule?: string;
+  creative_settings?: "per_shot";
 };
 
 export type FormatResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -261,6 +266,13 @@ export function parseProjectRules(raw: unknown): FormatResult<ProjectRulesDoc> {
       locked_looks: doc.locked_looks as string[],
       plates,
       allowed_black_windows: windows,
+      ...(Array.isArray(doc.approved_skills) && doc.approved_skills.every((slug) => typeof slug === "string" && slug.length > 0 && slug.length <= 80)
+        ? { approved_skills: doc.approved_skills as string[] }
+        : {}),
+      ...(typeof doc.method_rule === "string" && doc.method_rule.length > 0 && doc.method_rule.length <= 500
+        ? { method_rule: doc.method_rule }
+        : {}),
+      ...(doc.creative_settings === "per_shot" ? { creative_settings: "per_shot" as const } : {}),
     },
   };
 }

@@ -1,6 +1,6 @@
 // Render jobs, worker registration, and cache reports. dry_run inserts nothing.
 import { planPutback, queuePutbackArgs } from "../_shared/putback.ts";
-import { planCacheReport, planCancel, planJobSubmit, planWorkerRegister } from "./jobContract.ts";
+import { planCacheReport, planCancel, planJobSubmit, planWorkerRegister, resolvePinnedSkill, type SkillPin } from "./jobContract.ts";
 import { isUuid } from "./storeContract.ts";
 
 type Row = Record<string, unknown>;
@@ -36,6 +36,15 @@ async function owned(ctx: Ctx, table: string, id: string): Promise<Row> {
 }
 
 async function submit(ctx: Ctx, args: Record<string, unknown>) {
+  const pins = (bang(
+    await ctx.db.from("project_skill_pins").select("skill_id, skill_version_id").eq("user_id", ctx.userId).eq("project_id", args.project_id),
+  ) ?? []) as { skill_id: string; skill_version_id: string }[];
+  const skills = pins.length
+    ? ((bang(await ctx.db.from("production_skills").select("id, slug").eq("user_id", ctx.userId)) ?? []) as { id: string; slug: string }[])
+    : [];
+  const byId = new Map(skills.map((skill) => [skill.id, skill.slug]));
+  const resolved = resolvePinnedSkill(args, pins.map((pin): SkillPin => ({ slug: byId.get(pin.skill_id) ?? "", skill_version_id: pin.skill_version_id })));
+  args = { ...args, skill_version_id: resolved.skill_version_id, settings: resolved.settings };
   let deps: unknown = null;
   let manifest: Record<string, string> | null = null;
   if (isUuid(args.skill_version_id)) {

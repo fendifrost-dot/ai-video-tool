@@ -48,6 +48,7 @@ import { Route as ProjectsIdEditorRouteImport } from './routes/projects.$id.edit
 import { Route as ProjectsIdExportRouteImport } from './routes/projects.$id.export'
 import { Route as ProjectsIdFormatRemakeRouteImport } from './routes/projects.$id.format-remake'
 import { Route as ProjectsIdHeroFrameRouteImport } from './routes/projects.$id.hero-frame'
+import { Route as ProjectsIdMethodsRouteImport } from './routes/projects.$id.methods'
 import { Route as ProjectsIdPromptRouteImport } from './routes/projects.$id.prompt'
 import { Route as ProjectsIdReviewRouteImport } from './routes/projects.$id.review'
 import { Route as ProjectsIdRunsRouteImport } from './routes/projects.$id.runs'
@@ -260,6 +261,11 @@ const ProjectsIdHeroFrameRoute = ProjectsIdHeroFrameRouteImport.update({
   path: '/hero-frame',
   getParentRoute: () => ProjectsIdRoute,
 } as any)
+const ProjectsIdMethodsRoute = ProjectsIdMethodsRouteImport.update({
+  id: '/methods',
+  path: '/methods',
+  getParentRoute: () => ProjectsIdRoute,
+} as any)
 const ProjectsIdPromptRoute = ProjectsIdPromptRouteImport.update({
   id: '/prompt',
   path: '/prompt',
@@ -379,6 +385,7 @@ export interface FileRoutesByFullPath {
   '/projects/$id/export': typeof ProjectsIdExportRoute
   '/projects/$id/format-remake': typeof ProjectsIdFormatRemakeRoute
   '/projects/$id/hero-frame': typeof ProjectsIdHeroFrameRoute
+  '/projects/$id/methods': typeof ProjectsIdMethodsRoute
   '/projects/$id/prompt': typeof ProjectsIdPromptRoute
   '/projects/$id/review': typeof ProjectsIdReviewRoute
   '/projects/$id/runs': typeof ProjectsIdRunsRoute
@@ -427,6 +434,7 @@ export interface FileRoutesByTo {
   '/projects/$id/export': typeof ProjectsIdExportRoute
   '/projects/$id/format-remake': typeof ProjectsIdFormatRemakeRoute
   '/projects/$id/hero-frame': typeof ProjectsIdHeroFrameRoute
+  '/projects/$id/methods': typeof ProjectsIdMethodsRoute
   '/projects/$id/prompt': typeof ProjectsIdPromptRoute
   '/projects/$id/review': typeof ProjectsIdReviewRoute
   '/projects/$id/runs': typeof ProjectsIdRunsRoute
@@ -485,6 +493,7 @@ export interface FileRoutesById {
   '/projects/$id/export': typeof ProjectsIdExportRoute
   '/projects/$id/format-remake': typeof ProjectsIdFormatRemakeRoute
   '/projects/$id/hero-frame': typeof ProjectsIdHeroFrameRoute
+  '/projects/$id/methods': typeof ProjectsIdMethodsRoute
   '/projects/$id/prompt': typeof ProjectsIdPromptRoute
   '/projects/$id/review': typeof ProjectsIdReviewRoute
   '/projects/$id/runs': typeof ProjectsIdRunsRoute
@@ -544,6 +553,7 @@ export interface FileRouteTypes {
     | '/projects/$id/export'
     | '/projects/$id/format-remake'
     | '/projects/$id/hero-frame'
+    | '/projects/$id/methods'
     | '/projects/$id/prompt'
     | '/projects/$id/review'
     | '/projects/$id/runs'
@@ -592,6 +602,7 @@ export interface FileRouteTypes {
     | '/projects/$id/export'
     | '/projects/$id/format-remake'
     | '/projects/$id/hero-frame'
+    | '/projects/$id/methods'
     | '/projects/$id/prompt'
     | '/projects/$id/review'
     | '/projects/$id/runs'
@@ -649,6 +660,7 @@ export interface FileRouteTypes {
     | '/projects/$id/export'
     | '/projects/$id/format-remake'
     | '/projects/$id/hero-frame'
+    | '/projects/$id/methods'
     | '/projects/$id/prompt'
     | '/projects/$id/review'
     | '/projects/$id/runs'
@@ -958,6 +970,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsIdHeroFrameRouteImport
       parentRoute: typeof ProjectsIdRoute
     }
+    '/projects/$id/methods': {
+      id: '/projects/$id/methods'
+      path: '/methods'
+      fullPath: '/projects/$id/methods'
+      preLoaderRoute: typeof ProjectsIdMethodsRouteImport
+      parentRoute: typeof ProjectsIdRoute
+    }
     '/projects/$id/prompt': {
       id: '/projects/$id/prompt'
       path: '/prompt'
@@ -1208,6 +1227,7 @@ interface ProjectsIdRouteChildren {
   ProjectsIdExportRoute: typeof ProjectsIdExportRoute
   ProjectsIdFormatRemakeRoute: typeof ProjectsIdFormatRemakeRoute
   ProjectsIdHeroFrameRoute: typeof ProjectsIdHeroFrameRoute
+  ProjectsIdMethodsRoute: typeof ProjectsIdMethodsRoute
   ProjectsIdPromptRoute: typeof ProjectsIdPromptRoute
   ProjectsIdReviewRoute: typeof ProjectsIdReviewRoute
   ProjectsIdRunsRoute: typeof ProjectsIdRunsRoute
@@ -1233,6 +1253,7 @@ const ProjectsIdRouteChildren: ProjectsIdRouteChildren = {
   ProjectsIdExportRoute: ProjectsIdExportRoute,
   ProjectsIdFormatRemakeRoute: ProjectsIdFormatRemakeRoute,
   ProjectsIdHeroFrameRoute: ProjectsIdHeroFrameRoute,
+  ProjectsIdMethodsRoute: ProjectsIdMethodsRoute,
   ProjectsIdPromptRoute: ProjectsIdPromptRoute,
   ProjectsIdReviewRoute: ProjectsIdReviewRoute,
   ProjectsIdRunsRoute: ProjectsIdRunsRoute,

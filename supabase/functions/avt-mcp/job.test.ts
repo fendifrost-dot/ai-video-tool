@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { BLENDER_SKILL_DEPENDENCY, checkCompatibility } from "../_shared/skillDeps.ts";
-import { JOB_TOOL_NAMES, planCancel, planJobSubmit } from "./jobContract.ts";
+import { JOB_TOOL_NAMES, planCancel, planJobSubmit, resolvePinnedSkill } from "./jobContract.ts";
 import { runJobTool } from "./jobHandlers.ts";
 import { TOOLS } from "./contract.ts";
 
@@ -34,6 +34,20 @@ describe("job plans", () => {
       { ffmpeg: "6.1", blender: "4.2.3" },
     );
     expect(plan.ok).toBe(false);
+  });
+
+  it("uses one pinned skill unless the shot logs an override", () => {
+    const pin = { slug: "crane-and-lens", skill_version_id: SKILL };
+    const applied = resolvePinnedSkill({ job_kind: "qc", project_id: PROJECT, settings: { task: "crane-and-lens" } }, [pin, { slug: "recipe-f", skill_version_id: WORKER }]);
+    expect(applied.skill_version_id).toBe(SKILL);
+    expect(applied.settings.pinned_skill_applied).toBe("crane-and-lens");
+    const override = resolvePinnedSkill({ job_kind: "qc", project_id: PROJECT, settings: { skill_override: true, task: "crane-and-lens", note: "Fendi asked for a different tool on this shot" } }, [pin]);
+    expect(override.skill_version_id).toBeNull();
+    expect(override.settings.skill_override_logged).toBe(true);
+    expect(applied.settings).not.toHaveProperty("rise");
+    const forced = resolvePinnedSkill({ job_kind: "qc", project_id: PROJECT, skill_version_id: WORKER, settings: { task: "crane-and-lens" } }, [pin]);
+    expect(forced.skill_version_id).toBe(SKILL);
+    expect(forced.settings.skill_replaced).toBe(WORKER);
   });
 
   it("registers every job tool on the server", () => {
