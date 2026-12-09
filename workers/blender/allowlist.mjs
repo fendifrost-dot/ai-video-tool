@@ -36,6 +36,9 @@ export const CRANE_DEFAULTS = {
   ease: "sine",
   passes: ["env", "depth"],
   cardsDistance: 6.03,
+  // verified 6547 scene pass: rap/render_rap.sh:10, previz/previz_seg.sh:10, him/make_env_sunB.sh:9
+  prow: 926,
+  interp: "Cubic",
 };
 
 const CRANE_BOUNDS = {
@@ -217,6 +220,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         fmt(pan),
         "--ease",
         ease,
+        "--prow",
+        fmt(CRANE_DEFAULTS.prow),
+        "--interp",
+        CRANE_DEFAULTS.interp,
         "--pass",
         pass,
       ];

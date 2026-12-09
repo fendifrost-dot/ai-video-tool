@@ -194,6 +194,24 @@ describe("blender allowlist", () => {
     }
   });
 
+  it("passes the verified 6547 camera row and interpolation: --prow 926 --interp Cubic", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: craneSettings,
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    for (const argv of plan.commands) {
+      const flags = Object.fromEntries(scriptArgs(argv).flags);
+      expect(Number(flags.prow)).toBe(926);
+      expect(flags.interp).toBe("Cubic");
+    }
+  });
+
   it("refuses a path that leaves the Studio root", () => {
     expect(studioPath("/studio", "../etc/passwd")).toBeNull();
     expect(studioPath("/studio", "/etc/passwd")).toBeNull();
