@@ -24,6 +24,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from subject_lock import PLATE_H, PLATE_W, plate_to_ndc, sample_lock
 
 LOG_FRAMES = (40, 60, 100, 192)
+# 6547's plate camera, in the 2160×3840 plate the lock point is measured on.
+# F 1564.45 and prow 926 are the base 1080×1920 numbers. They double at this plate.
+BASE_W = 1080
+BASE_H = 1920
+DEFAULT_F_BASE = 1564.45
+DEFAULT_PROW = 926.0
+CHECK_METRES = 0.01
 
 
 def take_option(argv, name):
@@ -122,18 +129,74 @@ def view_line(frame, x, y):
     return f"LOCK_VIEW frame {int(frame)} x {float(x):.4f} y {float(y):.4f}"
 
 
-def unproject(cam, scene, col, row, distance):
-    """The plate pixel, on a card `distance` metres in front of the camera."""
-    from mathutils import Vector
+def peek_option(argv, name):
+    if name not in argv:
+        return None
+    at = argv.index(name)
+    if at + 1 >= len(argv):
+        return None
+    return argv[at + 1]
 
-    nx, ny = plate_to_ndc(col, row, PLATE_W, PLATE_H)
-    frame = list(cam.data.view_frame(scene=scene))
-    width = max(v.x for v in frame) - min(v.x for v in frame)
-    height = max(v.y for v in frame) - min(v.y for v in frame)
-    plane = abs(sum(v.z for v in frame) / len(frame)) or 1.0
-    scale = distance / plane
-    local = Vector(((nx - 0.5) * width * scale, (ny - 0.5) * height * scale, -distance))
-    return cam.matrix_world @ local
+
+def plate_focal(raw):
+    """Focal length in 2160-wide plate pixels. A base focal (the 1080-wide one) is doubled."""
+    if raw is None or raw == "":
+        return DEFAULT_F_BASE * (PLATE_W / BASE_W)
+    focal = float(raw)
+    if focal < 2500:
+        return focal * (PLATE_W / BASE_W)
+    return focal
+
+
+def plate_cy(prow):
+    """Principal row in plate pixels. prow 926 on the base frame is row 1852 here."""
+    if prow is None or prow == "":
+        prow = DEFAULT_PROW
+    row = float(prow)
+    if row <= BASE_H:
+        return row * (PLATE_H / BASE_H)
+    return row
+
+
+def face_local(col, row, distance, focal, cx, cy):
+    """The plate pixel on the card, in plate_cam local space.
+
+    plate_cam looks down local -Z. X is to the right of the picture, Y is up.
+    `distance` is the card's distance along that axis (horizontal when the plate camera is level).
+    """
+    span = float(distance)
+    fl = float(focal)
+    return (
+        (float(col) - float(cx)) / fl * span,
+        (float(cy) - float(row)) / fl * span,
+        -span,
+    )
+
+
+def apply_fg_scale(local, raw):
+    """`--fg-scale scale,px,py,pz` shrinks the card about that floor point, in plate_cam local space."""
+    if raw is None or raw == "":
+        return local
+    parts = [float(part) for part in str(raw).split(",") if part.strip() != ""]
+    if len(parts) < 4:
+        raise ValueError("fg-scale needs a scale and the floor point x,y,z")
+    scale, px, py, pz = parts[:4]
+    pivot = (px, py, pz)
+    return tuple(pivot[i] + scale * (local[i] - pivot[i]) for i in range(3))
+
+
+def transform_point(rotation, translation, local):
+    """rotation is 3 rows of 3. translation is the plate_cam origin."""
+    return tuple(
+        rotation[i][0] * local[0] + rotation[i][1] * local[1] + rotation[i][2] * local[2] + translation[i]
+        for i in range(3)
+    )
+
+
+def face_world_point(col, row, distance, focal, cx, cy, rotation, translation, scale=None):
+    """One world point. The pass does not enter this, so env and fg cannot disagree."""
+    local = apply_fg_scale(face_local(col, row, distance, focal, cx, cy), scale)
+    return transform_point(rotation, translation, local)
 
 
 def solve_shift(cam, scene, world, goal):
@@ -181,43 +244,66 @@ def mesh_triangles(obj):
     return triangles
 
 
-def find_card(scene, cam, distance):
-    """The foreground card: a mesh about `distance` metres from the camera, by name when it has one."""
-    meshes = [obj for obj in scene.objects if obj.type == "MESH"]
-    if not meshes or cam is None:
+def lock_fail(message):
+    print(f"LOCK_FAIL {message}", flush=True)
+    raise SystemExit(message)
+
+
+def plate_cam_of(scene):
+    found = scene.objects.get("plate_cam") if hasattr(scene.objects, "get") else None
+    if found is not None:
+        return found
+    for obj in scene.objects:
+        if obj.name == "plate_cam":
+            return obj
+    return None
+
+
+def him_surface(scene, col, row):
+    """World point of this plate pixel on the mesh named him, or None when this pass has no card."""
+    him = scene.objects.get("him") if hasattr(scene.objects, "get") else None
+    if him is None:
+        for obj in scene.objects:
+            if obj.name == "him":
+                him = obj
+                break
+    if him is None or him.type != "MESH":
         return None
-    named = [obj for obj in meshes if any(word in obj.name.lower() for word in ("fg", "card", "him", "billboard", "figure"))]
-    pool = named or meshes
-
-    def gap(obj):
-        delta = obj.matrix_world.translation - cam.matrix_world.translation
-        return abs(delta.length - float(distance))
-
-    near = [obj for obj in pool if gap(obj) < max(0.75, float(distance) * 0.35)]
-    if not near:
-        return None
-    return min(near, key=gap)
-
-
-def attach_face_point(scene, card, local):
-    """An empty on the card, so the face point follows the card every frame."""
-    import bpy
+    local = point_on_card(mesh_triangles(him), *plate_uv(col, row))
+    if local is None:
+        lock_fail("the him mesh has no face at that UV, so the lock cannot check its point")
     from mathutils import Vector
-
-    empty = bpy.data.objects.new("crane_face_point", None)
-    scene.collection.objects.link(empty)
-    empty.parent = card
-    empty.location = Vector(local)
-    empty.empty_display_size = 0.02
-    return empty
+    return him.matrix_world @ Vector(local)
 
 
-def face_world(scene, empty):
+def build_world_point(scene, lock):
+    """The face, once, from plate_cam. The moving camera is not used."""
+    plate = plate_cam_of(scene)
+    if plate is None:
+        lock_fail("plate_cam is not in this scene, so the lock has no world point")
+    if "row" not in lock or "col" not in lock or "distance" not in lock:
+        lock_fail("the lock has no plate pixel or no card distance")
+    if lock.get("fg_fold"):
+        lock_fail("the card fold is set, and this lock will not guess that bend")
+    focal = plate_focal(lock.get("focal"))
+    cy = plate_cy(lock.get("prow"))
+    cx = PLATE_W / 2.0
     try:
-        depsgraph = scene.view_layers[0].depsgraph
-        return empty.evaluated_get(depsgraph).matrix_world.translation.copy()
-    except Exception:
-        return empty.matrix_world.translation.copy()
+        local = apply_fg_scale(face_local(lock["col"], lock["row"], lock["distance"], focal, cx, cy), lock.get("fg_scale"))
+    except ValueError as error:
+        lock_fail(str(error))
+    world = plate.matrix_world @ __import__("mathutils").Vector(local)
+    him = him_surface(scene, lock["col"], lock["row"])
+    if him is not None:
+        gap = (him - world).length
+        print(f"LOCK_CHECK him {gap:.4f} m", flush=True)
+        if gap > CHECK_METRES:
+            lock_fail(f"the lock point is {gap:.4f} m from the him mesh, which is over {CHECK_METRES:.2f} m")
+    print(
+        f"LOCK_POINT {world.x:.4f} {world.y:.4f} {world.z:.4f} focal {focal:.2f} cy {cy:.1f}",
+        flush=True,
+    )
+    return world.copy()
 
 
 def install(wanted, lock):
@@ -226,7 +312,7 @@ def install(wanted, lock):
     original = bpy.ops.render.render
     skip_dir = os.path.join(bpy.app.tempdir or "/tmp", "crane_skip")
     os.makedirs(skip_dir, exist_ok=True)
-    state = {"empty": None, "mode": None, "prev": None, "prior": None, "logged": set()}
+    state = {"world": None, "prev": None, "prior": None, "logged": set()}
 
     def render(*args, **kwargs):
         return call_render(original, bpy.context.scene, wanted, args, kwargs)
@@ -243,23 +329,9 @@ def install(wanted, lock):
         cam = scene.camera
         if cam is None or lock is None:
             return
-        if "row" not in lock or "col" not in lock or "distance" not in lock:
-            return
-        if state["mode"] is None:
-            card = find_card(scene, cam, lock["distance"])
-            local = point_on_card(mesh_triangles(card), *plate_uv(lock["col"], lock["row"])) if card is not None else None
-            if card is not None and local is not None:
-                state["empty"] = attach_face_point(scene, card, local)
-                state["mode"] = "card"
-                print(f"LOCK_CARD {card.name} local {local[0]:.4f} {local[1]:.4f} {local[2]:.4f}", flush=True)
-            else:
-                state["mode"] = "camera"
-                print("LOCK_CARD none, the point stays a card-distance in front of this frame's camera", flush=True)
-        if state["empty"] is not None:
-            world = face_world(scene, state["empty"])
-        else:
-            # This frame's camera, not frame 1. A parented card moves with the crane.
-            world = unproject(cam, scene, lock["col"], lock["row"], lock["distance"])
+        if state["world"] is None:
+            state["world"] = build_world_point(scene, lock)
+        world = state["world"]
         from bpy_extras.object_utils import world_to_camera_view
         # The move's own aim this frame, with the lock's shift taken off.
         saved = (cam.data.shift_x, cam.data.shift_y)
@@ -299,6 +371,11 @@ def main():
     script, rest = tail[0], tail[1:]
     rest, wanted = take_frames_list(rest)
     rest, lock = take_lock(rest)
+    if lock is not None:
+        lock["focal"] = peek_option(rest, "--F")
+        lock["prow"] = peek_option(rest, "--prow")
+        lock["fg_scale"] = peek_option(rest, "--fg-scale")
+        lock["fg_fold"] = peek_option(rest, "--fg-fold")
     sys.argv = ["blender", "--", *rest]
     if wanted or lock:
         install(wanted, lock)

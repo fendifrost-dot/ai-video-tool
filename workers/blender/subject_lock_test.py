@@ -5,7 +5,20 @@ import subprocess
 import sys
 import unittest
 
-from crane_launch import barycentric, call_render, plate_uv, point_on_card, take_frames_list, take_lock, view_line
+from crane_launch import (
+    apply_fg_scale,
+    barycentric,
+    call_render,
+    face_local,
+    face_world_point,
+    plate_cy,
+    plate_focal,
+    plate_uv,
+    point_on_card,
+    take_frames_list,
+    take_lock,
+    view_line,
+)
 from subject_lock import aim_angle, sample_lock, shown_subject, slerp_ndc
 
 
@@ -162,6 +175,26 @@ class LockTest(unittest.TestCase):
         untouched = shown_subject(1007, 2054, {**spec, "follow": 0}, 40)
         self.assertLessEqual(abs(at_engage[0] - untouched[0]), 0.03)
         self.assertLessEqual(abs(at_engage[1] - untouched[1]), 0.03)
+
+    def test_env_and_fg_use_one_world_point(self):
+        # plate_cam at T=0: local -Z is world -Y, local +Y is world +Z, origin (0, 0, 1).
+        rotation = ((-1.0, 0.0, 0.0), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        origin = (0.0, 0.0, 1.0)
+        focal = plate_focal(None)
+        cy = plate_cy(None)
+        self.assertAlmostEqual(focal, 3128.9, places=2)
+        self.assertAlmostEqual(cy, 1852.0, places=1)
+        shared = dict(col=995, row=2110, distance=2.2461, focal=focal, cx=1080, cy=cy, rotation=rotation, translation=origin)
+        env = face_world_point(**shared)
+        fg = face_world_point(**shared)
+        self.assertEqual(env, fg)
+        moved_camera = face_world_point(**shared)
+        self.assertEqual(moved_camera, env)
+        local = face_local(995, 2110, 2.2461, focal, 1080, cy)
+        self.assertAlmostEqual(local[2], -2.2461, places=4)
+        self.assertLess(env[1], 0.0)
+        scaled = apply_fg_scale((0.0, 0.0, -2.2461), "0.9,0,-1,-2.2461")
+        self.assertAlmostEqual(scaled[1], -0.1, places=4)
 
     def test_a_point_parented_to_the_card_stays_on_the_face_when_the_camera_rises(self):
         # The card is a plane. UV (0, 0) is the bottom left, (1, 1) the top right.
