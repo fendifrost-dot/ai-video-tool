@@ -10,7 +10,7 @@
  * Revision history (treatment_versions) and variations are different things: a revision is a change within a
  * direction; a variation is a different video.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import type { Tables, TablesUpdate } from "@/integrations/supabase/types";
 import { projectsKeys, useProject } from "./projects";
@@ -115,12 +115,22 @@ export async function setActiveVariation(projectId: string, variationId: string)
   if (error) throw error;
 }
 
+/**
+ * After the working video changed: a read of the project row that started before the write still holds the old
+ * one, and a refresh asked for while it runs is folded into it when the row has never been read. It is stopped
+ * first, so the refresh reads after the write.
+ */
+export async function refreshAfterSwitch(qc: QueryClient, projectId: string): Promise<void> {
+  await qc.cancelQueries({ queryKey: projectsKeys.detail(projectId) });
+  invalidateVariation(qc, projectId);
+}
+
 export function useSetActiveVariation(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (variationId: string) => setActiveVariation(projectId, variationId),
-    onSuccess: () => {
-      invalidateVariation(qc, projectId);
+    onSuccess: async () => {
+      await refreshAfterSwitch(qc, projectId);
       // every per-variation read is keyed by the variation and refetches on its own; the project-wide ones that
       // hold rows of several variations (jobs, assets) are refreshed so their filters re-apply
       void qc.invalidateQueries({ queryKey: ["provider_jobs"] });
@@ -164,8 +174,8 @@ export function useCreateVariation(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: Omit<Parameters<typeof createVariation>[0], "projectId">) => createVariation({ ...input, projectId }),
-    onSuccess: () => {
-      invalidateVariation(qc, projectId);
+    onSuccess: async () => {
+      await refreshAfterSwitch(qc, projectId); // a new or copied video becomes the working one
       void qc.invalidateQueries({ queryKey: ["provider_jobs"] });
     },
   });
@@ -188,8 +198,8 @@ export function useDuplicateVariation(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ sourceId, name, makeActive }: { sourceId: string; name: string; makeActive?: boolean }) => duplicateVariation(projectId, sourceId, name, makeActive),
-    onSuccess: () => {
-      invalidateVariation(qc, projectId);
+    onSuccess: async () => {
+      await refreshAfterSwitch(qc, projectId); // a new or copied video becomes the working one
       void qc.invalidateQueries({ queryKey: ["provider_jobs"] });
     },
   });

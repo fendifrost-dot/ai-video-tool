@@ -10,6 +10,8 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
+import { createIdentityWatch, type IdentityMemory } from "@/lib/authIdentity";
+import { forgetSignedLinks } from "@/components/storyboard/signedUrls";
 import { AppShell } from "@/components/AppShell";
 import { SignInForm } from "@/components/SignInForm";
 import { supabase } from "@/lib/supabase";
@@ -161,18 +163,32 @@ function useSessionState() {
   return state;
 }
 
+/** Who each cache's rows were fetched as. Beside the cache, not inside the layout, so a remount keeps it. */
+const identityMemory = new WeakMap<QueryClient, IdentityMemory>();
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const session = useSessionState();
   const router = useRouter();
 
-  // When the session identity changes (anonymous -> durable magic-link account),
-  // drop cached rows fetched under the old auth.uid() and refetch.
+  // When the session identity changes (sign-out, another account, anonymous -> durable magic-link account),
+  // drop cached rows fetched under the old auth.uid() and refetch. Not on every SIGNED_IN: auth-js sends that
+  // each time the tab comes back into view, and a dropped cache leaves the page reading rows nothing refreshes
+  // (lib/authIdentity.ts).
+  // The last person seen is remembered per cache (identityMemory), so this layout mounting again does not forget
+  // them. A dropped cache does not detach the readers already on screen, so the shell is mounted afresh too
+  // (cacheEpoch): nothing keeps showing the last person's rows.
+  const [cacheEpoch, setCacheEpoch] = useState(0);
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
+    let memory = identityMemory.get(queryClient);
+    if (!memory) identityMemory.set(queryClient, (memory = {}));
+    const identityChanged = createIdentityWatch(memory);
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (identityChanged(event, session)) {
         queryClient.clear();
+        forgetSignedLinks();
         router.invalidate();
+        setCacheEpoch((n) => n + 1);
       }
     });
     return () => sub.subscription.unsubscribe();
@@ -188,7 +204,7 @@ function RootComponent() {
       ) : needsSignIn ? (
         <SignInGate />
       ) : (
-        <AppShell />
+        <AppShell key={cacheEpoch} />
       )}
       <Toaster />
     </QueryClientProvider>
