@@ -890,10 +890,12 @@ export type Database = {
           effect_preset_id: string | null
           error: string | null
           finished_at: string | null
+          heartbeat_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          last_worker_id: string | null
           log_asset_id: string | null
           log_text: string
           output_asset_id: string | null
@@ -923,10 +925,12 @@ export type Database = {
           effect_preset_id?: string | null
           error?: string | null
           finished_at?: string | null
+          heartbeat_at?: string | null
           id?: string
           input_asset_ids?: string[]
           job_kind?: string
           kind: string
+          last_worker_id?: string | null
           log_asset_id?: string | null
           log_text?: string
           output_asset_id?: string | null
@@ -955,10 +959,12 @@ export type Database = {
           effect_preset_id?: string | null
           error?: string | null
           finished_at?: string | null
+          heartbeat_at?: string | null
           id?: string
           input_asset_ids?: string[]
           job_kind?: string
           kind?: string
+          last_worker_id?: string | null
           log_asset_id?: string | null
           log_text?: string
           output_asset_id?: string | null
@@ -4110,10 +4116,12 @@ export type Database = {
           effect_preset_id: string | null
           error: string | null
           finished_at: string | null
+          heartbeat_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          last_worker_id: string | null
           log_asset_id: string | null
           log_text: string
           output_asset_id: string | null
@@ -4151,10 +4159,12 @@ export type Database = {
           effect_preset_id: string | null
           error: string | null
           finished_at: string | null
+          heartbeat_at: string | null
           id: string
           input_asset_ids: string[]
           job_kind: string
           kind: string
+          last_worker_id: string | null
           log_asset_id: string | null
           log_text: string
           output_asset_id: string | null
