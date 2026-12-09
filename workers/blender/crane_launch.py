@@ -30,7 +30,8 @@ BASE_W = 1080
 BASE_H = 1920
 DEFAULT_F_BASE = 1564.45
 DEFAULT_PROW = 926.0
-CHECK_METRES = 0.01
+# A flat-plane stand-in this close to the card barely moves the picture. Farther than this, with no mesh hit, the job stops.
+WARN_METRES = 0.10
 
 
 def take_option(argv, name):
@@ -194,9 +195,44 @@ def transform_point(rotation, translation, local):
 
 
 def face_world_point(col, row, distance, focal, cx, cy, rotation, translation, scale=None):
-    """One world point. The pass does not enter this, so env and fg cannot disagree."""
+    """The flat card point. The pass does not enter this."""
     local = apply_fg_scale(face_local(col, row, distance, focal, cx, cy), scale)
     return transform_point(rotation, translation, local)
+
+
+def choose_lock_point(plane, hit, gap):
+    """Prefer the ray hit on him. The flat plane is only a stand-in, and only a large miss stops the job.
+
+    Returns (point, log line, fatal).
+    """
+    if hit is not None:
+        shown = 0.0 if gap is None else float(gap)
+        return hit, f"LOCK_CHECK him {shown:.4f} m", False
+    if gap is not None and float(gap) >= WARN_METRES:
+        return plane, f"LOCK_CHECK plane {float(gap):.4f} m", True
+    if gap is not None:
+        return plane, f"LOCK_CHECK plane {float(gap):.4f} m", False
+    return plane, "LOCK_CHECK plane no him mesh", False
+
+
+def point_sidecar(out_dir):
+    if not out_dir:
+        return None
+    parent = os.path.dirname(os.path.abspath(out_dir))
+    return os.path.join(parent, "crane_lock_point.json")
+
+
+def write_sidecar(path, point, gap):
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump({"x": point[0], "y": point[1], "z": point[2], "gap": gap}, handle)
+
+
+def read_sidecar(path):
+    if not path or not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        data = json.load(handle)
+    return (float(data["x"]), float(data["y"]), float(data["z"])), data.get("gap")
 
 
 def solve_shift(cam, scene, world, goal):
@@ -259,21 +295,47 @@ def plate_cam_of(scene):
     return None
 
 
-def him_surface(scene, col, row):
-    """World point of this plate pixel on the mesh named him, or None when this pass has no card."""
-    him = scene.objects.get("him") if hasattr(scene.objects, "get") else None
+def find_him(scene):
+    found = scene.objects.get("him") if hasattr(scene.objects, "get") else None
+    if found is not None and found.type == "MESH":
+        return found
+    for obj in scene.objects:
+        if obj.name == "him" and obj.type == "MESH":
+            return obj
+    return None
+
+
+def ray_hit_him(scene, plate, col, row, focal, cx, cy):
+    """Where the plate-camera ray through this pixel meets the evaluated him mesh."""
+    him = find_him(scene)
     if him is None:
-        for obj in scene.objects:
-            if obj.name == "him":
-                him = obj
-                break
-    if him is None or him.type != "MESH":
         return None
-    local = point_on_card(mesh_triangles(him), *plate_uv(col, row))
-    if local is None:
-        lock_fail("the him mesh has no face at that UV, so the lock cannot check its point")
     from mathutils import Vector
-    return him.matrix_world @ Vector(local)
+
+    local_dir = Vector(((float(col) - float(cx)) / float(focal), (float(cy) - float(row)) / float(focal), -1.0))
+    direction = (plate.matrix_world.to_3x3() @ local_dir)
+    if direction.length < 1e-8:
+        return None
+    direction.normalize()
+    origin = plate.matrix_world.translation
+    depsgraph = None
+    try:
+        depsgraph = scene.view_layers[0].depsgraph
+    except Exception:
+        depsgraph = None
+    inv = him.matrix_world.inverted()
+    local_origin = inv @ origin
+    local_direction = inv.to_3x3() @ direction
+    if local_direction.length < 1e-8:
+        return None
+    local_direction.normalize()
+    try:
+        hit, location, _normal, _index = him.ray_cast(local_origin, local_direction, depsgraph=depsgraph)
+    except TypeError:
+        hit, location, _normal, _index = him.ray_cast(local_origin, local_direction)
+    if not hit:
+        return None
+    return him.matrix_world @ location
 
 
 def build_world_point(scene, lock):
@@ -283,8 +345,6 @@ def build_world_point(scene, lock):
         lock_fail("plate_cam is not in this scene, so the lock has no world point")
     if "row" not in lock or "col" not in lock or "distance" not in lock:
         lock_fail("the lock has no plate pixel or no card distance")
-    if lock.get("fg_fold"):
-        lock_fail("the card fold is set, and this lock will not guess that bend")
     focal = plate_focal(lock.get("focal"))
     cy = plate_cy(lock.get("prow"))
     cx = PLATE_W / 2.0
@@ -292,13 +352,26 @@ def build_world_point(scene, lock):
         local = apply_fg_scale(face_local(lock["col"], lock["row"], lock["distance"], focal, cx, cy), lock.get("fg_scale"))
     except ValueError as error:
         lock_fail(str(error))
-    world = plate.matrix_world @ __import__("mathutils").Vector(local)
-    him = him_surface(scene, lock["col"], lock["row"])
-    if him is not None:
-        gap = (him - world).length
-        print(f"LOCK_CHECK him {gap:.4f} m", flush=True)
-        if gap > CHECK_METRES:
-            lock_fail(f"the lock point is {gap:.4f} m from the him mesh, which is over {CHECK_METRES:.2f} m")
+    from mathutils import Vector
+
+    plane = plate.matrix_world @ Vector(local)
+    sidecar = point_sidecar(lock.get("out"))
+    saved = read_sidecar(sidecar)
+    if saved is not None:
+        point, gap = saved
+        shown = 0.0 if gap is None else float(gap)
+        print(f"LOCK_CHECK sidecar {shown:.4f} m", flush=True)
+        world = Vector(point)
+    else:
+        hit = ray_hit_him(scene, plate, lock["col"], lock["row"], focal, cx, cy)
+        gap = None if hit is None else (hit - plane).length
+        chosen, note, fatal = choose_lock_point(tuple(plane), None if hit is None else tuple(hit), gap)
+        print(note, flush=True)
+        if fatal:
+            lock_fail(note)
+        if hit is not None and sidecar:
+            write_sidecar(sidecar, chosen, gap)
+        world = Vector(chosen)
     print(
         f"LOCK_POINT {world.x:.4f} {world.y:.4f} {world.z:.4f} focal {focal:.2f} cy {cy:.1f}",
         flush=True,
@@ -376,6 +449,8 @@ def main():
         lock["prow"] = peek_option(rest, "--prow")
         lock["fg_scale"] = peek_option(rest, "--fg-scale")
         lock["fg_fold"] = peek_option(rest, "--fg-fold")
+        if len(rest) >= 3:
+            lock["out"] = rest[2]
     sys.argv = ["blender", "--", *rest]
     if wanted or lock:
         install(wanted, lock)

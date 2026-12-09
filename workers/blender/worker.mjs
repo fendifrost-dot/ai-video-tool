@@ -38,8 +38,9 @@ export function spawnCommand(argv, { spawnImpl = spawn, cwd } = {}) {
     child.on("error", reject);
     child.on("close", (code) => {
       if (code !== 0) {
+        const noted = lockViewLines(stdout).join("\n");
         const tail = tailLines(stderr || stdout, 30);
-        reject(new Error(tail || `${argv[0]} exited ${code}`));
+        reject(new Error([noted, tail].filter(Boolean).join("\n") || `${argv[0]} exited ${code}`));
       } else resolve({ stdout, stderr });
     });
   });

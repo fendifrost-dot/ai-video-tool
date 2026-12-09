@@ -3,21 +3,25 @@ import math
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from crane_launch import (
     apply_fg_scale,
     barycentric,
     call_render,
+    choose_lock_point,
     face_local,
     face_world_point,
     plate_cy,
     plate_focal,
     plate_uv,
     point_on_card,
+    read_sidecar,
     take_frames_list,
     take_lock,
     view_line,
+    write_sidecar,
 )
 from subject_lock import aim_angle, sample_lock, shown_subject, slerp_ndc
 
@@ -195,6 +199,25 @@ class LockTest(unittest.TestCase):
         self.assertLess(env[1], 0.0)
         scaled = apply_fg_scale((0.0, 0.0, -2.2461), "0.9,0,-1,-2.2461")
         self.assertAlmostEqual(scaled[1], -0.1, places=4)
+        plane = (0.0603, -2.2461, 0.8148)
+        hit = (0.0700, -2.2600, 0.7800)
+        chosen, note, fatal = choose_lock_point(plane, hit, 0.0488)
+        self.assertEqual(chosen, hit)
+        self.assertFalse(fatal)
+        self.assertIn("LOCK_CHECK him 0.0488 m", note)
+        stand_in, stand_note, stand_fatal = choose_lock_point(plane, None, 0.0488)
+        self.assertEqual(stand_in, plane)
+        self.assertFalse(stand_fatal)
+        self.assertIn("0.0488", stand_note)
+        _point, far_note, far_fatal = choose_lock_point(plane, None, 0.12)
+        self.assertTrue(far_fatal)
+        self.assertIn("LOCK_CHECK", far_note)
+        shared_hit = choose_lock_point(plane, hit, 0.0488)[0]
+        self.assertEqual(choose_lock_point(plane, hit, 0.0488)[0], shared_hit)
+        folder = tempfile.mkdtemp()
+        path = os.path.join(folder, "crane_lock_point.json")
+        write_sidecar(path, hit, 0.0488)
+        self.assertEqual(read_sidecar(path)[0], hit)
 
     def test_a_point_parented_to_the_card_stays_on_the_face_when_the_camera_rises(self):
         # The card is a plane. UV (0, 0) is the bottom left, (1, 1) the top right.

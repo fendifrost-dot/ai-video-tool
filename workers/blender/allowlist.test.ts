@@ -421,6 +421,7 @@ describe("blender allowlist", () => {
     expect(env).toBeTruthy();
     expect(card).toBeTruthy();
     expect(cameraMoveArgs(env)).toEqual(cameraMoveArgs(card));
+    expect(plan.commands.indexOf(card)).toBeLessThan(plan.commands.indexOf(env));
     expect(card.join(" ")).toContain("--fg-dir");
     expect(env.join(" ")).not.toContain("--fg-dir");
     expect(env.join(" ")).toContain("--subject-row 2110");
