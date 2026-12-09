@@ -4402,6 +4402,29 @@ export type Database = {
         Args: { p_name: string; p_source: string }
         Returns: string
       }
+      file_mcp_asset: {
+        Args: {
+          p_approval_status: string
+          p_asset_type: string
+          p_assignment_notes: string
+          p_file_url: string
+          p_footage_role: string
+          p_metadata_json: Json
+          p_notes: string
+          p_parent_asset_id: string
+          p_project_id: string
+          p_role: string
+          p_shot_id: string
+          p_slip_seconds: number
+          p_sort_order: number
+          p_source_in_seconds: number
+          p_source_out_seconds: number
+          p_source_tool: string
+          p_variation_id: string
+          p_version_number: number
+        }
+        Returns: Json
+      }
       kick_provider_jobs: {
         Args: Record<PropertyKey, never>
         Returns: undefined
