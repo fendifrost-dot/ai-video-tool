@@ -363,11 +363,13 @@ function Field({
   note?: string;
 }) {
   return (
-    <label className="block space-y-1 text-[11px]">
+    <label className="block min-w-0 space-y-1 text-[11px]">
       <span className="uppercase tracking-wide text-foreground/50">{label}</span>
-      <div className="flex items-center gap-2">
+      {/* In a narrow column the box drops under the slider. Side by side they covered the next field. */}
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="range"
+          className="min-w-0 flex-1 basis-16"
           min={min}
           max={max}
           step={step}
@@ -376,7 +378,7 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
         />
         <input
-          className="h-8 w-24 rounded-md border border-border bg-background/60 px-2 text-xs"
+          className="h-8 w-20 shrink-0 rounded-md border border-border bg-background/60 px-2 text-xs"
           value={value}
           aria-label={label}
           data-testid={testId}
