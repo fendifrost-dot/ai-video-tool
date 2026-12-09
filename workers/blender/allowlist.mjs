@@ -35,6 +35,7 @@ export const CRANE_DEFAULTS = {
   pan: 0.6,
   ease: "sine",
   passes: ["env", "depth"],
+  cardsDistance: 6.03,
 };
 
 const CRANE_BOUNDS = {
@@ -45,6 +46,7 @@ const CRANE_BOUNDS = {
   side: [-0.5, 0.5],
   tilt: [-15, 15],
   pan: [-2, 2],
+  cards_distance: [0.1, 400],
 };
 
 export function methodOf(id) {
@@ -172,8 +174,21 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (cleanPasses.includes("fg")) {
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
+    // The racks card from the verified c16 scene pass: --cards <picture>:6.03
+    // (rap/render_rap.sh:14, him/make_env_sunB.sh:9). Optional: only added when the job names a card.
+    let cards = null;
+    if (typeof inputs.cards === "string" && inputs.cards.trim() !== "") {
+      const card = resolveStudioOrScratch(root, outDir, inputs.cards, "cards", missing, exists);
+      const distance = needNumber(inputs.cards_distance, "cards_distance", CRANE_DEFAULTS.cardsDistance, missing);
+      if (card) cards = `${card}:${fmt(distance)}`;
+    }
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
+    // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
+    // cannot overwrite the scene frames the review clip is built from.
+    const passDirs = {};
     const commands = cleanPasses.map((pass) => {
+      const passOut = `${out}/${pass}`;
+      passDirs[pass] = passOut;
       const argv = [
         blender,
         "-b",
@@ -183,7 +198,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         "--",
         plate,
         clean,
-        out,
+        passOut,
         "--layers",
         layers,
         "--frames",
@@ -205,10 +220,12 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         "--pass",
         pass,
       ];
+      if (cards) argv.push("--cards", cards);
       if (pass === "fg" && fg) argv.push("--fg-dir", fg);
       return argv;
     });
-    return { ok: true, commands, cwd: outDir };
+    const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);

@@ -294,6 +294,8 @@ serve(async (req) => {
         file_url: path,
         // a Blender result is a review draft. It is not the performance take.
         ...(row.job_kind === "blender" ? { footage_role: "reference" } : {}),
+        // the clip length on the asset row itself, not only in metadata_json
+        duration_seconds: Number.isFinite(duration) ? duration : null,
         notes: putback
           ? putbackNote(putback)
           : row.job_kind === "blender"
