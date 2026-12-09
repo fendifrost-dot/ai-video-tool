@@ -325,7 +325,6 @@ export async function pollOnce({
     const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
     clearInterval(beat);
-    await say("done", { progress: 1, detail: render.id });
     await api({
       action: "complete",
       workerId,
@@ -341,13 +340,14 @@ export async function pollOnce({
         commands: plan.commands.map((a) => a.join(" ")),
       },
     });
-    return render.id;
+    await say("done", { progress: 1, detail: render.id });
+    return { id: render.id, ok: true };
   } catch (error) {
     if (beat) clearInterval(beat);
     const message = error instanceof Error ? error.message : String(error);
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: message }));
     await api({ action: "fail", workerId, renderId: render.id, error: message });
-    return render.id;
+    return { id: render.id, ok: false };
   }
 }
 
@@ -371,8 +371,9 @@ async function main() {
   const workerId = process.env.AVT_WORKER_ID || `blender-${hostname()}`;
   const once = process.argv.includes("--once");
   do {
-    const id = await pollOnce({ api, workerId, uploadFile: uploadSigned });
-    console.log(JSON.stringify({ ts: new Date().toISOString(), event: id ? "done" : "idle", renderId: id }));
+    const result = await pollOnce({ api, workerId, uploadFile: uploadSigned });
+    const idle = !result?.id;
+    console.log(JSON.stringify({ ts: new Date().toISOString(), event: idle ? "idle" : result.ok ? "done" : "fail", renderId: result?.id ?? null }));
     if (once) break;
     await new Promise((r) => setTimeout(r, Math.max(2, Number(process.env.AVT_POLL_SECONDS) || 15) * 1000));
   } while (true);

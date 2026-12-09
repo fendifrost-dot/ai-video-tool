@@ -266,13 +266,39 @@ function pose(k) {
   return { rise: k.rise, push: k.push, side: k.side, tilt: k.tilt, pan: k.pan, zoom: k.zoom ?? null };
 }
 
-/** 6547 solved camera from the placing notes: plate 2160×3840, focal 3128.9, principal point (1080, 1852). */
-export const DEFAULT_CAMERA = { focalPx: 3128.9, principalCol: 1080, principalRow: 1852, distance: 2.25 };
+/**
+ * Plate pixels, the same grid as --zoom-row and --zoom-col.
+ * Row 0 is the top. Column 0 is the left.
+ * The 6547 plate is 2160 wide by 3840 tall: focal 3128.9 px, principal point column 1080, row 1852
+ * (level_and_place --plate 2160,3840,3128.9,1080,1852).
+ */
+export const PLATE = { width: 2160, height: 3840 };
+export const DEFAULT_CAMERA = { focalPx: 3128.9, principalCol: 1080, principalRow: 1852, distance: 2.25, height: 1 };
+
+function rotX(angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [[1, 0, 0], [0, c, -s], [0, s, c]];
+}
+function rotZ(angle) {
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return [[c, -s, 0], [s, c, 0], [0, 0, 1]];
+}
+function matMul(a, b) {
+  return [0, 1, 2].map((i) => [0, 1, 2].map((j) => a[i][0] * b[0][j] + a[i][1] * b[1][j] + a[i][2] * b[2][j]));
+}
+function matVec(m, v) {
+  return [0, 1, 2].map((i) => m[i][0] * v[0] + m[i][1] * v[1] + m[i][2] * v[2]);
+}
+function transpose(m) {
+  return [0, 1, 2].map((j) => [0, 1, 2].map((i) => m[i][j]));
+}
 
 /**
- * Where his card lands in the plate after this camera pose.
- * Side and rise are metres at his card. A positive side moves him toward the left of the frame.
- * Returns null when the card is behind the camera.
+ * Blender camera: X right, Y up, looks along +Y after a 90° X rotation (the terrace camera).
+ * Push moves the camera toward the card. Rise lifts it. A negative tilt pitches down.
+ * Returns the card centre in plate pixels, or null when the card is behind the lens.
  */
 export function projectSubject(move, pose) {
   if (move.subjectCol == null || move.subjectRow == null) return null;
@@ -280,20 +306,41 @@ export function projectSubject(move, pose) {
   const cx = move.principalCol ?? DEFAULT_CAMERA.principalCol;
   const cy = move.principalRow ?? DEFAULT_CAMERA.principalRow;
   const distance = move.fgDistance ?? DEFAULT_CAMERA.distance;
-  let x = ((move.subjectCol - cx) * distance) / f;
-  let y = ((move.subjectRow - cy) * distance) / f;
-  let z = distance;
-  x -= pose.side || 0;
-  y -= pose.rise || 0;
-  z -= pose.push || 0;
-  const pan = ((pose.pan || 0) * Math.PI) / 180;
+  const camH = move.cameraHeight ?? DEFAULT_CAMERA.height;
+  const sx = ((move.subjectCol - cx) * distance) / f;
+  const sy = -((move.subjectRow - cy) * distance) / f;
+  const rest = rotX(Math.PI / 2);
+  const world = matVec(rest, [sx, sy, -distance]);
+  world[2] += camH;
   const tilt = ((pose.tilt || 0) * Math.PI) / 180;
-  const x1 = x * Math.cos(pan) - z * Math.sin(pan);
-  const z1 = x * Math.sin(pan) + z * Math.cos(pan);
-  const y2 = y * Math.cos(tilt) - z1 * Math.sin(tilt);
-  const z2 = y * Math.sin(tilt) + z1 * Math.cos(tilt);
-  if (!(z2 > 0.05)) return null;
-  return { col: cx + (f * x1) / z2, row: cy + (f * y2) / z2 };
+  const pan = ((pose.pan || 0) * Math.PI) / 180;
+  const rotation = matMul(rotZ(pan), rotX(Math.PI / 2 + tilt));
+  const location = [pose.side || 0, pose.push || 0, camH + (pose.rise || 0)];
+  const local = matVec(transpose(rotation), world.map((v, i) => v - location[i]));
+  const depth = -local[2];
+  if (!(depth > 0.05)) return null;
+  return {
+    col: cx + (f * local[0]) / depth,
+    row: cy - (f * local[1]) / depth,
+  };
+}
+
+export function plateOf(move) {
+  return {
+    width: move.plateWidth ?? PLATE.width,
+    height: move.plateHeight ?? PLATE.height,
+  };
+}
+
+/** Nearest pixel on the plate. clamped is true when the card centre itself is outside the picture. */
+export function clampAim(row, col, plate = PLATE) {
+  const nextRow = Math.min(plate.height - 1, Math.max(0, row));
+  const nextCol = Math.min(plate.width - 1, Math.max(0, col));
+  return {
+    row: nextRow,
+    col: nextCol,
+    clamped: nextRow !== row || nextCol !== col,
+  };
 }
 
 /** Keys whose zoom aim follows his card. Null when close-up has no subject position. */
@@ -308,6 +355,9 @@ export function trackingKeys(move) {
   return frames.map((frame) => {
     const at = sampleMove(base, frame) ?? { rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: 1 };
     const aim = projectSubject(move, at);
+    const rawRow = aim ? aim.row : move.subjectRow;
+    const rawCol = aim ? aim.col : move.subjectCol;
+    const clamped = clampAim(rawRow, rawCol, plateOf(move));
     return {
       frame,
       rise: at.rise,
@@ -316,11 +366,18 @@ export function trackingKeys(move) {
       tilt: at.tilt,
       pan: at.pan,
       zoom: at.zoom ?? move.zoomEnd ?? move.zoomStart ?? 1,
-      zoomRow: aim ? Math.round(aim.row) : move.subjectRow,
-      zoomCol: aim ? Math.round(aim.col) : move.subjectCol,
+      zoomRow: Math.round(clamped.row),
+      zoomCol: Math.round(clamped.col),
+      aimClamped: clamped.clamped,
       ease: move.ease || "sine",
     };
   });
+}
+
+export function aimWarning(keys) {
+  if (!keys?.some((k) => k.aimClamped)) return null;
+  const first = keys.find((k) => k.aimClamped);
+  return `His card leaves the picture at about frame ${first.frame}. The zoom aim was kept on the frame instead of failing the job.`;
 }
 
 /** Turn the close-up option on and fill only the numbers that are still empty. Does not shrink a move. Aims the zoom at his card when that position is set. */
@@ -359,6 +416,13 @@ export function frameCoverage(pose) {
   );
 }
 
+/** Travel coverage times the zoom. A zoom of 3 crops the frame to a third, so a set that fills a third of the wide frame fills the picture. */
+export function framedCoverage(pose) {
+  const travel = frameCoverage(pose);
+  const zoom = pose?.zoom == null || pose.zoom <= 0 ? 1 : pose.zoom;
+  return Math.min(1, travel * zoom);
+}
+
 function trackKeys(move) {
   if (move.keyframes?.length >= 2) return move.keyframes;
   const end = move.frames ?? 1;
@@ -385,7 +449,7 @@ export function setWarning(move) {
   let leave = null;
   let worst = 1;
   for (let frame = 1; frame <= total; frame += 1) {
-    const cover = frameCoverage(sampleMove(keys, frame));
+    const cover = framedCoverage(sampleMove(keys, frame));
     if (cover < worst) worst = cover;
     if (cover < 0.999 && leave == null) leave = frame;
   }
@@ -414,32 +478,51 @@ function keptPct(before, after) {
  * Optional. Keeps the rise and the tilt. Zoom and the aim do the cropping.
  * Side, push, and pan are cut only when zoom is already at its limit and they still leave the set.
  */
+function zoomNeeded(move) {
+  const total = move.frames ?? 1;
+  const z0 = move.zoomStart ?? 1;
+  let needed = z0;
+  const keys = trackKeys(move);
+  for (let frame = 2; frame <= total; frame += 1) {
+    const travel = frameCoverage(sampleMove(keys, frame));
+    if (travel >= 0.999) continue;
+    const weight = Math.max(unit((frame - 1) / (total - 1 || 1), move.ease || "sine"), 0.05);
+    needed = Math.max(needed, z0 + (1 / travel - z0) / weight);
+  }
+  return needed;
+}
+
 export function withInsideSet(move) {
   const aimed = withCloseUp({ ...move, closeUp: true });
-  const cover = frameCoverage({
-    rise: 0,
-    push: aimed.push,
-    side: aimed.side,
-    tilt: 0,
-    pan: aimed.pan,
-  });
-  let zoomEnd = aimed.zoomEnd ?? 1;
-  if (cover < 1) zoomEnd = Math.min(12, Math.max(zoomEnd, zoomEnd / cover));
-  const atCap = zoomEnd >= 11.99;
-  const side = atCap ? holdTo(aimed.side, SET_HOLD.side) : aimed.side;
-  const push = atCap ? holdTo(aimed.push, SET_HOLD.push) : aimed.push;
-  const pan = atCap ? holdTo(aimed.pan, SET_HOLD.pan) : aimed.pan;
-  const parts = [
-    `Kept ${keptPct(aimed.rise, aimed.rise)}% of the rise${aimed.rise == null ? "" : ` (${aimed.rise} m)`}`,
-    `and ${keptPct(aimed.tilt, aimed.tilt)}% of the tilt${aimed.tilt == null ? "" : ` (${aimed.tilt}°)`}.`,
-    `Zoom ends at ${Math.round(zoomEnd * 100) / 100}.`,
-  ];
-  if (side !== aimed.side || push !== aimed.push || pan !== aimed.pan) {
-    parts.push("Side, push, or pan was shortened because zoom alone could not keep the set in frame.");
-  } else {
-    parts.push("Side, push, and pan were left as set.");
+  const beforeZoom = aimed.zoomEnd ?? 1;
+  let zoomEnd = Math.min(12, Math.max(beforeZoom, zoomNeeded(aimed)));
+  let next = { ...aimed, zoomEnd };
+  let warning = setWarning(next);
+  let cutTravel = false;
+  if (warning && zoomEnd >= 12) {
+    next = {
+      ...next,
+      side: holdTo(aimed.side, SET_HOLD.side),
+      push: holdTo(aimed.push, SET_HOLD.push),
+      pan: holdTo(aimed.pan, SET_HOLD.pan),
+    };
+    cutTravel = next.side !== aimed.side || next.push !== aimed.push || next.pan !== aimed.pan;
+    zoomEnd = Math.min(12, Math.max(zoomEnd, zoomNeeded(next)));
+    next = { ...next, zoomEnd };
+    warning = setWarning(next);
   }
-  return { ...aimed, side, push, pan, zoomEnd, insideReport: parts.join(" ") };
+  const parts = [
+    `Kept the rise${aimed.rise == null ? "" : ` at ${aimed.rise} m`} and the tilt${aimed.tilt == null ? "" : ` at ${aimed.tilt}°`} (${keptPct(aimed.rise, next.rise)}% of the rise, ${keptPct(aimed.tilt, next.tilt)}% of the tilt).`,
+  ];
+  if (Math.abs(zoomEnd - beforeZoom) > 0.01) {
+    parts.push(`Raised the end zoom from ${Math.round(beforeZoom * 100) / 100} to ${Math.round(zoomEnd * 100) / 100} so the set fills the frame.`);
+  } else {
+    parts.push(`The end zoom stays ${Math.round(zoomEnd * 100) / 100}.`);
+  }
+  if (cutTravel) parts.push("Side, push, or pan was shortened because zoom at 12 still left the set.");
+  if (warning) parts.push(`Could not keep the whole set in frame. ${warning}`);
+  else parts.push("The set stays in frame on every frame.");
+  return { ...next, insideReport: parts.join(" ") };
 }
 
 /** Lens widens as the camera pushes in, or tightens as it pulls back, when the end zoom is still empty. */
@@ -464,6 +547,7 @@ export function appliedMove(move) {
 export function jobInputs(move, { preview = false } = {}) {
   const tracked = trackingKeys(move);
   const keys = tracked ?? (move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : []);
+  const aimNote = aimWarning(tracked);
   return {
     plate: move.plate ?? "",
     clean: move.clean ?? "",
@@ -489,6 +573,7 @@ export function jobInputs(move, { preview = false } = {}) {
     ...(move.subjectRow != null ? { subject_row: move.subjectRow } : {}),
     ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
+    ...(aimNote ? { aim_warning: aimNote } : {}),
     ...(preview ? { preview: true } : {}),
   };
 }

@@ -483,8 +483,8 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           <span className="block text-foreground/55">The folder of his foreground frames. Without it the render is the set only, and he is not in the picture.</span>
         </label>
         <Field label="How far he sits, metres" value={draft.fgDistance} onChange={(v) => set("fgDistance", v)} min={BOUNDS.fg_distance[0]} max={BOUNDS.fg_distance[1]} step={0.01} testId="crane-fg-distance" />
-        <Field label="His row on the plate" value={draft.subjectRow} onChange={(v) => set("subjectRow", v)} min={BOUNDS.zoom_row[0]} max={BOUNDS.zoom_row[1]} step={1} testId="crane-subject-row" />
-        <Field label="His column on the plate" value={draft.subjectCol} onChange={(v) => set("subjectCol", v)} min={BOUNDS.zoom_col[0]} max={BOUNDS.zoom_col[1]} step={1} testId="crane-subject-col" />
+        <Field label="His row, plate pixels from the top" value={draft.subjectRow} onChange={(v) => set("subjectRow", v)} min={BOUNDS.zoom_row[0]} max={BOUNDS.zoom_row[1]} step={1} testId="crane-subject-row" note="Same grid as the zoom aim. The 6547 plate is 2160 wide by 3840 tall." />
+        <Field label="His column, plate pixels from the left" value={draft.subjectCol} onChange={(v) => set("subjectCol", v)} min={BOUNDS.zoom_col[0]} max={BOUNDS.zoom_col[1]} step={1} testId="crane-subject-col" />
         <label className="flex items-center gap-2 text-[11px]">
           <input
             type="checkbox"

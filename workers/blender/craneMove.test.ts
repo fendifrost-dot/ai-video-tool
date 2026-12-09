@@ -49,11 +49,45 @@ print(json.dumps(parse_keys(sys.argv[1])))
     const inside = worker.withInsideSet(move);
     expect(inside.rise).toBe(4);
     expect(inside.tilt).toBe(-18);
-    expect(inside.insideReport).toMatch(/100% of the rise/);
-    expect(inside.insideReport).toMatch(/100% of the tilt/);
-    expect(inside.closeUp).toBe(true);
-    const aim = worker.projectSubject({ subjectCol: 500, subjectRow: 1800, fgDistance: 2.25 }, { side: 0.3, rise: 0, push: 0, tilt: 0, pan: 0 });
-    expect(aim.col).toBeLessThan(500);
+    expect(worker.setWarning(inside)).toBeNull();
+    expect(inside.insideReport).toMatch(/Kept the rise at 4 m/);
+    expect(inside.insideReport).toMatch(/fills the frame|stays in frame/);
+  });
+
+  it("keeps this close-up aim on the 6547 plate", () => {
+    const move = {
+      ...worker.blankCrane(),
+      frames: 192,
+      rise: 1.2,
+      push: 1.5,
+      side: 0,
+      tilt: -12,
+      pan: 0,
+      ease: "sine",
+      zoomStart: 1,
+      zoomEnd: 3,
+      closeUp: true,
+      subjectRow: 1080,
+      subjectCol: 500,
+      fgDistance: 2.2461,
+    };
+    const keys = worker.trackingKeys(move);
+    const start = keys.find((k) => k.frame === 1);
+    const end = keys.find((k) => k.frame === 192);
+    expect(start.zoomRow).toBe(1080);
+    expect(start.zoomCol).toBe(500);
+    for (const key of keys) {
+      expect(key.zoomRow).toBeGreaterThanOrEqual(0);
+      expect(key.zoomRow).toBeLessThan(worker.PLATE.height);
+      expect(key.zoomCol).toBeGreaterThanOrEqual(0);
+      expect(key.zoomCol).toBeLessThan(worker.PLATE.width);
+    }
+    const card = worker.projectSubject(move, { rise: 1.2, push: 1.5, side: 0, tilt: -12, pan: 0 });
+    const fitted = worker.clampAim(card.row, card.col);
+    expect(end.zoomRow).toBe(Math.round(fitted.row));
+    expect(end.zoomCol).toBe(Math.round(fitted.col));
+    expect(card.row).toBeGreaterThan(3000);
+    expect(card.row).toBeLessThan(worker.PLATE.height);
   });
 
   it("does not fill c16 when the move is empty", () => {
