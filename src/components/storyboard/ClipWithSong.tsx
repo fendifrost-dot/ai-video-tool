@@ -34,8 +34,20 @@ export function ClipWithSong({
     const v = video.current;
     const a = audio.current;
     if (!v || !a || !withSong) return;
+    // A seek still in flight reports its target; moving it again would chase it.
+    if (a.seeking) return;
     const want = songTimeFor(songStart as number, v.currentTime);
     if (Math.abs(a.currentTime - want) > DRIFT_SECONDS) a.currentTime = want;
+  }
+
+  function matchSound() {
+    const v = video.current;
+    const a = audio.current;
+    if (!v || !a) return;
+    a.volume = v.volume;
+    a.muted = v.muted;
+    // Half speed on the picture is half speed on the song, or it would be pulled back four times a second.
+    a.playbackRate = v.playbackRate;
   }
 
   function start() {
@@ -44,9 +56,8 @@ export function ClipWithSong({
     if (!v || !a || !withSong) return;
     const want = songTimeFor(songStart as number, v.currentTime);
     // Play and playing both land here. A song already in place is left alone, so it does not stutter.
-    if (Math.abs(a.currentTime - want) > 0.03) a.currentTime = want;
-    a.volume = v.volume;
-    a.muted = v.muted;
+    if (!a.seeking && Math.abs(a.currentTime - want) > 0.03) a.currentTime = want;
+    matchSound();
     // A browser may refuse sound before a click. The picture still plays.
     void Promise.resolve(a.play()).catch(() => undefined);
   }
@@ -70,13 +81,8 @@ export function ClipWithSong({
         onPlaying={start}
         onSeeked={place}
         onTimeUpdate={place}
-        onVolumeChange={() => {
-          const v = video.current;
-          const a = audio.current;
-          if (!v || !a) return;
-          a.volume = v.volume;
-          a.muted = v.muted;
-        }}
+        onVolumeChange={matchSound}
+        onRateChange={matchSound}
       />
       {withSong && (
         <audio ref={audio} src={songUrl} preload="auto" data-testid={`${testId}-song`} />

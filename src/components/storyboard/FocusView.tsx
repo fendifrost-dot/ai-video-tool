@@ -224,7 +224,9 @@ export function FocusView() {
               sceneLine={sceneText(box)}
               busy={!!busy}
             />
-            <BlenderWithSong box={box} />
+            {/* Keyed by shot: stepping to another shot starts the panel fresh, so one shot's draft clip or
+                unsaved crane values never show on the next. */}
+            <BlenderWithSong key={box.id} box={box} />
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
               <Button variant="generation" disabled={!!busy} onClick={() => (blocked ? toast.info(blocked) : void sb.rewrite(box))} title={blocked ?? undefined} data-testid="focus-rewrite">
                 <Wand2 className="mr-2 h-4 w-4" /> Regenerate scene

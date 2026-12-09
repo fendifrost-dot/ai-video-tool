@@ -43,9 +43,24 @@ describe("a silent draft with the song under it", () => {
     video.currentTime = 5;
     fireEvent.seeked(video);
     expect(song.currentTime).toBeCloseTo(15);
+    // a seek while paused moves the song and stays silent
+    expect(play).not.toHaveBeenCalled();
     song.currentTime = 15.05;
     fireEvent.timeUpdate(video);
     expect(song.currentTime).toBeCloseTo(15.05);
+  });
+
+  it("pulls a drifted song back, and runs it at the picture's speed", () => {
+    render(<ClipWithSong src="clip.mp4" songUrl="song.mp3" songStart={10} testId="crane-clip" />);
+    const video = screen.getByTestId("crane-clip") as HTMLVideoElement;
+    const song = screen.getByTestId("crane-clip-song") as HTMLAudioElement;
+    video.currentTime = 4;
+    song.currentTime = 14.5;
+    fireEvent.timeUpdate(video);
+    expect(song.currentTime).toBeCloseTo(14);
+    video.playbackRate = 0.5;
+    fireEvent.rateChange(video);
+    expect(song.playbackRate).toBe(0.5);
   });
 
   it("is the plain silent clip when there is no song", () => {
