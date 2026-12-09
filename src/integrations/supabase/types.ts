@@ -3510,6 +3510,66 @@ export type Database = {
           },
         ]
       }
+      subjects_3d: {
+        Row: {
+          build_render_id: string | null
+          created_at: string
+          error: string | null
+          front_asset_id: string
+          id: string
+          name: string
+          profile: Json | null
+          project_id: string
+          report: Json | null
+          report_asset_id: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          view_asset_ids: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          build_render_id?: string | null
+          created_at?: string
+          error?: string | null
+          front_asset_id: string
+          id?: string
+          name: string
+          profile?: Json | null
+          project_id: string
+          report?: Json | null
+          report_asset_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          view_asset_ids?: string[]
+        }
+        Update: {
+          build_render_id?: string | null
+          created_at?: string
+          error?: string | null
+          front_asset_id?: string
+          id?: string
+          name?: string
+          profile?: Json | null
+          project_id?: string
+          report?: Json | null
+          report_asset_id?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          view_asset_ids?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subjects_3d_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       tech_packs: {
         Row: {
           created_at: string
@@ -4487,6 +4547,15 @@ export type Database = {
           p_preset: string
           p_project_id: string
           p_swap_asset_id: string
+        }
+        Returns: string
+      }
+      queue_subject_3d_build: {
+        Args: {
+          p_front_asset_id: string
+          p_name: string
+          p_project_id: string
+          p_view_asset_ids: string[]
         }
         Returns: string
       }
