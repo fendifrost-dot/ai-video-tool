@@ -1,5 +1,6 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
 import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withCarriedEntry, withInsideSet } from "../_shared/crane/move.ts";
+import { gateJob, parseSkillSchema, type SkillPin } from "../_shared/skillGate.ts";
 
 export const CRANE_TOOLS = [
   {
@@ -118,6 +119,24 @@ function moveFromArgs(args: Record<string, unknown>) {
 }
 
 // deno-lint-ignore no-explicit-any
+async function craneRefusal(user: any, projectId: string, shotId: string, inputs: Record<string, unknown>): Promise<string | null> {
+  const listed = await user.from("project_skill_pins").select("skill_id, skill_version_id").eq("project_id", projectId);
+  const pins = Array.isArray(listed?.data) ? listed.data as { skill_id: string; skill_version_id: string }[] : [];
+  if (!pins.length) return null;
+  const skills = await user.from("production_skills").select("id, slug");
+  const versions = await user.from("production_skill_versions").select("id, parameter_schema");
+  const slugOf = new Map((Array.isArray(skills?.data) ? skills.data : []).map((row: { id: string; slug: string }) => [row.id, row.slug]));
+  const schemaOf = new Map((Array.isArray(versions?.data) ? versions.data : []).map((row: { id: string; parameter_schema: unknown }) => [row.id, row.parameter_schema]));
+  const loaded: SkillPin[] = pins.map((pin) => {
+    const slug = slugOf.get(pin.skill_id) ?? "";
+    return { slug, skill_version_id: pin.skill_version_id, schema: parseSkillSchema(schemaOf.get(pin.skill_version_id), slug) };
+  });
+  const settings = { ...inputs, method_id: "meditate-crane", shot_id: shotId };
+  const gated = gateJob({ task: "crane-and-lens", skillVersionId: null, settings, pins: loaded, approvedOverride: false });
+  return gated.ok ? null : gated.error;
+}
+
+// deno-lint-ignore no-explicit-any
 async function readShot(user: any, id: string) {
   const { data, error } = await user.from("shots").select("id, project_id, shot_number, crane_json").eq("id", id).maybeSingle();
   if (error) throw new Error(error.message);
@@ -176,6 +195,8 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const problems = queueErrors(move, { preview });
     if (problems.length) throw new Error(problems.join("; "));
     const inputs = jobInputs(move, { preview, quickCheck: preview && args.quick_check === true });
+    const refusal = await craneRefusal(user, projectId, id, inputs as Record<string, unknown>);
+    if (refusal) throw new Error(refusal);
     const { data, error } = await user.rpc("queue_blender_job", {
       p_project_id: projectId,
       p_shot_id: id,

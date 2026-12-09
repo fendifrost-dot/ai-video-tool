@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { BLENDER_SKILL_DEPENDENCY, checkCompatibility } from "../_shared/skillDeps.ts";
 import { JOB_TOOL_NAMES, planCancel, planJobSubmit } from "./jobContract.ts";
+import { gateJob } from "../_shared/skillGate.ts";
 import { runJobTool } from "./jobHandlers.ts";
 import { TOOLS } from "./contract.ts";
 
@@ -34,6 +35,23 @@ describe("job plans", () => {
       { ffmpeg: "6.1", blender: "4.2.3" },
     );
     expect(plan.ok).toBe(false);
+  });
+
+  it("refuses a job that names a different skill than the one pinned for that task", () => {
+    const pin = {
+      slug: "crane-and-lens",
+      skill_version_id: SKILL,
+      schema: { method: "crane-and-lens", locked: { tool: "blender" }, free: ["rise"], required_checks: [] },
+    };
+    const refused = gateJob({
+      task: "crane-and-lens",
+      skillVersionId: WORKER,
+      settings: { task: "crane-and-lens", rise: 4 },
+      pins: [pin],
+      approvedOverride: false,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toContain(SKILL);
   });
 
   it("registers every job tool on the server", () => {

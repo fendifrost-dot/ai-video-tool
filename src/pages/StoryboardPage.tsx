@@ -19,6 +19,7 @@ import { measureCoverage, DEFAULT_COVERAGE_PRESETS } from "@/lib/treatment/cover
 import { useLyricLines } from "@/lib/queries/lyricLines";
 import { cn } from "@/lib/utils";
 import { WriterModelSelect } from "@/components/treatment/WriterModelSelect";
+import { ApprovedMethodsPanel } from "@/pages/ApprovedMethodsPage";
 
 /**
  * The storyboard — the production desk. Every box is one permanent shot record: its window on the song, the words
@@ -40,6 +41,9 @@ export default function StoryboardPage({ projectId }: { projectId: string }) {
   return (
     <StoryboardProvider value={sb}>
       <PageHeader title="Storyboard" subtitle="Every shot of the video: write it, generate it, put your footage on it, watch it." variant="compact" context={variation?.name ?? null} />
+      <div className="px-4 pt-4 md:px-8">
+        <ApprovedMethodsPanel projectId={projectId} compact />
+      </div>
       <div className="space-y-4 px-4 py-4 md:px-8 md:py-6" data-testid="storyboard-page">
         {sb.loading ? (
           <Loader2 className="h-5 w-5 animate-spin" />

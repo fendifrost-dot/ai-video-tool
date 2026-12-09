@@ -24,6 +24,7 @@ import {
   Aperture,
   Replace,
   Repeat,
+  BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useProject } from "@/lib/queries/projects";
@@ -83,6 +84,7 @@ export const advancedItems: readonly NavItem[] = [
   { to: "/projects/$id/camera-moves", label: "Camera moves", icon: Aperture, key: "camera-moves" },
   { to: "/projects/$id/alter", label: "Alter", icon: Replace, key: "alter" },
   { to: "/projects/$id/runs", label: "Runs", icon: ListVideo, key: "runs" },
+  { to: "/projects/$id/methods", label: "Approved methods", icon: BookOpen, key: "methods" },
 ] as const;
 
 export function ProjectSidebar({ projectId }: { projectId: string }) {

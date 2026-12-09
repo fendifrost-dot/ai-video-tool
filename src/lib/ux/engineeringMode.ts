@@ -57,6 +57,7 @@ export const ADVANCED_DESTINATION_KEYS = [
   "timeline",
   "continuity",
   "runs",
+  "methods",
 ] as const;
 
 export type AdvancedDestinationKey = (typeof ADVANCED_DESTINATION_KEYS)[number];
