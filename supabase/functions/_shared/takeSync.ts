@@ -3,7 +3,8 @@
 // The job row carries two asset ids. The worker API signs those two files at the claim and, at the end,
 // writes one performance_syncs row from what the worker measured. Everything the API trusts comes from the
 // row or from the database; the worker's own words are only the measurement, and that is range-checked here.
-// Pure: no network, no database. Used by edit-render-worker-api and tested in takeSync.test.ts.
+// No network. The one function that touches the database (storeSync) is handed its client, so a test can stand in
+// for it. Used by edit-render-worker-api and tested in takeSync.test.ts.
 
 export const TAKE_SYNC_METHOD = "take-song-sync";
 
@@ -70,8 +71,10 @@ export function syncInputOf(
     parts.length < 3 ||
     parts[0] !== owner.userId ||
     parts[1] !== owner.projectId ||
-    parts.some((part) => part === "" || part === "." || part === "..") ||
-    /[%\\\s]/.test(path)
+    parts.some((part) => part === "" || part === "." || part === ".." || part !== part.trim()) ||
+    // an encoded character, a backslash or a control character has no place in a stored path; a space inside a name does
+    // deno-lint-ignore no-control-regex
+    /[%\\\u0000-\u001f\u007f]/.test(path)
   ) {
     return { ok: false, error: `the ${role} file is not in this project's folder` };
   }
@@ -193,4 +196,48 @@ export function syncRow(
     },
     notes: `measured by the Studio worker from the take's audio against the song master (job ${job.id})${m.confident ? "" : "; NOT confident: check it by ear before using it"}`,
   };
+}
+
+type DbError = { message?: string; code?: string } | null;
+// deno-lint-ignore no-explicit-any
+type Db = { from(table: string): any };
+
+/**
+ * Write the measurement on the take, or leave the take's sync alone. One row per take.
+ *
+ * "A sync a person set is never replaced" has to hold when he confirms at the same moment: the read decides, and
+ * the write checks again. A new row is an insert (a row that appeared meanwhile is a conflict, read again). An
+ * existing automatic row is an update that names `status = auto` in its own filter, so a row confirmed between the
+ * read and the write is not touched. A read that fails is an error, never "no row".
+ */
+export async function storeSync(
+  db: Db,
+  job: { id: string; userId: string; projectId: string },
+  assets: { takeAssetId: string; songAssetId: string },
+  m: SyncMeasurement,
+  now: () => string = () => new Date().toISOString(),
+): Promise<{ ok: true; stored: boolean; syncId: string | null; why: string | null } | Fail> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const read = await db.from("performance_syncs").select("id,status,method").eq("project_id", job.projectId).eq("performance_asset_id", assets.takeAssetId).maybeSingle();
+    const readErr = read.error as DbError;
+    if (readErr) return { ok: false, error: `the take's sync could not be read: ${readErr.message ?? "database error"}` };
+    const existing = read.data as { id?: string; status?: unknown; method?: unknown } | null;
+    const decision = syncRowDecision(existing);
+    if (!decision.write) return { ok: true, stored: false, syncId: null, why: decision.why };
+    const values = { ...syncRow(job, assets, m), updated_at: now() };
+    if (!existing) {
+      const made = await db.from("performance_syncs").insert(values).select("id").maybeSingle();
+      const madeErr = made.error as DbError;
+      if (!madeErr) return { ok: true, stored: true, syncId: (made.data as { id?: string } | null)?.id ?? null, why: null };
+      if (madeErr.code === "23505") continue; // a row appeared since the read: read it
+      return { ok: false, error: `the take's sync could not be written: ${madeErr.message ?? "database error"}` };
+    }
+    const changed = await db.from("performance_syncs").update(values).eq("id", existing.id).eq("status", "auto").neq("method", "derived").select("id");
+    const changedErr = changed.error as DbError;
+    if (changedErr) return { ok: false, error: `the take's sync could not be written: ${changedErr.message ?? "database error"}` };
+    const rows = Array.isArray(changed.data) ? (changed.data as { id?: string }[]) : [];
+    if (rows.length === 1) return { ok: true, stored: true, syncId: rows[0].id ?? null, why: null };
+    // nothing matched: the row was confirmed or changed between the read and the write. Read it again.
+  }
+  return { ok: false, error: "the take's sync kept changing while it was being written" };
 }

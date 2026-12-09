@@ -378,6 +378,14 @@ function TakeRow({
   const [preview, setPreview] = useState<string | null>(null);
   const usable = !!sync && isUsableSync(sync);
   const qc = useQueryClient();
+  const [onStudio, setOnStudio] = useState(false);
+  // A measurement that arrives from outside this row (the Studio job finishing after the page stopped waiting)
+  // fills the offset box, so Confirm is offered for the number that was measured.
+  const autoOffset = sync && sync.status === "auto" ? sync.offsetSeconds : null;
+  const autoStamp = sync?.updatedAt ?? null;
+  useEffect(() => {
+    if (autoOffset !== null) setManual(String(autoOffset));
+  }, [autoOffset, autoStamp]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -396,6 +404,7 @@ function TakeRow({
       return;
     }
     setBusy("Sending this take to the Studio…");
+    setOnStudio(true);
     setNote(null);
     try {
       const { data, error } = await supabase.rpc("queue_take_sync" as never, { p_project_id: projectId, p_take_asset_id: take.id, p_song_asset_id: song.id } as never);
@@ -416,11 +425,15 @@ function TakeRow({
         await new Promise((r) => setTimeout(r, 4000));
         if (!alive.current) return;
       }
-      setNote("The Studio has not finished yet. The job is still queued: the result will be on this page when it is done.");
+      await qc.invalidateQueries({ queryKey: storyboardKeys.syncs(projectId) });
+      setNote("The Studio has not finished yet. The job is still queued: reload this page later and the result will be here.");
     } catch (e) {
       setNote(message(e));
     } finally {
-      if (alive.current) setBusy(null);
+      if (alive.current) {
+        setBusy(null);
+        setOnStudio(false);
+      }
     }
   };
 
@@ -521,7 +534,7 @@ function TakeRow({
       )}
       <div className="flex flex-wrap items-end gap-2">
         <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={!!busy} onClick={() => void match()} data-testid="setup-take-match">
-          {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Match by audio
+          {busy && !onStudio ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Match by audio
         </Button>
         <Button
           size="sm"
@@ -532,7 +545,7 @@ function TakeRow({
           title="For a large original the browser cannot read. The Studio worker measures the file itself. Free."
           data-testid="setup-take-studio"
         >
-          Measure on the Studio
+          {onStudio ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Measure on the Studio
         </Button>
         <label className="text-[10px] text-foreground/50">
           Seconds the take starts after the song

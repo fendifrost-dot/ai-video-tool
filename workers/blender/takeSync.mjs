@@ -7,7 +7,6 @@
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -18,12 +17,45 @@ export const TAKE_SYNC_METHOD = "take-song-sync";
 const SHA256 = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Where files from AVT are kept between jobs. On the scratch volume, never in the repo. */
+/**
+ * Where files from AVT are kept between jobs: the scratch volume, never the repo and never the system temp folder
+ * (originals are hundreds of MB each). Null when no scratch folder is configured; the job then stops.
+ */
 export function inputCacheDir(env = process.env) {
-  return env.AVT_INPUT_CACHE || join(env.AVT_SCRATCH_DIR || tmpdir(), "avt-input-cache");
+  if (env.AVT_INPUT_CACHE) return env.AVT_INPUT_CACHE;
+  if (env.AVT_SCRATCH_DIR) return join(env.AVT_SCRATCH_DIR, "avt-input-cache");
+  return null;
 }
 
-/** A cache file name made only from the hash (or the asset id) and a plain extension. Nothing from the row is a path. */
+/** The host of the worker's own API. A signed file has to come from that same project's Storage. */
+export function storageHostOf(env = process.env) {
+  try {
+    return env.AVT_WORKER_API ? new URL(env.AVT_WORKER_API).hostname : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A signed Storage link on the expected host, and nothing else. Pure. */
+export function signedUrlOk(raw, host = null) {
+  let url;
+  try {
+    url = new URL(String(raw));
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) return false;
+  if (host && url.hostname !== host) return false;
+  return url.pathname.startsWith("/storage/v1/object/sign/");
+}
+
+export const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;
+export const MEASURE_TIMEOUT_MS = 15 * 60 * 1000;
+
+/**
+ * A cache file name: the file's hash, or the asset id when its row has no hash, plus the extension of the row's
+ * name when that is plain letters and digits. Nothing else from the row reaches the path.
+ */
 export function cacheFileName(input) {
   const key = typeof input?.sha256 === "string" && SHA256.test(input.sha256) ? input.sha256 : typeof input?.assetId === "string" && UUID.test(input.assetId) ? `asset-${input.assetId.toLowerCase()}` : null;
   if (!key) return null;
@@ -58,20 +90,26 @@ export function judgeInput(input, found) {
  * One input on disk, checked. A cached copy is hashed again before it is trusted; a copy that fails is removed
  * and fetched once more. Returns { path, sha256, verified, cached }.
  */
-export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync } = {}) {
+export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync, storageHost = null, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
+  if (!dir) throw new Error("no scratch folder is set for files from AVT: set AVT_SCRATCH_DIR (or AVT_INPUT_CACHE) on the worker");
   const name = cacheFileName(input);
   if (!name) throw new Error(`the ${input?.role ?? "input"} file has no hash and no asset id to cache it under`);
-  if (typeof input?.signedUrl !== "string" || !input.signedUrl.startsWith("https://")) throw new Error(`the claim did not sign the ${input?.role ?? "input"} file`);
+  if (!signedUrlOk(input?.signedUrl, storageHost)) throw new Error(`the claim did not sign the ${input?.role ?? "input"} file from this project's Storage`);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, name);
+  const hasHash = typeof input?.sha256 === "string" && SHA256.test(input.sha256);
   if (exists(file)) {
-    const found = { bytes: stat(file).size, sha256: await hash(file) };
-    const verdict = judgeInput(input, found);
-    if (verdict.ok) return { path: file, sha256: found.sha256, verified: verdict.verified, cached: true };
+    // A cached copy is trusted only when its row has a hash to hold it to. With no hash, an old copy could be a
+    // file that has since been replaced in AVT: it is fetched again every time.
+    if (hasHash) {
+      const found = { bytes: stat(file).size, sha256: await hash(file) };
+      const verdict = judgeInput(input, found);
+      if (verdict.ok) return { path: file, sha256: found.sha256, verified: verdict.verified, cached: true };
+    }
     remove(file);
   }
   const part = `${file}.part`;
-  const res = await fetchImpl(input.signedUrl);
+  const res = await fetchImpl(input.signedUrl, { signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok || !res.body) throw new Error(`the ${input.role} file could not be fetched from AVT (${res.status})`);
   const digest = createHash("sha256");
   let bytes = 0;
@@ -123,7 +161,7 @@ export function readMeasurement(stdout) {
   return { ok: true, match: parsed.match, confident: parsed.confident === true };
 }
 
-function runMeasure(argv, { spawnImpl = spawn, ffmpeg, tmp } = {}) {
+function runMeasure(argv, { spawnImpl = spawn, ffmpeg, tmp, timeoutMs = MEASURE_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     // performance-sync.mjs calls ffmpeg and ffprobe by name: put the worker's ffmpeg folder first on PATH
     const env = { ...process.env };
@@ -133,10 +171,26 @@ function runMeasure(argv, { spawnImpl = spawn, ffmpeg, tmp } = {}) {
     const child = spawnImpl(argv[0], argv.slice(1), { cwd: repoRoot(), env, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
     let stderr = "";
+    // a measurement that hangs would hold the job (the heartbeat keeps it alive): stop it and say so
+    const timer = setTimeout(() => {
+      try {
+        child.kill?.("SIGKILL");
+      } catch {
+        // already gone
+      }
+      reject(new Error(`the measurement did not finish in ${Math.round(timeoutMs / 60000)} minutes and was stopped`));
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
     child.stdout?.on("data", (c) => (stdout += c));
     child.stderr?.on("data", (c) => (stderr += c));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code, stdout, stderr }));
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
   });
 }
 
@@ -144,7 +198,8 @@ function runMeasure(argv, { spawnImpl = spawn, ffmpeg, tmp } = {}) {
  * The whole job after the claim. `say` writes a progress line. Returns the body for the API's `complete`.
  * Throws with a plain sentence when a file is missing, does not match its row, or does not line up.
  */
-export async function runTakeSync(claim, { say = async () => {}, fetchImpl = fetch, spawnImpl = spawn, ffmpeg = process.env.AVT_FFMPEG || "ffmpeg", node = process.execPath, dir = inputCacheDir(), fetchOne = fetchInput } = {}) {
+export async function runTakeSync(claim, { say = async () => {}, fetchImpl = fetch, spawnImpl = spawn, ffmpeg = process.env.AVT_FFMPEG || "ffmpeg", node = process.execPath, dir = inputCacheDir(), fetchOne = fetchInput, storageHost = storageHostOf(), measureTimeoutMs = MEASURE_TIMEOUT_MS } = {}) {
+  if (!dir) throw new Error("no scratch folder is set for files from AVT: set AVT_SCRATCH_DIR (or AVT_INPUT_CACHE) on the worker");
   const inputs = Array.isArray(claim?.inputs) ? claim.inputs : [];
   const take = inputs.find((i) => i?.role === "take");
   const song = inputs.find((i) => i?.role === "song");
@@ -152,7 +207,7 @@ export async function runTakeSync(claim, { say = async () => {}, fetchImpl = fet
   const got = {};
   for (const input of [song, take]) {
     await say("input", { detail: `${input.role} ${input.name ?? ""}`.trim() });
-    const file = await fetchOne(input, { dir, fetchImpl });
+    const file = await fetchOne(input, { dir, fetchImpl, storageHost });
     got[input.role] = file;
     await say("input", {
       detail: `${input.role} ${file.cached ? "from the cache" : "downloaded"}, ${file.verified ? "sha256 matches its asset row" : "NOT checked: its asset row has no sha256"}`,
@@ -164,7 +219,7 @@ export async function runTakeSync(claim, { say = async () => {}, fetchImpl = fet
   const tmp = mkdtempSync(join(dir, "measure-"));
   let ran;
   try {
-    ran = await runMeasure(measureArgv(node, got.song.path, got.take.path), { spawnImpl, ffmpeg, tmp });
+    ran = await runMeasure(measureArgv(node, got.song.path, got.take.path), { spawnImpl, ffmpeg, tmp, timeoutMs: measureTimeoutMs });
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

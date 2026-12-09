@@ -30,7 +30,7 @@ import {
 } from "../_shared/editMedia.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
-import { acceptSyncMeasurement, isTakeSync, syncInputOf, syncRow, syncRowDecision, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
+import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -204,13 +204,15 @@ serve(async (req) => {
       if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
       const named = takeSyncAssets(row.settings);
       if (!named.ok) return await stop(named.error);
-      const { data: assets } = await db
+      const { data: assets, error: assetsErr } = await db
         .from("project_assets")
         .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
         .in("id", [named.takeAssetId, named.songAssetId])
         .eq("user_id", row.user_id)
         .eq("project_id", jobProject);
-      const rowOf = (id: string) => ((assets ?? []) as Record<string, unknown>[]).find((a) => a.id === id) ?? null;
+      // a read that failed is not "the asset was not found"
+      if (assetsErr) return await stop(`the take and the song could not be read (${assetsErr.message}). Queue it again.`);
+      const rowOf = (id: string) => ((assets ?? []) as Record<string, unknown>[]).find((a) => typeof a.id === "string" && a.id.toLowerCase() === id.toLowerCase()) ?? null;
       const inputs: (SyncInput & { signedUrl: string })[] = [];
       for (const [role, id] of [["take", named.takeAssetId], ["song", named.songAssetId]] as const) {
         const located = syncInputOf(role, rowOf(id), { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
@@ -314,33 +316,21 @@ serve(async (req) => {
     }
     // the row could have been edited since the claim: both assets are read again, and must still be this account's
     // in this project, before a sync is written for them
-    const { data: stillTheirs } = await db
+    const { data: stillTheirs, error: stillErr } = await db
       .from("project_assets")
       .select("id")
       .in("id", [named.takeAssetId, named.songAssetId])
       .eq("user_id", row.user_id)
       .eq("project_id", jobProject);
+    if (stillErr) return json(500, { ok: false, error: "asset_read_failed", message: stillErr.message });
     if ((stillTheirs ?? []).length !== 2) {
       await failRow(renderId, "Failed. The take or the song is no longer an asset of this project.");
       return json(400, { ok: false, error: "sync_not_accepted", message: "the take or the song is not an asset of this project" });
     }
-    const { data: existing } = await db
-      .from("performance_syncs")
-      .select("id,status,method")
-      .eq("project_id", jobProject)
-      .eq("performance_asset_id", named.takeAssetId)
-      .maybeSingle();
-    const decision = syncRowDecision(existing as { status?: unknown; method?: unknown } | null);
-    let syncId: string | null = null;
-    if (decision.write) {
-      const { data: written, error: writeErr } = await db
-        .from("performance_syncs")
-        .upsert({ ...syncRow({ id: row.id, userId: row.user_id, projectId: jobProject }, named, measured.value), updated_at: new Date().toISOString() }, { onConflict: "project_id,performance_asset_id" })
-        .select("id")
-        .single();
-      if (writeErr) return json(500, { ok: false, error: "sync_write_failed", message: writeErr.message });
-      syncId = written?.id ?? null;
-    }
+    const stored = await storeSync(db, { id: row.id, userId: row.user_id, projectId: jobProject }, named, measured.value);
+    if (!stored.ok) return json(500, { ok: false, error: "sync_write_failed", message: stored.error });
+    const decision = { write: stored.stored, why: stored.why ?? "" };
+    const syncId = stored.syncId;
     const summary = `sync: offset ${measured.value.offsetSeconds.toFixed(4)} s, drift ${measured.value.driftPpm.toFixed(1)} ppm, ${measured.value.confidence.windowsConsistent}/${measured.value.confidence.windowsTotal} windows agree${measured.value.confident ? "" : " (NOT confident)"}${decision.write ? "" : `; not stored: ${decision.why}`}`;
     const previous = String(row.log_text ?? "");
     const { error } = await db

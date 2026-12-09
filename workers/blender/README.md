@@ -79,10 +79,11 @@ on the Setup page). $0.
 1. The claim carries two signed files from AVT Storage: the take and the song. The job row names two asset ids
    and nothing else; `edit-render-worker-api` reads the rows again and signs only files in that account's folder
    for that project.
-2. Each file is downloaded into the input cache (`AVT_INPUT_CACHE`, default `$AVT_SCRATCH_DIR/avt-input-cache`),
-   named by its sha256. The bytes are hashed on the way in, and a cached copy is hashed again before it is used.
-   A file that does not match the sha256 or the size on its asset row stops the job. A row with no sha256 is
-   used and the log says it was not checked.
+2. Each file is downloaded into the input cache (`AVT_INPUT_CACHE`, default `$AVT_SCRATCH_DIR/avt-input-cache`;
+   with neither set the job stops), named by its sha256. A link that is not on this project's Storage host is
+   refused. The bytes are hashed on the way in, and a cached copy is hashed again before it is used. A file that
+   does not match the sha256 or the size on its asset row stops the job. A row with no sha256 is used, fetched
+   again every time, and the log says it was not checked.
 3. `scripts/performance-sync.mjs --song … --take …` runs unchanged. The job row cannot add an argument.
 4. The API range-checks the numbers and writes one `performance_syncs` row, status `auto`:
    `song_time = take_time * (1 + drift_ppm/1e6) + offset_seconds`. A sync a person set or confirmed stays; the

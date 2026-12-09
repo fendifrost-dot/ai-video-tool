@@ -13,7 +13,7 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -351,6 +351,8 @@ export async function pollOnce({
     if (typeof beat.unref === "function") beat.unref();
     // Lining a take up to the song is a measurement, not a render: no Blender, no review file, no upload.
     if (methodId === TAKE_SYNC_METHOD) {
+      // nothing is rendered: the scratch folder made for this claim is not needed
+      if (!outDir) rmSync(workDir, { recursive: true, force: true });
       const body = await takeSync(claim, { say, spawnImpl, ffmpeg });
       clearInterval(beat);
       const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
@@ -448,7 +450,13 @@ export async function pollOnce({
     const message = error instanceof Error ? error.message : String(error);
     const failed = message.startsWith("Failed") ? message : `Failed. ${message}`;
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: failed }));
-    await api({ action: "fail", workerId, renderId: render.id, error: failed });
+    // The API may already have failed the row with its own reason (a refused result), and then it refuses this
+    // call too. That must not stop the worker: the reason is on the row and in this log.
+    try {
+      await api({ action: "fail", workerId, renderId: render.id, error: failed });
+    } catch (reportError) {
+      console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail_not_recorded", renderId: render.id, detail: reportError instanceof Error ? reportError.message : String(reportError) }));
+    }
     return { id: render.id, ok: false };
   }
 }
