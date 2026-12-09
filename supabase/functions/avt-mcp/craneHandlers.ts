@@ -1,5 +1,5 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
-import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors } from "../_shared/crane/move.ts";
+import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote } from "../_shared/crane/move.ts";
 
 export const CRANE_TOOLS = [
   {
@@ -42,6 +42,10 @@ export const CRANE_TOOLS = [
         plate: { type: "string" },
         clean: { type: "string" },
         layers: { type: "string" },
+        fg_dir: { type: "string" },
+        fg_distance: { type: "number" },
+        subject_row: { type: "number" },
+        subject_col: { type: "number" },
         keyframes: { type: "array", items: { type: "object" } },
       },
       required: ["shot_id"],
@@ -97,7 +101,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
   if (name === "get_shot_crane") {
     const row = await readShot(user, shotId(args));
     const parsed = parseCrane(row.crane_json);
-    return { shot_id: row.id, project_id: row.project_id, shot_number: row.shot_number, move: parsed.move, errors: parsed.errors, note: CLOSE_UP_NOTE };
+    return { shot_id: row.id, project_id: row.project_id, shot_number: row.shot_number, move: parsed.move, errors: parsed.errors, note: CLOSE_UP_NOTE, set_warning: setWarning(parsed.move), subject_note: subjectNote(parsed.move) };
   }
   if (name === "set_shot_crane") {
     const id = shotId(args);
@@ -105,7 +109,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const { data, error } = await user.from("shots").update({ crane_json: move }).eq("id", id).select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new Error("shot not found");
-    return { shot_id: id, move, note: CLOSE_UP_NOTE };
+    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move) };
   }
   if (name === "queue_crane_preview" || name === "queue_crane_render") {
     const id = shotId(args);
@@ -127,7 +131,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
       p_inputs: inputs,
     });
     if (error) throw new Error(error.message);
-    return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE };
+    return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move) };
   }
   throw new Error(`unknown tool ${name}`);
 }

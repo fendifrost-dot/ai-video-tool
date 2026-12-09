@@ -14,6 +14,7 @@
 //   complete → checks the uploaded MP4 exists, files it as a project asset, marks the row complete. A put-back is
 //              filed only with its proof record, checked again here: max |out-original| on face/hair/skin must be 0.
 //              It is filed unselected and unapproved: only the director's words approve a result.
+//   progress → appends one line to the job log and stores progress. A Blender worker sends claim, frame, and done.
 //   fail     → marks the row failed with a reason
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -37,6 +38,11 @@ async function sha256Hex(text: string): Promise<string> {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTPUT_BUCKET = "project-exports";
+
+function blenderShotId(row: { settings?: { shot_id?: unknown } | null }): string | null {
+  const id = row.settings?.shot_id;
+  return typeof id === "string" && UUID.test(id) ? id : null;
+}
 
 /** A clip length. Null and 0 are not a duration: Number(null) is 0, and that used to be stored. */
 function clipDuration(raw: unknown): number | null {
@@ -231,6 +237,17 @@ serve(async (req) => {
   if (row.status !== "rendering" || row.worker_id !== workerId)
     return json(409, { ok: false, error: "not_claimed_by_this_worker", status: row.status });
 
+  if (body.action === "progress") {
+    if (row.status !== "rendering" || row.worker_id !== workerId)
+      return json(409, { ok: false, error: "not_claimed_by_this_worker", status: row.status });
+    const line = String(body.line ?? "").replace(/[\r\n]+/g, " ").slice(0, 400);
+    const previous = String(row.log_text ?? "");
+    const log = `${previous}${previous && line ? "\n" : ""}${line}`.slice(-8000);
+    const progress = typeof body.progress === "number" && Number.isFinite(body.progress) ? Math.min(1, Math.max(0, body.progress)) : row.progress;
+    const { error } = await db.from("edit_renders").update({ log_text: log, progress }).eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error });
+  }
+
   if (body.action === "fail") {
     const { error } = await db
       .from("edit_renders")
@@ -293,7 +310,8 @@ serve(async (req) => {
         asset_type: "edited_clip",
         file_url: path,
         // a Blender result is a review draft. It is not the performance take.
-        ...(row.job_kind === "blender" ? { footage_role: "reference" } : {}),
+        // The shot column is what files it on the board. The id is also kept in metadata.
+        ...(row.job_kind === "blender" ? { footage_role: "reference", shot_id: blenderShotId(row) } : {}),
         // the clip length on the asset row itself, not only in metadata_json
         duration_seconds: Number.isFinite(duration) ? duration : null,
         notes: putback
