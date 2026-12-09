@@ -19,6 +19,7 @@ export const BOUNDS = {
   lock_x: [0, 1],
   lock_y: [0, 1],
   lock_follow: [0, 100],
+  lock_blend: [0, 2400],
   zoom_start: [0.05, 12],
   zoom_end: [0.05, 12],
   zoom_row: [0, 8000],
@@ -69,6 +70,9 @@ export function blankCrane() {
     lockFollow: null,
     lockFrom: null,
     lockTo: null,
+    lockBlendIn: null,
+    lockBlendOut: null,
+    lockEase: null,
     lockKeys: [],
     exitFrom: null,
     exitLabel: null,
@@ -188,6 +192,10 @@ export function parseCrane(raw) {
   move.lockFollow = readNumber(src.lockFollow ?? src.lock_follow, "lock_follow", "How strongly the aim follows", errors);
   move.lockFrom = readNumber(src.lockFrom ?? src.lock_from, "frames", "Aim lock start frame", errors);
   move.lockTo = readNumber(src.lockTo ?? src.lock_to, "frames", "Aim lock end frame", errors);
+  move.lockBlendIn = readNumber(src.lockBlendIn ?? src.lock_blend_in, "lock_blend", "Aim blend in, frames", errors);
+  move.lockBlendOut = readNumber(src.lockBlendOut ?? src.lock_blend_out, "lock_blend", "Aim blend out, frames", errors);
+  move.lockEase = src.lockEase || src.lock_ease ? normalizeEase(src.lockEase ?? src.lock_ease) : null;
+  if ((src.lockEase || src.lock_ease) && !move.lockEase) errors.push("aim blend easing is not one of sine, linear, ease-in, ease-out, cubic, or snap");
   move.exitFrom = readNumber(src.exitFrom ?? src.exit_from, "frames", "Exit start frame", errors);
   move.exitLabel = typeof (src.exitLabel ?? src.exit_label) === "string" ? String(src.exitLabel ?? src.exit_label).trim() : null;
   if (move.exitLabel === "") move.exitLabel = null;
@@ -239,7 +247,7 @@ function readKeyframe(raw, index, errors) {
   return { frame, rise, push, side, tilt, pan, zoom, ease };
 }
 
-export function queueErrors(move) {
+export function queueErrors(move, { preview = false } = {}) {
   const errors = [];
   if (!move.plate) errors.push("Plate is not set");
   if (!move.clean) errors.push("Clean plate is not set");
@@ -247,18 +255,21 @@ export function queueErrors(move) {
   if (move.keyframes.length >= 2) {
     const frames = move.keyframes.map((k) => k.frame);
     if (new Set(frames).size !== frames.length) errors.push("two keyframes share a frame");
+    if (!preview && (move.pct === null || move.pct === undefined)) {
+      errors.push("Picture size is not set. The final render needs it. A preview does not.");
+    }
     return errors;
   }
   for (const [key, label] of [
     ["frames", "Length in frames"],
-    ["pct", "Picture size"],
+    ...(preview ? [] : [["pct", "Picture size is not set. The final render needs it. A preview does not."]]),
     ["rise", "Rise"],
     ["push", "Push"],
     ["side", "Side move"],
     ["tilt", "Tilt"],
     ["pan", "Pan"],
   ]) {
-    if (move[key] === null || move[key] === undefined) errors.push(`${label} is not set`);
+    if (move[key] === null || move[key] === undefined) errors.push(key === "pct" ? label : `${label} is not set`);
   }
   return errors;
 }
@@ -575,6 +586,12 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.lockFollow != null ? { follow: move.lockFollow } : {}),
     ...(move.lockFrom != null ? { from: move.lockFrom } : {}),
     ...(move.lockTo != null ? { to: move.lockTo } : {}),
+    ...(move.lockBlendIn != null ? { blend_in: move.lockBlendIn } : {}),
+    ...(move.lockBlendOut != null ? { blend_out: move.lockBlendOut } : {}),
+    ...(move.lockEase ? { ease: move.lockEase } : {}),
+    ...(move.zoomStart != null ? { zoom0: move.zoomStart } : {}),
+    ...(move.zoomEnd != null ? { zoom1: move.zoomEnd } : {}),
+    ...(move.frames != null ? { frames: move.frames } : {}),
     ...(move.lockKeys?.length ? { keys: move.lockKeys } : {}),
   } : null;
   return {

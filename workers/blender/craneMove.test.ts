@@ -53,6 +53,9 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(inside.insideReport).toMatch(/was not changed/);
     expect(worker.setWarning(inside)).toMatch(/leaves the set/);
     expect(worker.queueErrors({ ...move, plate: "a", clean: "b", layers: "c", pct: 200, push: 0, side: 0, pan: 0 })).toEqual([]);
+    const noSize = { ...move, plate: "a", clean: "b", layers: "c", pct: null, push: 0, side: 0, pan: 0 };
+    expect(worker.queueErrors(noSize, { preview: true })).toEqual([]);
+    expect(worker.queueErrors(noSize).join(" ")).toMatch(/final render needs it/);
   });
 
   it("does not send a hand-solved zoom aim for the T1 close-up", () => {

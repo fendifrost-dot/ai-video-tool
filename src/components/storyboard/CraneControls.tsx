@@ -60,6 +60,9 @@ type Draft = {
   lockFollow: string;
   lockFrom: string;
   lockTo: string;
+  lockBlendIn: string;
+  lockBlendOut: string;
+  lockEase: string;
   lockKeys: LockKeyDraft[];
   exitFrom: string;
   exitLabel: string;
@@ -107,6 +110,9 @@ function blankDraft(): Draft {
     lockFollow: "",
     lockFrom: "",
     lockTo: "",
+    lockBlendIn: "",
+    lockBlendOut: "",
+    lockEase: "",
     lockKeys: [],
     exitFrom: "",
     exitLabel: "",
@@ -157,6 +163,9 @@ function draftFrom(move: {
   lockFollow: number | null;
   lockFrom: number | null;
   lockTo: number | null;
+  lockBlendIn: number | null;
+  lockBlendOut: number | null;
+  lockEase: string | null;
   lockKeys?: { frame: number; x: number; y: number; follow: number; ease: string }[];
   exitFrom: number | null;
   exitLabel: string | null;
@@ -200,6 +209,9 @@ function draftFrom(move: {
     lockFollow: text(move.lockFollow),
     lockFrom: text(move.lockFrom),
     lockTo: text(move.lockTo),
+    lockBlendIn: text(move.lockBlendIn),
+    lockBlendOut: text(move.lockBlendOut),
+    lockEase: move.lockEase ?? "",
     lockKeys: (move.lockKeys ?? []).map((key) => ({ frame: text(key.frame), x: text(key.x), y: text(key.y), follow: text(key.follow), ease: key.ease || "linear" })),
     exitFrom: text(move.exitFrom),
     exitLabel: move.exitLabel ?? "",
@@ -252,6 +264,9 @@ function rawFrom(draft: Draft) {
     lockFollow: num(draft.lockFollow),
     lockFrom: num(draft.lockFrom),
     lockTo: num(draft.lockTo),
+    lockBlendIn: num(draft.lockBlendIn),
+    lockBlendOut: num(draft.lockBlendOut),
+    lockEase: draft.lockEase || null,
     lockKeys: draft.lockKeys.map((key) => ({ frame: num(key.frame), x: num(key.x), y: num(key.y), follow: num(key.follow), ease: key.ease || "linear" })),
     exitFrom: num(draft.exitFrom),
     exitLabel: draft.exitLabel,
@@ -443,7 +458,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
       setNote(ready.error);
       return;
     }
-    const problems = queueErrors(ready.move);
+    const problems = queueErrors(ready.move, { preview });
     if (problems.length) {
       setNote(problems.join("; "));
       return;
@@ -581,6 +596,8 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           <Field label="Follow, 0 to 100" value={draft.lockFollow} onChange={(v) => set("lockFollow", v)} min={0} max={100} step={1} testId="crane-lock-follow" />
           <Field label="Lock from frame" value={draft.lockFrom} onChange={(v) => set("lockFrom", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-from" />
           <Field label="Lock until frame" value={draft.lockTo} onChange={(v) => set("lockTo", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-to" />
+          <Field label="Blend in, frames" value={draft.lockBlendIn} onChange={(v) => set("lockBlendIn", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-in" note="Empty uses half the lock's own window. 0 snaps." />
+          <Field label="Blend out, frames" value={draft.lockBlendOut} onChange={(v) => set("lockBlendOut", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-out" note="Empty matches blend in. 0 snaps." />
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={() => set("lockKeys", [...draft.lockKeys, { frame: "", x: "", y: "", follow: "", ease: "linear" }])}>Add an aim key</Button>
         {draft.lockKeys.map((key, index) => (

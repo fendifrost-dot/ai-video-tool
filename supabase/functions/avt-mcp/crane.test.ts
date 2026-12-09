@@ -44,6 +44,16 @@ describe("crane mcp tools", () => {
     expect(Object.keys(props)[1]).toBe("keep_inside_set");
     expect(props.keep_inside_set.description).toMatch(/does not change the move/i);
     expect(tool!.description).toMatch(/keep_inside_set/);
+    expect(props.lock_on).toBeTruthy();
+    expect(props.lock_x).toBeTruthy();
+    expect(props.lock_y).toBeTruthy();
+    expect(props.lock_follow).toBeTruthy();
+    expect(props.lock_from).toBeTruthy();
+    expect(props.lock_to).toBeTruthy();
+    expect(props.lock_keys).toBeTruthy();
+    expect(props.lock_blend_in).toBeTruthy();
+    expect(props.lock_blend_out).toBeTruthy();
+    expect(props.subject_auto).toBeTruthy();
   });
 
   it("saves a deep push and a close-up, and queues that move", async () => {
