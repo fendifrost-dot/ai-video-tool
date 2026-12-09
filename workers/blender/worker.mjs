@@ -275,8 +275,13 @@ export async function pollOnce({
     console.log(JSON.stringify(line));
     return api({ action: "progress", workerId, renderId: render.id, progress: extra.progress ?? null, line: `${event}${extra.detail ? ` ${extra.detail}` : ""}` }).catch(() => {});
   };
+  let beat;
   try {
     await say("claim", { detail: methodId ?? "" });
+    beat = setInterval(() => {
+      api({ action: "progress", workerId, renderId: render.id, line: "heartbeat" }).catch(() => {});
+    }, 30000);
+    if (typeof beat.unref === "function") beat.unref();
     const plan = planCommands(methodId, {
       root,
       blender: blenderBin,
@@ -286,6 +291,7 @@ export async function pollOnce({
       settings: render.settings?.inputs ?? {},
     });
     if (!plan.ok) throw new Error(plan.error);
+    for (const note of plan.notes ?? []) await say("mirror", { detail: note });
     for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
     const total = plan.commands.length || 1;
     for (let i = 0; i < plan.commands.length; i += 1) {
@@ -318,6 +324,7 @@ export async function pollOnce({
     await spawnCommand(reviewArgv, { spawnImpl, cwd: workDir });
     const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
+    clearInterval(beat);
     await say("done", { progress: 1, detail: render.id });
     await api({
       action: "complete",
@@ -336,6 +343,7 @@ export async function pollOnce({
     });
     return render.id;
   } catch (error) {
+    if (beat) clearInterval(beat);
     const message = error instanceof Error ? error.message : String(error);
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: message }));
     await api({ action: "fail", workerId, renderId: render.id, error: message });

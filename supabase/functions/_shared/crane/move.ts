@@ -263,7 +263,64 @@ export function sampleMove(keyframes, frame) {
 }
 
 function pose(k) {
-  return { rise: k.rise, push: k.push, side: k.side, tilt: k.tilt, pan: k.pan, zoom: k.zoom };
+  return { rise: k.rise, push: k.push, side: k.side, tilt: k.tilt, pan: k.pan, zoom: k.zoom ?? null };
+}
+
+/** 6547 solved camera from the placing notes: plate 2160×3840, focal 3128.9, principal point (1080, 1852). */
+export const DEFAULT_CAMERA = { focalPx: 3128.9, principalCol: 1080, principalRow: 1852, distance: 2.25 };
+
+/**
+ * Where his card lands in the plate after this camera pose.
+ * Side and rise are metres at his card. A positive side moves him toward the left of the frame.
+ * Returns null when the card is behind the camera.
+ */
+export function projectSubject(move, pose) {
+  if (move.subjectCol == null || move.subjectRow == null) return null;
+  const f = move.focalPx ?? DEFAULT_CAMERA.focalPx;
+  const cx = move.principalCol ?? DEFAULT_CAMERA.principalCol;
+  const cy = move.principalRow ?? DEFAULT_CAMERA.principalRow;
+  const distance = move.fgDistance ?? DEFAULT_CAMERA.distance;
+  let x = ((move.subjectCol - cx) * distance) / f;
+  let y = ((move.subjectRow - cy) * distance) / f;
+  let z = distance;
+  x -= pose.side || 0;
+  y -= pose.rise || 0;
+  z -= pose.push || 0;
+  const pan = ((pose.pan || 0) * Math.PI) / 180;
+  const tilt = ((pose.tilt || 0) * Math.PI) / 180;
+  const x1 = x * Math.cos(pan) - z * Math.sin(pan);
+  const z1 = x * Math.sin(pan) + z * Math.cos(pan);
+  const y2 = y * Math.cos(tilt) - z1 * Math.sin(tilt);
+  const z2 = y * Math.sin(tilt) + z1 * Math.cos(tilt);
+  if (!(z2 > 0.05)) return null;
+  return { col: cx + (f * x1) / z2, row: cy + (f * y2) / z2 };
+}
+
+/** Keys whose zoom aim follows his card. Null when close-up has no subject position. */
+export function trackingKeys(move) {
+  if (!move.closeUp || move.subjectRow == null || move.subjectCol == null) return null;
+  const base = trackKeys(move);
+  const total = move.frames ?? base[base.length - 1].frame;
+  const step = Math.max(1, Math.round(total / 24));
+  const frames = [];
+  for (let frame = 1; frame <= total; frame += step) frames.push(frame);
+  if (frames[frames.length - 1] !== total) frames.push(total);
+  return frames.map((frame) => {
+    const at = sampleMove(base, frame) ?? { rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: 1 };
+    const aim = projectSubject(move, at);
+    return {
+      frame,
+      rise: at.rise,
+      push: at.push,
+      side: at.side,
+      tilt: at.tilt,
+      pan: at.pan,
+      zoom: at.zoom ?? move.zoomEnd ?? move.zoomStart ?? 1,
+      zoomRow: aim ? Math.round(aim.row) : move.subjectRow,
+      zoomCol: aim ? Math.round(aim.col) : move.subjectCol,
+      ease: move.ease || "sine",
+    };
+  });
 }
 
 /** Turn the close-up option on and fill only the numbers that are still empty. Does not shrink a move. Aims the zoom at his card when that position is set. */
@@ -348,19 +405,41 @@ function holdTo(value, hold) {
   return Math.sign(value) * hold;
 }
 
-/** Optional. A close-up that stays on the relief, mostly by zooming in on him. Does not run unless asked. */
+function keptPct(before, after) {
+  if (before == null || before === 0) return 100;
+  return Math.round((100 * Math.abs(after ?? 0)) / Math.abs(before));
+}
+
+/**
+ * Optional. Keeps the rise and the tilt. Zoom and the aim do the cropping.
+ * Side, push, and pan are cut only when zoom is already at its limit and they still leave the set.
+ */
 export function withInsideSet(move) {
   const aimed = withCloseUp({ ...move, closeUp: true });
-  const over = ["rise", "push", "side", "tilt", "pan"].some((key) => aimed[key] != null && Math.abs(aimed[key]) > SET_HOLD[key]);
-  return {
-    ...aimed,
-    rise: holdTo(aimed.rise, SET_HOLD.rise),
-    push: holdTo(aimed.push, SET_HOLD.push),
-    side: holdTo(aimed.side, SET_HOLD.side),
-    tilt: holdTo(aimed.tilt, SET_HOLD.tilt),
-    pan: holdTo(aimed.pan, SET_HOLD.pan),
-    zoomEnd: over ? Math.max(aimed.zoomEnd ?? 1, 3) : aimed.zoomEnd,
-  };
+  const cover = frameCoverage({
+    rise: 0,
+    push: aimed.push,
+    side: aimed.side,
+    tilt: 0,
+    pan: aimed.pan,
+  });
+  let zoomEnd = aimed.zoomEnd ?? 1;
+  if (cover < 1) zoomEnd = Math.min(12, Math.max(zoomEnd, zoomEnd / cover));
+  const atCap = zoomEnd >= 11.99;
+  const side = atCap ? holdTo(aimed.side, SET_HOLD.side) : aimed.side;
+  const push = atCap ? holdTo(aimed.push, SET_HOLD.push) : aimed.push;
+  const pan = atCap ? holdTo(aimed.pan, SET_HOLD.pan) : aimed.pan;
+  const parts = [
+    `Kept ${keptPct(aimed.rise, aimed.rise)}% of the rise${aimed.rise == null ? "" : ` (${aimed.rise} m)`}`,
+    `and ${keptPct(aimed.tilt, aimed.tilt)}% of the tilt${aimed.tilt == null ? "" : ` (${aimed.tilt}°)`}.`,
+    `Zoom ends at ${Math.round(zoomEnd * 100) / 100}.`,
+  ];
+  if (side !== aimed.side || push !== aimed.push || pan !== aimed.pan) {
+    parts.push("Side, push, or pan was shortened because zoom alone could not keep the set in frame.");
+  } else {
+    parts.push("Side, push, and pan were left as set.");
+  }
+  return { ...aimed, side, push, pan, zoomEnd, insideReport: parts.join(" ") };
 }
 
 /** Lens widens as the camera pushes in, or tightens as it pulls back, when the end zoom is still empty. */
@@ -383,7 +462,8 @@ export function appliedMove(move) {
 }
 
 export function jobInputs(move, { preview = false } = {}) {
-  const keys = move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : [];
+  const tracked = trackingKeys(move);
+  const keys = tracked ?? (move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : []);
   return {
     plate: move.plate ?? "",
     clean: move.clean ?? "",
@@ -396,10 +476,12 @@ export function jobInputs(move, { preview = false } = {}) {
     tilt: move.tilt ?? "",
     pan: move.pan ?? "",
     ease: move.ease ?? "",
-    ...(move.zoomStart != null ? { zoom_start: move.zoomStart } : {}),
-    ...(move.zoomEnd != null ? { zoom_end: move.zoomEnd } : {}),
-    ...(move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
-    ...(move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
+    ...(tracked ? {} : {
+      ...(move.zoomStart != null ? { zoom_start: move.zoomStart } : {}),
+      ...(move.zoomEnd != null ? { zoom_end: move.zoomEnd } : {}),
+      ...(move.zoomRow != null ? { zoom_row: move.zoomRow } : {}),
+      ...(move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
+    }),
     ...(move.prow != null ? { prow: move.prow } : {}),
     ...(move.interp ? { interp: move.interp } : {}),
     ...(move.cards ? { cards: move.cards, cards_distance: move.cardsDistance ?? 6.03 } : {}),

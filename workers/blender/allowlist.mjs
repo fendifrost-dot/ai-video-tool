@@ -3,9 +3,20 @@
 // Song audio is never an input. finish_rap.sh and perfmatch_rap.py are not in this list:
 // one muxes the song, the other grades his face and scalp.
 
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { BOUNDS, keysArgument, normalizeEase } from "./craneMove.mjs";
 
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
+
+function frameLaunchPath() {
+  try {
+    return fileURLToPath(new URL("./crane_launch.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/crane_launch.py");
+  }
+}
 
 export const SCRIPT_CANDIDATES = {
   relight: ["INT/relight_plate.py", "integrate/relight_plate.py"],
@@ -45,12 +56,27 @@ export function studioPath(root, rel) {
   return `${base}/${rel}`;
 }
 
-export function findScript(root, candidates, exists = () => false) {
+export function meditateMirror() {
+  return process.env.AVT_MEDITATE_MIRROR || join(homedir(), "avt_worker/meditate_root");
+}
+
+export function findScript(root, candidates, exists = () => false, notes = []) {
   const tried = [];
   for (const rel of candidates) {
     const abs = studioPath(root, rel);
     tried.push(abs ?? rel);
     if (abs && exists(abs)) return { path: abs, tried };
+  }
+  const mirror = meditateMirror();
+  if (mirror && mirror !== String(root ?? "").replace(/\/$/, "")) {
+    for (const rel of candidates) {
+      const abs = studioPath(mirror, rel);
+      tried.push(abs ?? rel);
+      if (abs && exists(abs)) {
+        notes.push(`The Studio root was not readable. Using the mirror ${abs}`);
+        return { path: abs, tried };
+      }
+    }
   }
   return { path: null, tried };
 }
@@ -59,22 +85,34 @@ export function findScript(root, candidates, exists = () => false) {
  * A relative path that is on disk under the Studio root, or under this job's scratch dir.
  * The scratch dir is where a staged plate lands. Nothing outside those two folders is used.
  */
-function resolveStudioOrScratch(root, scratch, rel, label, missing, exists) {
+function mirrorRelative(rel) {
+  const trimmed = rel.trim();
+  if (trimmed.startsWith("/Volumes/T7/")) return trimmed.slice("/Volumes/T7/".length);
+  return trimmed;
+}
+
+function resolveStudioOrScratch(root, scratch, rel, label, missing, exists, notes = []) {
   if (typeof rel !== "string" || rel.trim() === "") {
     missing.push(`${label} is not set`);
     return null;
   }
   const trimmed = rel.trim();
-  const underRoot = studioPath(root, trimmed);
+  const underRoot = studioPath(root, mirrorRelative(trimmed));
   const scratchRoot = typeof scratch === "string" ? scratch.replace(/\/$/, "") : "";
-  const underScratch = scratchRoot ? studioPath(scratchRoot, trimmed) : null;
-  if (!underRoot) {
+  const underScratch = scratchRoot ? studioPath(scratchRoot, mirrorRelative(trimmed)) : null;
+  const onT7 = trimmed.startsWith("/Volumes/T7/") || String(root ?? "").includes("/Volumes/T7");
+  if (!underRoot && !trimmed.startsWith("/Volumes/T7/")) {
     missing.push(`${label} is not a relative path under the Studio root`);
     return null;
   }
-  if (exists(underRoot)) return underRoot;
+  if (underRoot && exists(underRoot)) return underRoot;
   if (underScratch && exists(underScratch)) return underScratch;
-  const tried = [underRoot, underScratch].filter(Boolean).join(", ");
+  const mirror = studioPath(meditateMirror(), mirrorRelative(trimmed));
+  if (onT7 && mirror && exists(mirror)) {
+    notes.push(`${label} was on the T7, which this worker cannot read. Using ${mirror}`);
+    return mirror;
+  }
+  const tried = [underRoot, underScratch, onT7 ? mirror : null].filter(Boolean).join(", ");
   missing.push(`${label} is not under the Studio root or the scratch dir (${tried})`);
   return null;
 }
@@ -122,12 +160,12 @@ function fmt(n) {
   return String(n);
 }
 
-/** Every Nth frame, ending on the last frame when it lands on the grid. 192 and 4 → 4, 8, …, 192. */
+/** Frame 1, then every Nth, and always the last frame. 192 and 4 → 1, 5, 9, …, 189, 192. */
 export function previewFrames(total, every) {
   const frames = [];
   const step = Math.max(1, every);
-  for (let frame = step; frame <= total; frame += step) frames.push(frame);
-  if (!frames.length && total) frames.push(total);
+  for (let frame = 1; frame <= total; frame += step) frames.push(frame);
+  if (frames.length && frames[frames.length - 1] !== total) frames.push(total);
   return frames;
 }
 
@@ -152,11 +190,13 @@ function parseKeyframeInputs(raw, missing) {
     const tilt = needNumber(k.tilt, "tilt", undefined, missing);
     const pan = needNumber(k.pan, "pan", undefined, missing);
     const zoom = k.zoom === undefined || k.zoom === null || k.zoom === "" ? null : needNumber(k.zoom, "zoom", undefined, missing);
+    const zoomRow = k.zoomRow == null && k.zoom_row == null ? null : needNumber(k.zoomRow ?? k.zoom_row, "zoom_row", undefined, missing);
+    const zoomCol = k.zoomCol == null && k.zoom_col == null ? null : needNumber(k.zoomCol ?? k.zoom_col, "zoom_col", undefined, missing);
     const namedEase = k.ease != null && k.ease !== "";
     const ease = normalizeEase(k.ease) ?? (namedEase ? null : "sine");
     if (namedEase && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
     if (frame === null || rise === null || push === null || side === null || tilt === null || pan === null || !ease) continue;
-    keys.push({ frame, rise, push, side, tilt, pan, zoom, ease });
+    keys.push({ frame, rise, push, side, tilt, pan, zoom, zoomRow, zoomCol, ease });
   }
   if (keys.length === 1) missing.push("a move with keyframes needs at least two");
   return keys;
@@ -172,12 +212,13 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
   const inputs = settings && typeof settings === "object" ? settings : {};
 
   if (methodId === "meditate-crane") {
-    const found = findScript(root, SCRIPT_CANDIDATES.crane, exists);
+    const notes = [];
+    const found = findScript(root, SCRIPT_CANDIDATES.crane, exists, notes);
     if (!found.path) missing.push(`script not on this machine: ${found.tried.join(", ")}`);
     // terrace_set2.py requires <plate> <clean> <out_dir> before its flags. The plate and the clean
     // plate are files under the Studio root, or copies staged in this job's scratch dir.
-    const plate = resolveStudioOrScratch(root, outDir, inputs.plate, "plate", missing, exists);
-    const clean = resolveStudioOrScratch(root, outDir, inputs.clean, "clean", missing, exists);
+    const plate = resolveStudioOrScratch(root, outDir, inputs.plate, "plate", missing, exists, notes);
+    const clean = resolveStudioOrScratch(root, outDir, inputs.clean, "clean", missing, exists, notes);
     const out = typeof outDir === "string" && outDir.trim() ? String(outDir).replace(/\/$/, "") : null;
     if (!out) missing.push("out_dir is not set");
     const layers = needPath(root, inputs.layers, "layers", missing);
@@ -211,7 +252,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (preview) cleanPasses = cleanPasses.filter((p) => p !== "depth");
     let fg = null;
     if (typeof inputs.fg_dir === "string" && inputs.fg_dir.trim() !== "") {
-      fg = resolveStudioOrScratch(root, outDir, inputs.fg_dir, "his card", missing, exists);
+      fg = resolveStudioOrScratch(root, outDir, inputs.fg_dir, "his card", missing, exists, notes);
       if (!cleanPasses.includes("fg")) cleanPasses.push("fg");
     } else if (cleanPasses.includes("fg")) {
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
@@ -222,7 +263,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     // (rap/render_rap.sh:14, him/make_env_sunB.sh:9). Optional: only added when the job names a card.
     let cards = null;
     if (typeof inputs.cards === "string" && inputs.cards.trim() !== "") {
-      const card = resolveStudioOrScratch(root, outDir, inputs.cards, "cards", missing, exists);
+      const card = resolveStudioOrScratch(root, outDir, inputs.cards, "cards", missing, exists, notes);
       const distance = needNumber(inputs.cards_distance, "cards_distance", CRANE_DEFAULTS.cardsDistance, missing);
       if (card) cards = `${card}:${fmt(distance)}`;
     }
@@ -230,19 +271,22 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.
     const passDirs = {};
-    const sampled = preview ? previewFrames(frames, frameStep) : [null];
+    const sampled = preview ? previewFrames(frames, frameStep) : null;
+    const keysCarryAim = useKeys && keys.some((k) => k.zoomRow != null && k.zoomCol != null);
     const commands = [];
     for (const pass of cleanPasses) {
       const passOut = `${out}/${pass}`;
       passDirs[pass] = passOut;
-      for (const only of sampled) {
       const argv = [
         blender,
         "-b",
         "--factory-startup",
         "-P",
-        found.path,
+        preview ? frameLaunchPath() : found.path,
         "--",
+      ];
+      if (preview) argv.push(found.path);
+      argv.push(
         plate,
         clean,
         passOut,
@@ -252,7 +296,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         fmt(frames),
         "--pct",
         fmt(pct),
-      ];
+      );
       if (useKeys) {
         argv.push("--keys", keysArgument(keys));
       } else if (ease === "sine" || ease === "linear") {
@@ -272,24 +316,30 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
           { frame: frames, rise, push, side, tilt, pan, zoom: zoomEnd, ease },
         ]));
       }
-      if (zoomStart != null) argv.push("--zoom0", fmt(zoomStart));
-      if (zoomEnd != null) argv.push("--zoom1", fmt(zoomEnd));
-      if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
-      if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
+      if (!useKeys) {
+        if (zoomStart != null) argv.push("--zoom0", fmt(zoomStart));
+        if (zoomEnd != null) argv.push("--zoom1", fmt(zoomEnd));
+        if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
+        if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
+      } else if (!keysCarryAim) {
+        if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
+        if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
+      }
       if (prow != null) argv.push("--prow", fmt(prow));
       if (interp) argv.push("--interp", interp);
       argv.push("--step", fmt(meshStep), "--pass", pass);
-      if (only != null) argv.push("--only", fmt(only));
+      if (sampled) {
+        argv.push("--frames-list", sampled.join(","), "--samples", "4");
+      }
       if (cards) argv.push("--cards", cards);
       if (pass === "fg" && fg) {
         argv.push("--fg-dir", fg);
         if (fgDistance != null) argv.push("--fg-s", fmt(fgDistance));
       }
       commands.push(argv);
-      }
     }
     const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, meshStep, composite: Boolean(fg) };
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, meshStep, composite: Boolean(fg), notes };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);
