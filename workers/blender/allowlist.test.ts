@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cameraMoveArgs, planCommands, studioPath } from "./allowlist.mjs";
+import { cameraMoveArgs, planCommands, repoTerracePath, studioPath } from "./allowlist.mjs";
 import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
@@ -28,6 +28,21 @@ function craneExists(p: string) {
 }
 
 describe("blender allowlist", () => {
+  it("falls back to the Studio set only when the AVT copy is missing, and says so", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "/Applications/Blender.app/Contents/MacOS/Blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: craneSettings,
+      exists: (p: string) => p === "/studio/STUDIO/terrace/terrace_set2.py" || p === PLATE || p === CLEAN,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.commands[0][6]).toBe("/studio/STUDIO/terrace/terrace_set2.py");
+    expect(JSON.stringify(plan)).toContain("came from the Studio");
+  });
+
   it("builds the locked crane command only for a script that is on disk", () => {
     const plan = planCommands("meditate-crane", {
       root: "/studio",
@@ -40,15 +55,17 @@ describe("blender allowlist", () => {
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     expect(plan.commands).toHaveLength(2);
-    expect(plan.commands[0].slice(0, 7)).toEqual([
+    expect(plan.commands[0].slice(0, 6)).toEqual([
       "/Applications/Blender.app/Contents/MacOS/Blender",
       "--python-exit-code",
       "1",
       "-b",
       "--factory-startup",
       "-P",
-      "/studio/STUDIO/terrace/terrace_set2.py",
     ]);
+    // The set ships with AVT (9 Dec 2026): the repo copy, not the Studio file.
+    expect(plan.commands[0][6]).toBe(repoTerracePath());
+    expect(plan.commands[0][6].endsWith("workers/blender/terrace_set2.py")).toBe(true);
     const joined = plan.commands[0].join(" ");
     expect(joined).toContain("--rise 0.3");
     expect(joined).toContain("--push 0.22");
@@ -583,8 +600,8 @@ function scriptArgs(argv: string[]) {
 }
 
 /**
- * terrace_set2.py is not in this repo (it lives on the Studio). When a copy is
- * on disk, its argparse is the contract. Otherwise the contract is the usage
+ * terrace_set2.py is workers/blender/terrace_set2.py (9 Dec 2026). It reads its flags by hand, not argparse,
+ * so when no argparse is found the contract is the usage
  * in docs/videos/meditate/build/05_BLENDER_SET.md, plus --layers from the render
  * lines, plus the three required positionals <plate> <clean> <out_dir>.
  */
@@ -592,7 +609,7 @@ function terraceCli() {
   const fromScript = readTerraceScript();
   if (fromScript) return fromScript;
   return {
-    source: "documented usage (terrace_set2.py is not in this repo)",
+    source: "documented usage (terrace_set2.py reads flags by hand)",
     positionals: ["plate", "clean", "out_dir"],
     options: new Set([
       "F", "H", "tilt-cam", "prow", "cards", "frames", "rise", "push", "side", "tilt", "pan", "pct", "interp",
