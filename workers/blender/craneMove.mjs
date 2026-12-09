@@ -542,7 +542,7 @@ export function appliedMove(move) {
   return move;
 }
 
-export function jobInputs(move, { preview = false } = {}) {
+export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
   // The close-up aim is solved in Blender from his card, one frame at a time.
   // A hand-solved zoom row is not sent. That solve walked onto the floor.
   const lock = Boolean(move.closeUp && move.subjectRow != null && move.subjectCol != null);
@@ -576,5 +576,6 @@ export function jobInputs(move, { preview = false } = {}) {
     ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
     ...(preview ? { preview: true } : {}),
+    ...(preview && quickCheck ? { quick_check: true } : {}),
   };
 }

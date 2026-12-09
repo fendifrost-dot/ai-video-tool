@@ -75,7 +75,12 @@ describe("crane mcp tools", () => {
     expect(inputs.preview).toBeUndefined();
     const preview = await runCraneTool(user, "queue_crane_preview", { project_id: "proj-1", shot_id: "shot-1" });
     expect(preview.preview).toBe(true);
-    expect((user.calls[1].args.p_inputs as { preview: boolean }).preview).toBe(true);
+    const previewInputs = user.calls[1].args.p_inputs as { preview: boolean; quick_check?: boolean };
+    expect(previewInputs.preview).toBe(true);
+    expect(previewInputs.quick_check).toBeUndefined();
+    const tool = CRANE_TOOLS.find((t) => t.name === "queue_crane_preview");
+    expect(tool?.description).not.toMatch(/4th/);
+    expect(tool?.description).toMatch(/every frame/);
   });
 
   it("reads an empty shot without filling c16", async () => {
