@@ -9,6 +9,11 @@ import type { MediaAsset } from "@/lib/storyboard/media";
 const TTL_SECONDS = 3600;
 const cache = new Map<string, { url: string; expires: number }>();
 
+/** Drop every remembered link. Called when the signed-in person changes: a link signed for one is not kept for the next. */
+export function forgetSignedLinks(): void {
+  cache.clear();
+}
+
 export type MediaRef = { bucket: string; path: string };
 export const mediaRefKey = (r: MediaRef) => `${r.bucket}:${r.path}`;
 

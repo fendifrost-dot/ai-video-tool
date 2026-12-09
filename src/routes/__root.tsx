@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
 import { createIdentityWatch, type IdentityMemory } from "@/lib/authIdentity";
+import { forgetSignedLinks } from "@/components/storyboard/signedUrls";
 import { AppShell } from "@/components/AppShell";
 import { SignInForm } from "@/components/SignInForm";
 import { supabase } from "@/lib/supabase";
@@ -185,6 +186,7 @@ function RootComponent() {
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (identityChanged(event, session)) {
         queryClient.clear();
+        forgetSignedLinks();
         router.invalidate();
         setCacheEpoch((n) => n + 1);
       }
