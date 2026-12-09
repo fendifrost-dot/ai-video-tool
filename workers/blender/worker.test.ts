@@ -1,10 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, parseProbeDuration, pollOnce, probeReviewDuration, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
   plate: "STUDIO/terrace/plates/c16.png",
   clean: "STUDIO/terrace/plates/c16_clean.png",
+  frames: 192,
+  pct: 200,
+  rise: 0.3,
+  push: 0.22,
+  side: 0.05,
+  tilt: -6,
+  pan: 0.6,
+  ease: "sine",
 };
 
 function craneOnDisk(p: string) {
@@ -24,6 +32,20 @@ function spawnOk(bin?: string) {
     },
   };
 }
+
+describe("sparse review frames", () => {
+  it("renumbers every 4th frame into one continuous clip", () => {
+    expect(renamesForSparseFrames(["f_0001.png", "f_0005.png", "f_0009.png"])).toEqual([
+      { from: "f_0001.png", to: "f_0001.png" },
+      { from: "f_0005.png", to: "f_0002.png" },
+      { from: "f_0009.png", to: "f_0003.png" },
+    ]);
+  });
+
+  it("leaves a continuous sequence alone", () => {
+    expect(renamesForSparseFrames(["f_0001.png", "f_0002.png", "f_0003.png"])).toEqual([]);
+  });
+});
 
 describe("blender worker poll", () => {
   it("fails the job when the Meditate script is not on the machine, and does not spawn", async () => {

@@ -1,0 +1,133 @@
+// This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
+import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors } from "../_shared/crane/move.ts";
+
+export const CRANE_TOOLS = [
+  {
+    name: "get_shot_crane",
+    description:
+      "Read this shot's crane move. Empty when nobody has set one. There is no preset and no c16 default. A close-up is allowed. If the plate is smaller than 4K, a tight push can look soft, and that soft close-up is the cinematic look. $0. Does not render.",
+    inputSchema: {
+      type: "object",
+      properties: { shot_id: { type: "string" } },
+      required: ["shot_id"],
+    },
+  },
+  {
+    name: "set_shot_crane",
+    description:
+      "Save this shot's crane move: rise, push, side, tilt, pan, easing (sine, linear, ease-in, ease-out, cubic, snap), frames, picture-size percent, zoom_start and zoom_end (a dolly zoom), close_up, or keyframes. Ranges are wide. A deep push-in to a close-up is stored, not clamped. Pass move, or the fields beside shot_id. $0. Does not render.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shot_id: { type: "string" },
+        move: { type: "object" },
+        frames: { type: "number" },
+        pct: { type: "number" },
+        rise: { type: "number" },
+        push: { type: "number" },
+        side: { type: "number" },
+        tilt: { type: "number" },
+        pan: { type: "number" },
+        ease: { type: "string" },
+        zoom_start: { type: "number" },
+        zoom_end: { type: "number" },
+        zoom_row: { type: "number" },
+        zoom_col: { type: "number" },
+        dolly_zoom: { type: "boolean" },
+        close_up: { type: "boolean" },
+        prow: { type: "number" },
+        interp: { type: "string" },
+        cards: { type: "string" },
+        cards_distance: { type: "number" },
+        plate: { type: "string" },
+        clean: { type: "string" },
+        layers: { type: "string" },
+        keyframes: { type: "array", items: { type: "object" } },
+      },
+      required: ["shot_id"],
+    },
+  },
+  {
+    name: "queue_crane_preview",
+    description:
+      "Queue a fast silent preview of this shot's saved crane move on the Mac Studio. About 480p, every 4th frame, one continuous clip. $0. Does not spend. The plate and the layers have to be saved on the shot first.",
+    inputSchema: {
+      type: "object",
+      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      required: ["project_id", "shot_id"],
+    },
+  },
+  {
+    name: "queue_crane_render",
+    description:
+      "Queue a full silent crane render of this shot's saved move on the Mac Studio. One frame step. Picture size is whatever the shot saved, including past 200 percent. $0. Does not spend.",
+    inputSchema: {
+      type: "object",
+      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      required: ["project_id", "shot_id"],
+    },
+  },
+] as const;
+
+export const CRANE_TOOL_NAMES = CRANE_TOOLS.map((tool) => tool.name);
+
+function shotId(args: Record<string, unknown>) {
+  const id = typeof args.shot_id === "string" ? args.shot_id.trim() : "";
+  if (!id) throw new Error("shot_id is required");
+  return id;
+}
+
+function moveFromArgs(args: Record<string, unknown>) {
+  const raw = args.move && typeof args.move === "object" && !Array.isArray(args.move) ? (args.move as Record<string, unknown>) : args;
+  const parsed = parseCrane(raw);
+  if (!parsed.ok) throw new Error(parsed.errors.join("; "));
+  return appliedMove(parsed.move);
+}
+
+// deno-lint-ignore no-explicit-any
+async function readShot(user: any, id: string) {
+  const { data, error } = await user.from("shots").select("id, project_id, shot_number, crane_json").eq("id", id).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("shot not found");
+  return data as { id: string; project_id: string; shot_number: number; crane_json: unknown };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function runCraneTool(user: any, name: string, args: Record<string, unknown>) {
+  if (name === "get_shot_crane") {
+    const row = await readShot(user, shotId(args));
+    const parsed = parseCrane(row.crane_json);
+    return { shot_id: row.id, project_id: row.project_id, shot_number: row.shot_number, move: parsed.move, errors: parsed.errors, note: CLOSE_UP_NOTE };
+  }
+  if (name === "set_shot_crane") {
+    const id = shotId(args);
+    const move = moveFromArgs(args);
+    const { data, error } = await user.from("shots").update({ crane_json: move }).eq("id", id).select("id").maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error("shot not found");
+    return { shot_id: id, move, note: CLOSE_UP_NOTE };
+  }
+  if (name === "queue_crane_preview" || name === "queue_crane_render") {
+    const id = shotId(args);
+    const projectId = typeof args.project_id === "string" ? args.project_id.trim() : "";
+    if (!projectId) throw new Error("project_id is required");
+    const row = await readShot(user, id);
+    const parsed = parseCrane(row.crane_json);
+    if (!parsed.ok) throw new Error(parsed.errors.join("; "));
+    const move = appliedMove(parsed.move);
+    const problems = queueErrors(move);
+    if (problems.length) throw new Error(problems.join("; "));
+    const preview = name === "queue_crane_preview";
+    const inputs = jobInputs(move, { preview });
+    const { data, error } = await user.rpc("queue_blender_job", {
+      p_project_id: projectId,
+      p_shot_id: id,
+      p_method_id: "meditate-crane",
+      p_preflight: { acknowledged: true, expectedUsd: 0, preview, note: CLOSE_UP_NOTE },
+      p_inputs: inputs,
+    });
+    if (error) throw new Error(error.message);
+    return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE };
+  }
+  throw new Error(`unknown tool ${name}`);
+}

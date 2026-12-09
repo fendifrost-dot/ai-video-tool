@@ -47,6 +47,8 @@ The worker row also needs `owner_user_id` set, the same way the put-back worker 
 
 ## Each session
 
+After a git pull that changes this folder, stop the running worker and start it again. An old process keeps the old allowlist, including the old c16 fallback.
+
 From a checkout of this repo:
 
 ```bash
@@ -61,7 +63,7 @@ node workers/blender/worker.mjs
 | Method id | Runs when these files exist | Settings the shot screen sends | Does not run |
 |---|---|---|---|
 | `his-take-in-a-built-plate` | `relight_plate.py` and `apply_grade_placed.py` under `INT/` or `integrate/` | Room-light model, Beeble passes, take frames, placed frames, `take_to_placed_H.npy`, `fold_dump.npy`, first and last frame. Flags stay `--face 0.85`, `--ratio 6.7`, `--sat 0.8`, `--pillow-soft 2.0`, `--pillow-sat 0.85`. | `finish_rap.sh` (it muxes the song). `perfmatch_rap.py` (it grades his face and scalp). |
-| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | A plate still, a clean plate, and a layers folder. The plate and the clean plate are relative paths under `AVT_MEDITATE_ROOT`, or the same relative path staged in the job's scratch dir. They are the three positionals `terrace_set2.py` requires: `<plate> <clean> <out_dir>`, and `out_dir` is the scratch dir. Defaults are the locked c16 move: rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, `--pct 200`. Passes `env` and `depth`. The review clip's duration is the ffprobe duration, not 0. | His card pass, unless a later change adds `fg` with an `fg_dir`. The fal camera-move planner. |
+| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | This shot's own move, saved on `shots.crane_json`. It starts empty. There is no preset and the c16 numbers are not filled in. Plate, clean plate, and layers are relative paths under `AVT_MEDITATE_ROOT`, or the same relative path staged in the scratch dir. They are the three positionals: `<plate> <clean> <out_dir>`, and `out_dir` is `<scratch>/<pass>`. A full render passes `--step 1`. A preview forces `--pct 50` and `--step 4`, then the worker renumbers the sparse frames into one clip. Zoom is `--zoom0` / `--zoom1` when the shot set them. Two or more keyframes replace the single rise/push/side/tilt/pan flags with `--keys`. Sine and linear stay `--ease`. Ease-in, ease-out, cubic, and snap go out as keyframe letters `i`, `o`, `c`, and `n`. Passes `env` and `depth`. | His card pass, unless the job includes `fg` with an `fg_dir`. A reusable preset library. |
 
 Both fail closed when the layers folder or the relight paths are empty. The checklist on the shot screen names that and still lets the queue happen.
 

@@ -5,6 +5,7 @@
 import { CAMERA_MOVE_TOOLS } from "../_shared/cameraMoves/toolDefs.ts";
 import { ALTER_TOOLS } from "../_shared/alter/toolDefs.ts";
 import { JOB_TOOL_DEFS } from "./jobContract.ts";
+import { CRANE_TOOLS } from "./craneHandlers.ts";
 
 export const SERVER_NAME = "avt";
 export const SERVER_VERSION = "1.11.0";
@@ -20,6 +21,7 @@ export const INSTRUCTIONS = [
   "Camera moves: avt_camera_move_list, avt_camera_move_get, avt_camera_move_prompt, avt_camera_move_match, avt_camera_move_plan. The plan builds a fal Seedance reference-to-video body and does not submit it. The default plate has no generated person.",
   "ALTER (something changes in a take while the performance is kept): avt_alter_presets, avt_alter_prompt, avt_alter_plan, avt_alter_check. avt_alter_plan returns the exact avt_call arguments for the Seedance video edit and sends nothing; sending them is the paid step. The clip comes back about 7% fast: conform and score it with scripts/alter/run_draft.py before judging it. A rapping shot without a mouth score does not pass. Run sheet: docs/recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md.",
   "avt_shot_list_apply writes one board shot per slot into a named variation and archives the previous variation with a superseded note. It does not delete rows and it does not generate.",
+  "Crane on a shot: get_shot_crane, set_shot_crane, queue_crane_preview, queue_crane_render. Each shot starts empty. There is no preset. A deep push to a close-up is allowed. Softness from a small plate is a note, not a block. $0.",
 ].join("\n");
 
 // ---------------------------------------------------------------------------------------------------- credentials
@@ -1180,6 +1182,7 @@ export const TOOLS = [
       required: ["sequence_id"],
     },
   },
+  ...CRANE_TOOLS,
   ...CAMERA_MOVE_TOOLS,
   ...ALTER_TOOLS,
   ...JOB_TOOL_DEFS,

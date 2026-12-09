@@ -113,7 +113,9 @@ describe("functions", () => {
   it("offers no budget, cap or ledger tool", () => {
     expect(TOOLS.map((t) => t.name).filter((n) => /budget|spend|cap/.test(n))).toEqual([]);
     expect(TOOLS.find((t) => t.name === "avt_call")!.inputSchema.properties).not.toHaveProperty("budget_id");
-    expect(TOOLS).toHaveLength(75);
+    expect(TOOLS).toHaveLength(79);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["get_shot_crane", "set_shot_crane", "queue_crane_preview", "queue_crane_render"]));
+    expect(TOOLS.map((t) => t.name)).not.toEqual(expect.arrayContaining(["list_crane_presets", "save_crane_preset"]));
   });
   it("hands a browser an access token only, never a refresh token or a user of the caller's choosing", () => {
     const t = TOOLS.find((t) => t.name === "avt_browser_session")!;
