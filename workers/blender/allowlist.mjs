@@ -240,6 +240,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const useKeys = keys.length >= 2;
     const frames = needNumber(inputs.frames, "frames", useKeys ? keys[keys.length - 1].frame : undefined, missing);
     const preview = inputs.preview === true;
+    // A preview paints every frame at preview size. quick_check is the old skip, and it stays off.
+    const quickCheck = preview && inputs.quick_check === true;
     let pct = preview ? 50 : needNumber(inputs.pct, "pct", undefined, missing);
     const rise = useKeys ? null : needNumber(inputs.rise, "rise", undefined, missing);
     const push = useKeys ? null : needNumber(inputs.push, "push", undefined, missing);
@@ -258,8 +260,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     // --step is the relief mesh density in pixels, not which frames render. 2 is the script's
     // default. A full render uses 1 unless the shot names a mesh step. A preview keeps that mesh.
     const meshStep = needNumber(inputs.mesh_step, "step", preview ? 2 : 1, missing);
-    // A preview renders every 4th frame and the review holds each one. --step is not that skip.
-    const frameStep = preview ? 4 : 1;
+    // --step is mesh density. Frame skipping is only the optional quick check.
+    const frameStep = quickCheck ? 4 : 1;
     const passes = Array.isArray(inputs.passes) && inputs.passes.length ? inputs.passes : CRANE_DEFAULTS.passes;
     const allowed = new Set(["env", "depth", "fg"]);
     let cleanPasses = passes.filter((p) => allowed.has(p));
@@ -289,7 +291,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.
     const passDirs = {};
-    const sampled = preview ? previewFrames(frames, frameStep) : null;
+    const sampled = quickCheck ? previewFrames(frames, frameStep) : null;
     const keysCarryAim = useKeys && keys.some((k) => k.zoomRow != null && k.zoomCol != null);
     const launch = preview || subjectLock;
     const commands = [];
@@ -347,9 +349,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (prow != null) argv.push("--prow", fmt(prow));
       if (interp) argv.push("--interp", interp);
       argv.push("--step", fmt(meshStep), "--pass", pass);
-      if (sampled) {
-        argv.push("--frames-list", sampled.join(","), "--samples", "4");
-      }
+      if (preview) argv.push("--samples", "4");
+      if (sampled) argv.push("--frames-list", sampled.join(","));
       if (subjectLock) {
         argv.push(
           "--subject-row", fmt(subjectRow),

@@ -323,17 +323,34 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--zoom1 3");
     expect(joined).toContain("--pct 50");
     expect(joined).toContain("--step 2");
-    expect(joined).toMatch(/--frames-list 1,5,[0-9,]*192/);
     expect(joined).toContain("--samples 4");
+    expect(joined).not.toContain("--frames-list");
     expect(joined).toContain("crane_launch.py");
     expect(joined).not.toContain("--only");
     expect(joined).not.toContain("--step 4");
     expect(joined).toContain("--frames 192");
     expect(plan.commands).toHaveLength(1);
+    expect(plan.frameStep).toBe(1);
+    expect(plan.sampled).toBeNull();
+    expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
+  });
+
+  it("skips frames only when quick_check is on", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, preview: true, quick_check: true },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toMatch(/--frames-list 1,5,[0-9,]*192/);
     expect(plan.frameStep).toBe(4);
     expect(plan.sampled?.[0]).toBe(1);
     expect(plan.sampled?.[plan.sampled.length - 1]).toBe(192);
-    expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
   });
 
   it("locks the close-up in Blender and does not send a zoom aim", () => {

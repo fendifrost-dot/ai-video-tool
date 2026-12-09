@@ -400,7 +400,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
       if (error) throw new Error(error.message);
       const jobId = String(data);
       setNote(preview
-        ? `Preview queued. Job ${jobId}. About 480p, every 4th frame, one clip. $0.`
+        ? `Preview queued. Job ${jobId}. 540×960, every frame, 24 fps. $0.`
         : `Full render queued. Job ${jobId}. One frame at a time. $0.`);
       void watch(jobId);
     } catch (e) {
@@ -576,7 +576,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
       <p className="text-[11px] text-foreground/60">Expected cost $0. This is a local render. The file comes back as a silent review draft, not the selected take.</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void save()} data-testid="crane-save">Save on this shot</Button>
-        <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(true)} data-testid="crane-preview">{sending ? "Queuing…" : "Fast preview · $0"}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(true)} data-testid="crane-preview">{sending ? "Queuing…" : "Preview · $0"}</Button>
         <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(false)} data-testid="crane-render">{sending ? "Queuing…" : "Full render · $0"}</Button>
       </div>
       {note && <p className="text-[11px] text-foreground/70" data-testid="crane-note">{note}</p>}

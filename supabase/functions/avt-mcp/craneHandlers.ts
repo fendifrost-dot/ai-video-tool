@@ -58,10 +58,14 @@ export const CRANE_TOOLS = [
   {
     name: "queue_crane_preview",
     description:
-      "Queue a fast silent preview of this shot's saved crane move on the Mac Studio. About 480p, every 4th frame, one continuous clip. $0. Does not spend. The plate and the layers have to be saved on the shot first.",
+      "Queue a silent preview of this shot's saved crane move on the Mac Studio. 540×960, every frame, 24 fps, one smooth clip. quick_check defaults off. $0. Does not spend. The plate and the layers have to be saved on the shot first.",
     inputSchema: {
       type: "object",
-      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      properties: {
+        project_id: { type: "string" },
+        shot_id: { type: "string" },
+        quick_check: { type: "boolean", description: "Optional. Off unless set. When true, paints one frame out of four instead of every frame." },
+      },
       required: ["project_id", "shot_id"],
     },
   },
@@ -127,7 +131,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const problems = queueErrors(move);
     if (problems.length) throw new Error(problems.join("; "));
     const preview = name === "queue_crane_preview";
-    const inputs = jobInputs(move, { preview });
+    const inputs = jobInputs(move, { preview, quickCheck: preview && args.quick_check === true });
     const { data, error } = await user.rpc("queue_blender_job", {
       p_project_id: projectId,
       p_shot_id: id,
