@@ -30,6 +30,9 @@ export const CRANE_TOOLS = [
         lock_follow: { type: "number", description: "How strongly the aim follows, 0 to 100. 0 leaves the move alone." },
         lock_from: { type: "number", description: "Frame the aim lock starts. Before this frame it adds nothing." },
         lock_to: { type: "number", description: "Frame the aim lock lets go. After this frame it adds nothing." },
+        lock_blend_in: { type: "number", description: "Frames to blend from the current aim onto the target when the lock engages. Omit it to use half the lock's own window. 0 is a deliberate snap." },
+        lock_blend_out: { type: "number", description: "Frames to blend back to the current aim when the lock lets go. Omit it to match blend in. 0 is a deliberate snap." },
+        lock_ease: { type: "string", description: "Ease of the blend in and the blend out: sine, linear, ease-in, ease-out, cubic, or snap." },
         lock_keys: { type: "array", items: { type: "object" }, description: "Aim keys: frame, x, y, follow, ease. The lock can hold, let go, and catch again." },
         subject_auto: { type: "boolean", description: "Measure a point on his card when the job runs. Does not aim the camera." },
         exit_from: { type: "number", description: "Frame the exit starts. The end speed is measured from here. No move is filled in." },
@@ -153,9 +156,9 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const parsed = parseCrane(row.crane_json);
     if (!parsed.ok) throw new Error(parsed.errors.join("; "));
     const move = appliedMove(parsed.move);
-    const problems = queueErrors(move);
-    if (problems.length) throw new Error(problems.join("; "));
     const preview = name === "queue_crane_preview";
+    const problems = queueErrors(move, { preview });
+    if (problems.length) throw new Error(problems.join("; "));
     const inputs = jobInputs(move, { preview, quickCheck: preview && args.quick_check === true });
     const { data, error } = await user.rpc("queue_blender_job", {
       p_project_id: projectId,

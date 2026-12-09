@@ -5,13 +5,13 @@ import sys
 import unittest
 
 from crane_launch import call_render, take_frames_list, take_lock
-from subject_lock import sample_lock
+from subject_lock import sample_lock, shown_subject
 
 
 class LockTest(unittest.TestCase):
     def test_a_lock_with_no_target_adds_nothing(self):
         self.assertIsNone(sample_lock(40, {}, (0.2, 0.7)))
-        self.assertIsNone(sample_lock(40, {"x": 0.5, "y": 0.5}, (0.2, 0.7)))
+        self.assertEqual(sample_lock(40, {"x": 0.5, "y": 0.5}, (0.2, 0.7)), (0.2, 0.7))
 
     def test_follow_zero_and_a_gap_between_keys_let_the_move_go_past_him(self):
         start = (0.2, 0.7)
@@ -26,11 +26,26 @@ class LockTest(unittest.TestCase):
             {"frame": 1, "x": 0.5, "y": 0.25, "follow": 100, "ease": "linear"},
             {"frame": 30, "x": 0.1, "y": 0.9, "follow": 0, "ease": "linear"},
         ]}, start)
-        self.assertIsNone(released)
+        self.assertEqual(released, start)
         before = sample_lock(1, {"from": 40, "to": 80, "x": 0.5, "y": 0.2, "follow": 100}, start)
         self.assertIsNone(before)
         after = sample_lock(90, {"from": 40, "to": 80, "x": 0.5, "y": 0.2, "follow": 100}, start)
         self.assertIsNone(after)
+
+    def test_the_detected_face_lands_on_the_lock_target(self):
+        # Job b10cb0e8: face at row 2054, column 1007 on the 4K plate. lock_y 0.35 is from the top.
+        spec = {
+            "x": 0.48, "y": 0.35, "follow": 100,
+            "from": 40, "to": 192, "blend_in": 24, "blend_out": 0,
+            "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine",
+        }
+        landed = shown_subject(1007, 2054, spec, 192)
+        self.assertLessEqual(abs(landed[0] - 0.48), 0.03)
+        self.assertLessEqual(abs(landed[1] - 0.35), 0.03)
+        at_engage = shown_subject(1007, 2054, spec, 40)
+        untouched = shown_subject(1007, 2054, {**spec, "follow": 0}, 40)
+        self.assertLessEqual(abs(at_engage[0] - untouched[0]), 0.03)
+        self.assertLessEqual(abs(at_engage[1] - untouched[1]), 0.03)
 
     def test_the_launcher_imports_when_blender_starts_it_from_another_directory(self):
         launcher = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crane_launch.py")
