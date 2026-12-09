@@ -55,6 +55,8 @@ create policy "Owners delete own subjects_3d"
 -- No insert or update policy, and no insert or update grant: a signed-in client cannot write a profile.
 revoke all on table public.subjects_3d from anon, authenticated;
 grant select, delete on table public.subjects_3d to authenticated;
+-- the worker API fills the row in with the service role; said outright, not left to default privileges
+grant all on table public.subjects_3d to service_role;
 
 comment on table public.subjects_3d is
   'A 3D subject: how far each height of one performer reaches forward and back (profile: 96 numbers front, 96 back), measured once per video from his takes by the owner''s Studio worker. Written only by queue_subject_3d_build and by edit-render-worker-api.';
@@ -135,7 +137,8 @@ begin
   v_all := array_prepend(p_front_asset_id, p_view_asset_ids);
   select count(distinct s.performance_asset_id) into v_synced
   from public.performance_syncs s
-  where s.project_id = p_project_id and s.performance_asset_id = any (v_all);
+  where s.project_id = p_project_id and s.performance_asset_id = any (v_all)
+    and s.status::text <> 'rejected';
   if v_synced <> v_views + 1 then
     raise exception '% of the takes are not lined up to the song yet. Line each take up on Setup first.', v_views + 1 - v_synced;
   end if;

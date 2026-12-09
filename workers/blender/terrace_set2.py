@@ -173,13 +173,15 @@ if FG:
         def rel_grid(gain_):
             d_ = np.maximum(fs - gain_ * zr_, 0.05) / den_; return np.stack([xg_ * d_, -yg_ * d_, -d_], axis=-1).reshape(-1, 3)
         ix_ = np.arange(Rr_ * Cr_).reshape(Rr_, Cr_); fc_ = np.stack([ix_[1:, :-1], ix_[1:, 1:], ix_[:-1, 1:], ix_[:-1, :-1]], axis=-1).reshape(-1, 4)
+        # His material is the flat card's own, unchanged (blended, no depth written), so his soft edge is drawn the same
+        # way. A blended mesh draws its faces in the order they are stored, so they are stored FAR to NEAR: where a
+        # moved camera sees a nearer part of him over a further one (his lap over his chest), the nearer is drawn last.
+        fc_ = fc_[np.argsort(-np.linalg.norm(rel_grid(1.0), axis=1)[fc_].mean(axis=1), kind="stable")]
         bpy.data.meshes.remove(meF); meF = bpy.data.meshes.new("him"); meF.from_pydata(rel_grid(0.0).tolist(), [], fc_.tolist()); uvF = meF.uv_layers.new(name="uv")
         uvr_ = np.stack([np.broadcast_to(colr_[None, :] / 1080.0, (Rr_, Cr_)), np.broadcast_to(1.0 - rowr_[:, None] / 1920.0, (Rr_, Cr_))], axis=-1).reshape(-1, 2)
         lpr_ = np.zeros(len(meF.loops), dtype=np.int32); meF.loops.foreach_get("vertex_index", lpr_); uvF.data.foreach_set("uv", uvr_[lpr_].ravel().astype(np.float32))
         for pl_ in meF.polygons: pl_.use_smooth = True
         rel_full = rel_grid(1.0); fold_d = lambda v_: fs
-        try: mF.use_transparency_overlap = False      # his hands stand in front of his chest: draw the nearest surface only
-        except Exception as e_: print("transparency overlap not set:", e_)
         print(f"his card is a relief: {Rr_} x {Cr_} points, {float(zr_.min()):.3f} to {float(zr_.max()):.3f} m from the card", flush=True)
     # --fg-scale "s,px,py,pz" (1 Dec 2026, Fendi: "try me at 0.9x and sit me slightly lower"): his whole card (him AND his
     # pillow) made s times the size about ONE point of the floor under his pillow (still-camera axes: x right, y up,

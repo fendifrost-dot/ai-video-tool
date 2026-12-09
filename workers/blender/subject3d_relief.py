@@ -74,13 +74,17 @@ def main(argv):
     picks = [files[i] for i in sorted(set(np.linspace(0, len(files) - 1, min(9, len(files))).round().astype(int)))]
     stack = [read_rgba(p) for p in picks]
     alpha = np.stack([f[..., 3] > 127 for f in stack])
-    outline = S.clean_mask(alpha.mean(axis=0) >= 0.5)      # where he is on most of the shot: a gesture does not move it
+    most = alpha.mean(axis=0) >= 0.5                       # where he is on most of the shot: a gesture does not move it
+    if most.sum() < 0.0005 * most.size:
+        raise SystemExit("he is not in most of this shot's foreground frames, so there is nothing to give depth to. Switch the 3D subject off on this shot, or check his card folder.")
+    outline = S.clean_mask(most)
     mid = stack[len(stack) // 2]
     masker = S.load_segmenter(S.models_dir(opt.get("--models")))
     note = None
     person = outline
     if masker is None:
-        note = "the person segmenter is not on this machine, so what he sits on is read as part of him"
+        # without it what he sits on would be read as part of him and his depth laid over the wrong height
+        raise SystemExit(S.model_problem(S.models_dir(opt.get("--models")), S.SEGMENTER_FILE) or "the person segmenter could not be started on this machine.")
     else:
         found = person_in(mid, outline, masker)
         if found.sum() > 0.3 * outline.sum():
@@ -93,7 +97,12 @@ def main(argv):
     z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012))
     step = max(2.0, num("--step", 6))
     cols, rows = int(round(FRAME_W / step)) + 1, int(round(FRAME_H / step)) + 1
-    grid = cv2.resize(z, (cols, rows), interpolation=cv2.INTER_AREA).astype(np.float32)
+    # one value at each point terrace_set2.py places: the points run edge to edge of the frame (0..1080, 0..1920)
+    zh, zw = z.shape
+    soft = cv2.GaussianBlur(z, (0, 0), max(0.5, 0.5 * step * zh / FRAME_H))
+    mx = np.clip(np.linspace(0.0, zw, cols) - 0.5, 0, zw - 1).astype(np.float32)
+    my = np.clip(np.linspace(0.0, zh, rows) - 0.5, 0, zh - 1).astype(np.float32)
+    grid = cv2.remap(soft, np.tile(mx[None, :], (rows, 1)), np.tile(my[:, None], (1, cols)), cv2.INTER_LINEAR).astype(np.float32)
     os.makedirs(os.path.dirname(os.path.abspath(opt["--out"])), exist_ok=True)
     np.save(opt["--out"], grid)
     inside = z[outline]
@@ -106,4 +115,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except ValueError as e:
+        raise SystemExit(f"his depth could not be laid over this shot's frames ({e}). Switch the 3D subject off on this shot, or check his card folder.")

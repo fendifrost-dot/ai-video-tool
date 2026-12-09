@@ -195,6 +195,19 @@ def models_dir(given=None):
     return given or os.environ.get("AVT_MODELS_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
 
+def model_problem(folder, file_name):
+    """Why a model cannot be used, in a sentence, or None when it can: the file is missing, or MediaPipe is."""
+    import os
+    if not os.path.isfile(os.path.join(folder, file_name)):
+        return f"{file_name} is not in the worker's models folder ({folder}). Put it there (AVT_MODELS_DIR) and queue this again."
+    try:
+        import mediapipe  # noqa: F401
+        from mediapipe.tasks.python import vision  # noqa: F401
+    except Exception as e:
+        return f"MediaPipe is not installed in the worker's Python ({type(e).__name__}). Install it there (pip install mediapipe) and queue this again."
+    return None
+
+
 def load_segmenter(folder):
     """bgr -> class per pixel (uint8, the picture's own size), or None when the model is not on this machine."""
     import os
@@ -275,8 +288,10 @@ def read_person(bgr, classes, height=WORK_H, pad=0.15):
     fine = cv2.resize(classes(crop), (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST)
     out = np.zeros(small.shape[:2], np.uint8)
     out[y0:y1, x0:x1] = fine
-    keep = clean_mask(out > 0) if (out > 0).any() else who
-    return np.where(keep, out, 0).astype(np.uint8)
+    if not (out > 0).any():
+        # the closer look lost him: the first look found him, so that is what is kept
+        return np.where(who, first, 0).astype(np.uint8)
+    return np.where(clean_mask(out > 0), out, 0).astype(np.uint8)
 
 
 def read_face(bgr, class_map, reader):

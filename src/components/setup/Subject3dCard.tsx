@@ -81,9 +81,10 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
   const loaded = query.data;
   const subjects = loaded?.subjects ?? [];
 
-  const linedUp = useMemo(() => new Set(syncs.map((s) => s.performanceAssetId)), [syncs]);
+  // a sync he rejected is not a place on the song: the build would refuse the take
+  const linedUp = useMemo(() => new Set(syncs.filter((s) => s.status !== "rejected").map((s) => s.performanceAssetId)), [syncs]);
   // measured, and nobody has confirmed it yet: it can be used, and he is told
-  const unconfirmed = useMemo(() => new Set(syncs.filter((s) => !isUsableSync(s)).map((s) => s.performanceAssetId)), [syncs]);
+  const unconfirmed = useMemo(() => new Set(syncs.filter((s) => s.status !== "rejected" && !isUsableSync(s)).map((s) => s.performanceAssetId)), [syncs]);
   const names = useMemo(() => new Map(takes.map((t) => [t.id, t.name])), [takes]);
   const nameOf = (assetId: string) => names.get(assetId) ?? null;
 

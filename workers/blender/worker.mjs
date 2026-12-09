@@ -316,6 +316,9 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
   }
 }
 
+/** What this worker's code understands beyond the plain render. Sent with every claim. */
+export const WORKER_CAN = ["subject3d"];
+
 /**
  * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the
  * job's own folder and that file is the only one the relief step reads. Returns the file, or null when the shot
@@ -357,7 +360,8 @@ export async function pollOnce({
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
-  const claim = await api({ action: "claim", workerId, kinds: ["blender"] });
+  // `can` says what this worker's code understands, so AVT never hands a job to a worker that would ignore part of it
+  const claim = await api({ action: "claim", workerId, kinds: ["blender"], can: WORKER_CAN });
   if (!claim.render) return null;
   const render = claim.render;
   const methodId = render.settings?.method_id;

@@ -95,6 +95,11 @@ describe("3D subject build job", () => {
     expect(out.syncOf.get(SIDE)).toEqual({ offsetSeconds: 4.25, driftPpm: 0, status: "auto" });
     expect(out.missing).toEqual([LOW]);
     expect(latestSyncs(null, [FRONT]).missing).toEqual([FRONT]);
+    // a sync he rejected is not a place on the song, even when it is the newest row
+    const rejected = latestSyncs([{ performance_asset_id: FRONT, offset_seconds: 1, drift_ppm: 0, status: "rejected", updated_at: "2026-12-09T14:00:00Z" }], [FRONT]);
+    expect(rejected.missing).toEqual([FRONT]);
+    const older = latestSyncs([...rows, { performance_asset_id: FRONT, offset_seconds: 1, drift_ppm: 0, status: "rejected", updated_at: "2026-12-09T14:00:00Z" }], [FRONT]);
+    expect(older.syncOf.get(FRONT)?.offsetSeconds).toBe(-23.4567);
     // the job's spelling of an id and the database's may differ in case: the lookup is by lower case
     const upper = latestSyncs(rows, [FRONT.toUpperCase()]);
     expect(upper.missing).toEqual([]);

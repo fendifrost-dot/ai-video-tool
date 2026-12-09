@@ -129,7 +129,12 @@ crane; a keyframe may carry `depth`). Off unless the shot switches it on. Nothin
    ray hits his face where it really is. `--fg-relief-gain` 0 is the flat card.
 
 The two models live in `AVT_MODELS_DIR` (on the Studio `~/avt_worker/models`): `selfie_multiclass_256x256.tflite` and
-`face_landmarker.task` (MediaPipe, Apache-2.0). They are not in the repo. Without the first the build stops and says
-so; a shot then reads what he sits on as part of him. Limits, stated in every report: no view from behind him means a
+`face_landmarker.task` (MediaPipe, Apache-2.0), with MediaPipe installed in `AVT_BLENDER_PYTHON`. They are not in the
+repo. Without either model the build stops and says which is missing; without the first a shot's relief step stops
+too. A shot is never rendered flat without saying so: a subject that is gone, a worker older than this feature, or
+the Studio's older copy of the set script each stop the job with the reason. A take whose sync he rejected is not
+used; one nobody confirmed yet is used and the report says so. A view whose face cannot be read is taken as a side
+view, and the report names it. His card keeps the flat card's own material; the relief's faces are stored far to
+near so a nearer part of him is drawn over a further one. Limits, stated in every report: no view from behind him means a
 camera that passes behind him has no real pixels to show; a side camera that sat low and close bends the profile a
 little, and the report's cross-check between two side views says by how much.

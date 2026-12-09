@@ -576,14 +576,35 @@ export function endVelocity(move) {
  * Asked for. Copies the other shot's end speed into the start of this one, then keeps this shot's end pose and zoom.
  * A label such as whip or fly-past is not read. The numbers come from the other move.
  */
+/** The 3D subject's depth at a frame, read off the keys that carry one. Null when no key does. */
+export function depthAt(keyframes, frame) {
+  const keyed = (keyframes ?? []).filter((key) => key.depth != null).sort((a, b) => a.frame - b.frame);
+  if (!keyed.length) return null;
+  if (frame <= keyed[0].frame) return keyed[0].depth;
+  for (let i = 1; i < keyed.length; i += 1) {
+    if (frame <= keyed[i].frame) {
+      const a = keyed[i - 1];
+      const b = keyed[i];
+      return a.depth + ((b.depth - a.depth) * (frame - a.frame)) / (b.frame - a.frame);
+    }
+  }
+  return keyed[keyed.length - 1].depth;
+}
+
 export function withCarriedEntry(source, into) {
   const velocity = endVelocity(source);
   const span = Math.max(1, into.entryFrames ?? velocity.frames);
   const endFrame = into.frames ?? (into.keyframes?.length ? Math.max(...into.keyframes.map((key) => key.frame)) : 1);
   const at = Math.min(endFrame, 1 + span);
   const zoomStart = into.zoomStart;
+  // The entry rebuilds this shot's first keys. The 3D subject's keyed depth is not part of the camera's speed:
+  // it is read off the shot's own keys at each rebuilt frame, so it is the same curve as before.
+  const kept = (frame) => {
+    const depth = depthAt(into.keyframes, frame);
+    return depth === null ? {} : { depth: Math.round(depth * 10000) / 10000 };
+  };
   const keys = [
-    { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: zoomStart, ease: "linear" },
+    { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: zoomStart, ease: "linear", ...kept(1) },
     {
       frame: at,
       rise: velocity.rise * (at - 1),
@@ -593,6 +614,7 @@ export function withCarriedEntry(source, into) {
       pan: velocity.pan * (at - 1),
       zoom: zoomStart,
       ease: "linear",
+      ...kept(at),
     },
   ];
   if (at < endFrame) {
@@ -605,6 +627,7 @@ export function withCarriedEntry(source, into) {
       pan: into.pan ?? 0,
       zoom: into.zoomEnd ?? zoomStart,
       ease: into.ease || "linear",
+      ...kept(endFrame),
     });
   }
   const later = (into.keyframes ?? []).filter((key) => key.frame > at && key.frame !== endFrame);

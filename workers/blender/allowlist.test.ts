@@ -598,6 +598,27 @@ describe("blender allowlist", () => {
       expect(plan.commands.find((argv) => argv.includes("fg"))?.join(" ")).toContain("--fg-relief-gain 1");
     });
 
+    it("uses the shot's own depth when only one keyframe carries one, and says so", () => {
+      const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", depth: 0.6, keys: [{ frame: 48, depth: 1.5 }] });
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      const fgCmd = plan.commands.find((argv) => argv.includes("fg"));
+      expect(fgCmd?.join(" ")).toContain("--fg-relief-gain 0.6");
+      expect(fgCmd?.join(" ")).not.toContain("--fg-relief-keys");
+      expect(plan.notes.join(" ")).toContain("a change of depth needs two");
+    });
+
+    it("refuses the Studio's older copy of the set, which would render him flat without a word", () => {
+      const repoSet = repoTerracePath();
+      const plan = planCommands("meditate-crane", {
+        root: "/studio", blender: "blender", python: "python3", outDir: "/tmp/out", subject3dFile: "/tmp/out/subject.json",
+        settings: { ...craneSettings, fg_dir: fg, fg_distance: 2.2461, preview: true, subject3d: { id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b" } },
+        exists: (p: string) => p !== repoSet && (craneExists(p) || p === `/studio/${fg}` || p === "/studio/STUDIO/terrace/terrace_set2.py"),
+      });
+      expect(plan.ok).toBe(false);
+      if (!plan.ok) expect(plan.error).toContain("needs AVT's own terrace_set2.py");
+    });
+
     it("never reads the subject from a path in the job", () => {
       const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", file: "/etc/passwd", subject: "/etc/passwd" }, { subject3d_file: "/etc/passwd" }, null);
       expect(plan.ok).toBe(false);

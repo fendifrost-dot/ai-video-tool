@@ -67,6 +67,7 @@ class Take:
         self.offset = float(spec.get("offsetSeconds"))
         self.drift = float(spec.get("driftPpm") or 0.0)
         self.given_yaw = spec.get("yawDeg")
+        self.sync_status = str(spec.get("syncStatus") or "")
         if not os.path.isfile(self.path):
             stop(f"the {role} take {self.name} is not on this machine")
         self.cap = cv2.VideoCapture(self.path)
@@ -159,8 +160,11 @@ def main(argv):
     folder = S.models_dir(opt.get("--models"))
     classes = S.load_segmenter(folder)
     if classes is None:
-        stop(f"the person segmenter ({S.SEGMENTER_FILE}) is not on this machine. Put it in the worker's models folder (AVT_MODELS_DIR) and queue the build again.")
+        stop(S.model_problem(folder, S.SEGMENTER_FILE) or f"the person segmenter ({S.SEGMENTER_FILE}) could not be started on this machine.")
     reader = S.load_face_reader(folder)
+    if reader is None:
+        # without it no take's angle can be read, and a front view would be taken for a side view: his width as his depth
+        stop(S.model_problem(folder, S.FACE_FILE) or f"the face reader ({S.FACE_FILE}) could not be started on this machine.")
 
     front = Take(job.get("front") or {}, "front")
     views = [Take(v, "view") for v in (job.get("views") or [])]
@@ -181,6 +185,8 @@ def main(argv):
         for take in takes:
             bgr = take.frame_at(t_song)
             cm = S.read_person(bgr, classes) if bgr is not None else None
+            if cm is not None and not (cm > 0).any():
+                cm = None
             take.classes.append(cm)
             take.hands.append(S.hands_height(cm) if cm is not None else None)
             take.faces.append(S.read_face(bgr, cm, reader) if cm is not None else None)
@@ -209,6 +215,9 @@ def main(argv):
         else:
             # a face the reader cannot read on a person it can find is a face seen from the side
             yaw, yaw_from = 90.0, "assumed"
+            notes.append(f"{take.name}: his face could not be read, so this take is taken as a view from his side. If it is not, build again without it.")
+        if take.sync_status and take.sync_status not in ("confirmed", "manual"):
+            notes.append(f"{take.name}: its place on the song is measured, not confirmed. The moments compared across takes rest on it.")
         spread = None
         if take.role == "view" and abs(yaw) >= SIDE_FROM_DEG and abs(yaw) <= 180 - SIDE_FROM_DEG and len(found) >= max(3, n // 3):
             per_moment = []
@@ -312,4 +321,11 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except SystemExit:
+        raise
+    except Exception as e:  # the last line the worker reads is a sentence, not the end of a traceback
+        import traceback
+        traceback.print_exc()
+        stop(f"the build stopped on something it did not expect ({type(e).__name__}: {str(e)[:200]}). Build it again; if it stops again, try without the last take added.")

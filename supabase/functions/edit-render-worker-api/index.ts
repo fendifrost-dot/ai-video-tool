@@ -370,6 +370,12 @@ serve(async (req) => {
     let subject3d: { id: string; profile: { front: number[]; back: number[] } } | null = null;
     const wanted = shotSubject3dId(row.settings);
     if (wanted.asked) {
+      // A worker started before this feature would ignore the subject and render him flat without a word.
+      const can = Array.isArray(body.can) ? body.can : [];
+      if (!can.includes("subject3d")) {
+        await failRow(row.id, "This shot uses a 3D subject and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
       if (!("id" in wanted)) {
         await failRow(row.id, wanted.error);
         return json(200, { ok: true, render: null, skipped: row.id });

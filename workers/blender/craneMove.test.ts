@@ -156,4 +156,25 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.parseCrane({ subject3d_depth: 9 }).errors.join(" ")).toContain("How deep he is must be from 0 to 3");
     }
   });
+  it("keeps the 3D subject's keyed depth when another shot's end speed is carried in", () => {
+    for (const lib of [edge, worker]) {
+      const source = lib.parseCrane({ frames: 48, rise: 0.4, push: 0.2, side: 0, tilt: -2, pan: 4, ease: "linear" }).move;
+      const into = lib.parseCrane({
+        frames: 96, fg_dir: "him/fg", subject3d_on: true, subject3d_id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+        keyframes: [
+          { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, depth: 0 },
+          { frame: 48, rise: 0.1, push: 0.2, side: 0, tilt: 0, pan: 0, depth: 0.5 },
+          { frame: 96, rise: 0.2, push: 0.4, side: 0, tilt: 0, pan: 0, depth: 1 },
+        ],
+      }).move;
+      const carried = lib.withCarriedEntry(source, into);
+      const keys = lib.jobInputs(carried, { preview: true }).subject3d.keys;
+      expect(keys[0]).toEqual({ frame: 1, depth: 0 });
+      expect(keys[keys.length - 1]).toEqual({ frame: 96, depth: 1 });
+      for (const key of keys) expect(key.depth).toBeCloseTo(lib.depthAt(into.keyframes, key.frame), 3);
+      // a move with no keyed depth gains none
+      const plain = lib.withCarriedEntry(source, lib.parseCrane({ frames: 96, rise: 0, push: 0, side: 0, tilt: 0, pan: 0 }).move);
+      expect(plain.keyframes.every((key) => key.depth === undefined)).toBe(true);
+    }
+  });
 });

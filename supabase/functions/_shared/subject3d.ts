@@ -96,8 +96,9 @@ export type Subject3dInput = Omit<SyncInput, "role"> & {
 export type TakeSync = { offsetSeconds: number; driftPpm: number; status: string | null };
 
 /**
- * Each take's place on the song: its most recent performance_syncs row, whatever its status. A take with no row,
- * or with a row whose numbers do not read, is listed as missing and the build does not start. `syncOf` is keyed by
+ * Each take's place on the song: its most recent performance_syncs row that a person has not rejected. A take with
+ * no such row, or with a row whose numbers do not read, is listed as missing and the build does not start. A row
+ * nobody confirmed yet is used, and the report says so. `syncOf` is keyed by
  * the asset id in lower case.
  */
 export function latestSyncs(rows: readonly Record<string, unknown>[] | null | undefined, assetIds: readonly string[]): { syncOf: Map<string, TakeSync>; missing: string[] } {
@@ -111,6 +112,8 @@ export function latestSyncs(rows: readonly Record<string, unknown>[] | null | un
     const offset = num(row.offset_seconds);
     const drift = num(row.drift_ppm ?? 0);
     if (!id || offset === null || drift === null) continue;
+    // a sync he marked as wrong is not a place on the song
+    if (row.status === "rejected") continue;
     const at = String(row.updated_at ?? row.created_at ?? "");
     const held = best.get(id);
     if (!held || at > held.at) best.set(id, { at, sync: { offsetSeconds: offset, driftPpm: drift, status: typeof row.status === "string" ? row.status : null } });

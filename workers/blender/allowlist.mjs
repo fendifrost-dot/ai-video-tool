@@ -318,6 +318,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (subject3d) {
       if (!fg) {
         missing.push("The 3D subject is on and the shot has no card of him, so there is nothing to give depth to.");
+      } else if (found.path && found.path !== repoSet) {
+        // an older copy of the set would ignore the relief and render him flat without a word
+        missing.push("The 3D subject needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or switch the 3D subject off on the shot.");
       } else if (typeof subject3dFile !== "string" || subject3dFile === "") {
         missing.push("The 3D subject is on and AVT did not hand it to this worker. Build it on Setup, or switch it off on the shot.");
       } else if (out) {
@@ -330,7 +333,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
           const at = needNumber(key?.depth, "relief_depth", undefined, missing);
           if (frame !== null && at !== null) depthKeys.push({ frame, depth: at });
         }
-        relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, keys: depthKeys.sort((a, b) => a.frame - b.frame) };
+        depthKeys.sort((a, b) => a.frame - b.frame);
+        // one key is not a change: the shot's own depth is used, and the job says so
+        if (depthKeys.length === 1) notes.push(`one keyframe carries a depth (frame ${fmt(depthKeys[0].frame)}); a change of depth needs two, so the shot's own depth is used`);
+        relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, keys: depthKeys.length >= 2 ? depthKeys : [] };
       }
     }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
