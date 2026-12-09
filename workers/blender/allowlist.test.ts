@@ -323,9 +323,13 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--zoom1 3");
     expect(joined).toContain("--pct 50");
     expect(joined).toContain("--step 2");
-    expect(joined).toContain("--only 4");
+    expect(joined).toMatch(/--frames-list 1,5,[0-9,]*192/);
+    expect(joined).toContain("--samples 4");
+    expect(joined).toContain("crane_launch.py");
+    expect(joined).not.toContain("--only");
     expect(joined).not.toContain("--step 4");
     expect(joined).toContain("--frames 192");
+    expect(plan.commands).toHaveLength(1);
     expect(plan.frameStep).toBe(4);
     expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
   });
@@ -346,6 +350,28 @@ describe("blender allowlist", () => {
     expect(joined).toContain(":n");
     expect(joined).not.toContain("--ease");
     expect(joined).not.toContain("--rise");
+  });
+
+  it("uses the home mirror when a T7 card path is unreadable", () => {
+    const previous = process.env.AVT_MEDITATE_MIRROR;
+    process.env.AVT_MEDITATE_MIRROR = "/mirror";
+    try {
+      const plan = planCommands("meditate-crane", {
+        root: "/Volumes/T7/STUDIO",
+        blender: "blender",
+        python: "python3",
+        outDir: "/tmp/out",
+        settings: { ...craneSettings, fg_dir: "him/fg4k" },
+        exists: (p: string) => p.endsWith("terrace_set2.py") || p.endsWith("c16.png") || p.endsWith("c16_clean.png") || p === "/mirror/him/fg4k",
+      });
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.commands.some((argv) => argv.includes("--fg-dir") && argv.includes("/mirror/him/fg4k"))).toBe(true);
+      expect(plan.notes.join(" ")).toMatch(/T7/);
+    } finally {
+      if (previous === undefined) delete process.env.AVT_MEDITATE_MIRROR;
+      else process.env.AVT_MEDITATE_MIRROR = previous;
+    }
   });
 
   it("renders his card with the same move and skips depth on a preview", () => {
@@ -428,7 +454,7 @@ function terraceCli() {
     options: new Set([
       "F", "H", "tilt-cam", "prow", "cards", "frames", "rise", "push", "side", "tilt", "pan", "pct", "interp",
       "zoom0", "zoom1", "zoom-row", "zoom-col", "ease", "t0", "t1", "keys", "mblur", "samples", "pass",
-      "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "filter", "track", "step", "only",
+      "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "filter", "track", "step", "only", "frames-list",
       "layers",
     ]),
     passChoices: new Set(["env", "fg", "depth", "previz"]),

@@ -47,10 +47,13 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(worker.setWarning(move)).toMatch(/leaves the set at about frame \d+/);
     expect(move.rise).toBe(4);
     const inside = worker.withInsideSet(move);
-    expect(inside.rise).toBe(0.35);
-    expect(inside.tilt).toBe(-8);
-    expect(inside.zoomEnd).toBe(3);
+    expect(inside.rise).toBe(4);
+    expect(inside.tilt).toBe(-18);
+    expect(inside.insideReport).toMatch(/100% of the rise/);
+    expect(inside.insideReport).toMatch(/100% of the tilt/);
     expect(inside.closeUp).toBe(true);
+    const aim = worker.projectSubject({ subjectCol: 500, subjectRow: 1800, fgDistance: 2.25 }, { side: 0.3, rise: 0, push: 0, tilt: 0, pan: 0 });
+    expect(aim.col).toBeLessThan(500);
   });
 
   it("does not fill c16 when the move is empty", () => {

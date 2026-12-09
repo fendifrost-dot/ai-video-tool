@@ -14,7 +14,9 @@
 //   complete → checks the uploaded MP4 exists, files it as a project asset, marks the row complete. A put-back is
 //              filed only with its proof record, checked again here: max |out-original| on face/hair/skin must be 0.
 //              It is filed unselected and unapproved: only the director's words approve a result.
-//   progress → appends one line to the job log and stores progress. A Blender worker sends claim, frame, and done.
+//   progress → appends one line to the job log, stores progress, and refreshes heartbeat_at.
+//              The reaper uses that heartbeat, not the original claim time. A Blender worker sends
+//              claim, a heartbeat about every 30 seconds, and done.
 //   fail     → marks the row failed with a reason
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -27,6 +29,7 @@ import {
   signAssets,
 } from "../_shared/editMedia.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
+import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -234,17 +237,15 @@ serve(async (req) => {
   if (!UUID.test(renderId)) return json(400, { ok: false, error: "render_id_required" });
   const { data: row } = await db.from("edit_renders").select("*").eq("id", renderId).maybeSingle();
   if (!row) return json(404, { ok: false, error: "render_not_found" });
-  if (row.status !== "rendering" || row.worker_id !== workerId)
+  if (!sameWorkerStillOwns(row, workerId))
     return json(409, { ok: false, error: "not_claimed_by_this_worker", status: row.status });
 
   if (body.action === "progress") {
-    if (row.status !== "rendering" || row.worker_id !== workerId)
-      return json(409, { ok: false, error: "not_claimed_by_this_worker", status: row.status });
     const line = String(body.line ?? "").replace(/[\r\n]+/g, " ").slice(0, 400);
     const previous = String(row.log_text ?? "");
     const log = `${previous}${previous && line ? "\n" : ""}${line}`.slice(-8000);
     const progress = typeof body.progress === "number" && Number.isFinite(body.progress) ? Math.min(1, Math.max(0, body.progress)) : row.progress;
-    const { error } = await db.from("edit_renders").update({ log_text: log, progress }).eq("id", renderId);
+    const { error } = await db.from("edit_renders").update({ log_text: log, progress, heartbeat_at: new Date().toISOString() }).eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error });
   }
 

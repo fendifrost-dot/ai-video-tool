@@ -1,5 +1,5 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
-import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote } from "../_shared/crane/move.ts";
+import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withInsideSet } from "../_shared/crane/move.ts";
 
 export const CRANE_TOOLS = [
   {
@@ -15,7 +15,7 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move: rise, push, side, tilt, pan, easing (sine, linear, ease-in, ease-out, cubic, snap), frames, picture-size percent, zoom_start and zoom_end (a dolly zoom), close_up, or keyframes. Ranges are wide. A deep push-in to a close-up is stored, not clamped. Pass move, or the fields beside shot_id. $0. Does not render.",
+      "Save this shot's crane move. Top-level fields, or the same fields inside move: fg_dir (his card folder), fg_distance (metres), subject_row, subject_col, keep_inside_set (true applies the storyboard 'keep this close-up inside the set' rule and returns drama_kept), rise, push, side, tilt, pan, ease, frames, pct, zoom_start, zoom_end, zoom_row, zoom_col, close_up, dolly_zoom, keyframes. Ranges are wide. A deep push-in is stored, not clamped. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
@@ -46,6 +46,7 @@ export const CRANE_TOOLS = [
         fg_distance: { type: "number" },
         subject_row: { type: "number" },
         subject_col: { type: "number" },
+        keep_inside_set: { type: "boolean" },
         keyframes: { type: "array", items: { type: "object" } },
       },
       required: ["shot_id"],
@@ -105,11 +106,12 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
   }
   if (name === "set_shot_crane") {
     const id = shotId(args);
-    const move = moveFromArgs(args);
+    let move = moveFromArgs(args);
+    if (args.keep_inside_set === true) move = withInsideSet(move);
     const { data, error } = await user.from("shots").update({ crane_json: move }).eq("id", id).select("id").maybeSingle();
     if (error) throw new Error(error.message);
     if (!data) throw new Error("shot not found");
-    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move) };
+    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move), drama_kept: move.insideReport ?? null };
   }
   if (name === "queue_crane_preview" || name === "queue_crane_render") {
     const id = shotId(args);

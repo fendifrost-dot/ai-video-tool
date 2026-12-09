@@ -47,7 +47,7 @@ The worker row also needs `owner_user_id` set, the same way the put-back worker 
 
 ## Each session
 
-After a git pull that changes this folder, stop the running worker and start it again. An old process keeps the old allowlist, including the old c16 fallback.
+After a git pull that changes this folder, stop the running worker and start it again. An old process keeps the old allowlist. A card path on `/Volumes/T7` that this process cannot read is taken from `~/avt_worker/meditate_root` instead, and the job log says so. The worker heartbeats about every 30 seconds so a long preview is not reaped.
 
 From a checkout of this repo:
 
@@ -63,7 +63,7 @@ node workers/blender/worker.mjs
 | Method id | Runs when these files exist | Settings the shot screen sends | Does not run |
 |---|---|---|---|
 | `his-take-in-a-built-plate` | `relight_plate.py` and `apply_grade_placed.py` under `INT/` or `integrate/` | Room-light model, Beeble passes, take frames, placed frames, `take_to_placed_H.npy`, `fold_dump.npy`, first and last frame. Flags stay `--face 0.85`, `--ratio 6.7`, `--sat 0.8`, `--pillow-soft 2.0`, `--pillow-sat 0.85`. | `finish_rap.sh` (it muxes the song). `perfmatch_rap.py` (it grades his face and scalp). |
-| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | This shot's own move, saved on `shots.crane_json`. It starts empty. Plate, clean plate, layers, and his card folder are relative paths. Positionals are `<plate> <clean> <out_dir>` per pass (`<scratch>/env`, `<scratch>/fg`, `<scratch>/depth`). `--step` is the mesh density: 2 on a preview, 1 on a full render, unless the shot sets `mesh_step`. A preview renders every 4th frame with `--only` and the review holds each one. It skips the depth pass. His card is `--pass fg --fg-dir` and, when set, `--fg-s` for how far he sits. The review overlays that card on the set. `--keys` is `frame:side,push,rise,tilt,pan,zoom[,row,col]:ease`. | A preview with no card folder: the set only, and the log says he is not in it. `finish_rap.sh`. |
+| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | This shot's own move, saved on `shots.crane_json`. It starts empty. Plate, clean plate, layers, and his card folder are relative paths. Positionals are `<plate> <clean> <out_dir>` per pass (`<scratch>/env`, `<scratch>/fg`, `<scratch>/depth`). `--step` is the mesh density: 2 on a preview, 1 on a full render, unless the shot sets `mesh_step`. A preview is one Blender launch per pass. `crane_launch.py` renders the frame list `1, 5, 9, …` plus the last frame, at 4 samples, and the review holds each frame. `--step` stays the mesh (2 on a preview, 1 on a full render). It skips the depth pass. His card is `--pass fg --fg-dir` and, when set, `--fg-s` for how far he sits. The review overlays that card on the set. `--keys` is `frame:side,push,rise,tilt,pan,zoom[,row,col]:ease`. | A preview with no card folder: the set only, and the log says he is not in it. `finish_rap.sh`. |
 
 Both fail closed when the layers folder or the relight paths are empty. The checklist on the shot screen names that and still lets the queue happen.
 

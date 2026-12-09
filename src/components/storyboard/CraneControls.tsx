@@ -494,7 +494,11 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           />
           Push to a close-up on him, when the plate and the take have him in frame. The zoom aims at his row and column.
         </label>
-        <Button type="button" size="sm" variant="ghost" data-testid="crane-inside" onClick={() => applySwitch(draftFrom(withInsideSet(parseCrane(rawFrom(draft)).move)))}>
+        <Button type="button" size="sm" variant="ghost" data-testid="crane-inside" onClick={() => {
+          const fit = withInsideSet(parseCrane(rawFrom(draft)).move);
+          setDraft(draftFrom(fit));
+          setNote(fit.insideReport ?? null);
+        }}>
           Keep this close-up inside the set
         </Button>
       </div>
