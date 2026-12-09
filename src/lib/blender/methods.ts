@@ -23,18 +23,6 @@ export function blenderMethod(id: string) {
   return BLENDER_METHODS.find((m) => m.id === id) ?? null;
 }
 
-/** Locked c16 crane. A number past the proven range is named on the checklist and still queued. */
-export const CRANE_LOCKED = {
-  frames: "192",
-  pct: "200",
-  rise: "0.30",
-  push: "0.22",
-  side: "0.05",
-  tilt: "-6",
-  pan: "0.6",
-  ease: "sine",
-} as const;
-
 export const RELIGHT_INPUTS = [
   ["model", "Room light model"],
   ["passes", "Beeble passes"],
@@ -74,14 +62,6 @@ export function blenderPreflight(input: {
     missing(inputs, "plate", "Plate", deviations);
     missing(inputs, "clean", "Clean plate", deviations);
     missing(inputs, "layers", "Layers folder", deviations);
-    const rise = Number(inputs.rise ?? CRANE_LOCKED.rise);
-    const push = Number(inputs.push ?? CRANE_LOCKED.push);
-    const side = Number(inputs.side ?? CRANE_LOCKED.side);
-    const tilt = Number(inputs.tilt ?? CRANE_LOCKED.tilt);
-    if (Number.isFinite(rise) && Math.abs(rise) > 0.35) deviations.push(`rise ${rise} m is past the proven range of about 0.3 m`);
-    if (Number.isFinite(push) && Math.abs(push) > 0.25) deviations.push(`push ${push} m is past the proven range of about 0.22 m`);
-    if (Number.isFinite(side) && Math.abs(side) > 0.08) deviations.push(`side ${side} m is past the proven range of about 0.05 m`);
-    if (Number.isFinite(tilt) && Math.abs(tilt) > 6) deviations.push(`tilt ${tilt}° is past the proven range of 6°`);
   }
   if (known?.id === "his-take-in-a-built-plate") {
     for (const [key, label] of RELIGHT_INPUTS) missing(inputs, key, label, deviations);

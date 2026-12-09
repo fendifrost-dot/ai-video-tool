@@ -13,7 +13,7 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { planCommands } from "./allowlist.mjs";
@@ -58,6 +58,31 @@ function walk(dir, depth, acc, readdir) {
     else if (ent.isFile?.() && ent.name.endsWith(".mp4")) acc.mp4.push(path);
     else if (ent.isFile?.() && /f_\d{4}\.png$/.test(ent.name)) acc.png.push(path);
   }
+}
+
+/** Sparse frames (every 4th) renamed to a continuous f_0001 sequence so the review plays as one clip. */
+export function renamesForSparseFrames(names) {
+  const frames = names
+    .map((name) => ({ name, n: Number((String(name).match(/(\d+)\.png$/) || [])[1]) }))
+    .filter((f) => Number.isFinite(f.n))
+    .sort((a, b) => a.n - b.n);
+  if (frames.length < 2) return [];
+  const sparse = frames.some((f, i) => i > 0 && f.n !== frames[i - 1].n + 1);
+  if (!sparse) return [];
+  return frames.map((f, i) => ({ from: f.name, to: `f_${String(i + 1).padStart(4, "0")}.png` }));
+}
+
+function packSparseFrames(dir) {
+  let names = [];
+  try {
+    names = readdirSync(dir).filter((name) => /f_\d+\.png$/.test(name));
+  } catch {
+    return;
+  }
+  const plan = renamesForSparseFrames(names);
+  if (!plan.length) return;
+  for (const step of plan) renameSync(join(dir, step.from), join(dir, `tmp_${step.to}`));
+  for (const step of plan) renameSync(join(dir, `tmp_${step.to}`), join(dir, step.to));
 }
 
 /** The review picture the script wrote under the scratch folder. Nowhere else. */
@@ -209,6 +234,7 @@ export async function pollOnce({
     if (!plan.ok) throw new Error(plan.error);
     for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
     for (const argv of plan.commands) await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
+    if (plan.frameStep > 1 && plan.reviewDir) packSparseFrames(plan.reviewDir);
     // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
     // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
     const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);

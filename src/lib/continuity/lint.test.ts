@@ -38,6 +38,7 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
     spec_json: null,
     locked: false,
     box_origin: null,
+    crane_json: null,
     history_json: [],
     song_section: "verse_1",
     timestamp_start: 0,

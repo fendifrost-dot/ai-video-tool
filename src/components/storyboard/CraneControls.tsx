@@ -1,0 +1,542 @@
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { supabase } from "@/lib/supabase";
+import { signedUrl, type StorageBucket } from "@/lib/storage";
+import {
+  BOUNDS,
+  CLOSE_UP_NOTE,
+  EASES,
+  appliedMove,
+  jobInputs,
+  parseCrane,
+  queueErrors,
+} from "../../../supabase/functions/_shared/crane/move";
+
+type KeyDraft = {
+  frame: string;
+  rise: string;
+  push: string;
+  side: string;
+  tilt: string;
+  pan: string;
+  zoom: string;
+  ease: string;
+};
+
+type Draft = {
+  frames: string;
+  seconds: string;
+  pct: string;
+  rise: string;
+  push: string;
+  side: string;
+  tilt: string;
+  pan: string;
+  ease: string;
+  zoomStart: string;
+  zoomEnd: string;
+  zoomRow: string;
+  zoomCol: string;
+  dollyZoom: boolean;
+  closeUp: boolean;
+  prow: string;
+  interp: string;
+  cards: string;
+  cardsDistance: string;
+  plate: string;
+  clean: string;
+  layers: string;
+  keyframes: KeyDraft[];
+};
+
+type OtherShot = { id: string; shot_number: number };
+
+const EMPTY_KEY: KeyDraft = { frame: "", rise: "", push: "", side: "", tilt: "", pan: "", zoom: "", ease: "sine" };
+
+function blankDraft(): Draft {
+  return {
+    frames: "",
+    seconds: "",
+    pct: "",
+    rise: "",
+    push: "",
+    side: "",
+    tilt: "",
+    pan: "",
+    ease: "",
+    zoomStart: "",
+    zoomEnd: "",
+    zoomRow: "",
+    zoomCol: "",
+    dollyZoom: false,
+    closeUp: false,
+    prow: "",
+    interp: "",
+    cards: "",
+    cardsDistance: "",
+    plate: "",
+    clean: "",
+    layers: "",
+    keyframes: [],
+  };
+}
+
+function text(value: number | null | undefined) {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+function num(value: string) {
+  return value.trim() === "" ? null : Number(value);
+}
+
+function draftFrom(move: {
+  frames: number | null;
+  pct: number | null;
+  rise: number | null;
+  push: number | null;
+  side: number | null;
+  tilt: number | null;
+  pan: number | null;
+  ease: string | null;
+  zoomStart: number | null;
+  zoomEnd: number | null;
+  zoomRow: number | null;
+  zoomCol: number | null;
+  dollyZoom: boolean;
+  closeUp: boolean;
+  prow: number | null;
+  interp: string | null;
+  cards: string | null;
+  cardsDistance: number | null;
+  plate: string | null;
+  clean: string | null;
+  layers: string | null;
+  keyframes: { frame: number; rise: number; push: number; side: number; tilt: number; pan: number; zoom: number | null; ease: string }[];
+}): Draft {
+  const frames = text(move.frames);
+  const n = Number(frames);
+  return {
+    frames,
+    seconds: frames !== "" && Number.isFinite(n) ? String(Math.round((n / 24) * 100) / 100) : "",
+    pct: text(move.pct),
+    rise: text(move.rise),
+    push: text(move.push),
+    side: text(move.side),
+    tilt: text(move.tilt),
+    pan: text(move.pan),
+    ease: move.ease ?? "",
+    zoomStart: text(move.zoomStart),
+    zoomEnd: text(move.zoomEnd),
+    zoomRow: text(move.zoomRow),
+    zoomCol: text(move.zoomCol),
+    dollyZoom: move.dollyZoom,
+    closeUp: move.closeUp,
+    prow: text(move.prow),
+    interp: move.interp ?? "",
+    cards: move.cards ?? "",
+    cardsDistance: text(move.cardsDistance),
+    plate: move.plate ?? "",
+    clean: move.clean ?? "",
+    layers: move.layers ?? "",
+    keyframes: (move.keyframes ?? []).map((k) => ({
+      frame: text(k.frame),
+      rise: text(k.rise),
+      push: text(k.push),
+      side: text(k.side),
+      tilt: text(k.tilt),
+      pan: text(k.pan),
+      zoom: text(k.zoom),
+      ease: k.ease || "sine",
+    })),
+  };
+}
+
+function rawFrom(draft: Draft) {
+  return {
+    frames: num(draft.frames),
+    pct: num(draft.pct),
+    rise: num(draft.rise),
+    push: num(draft.push),
+    side: num(draft.side),
+    tilt: num(draft.tilt),
+    pan: num(draft.pan),
+    ease: draft.ease || null,
+    zoomStart: num(draft.zoomStart),
+    zoomEnd: num(draft.zoomEnd),
+    zoomRow: num(draft.zoomRow),
+    zoomCol: num(draft.zoomCol),
+    dollyZoom: draft.dollyZoom,
+    closeUp: draft.closeUp,
+    prow: num(draft.prow),
+    interp: draft.interp || null,
+    cards: draft.cards,
+    cardsDistance: num(draft.cardsDistance),
+    plate: draft.plate,
+    clean: draft.clean,
+    layers: draft.layers,
+    keyframes: draft.keyframes.map((k) => ({
+      frame: num(k.frame),
+      rise: num(k.rise),
+      push: num(k.push),
+      side: num(k.side),
+      tilt: num(k.tilt),
+      pan: num(k.pan),
+      zoom: num(k.zoom),
+      ease: k.ease || "sine",
+    })),
+  };
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  step,
+  testId,
+  note,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  min: number;
+  max: number;
+  step: number;
+  testId: string;
+  note?: string;
+}) {
+  return (
+    <label className="block space-y-1 text-[11px]">
+      <span className="uppercase tracking-wide text-foreground/50">{label}</span>
+      <div className="flex items-center gap-2">
+        <input
+          type="range"
+          min={min}
+          max={max}
+          step={step}
+          value={value === "" ? min : Number(value)}
+          aria-label={`${label} slider`}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        <input
+          className="h-8 w-24 rounded-md border border-border bg-background/60 px-2 text-xs"
+          value={value}
+          aria-label={label}
+          data-testid={testId}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </div>
+      {note && <span className="block text-foreground/55">{note}</span>}
+    </label>
+  );
+}
+
+/**
+ * This shot's crane. Starts blank. A deep push to a close-up is a target, not a warning.
+ */
+export function CraneControls({ projectId, shotId }: { projectId: string; shotId: string }) {
+  const [draft, setDraft] = useState<Draft>(blankDraft);
+  const [others, setOthers] = useState<OtherShot[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [clip, setClip] = useState<string | null>(null);
+  const generation = useRef(0);
+
+  useEffect(() => {
+    const mine = ++generation.current;
+    void (async () => {
+      const { data, error } = await supabase.from("shots").select("crane_json").eq("id", shotId).maybeSingle();
+      if (generation.current !== mine) return;
+      if (error) {
+        setNote(error.message);
+        return;
+      }
+      if (data?.crane_json) setDraft(draftFrom(parseCrane(data.crane_json).move));
+      const listed = await supabase.from("shots").select("id, shot_number, crane_json").eq("project_id", projectId);
+      if (generation.current !== mine || listed.error) return;
+      setOthers(
+        (listed.data ?? [])
+          .filter((row) => row.id !== shotId && row.crane_json)
+          .map((row) => ({ id: row.id, shot_number: row.shot_number })),
+      );
+    })();
+    return () => {
+      generation.current += 1;
+    };
+  }, [projectId, shotId]);
+
+  function set<K extends keyof Draft>(key: K, value: Draft[K]) {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function setFrames(frames: string) {
+    const n = Number(frames);
+    setDraft((prev) => ({
+      ...prev,
+      frames,
+      seconds: frames.trim() !== "" && Number.isFinite(n) ? String(Math.round((n / 24) * 100) / 100) : "",
+    }));
+  }
+
+  function setSeconds(seconds: string) {
+    const n = Number(seconds);
+    setDraft((prev) => ({
+      ...prev,
+      seconds,
+      frames: seconds.trim() !== "" && Number.isFinite(n) ? String(Math.round(n * 24)) : "",
+    }));
+  }
+
+  function applySwitch(next: Draft) {
+    const parsed = parseCrane(rawFrom(next));
+    setDraft(draftFrom(appliedMove(parsed.move)));
+    if (!parsed.ok) setNote(parsed.errors.join("; "));
+  }
+
+  async function copyFrom(id: string) {
+    if (!id) return;
+    const { data, error } = await supabase.from("shots").select("crane_json").eq("id", id).maybeSingle();
+    if (error) {
+      setNote(error.message);
+      return;
+    }
+    if (!data?.crane_json) {
+      setNote("That shot has no crane move yet.");
+      return;
+    }
+    setDraft(draftFrom(parseCrane(data.crane_json).move));
+    setNote("Copied this shot's move. It is not a preset. Save it here if you want to keep it.");
+  }
+
+  function currentMove() {
+    const parsed = parseCrane(rawFrom(draft));
+    if (!parsed.ok) return { error: parsed.errors.join("; "), move: null };
+    return { error: null, move: appliedMove(parsed.move) };
+  }
+
+  async function save() {
+    const ready = currentMove();
+    if (!ready.move) {
+      setNote(ready.error);
+      return;
+    }
+    const { error } = await supabase.from("shots").update({ crane_json: ready.move }).eq("id", shotId);
+    setNote(error ? error.message : "Saved on this shot.");
+  }
+
+  async function watch(jobId: string) {
+    const mine = generation.current;
+    for (let i = 0; i < 90; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      if (generation.current !== mine) return;
+      const { data, error } = await supabase
+        .from("edit_renders")
+        .select("status, output_bucket, output_path, error")
+        .eq("id", jobId)
+        .maybeSingle();
+      if (error) {
+        setNote(error.message);
+        return;
+      }
+      if (data?.status === "failed") {
+        setNote(data.error || "The Studio job failed.");
+        return;
+      }
+      if (data?.status === "complete" && data.output_bucket && data.output_path) {
+        setClip(await signedUrl(data.output_bucket as StorageBucket, data.output_path));
+        setNote("Preview is ready. Silent review draft. Not the selected take.");
+        return;
+      }
+    }
+  }
+
+  async function queue(preview: boolean) {
+    const ready = currentMove();
+    if (!ready.move) {
+      setNote(ready.error);
+      return;
+    }
+    const problems = queueErrors(ready.move);
+    if (problems.length) {
+      setNote(problems.join("; "));
+      return;
+    }
+    setSending(true);
+    setClip(null);
+    try {
+      const { error: saveError } = await supabase.from("shots").update({ crane_json: ready.move }).eq("id", shotId);
+      if (saveError) throw new Error(saveError.message);
+      const { data, error } = await supabase.rpc("queue_blender_job", {
+        p_project_id: projectId,
+        p_shot_id: shotId,
+        p_method_id: "meditate-crane",
+        p_preflight: { acknowledged: true, expectedUsd: 0, preview },
+        p_inputs: jobInputs(ready.move, { preview }),
+      });
+      if (error) throw new Error(error.message);
+      const jobId = String(data);
+      setNote(preview
+        ? `Preview queued. Job ${jobId}. About 480p, every 4th frame, one clip. $0.`
+        : `Full render queued. Job ${jobId}. One frame at a time. $0.`);
+      void watch(jobId);
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3" data-testid="crane-controls">
+      <p className="text-[11px] leading-snug text-foreground/70" data-testid="crane-close-up-note">
+        {CLOSE_UP_NOTE}
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Plate still, under the Studio root</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.plate} aria-label="Plate still, under the Studio root" data-testid="crane-plate" onChange={(e) => set("plate", e.target.value)} />
+        </label>
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Clean plate, under the Studio root</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.clean} aria-label="Clean plate, under the Studio root" data-testid="crane-clean" onChange={(e) => set("clean", e.target.value)} />
+        </label>
+        <label className="block space-y-1 text-[11px] sm:col-span-2">
+          <span className="uppercase tracking-wide text-foreground/50">Layers folder on the Studio</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.layers} aria-label="Layers folder on the Studio" data-testid="crane-layers" onChange={(e) => set("layers", e.target.value)} />
+        </label>
+        <Field label="Rise, metres" value={draft.rise} onChange={(v) => set("rise", v)} min={BOUNDS.rise[0]} max={BOUNDS.rise[1]} step={0.01} testId="crane-rise" />
+        <Field label="Push, metres" value={draft.push} onChange={(v) => set("push", v)} min={BOUNDS.push[0]} max={BOUNDS.push[1]} step={0.01} testId="crane-push" />
+        <Field label="Side, metres" value={draft.side} onChange={(v) => set("side", v)} min={BOUNDS.side[0]} max={BOUNDS.side[1]} step={0.01} testId="crane-side" />
+        <Field label="Tilt, degrees" value={draft.tilt} onChange={(v) => set("tilt", v)} min={BOUNDS.tilt[0]} max={BOUNDS.tilt[1]} step={0.1} testId="crane-tilt" />
+        <Field label="Pan, degrees" value={draft.pan} onChange={(v) => set("pan", v)} min={BOUNDS.pan[0]} max={BOUNDS.pan[1]} step={0.1} testId="crane-pan" />
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Easing</span>
+          <select className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.ease} aria-label="Easing" data-testid="crane-ease" onChange={(e) => set("ease", e.target.value)}>
+            <option value="">Choose an easing</option>
+            {EASES.map((ease: string) => (
+              <option key={ease} value={ease}>{ease}</option>
+            ))}
+          </select>
+          <span className="block text-foreground/55">Sine and linear go out as the single-move flags. Ease-in, ease-out, cubic, and snap go out as keyframe letters. If the script on the Studio does not know a letter, the job fails and says so.</span>
+        </label>
+        <Field label="Length, frames" value={draft.frames} onChange={setFrames} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-frames" />
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Length, seconds at 24 fps</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.seconds} aria-label="Length, seconds at 24 fps" data-testid="crane-seconds" onChange={(e) => setSeconds(e.target.value)} />
+        </label>
+        <Field
+          label="Picture size, percent"
+          value={draft.pct}
+          onChange={(v) => set("pct", v)}
+          min={BOUNDS.pct[0]}
+          max={BOUNDS.pct[1]}
+          step={1}
+          testId="crane-pct"
+          note="200 is 4K. Past 200 the picture is larger than the plate and can look soft. That is allowed."
+        />
+      </div>
+      <div className="space-y-2 rounded-md border border-border/60 p-2">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Lens</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Zoom at the start" value={draft.zoomStart} onChange={(v) => set("zoomStart", v)} min={BOUNDS.zoom[0]} max={BOUNDS.zoom[1]} step={0.01} testId="crane-zoom-start" />
+          <Field label="Zoom at the end" value={draft.zoomEnd} onChange={(v) => set("zoomEnd", v)} min={BOUNDS.zoom[0]} max={BOUNDS.zoom[1]} step={0.01} testId="crane-zoom-end" />
+          <Field label="Zoom aim row" value={draft.zoomRow} onChange={(v) => set("zoomRow", v)} min={BOUNDS.zoom_row[0]} max={BOUNDS.zoom_row[1]} step={1} testId="crane-zoom-row" />
+          <Field label="Zoom aim column" value={draft.zoomCol} onChange={(v) => set("zoomCol", v)} min={BOUNDS.zoom_col[0]} max={BOUNDS.zoom_col[1]} step={1} testId="crane-zoom-col" />
+        </div>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={draft.dollyZoom} data-testid="crane-dolly" onChange={(e) => applySwitch({ ...draft, dollyZoom: e.target.checked, closeUp: e.target.checked ? false : draft.closeUp })} />
+          Dolly zoom. The lens changes with the push. Fills an empty end zoom. Does not shrink a move you already set.
+        </label>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input
+            type="checkbox"
+            checked={draft.closeUp}
+            data-testid="crane-close-up"
+            onChange={(e) => applySwitch({ ...draft, closeUp: e.target.checked, dollyZoom: e.target.checked ? false : draft.dollyZoom })}
+          />
+          Push to a close-up on him, when the plate and the take have him in frame.
+        </label>
+      </div>
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] uppercase tracking-wide text-foreground/50">Keyframes</p>
+          <Button type="button" size="sm" variant="ghost" onClick={() => set("keyframes", [...draft.keyframes, { ...EMPTY_KEY }])}>Add a keyframe</Button>
+        </div>
+        <p className="text-[11px] text-foreground/55">Two or more replace the single rise, push, side, tilt, and pan. The easing on a key is the easing into that key.</p>
+        {draft.keyframes.map((key, index) => (
+          <div key={index} className="grid grid-cols-4 gap-1" data-testid="crane-key">
+            {(["frame", "rise", "push", "side", "tilt", "pan", "zoom"] as const).map((field) => (
+              <input
+                key={field}
+                className="h-8 rounded-md border border-border bg-background/60 px-2 text-xs"
+                value={key[field]}
+                aria-label={`Keyframe ${index + 1} ${field}`}
+                placeholder={field}
+                onChange={(e) => {
+                  const keyframes = draft.keyframes.slice();
+                  keyframes[index] = { ...key, [field]: e.target.value };
+                  set("keyframes", keyframes);
+                }}
+              />
+            ))}
+            <select
+              className="h-8 rounded-md border border-border bg-background/60 px-1 text-xs"
+              value={key.ease}
+              aria-label={`Keyframe ${index + 1} easing`}
+              onChange={(e) => {
+                const keyframes = draft.keyframes.slice();
+                keyframes[index] = { ...key, ease: e.target.value };
+                set("keyframes", keyframes);
+              }}
+            >
+              {EASES.map((ease: string) => (
+                <option key={ease} value={ease}>{ease}</option>
+              ))}
+            </select>
+            <Button type="button" size="sm" variant="ghost" onClick={() => set("keyframes", draft.keyframes.filter((_, i) => i !== index))}>Remove</Button>
+          </div>
+        ))}
+      </div>
+      <details className="text-[11px]">
+        <summary className="cursor-pointer uppercase tracking-wide text-foreground/50">Advanced</summary>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <Field label="Camera row" value={draft.prow} onChange={(v) => set("prow", v)} min={BOUNDS.prow[0]} max={BOUNDS.prow[1]} step={1} testId="crane-prow" />
+          <label className="block space-y-1">
+            <span className="uppercase tracking-wide text-foreground/50">Resampling</span>
+            <select className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.interp} aria-label="Resampling" data-testid="crane-interp" onChange={(e) => set("interp", e.target.value)}>
+              <option value="">Leave unset</option>
+              <option value="Cubic">Cubic</option>
+              <option value="Linear">Linear</option>
+              <option value="Closest">Closest</option>
+            </select>
+          </label>
+          <label className="block space-y-1 sm:col-span-2">
+            <span className="uppercase tracking-wide text-foreground/50">Card picture, under the Studio root</span>
+            <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.cards} aria-label="Card picture, under the Studio root" data-testid="crane-cards" onChange={(e) => set("cards", e.target.value)} />
+          </label>
+          <Field label="How far the card is" value={draft.cardsDistance} onChange={(v) => set("cardsDistance", v)} min={BOUNDS.cards_distance[0]} max={BOUNDS.cards_distance[1]} step={0.01} testId="crane-cards-distance" />
+        </div>
+      </details>
+      {others.length > 0 && (
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Copy the move from another shot</span>
+          <select className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" aria-label="Copy the move from another shot" data-testid="crane-copy" defaultValue="" onChange={(e) => void copyFrom(e.target.value)}>
+            <option value="">Choose a shot</option>
+            {others.map((shot) => (
+              <option key={shot.id} value={shot.id}>Shot {shot.shot_number}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      <p className="text-[11px] text-foreground/60">Expected cost $0. This is a local render. The file comes back as a silent review draft, not the selected take.</p>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void save()} data-testid="crane-save">Save on this shot</Button>
+        <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(true)} data-testid="crane-preview">{sending ? "Queuing…" : "Fast preview · $0"}</Button>
+        <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(false)} data-testid="crane-render">{sending ? "Queuing…" : "Full render · $0"}</Button>
+      </div>
+      {note && <p className="text-[11px] text-foreground/70" data-testid="crane-note">{note}</p>}
+      {clip && <video className="w-full rounded-md" src={clip} controls data-testid="crane-clip" />}
+    </div>
+  );
+}

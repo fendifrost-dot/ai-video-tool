@@ -3,6 +3,8 @@
 // Song audio is never an input. finish_rap.sh and perfmatch_rap.py are not in this list:
 // one muxes the song, the other grades his face and scalp.
 
+import { BOUNDS, keysArgument, normalizeEase } from "./craneMove.mjs";
+
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
 
 export const SCRIPT_CANDIDATES = {
@@ -24,32 +26,10 @@ export const RELIGHT_FLAGS = [
 
 export const GRADE_FLAGS = ["--sat", "0.8", "--pillow-soft", "2.0", "--pillow-sat", "0.85"];
 
-/** c16 crane, the locked example. The checklist names a number outside the proven range. */
+/** Passes when a job does not name them. The move itself has no default. */
 export const CRANE_DEFAULTS = {
-  frames: 192,
-  pct: 200,
-  rise: 0.3,
-  push: 0.22,
-  side: 0.05,
-  tilt: -6,
-  pan: 0.6,
-  ease: "sine",
   passes: ["env", "depth"],
   cardsDistance: 6.03,
-  // verified 6547 scene pass: rap/render_rap.sh:10, previz/previz_seg.sh:10, him/make_env_sunB.sh:9
-  prow: 926,
-  interp: "Cubic",
-};
-
-const CRANE_BOUNDS = {
-  frames: [1, 600],
-  pct: [50, 200],
-  rise: [-1, 1],
-  push: [-1, 1],
-  side: [-0.5, 0.5],
-  tilt: [-15, 15],
-  pan: [-2, 2],
-  cards_distance: [0.1, 400],
 };
 
 export function methodOf(id) {
@@ -117,7 +97,7 @@ function needNumber(value, key, fallback, missing) {
   }
   const raw = absent ? fallback : value;
   const n = typeof raw === "number" ? raw : Number(raw);
-  const [min, max] = CRANE_BOUNDS[key];
+  const [min, max] = BOUNDS[key];
   if (!Number.isFinite(n) || n < min || n > max) {
     missing.push(`${key} must be a number from ${min} to ${max}`);
     return null;
@@ -142,6 +122,37 @@ function fmt(n) {
   return String(n);
 }
 
+function readOptional(value, key, label, missing) {
+  if (value === undefined || value === null || value === "") return null;
+  return needNumber(value, key, undefined, missing);
+}
+
+function parseKeyframeInputs(raw, missing) {
+  if (raw == null || raw === "") return [];
+  if (!Array.isArray(raw)) {
+    missing.push("keyframes must be a list");
+    return [];
+  }
+  const keys = [];
+  for (let i = 0; i < raw.length; i++) {
+    const k = raw[i] ?? {};
+    const frame = needNumber(k.frame, "frames", undefined, missing);
+    const rise = needNumber(k.rise, "rise", undefined, missing);
+    const push = needNumber(k.push, "push", undefined, missing);
+    const side = needNumber(k.side, "side", undefined, missing);
+    const tilt = needNumber(k.tilt, "tilt", undefined, missing);
+    const pan = needNumber(k.pan, "pan", undefined, missing);
+    const zoom = k.zoom === undefined || k.zoom === null || k.zoom === "" ? null : needNumber(k.zoom, "zoom", undefined, missing);
+    const namedEase = k.ease != null && k.ease !== "";
+    const ease = normalizeEase(k.ease) ?? (namedEase ? null : "sine");
+    if (namedEase && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
+    if (frame === null || rise === null || push === null || side === null || tilt === null || pan === null || !ease) continue;
+    keys.push({ frame, rise, push, side, tilt, pan, zoom, ease });
+  }
+  if (keys.length === 1) missing.push("a move with keyframes needs at least two");
+  return keys;
+}
+
 /**
  * Commands for one method. Missing scripts and missing inputs are named.
  * Nothing here launches a process.
@@ -161,14 +172,26 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const out = typeof outDir === "string" && outDir.trim() ? String(outDir).replace(/\/$/, "") : null;
     if (!out) missing.push("out_dir is not set");
     const layers = needPath(root, inputs.layers, "layers", missing);
-    const frames = needNumber(inputs.frames, "frames", CRANE_DEFAULTS.frames, missing);
-    const pct = needNumber(inputs.pct, "pct", CRANE_DEFAULTS.pct, missing);
-    const rise = needNumber(inputs.rise, "rise", CRANE_DEFAULTS.rise, missing);
-    const push = needNumber(inputs.push, "push", CRANE_DEFAULTS.push, missing);
-    const side = needNumber(inputs.side, "side", CRANE_DEFAULTS.side, missing);
-    const tilt = needNumber(inputs.tilt, "tilt", CRANE_DEFAULTS.tilt, missing);
-    const pan = needNumber(inputs.pan, "pan", CRANE_DEFAULTS.pan, missing);
-    const ease = inputs.ease === "linear" ? "linear" : "sine";
+    const keys = parseKeyframeInputs(inputs.keyframes, missing);
+    const useKeys = keys.length >= 2;
+    const frames = needNumber(inputs.frames, "frames", useKeys ? keys[keys.length - 1].frame : undefined, missing);
+    const preview = inputs.preview === true;
+    let pct = preview ? 50 : needNumber(inputs.pct, "pct", undefined, missing);
+    const rise = useKeys ? null : needNumber(inputs.rise, "rise", undefined, missing);
+    const push = useKeys ? null : needNumber(inputs.push, "push", undefined, missing);
+    const side = useKeys ? null : needNumber(inputs.side, "side", undefined, missing);
+    const tilt = useKeys ? null : needNumber(inputs.tilt, "tilt", undefined, missing);
+    const pan = useKeys ? null : needNumber(inputs.pan, "pan", undefined, missing);
+    const ease = useKeys ? null : normalizeEase(inputs.ease) ?? (inputs.ease == null || inputs.ease === "" ? "sine" : null);
+    if (!useKeys && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
+    const zoomStart = readOptional(inputs.zoom_start, "zoom_start", "zoom at the start", missing);
+    const zoomEnd = readOptional(inputs.zoom_end, "zoom_end", "zoom at the end", missing);
+    const zoomRow = readOptional(inputs.zoom_row, "zoom_row", "zoom aim row", missing);
+    const zoomCol = readOptional(inputs.zoom_col, "zoom_col", "zoom aim column", missing);
+    const prow = readOptional(inputs.prow, "prow", "camera row", missing);
+    const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
+    if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
+    const step = preview ? 4 : 1;
     const passes = Array.isArray(inputs.passes) && inputs.passes.length ? inputs.passes : CRANE_DEFAULTS.passes;
     const allowed = new Set(["env", "depth", "fg"]);
     const cleanPasses = passes.filter((p) => allowed.has(p));
@@ -208,31 +231,39 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         fmt(frames),
         "--pct",
         fmt(pct),
-        "--rise",
-        fmt(rise),
-        "--push",
-        fmt(push),
-        "--side",
-        fmt(side),
-        "--tilt",
-        fmt(tilt),
-        "--pan",
-        fmt(pan),
-        "--ease",
-        ease,
-        "--prow",
-        fmt(CRANE_DEFAULTS.prow),
-        "--interp",
-        CRANE_DEFAULTS.interp,
-        "--pass",
-        pass,
       ];
+      if (useKeys) {
+        argv.push("--keys", keysArgument(keys));
+      } else if (ease === "sine" || ease === "linear") {
+        argv.push(
+          "--rise", fmt(rise),
+          "--push", fmt(push),
+          "--side", fmt(side),
+          "--tilt", fmt(tilt),
+          "--pan", fmt(pan),
+          "--ease", ease,
+        );
+      } else {
+        // terrace_set2.py's single-move flag is sine or linear. The other easings go out as two keys
+        // so a snap or a cubic is still sent. An unknown letter fails in the script; it is not rewritten.
+        argv.push("--keys", keysArgument([
+          { frame: frames > 1 ? 1 : 0, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: zoomStart, ease: "sine" },
+          { frame: frames, rise, push, side, tilt, pan, zoom: zoomEnd, ease },
+        ]));
+      }
+      if (zoomStart != null) argv.push("--zoom0", fmt(zoomStart));
+      if (zoomEnd != null) argv.push("--zoom1", fmt(zoomEnd));
+      if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
+      if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
+      if (prow != null) argv.push("--prow", fmt(prow));
+      if (interp) argv.push("--interp", interp);
+      argv.push("--step", fmt(step), "--pass", pass);
       if (cards) argv.push("--cards", cards);
       if (pass === "fg" && fg) argv.push("--fg-dir", fg);
       return argv;
     });
     const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs };
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep: step };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);

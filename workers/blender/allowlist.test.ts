@@ -2,11 +2,22 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { planCommands, studioPath } from "./allowlist.mjs";
+import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
   layers: "STUDIO/terrace/layers_6547_c16",
   plate: "STUDIO/terrace/plates/c16.png",
   clean: "STUDIO/terrace/plates/c16_clean.png",
+  frames: 192,
+  pct: 200,
+  rise: 0.3,
+  push: 0.22,
+  side: 0.05,
+  tilt: -6,
+  pan: 0.6,
+  ease: "sine",
+  prow: 926,
+  interp: "Cubic",
 };
 
 const PLATE = "/studio/STUDIO/terrace/plates/c16.png";
@@ -230,6 +241,130 @@ describe("blender allowlist", () => {
 
   it("refuses an id that is not verified", () => {
     expect(planCommands("anything", { root: "/studio", blender: "b", python: "p", outDir: "/o" }).ok).toBe(false);
+  });
+
+  it("does not fill the c16 move when rise is left empty", () => {
+    const { rise: _rise, ...rest } = craneSettings;
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: rest,
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(false);
+    if (plan.ok) return;
+    expect(plan.error).toMatch(/rise is not set/);
+    expect(plan.error).not.toMatch(/0\.3/);
+  });
+
+  it("does not pass prow or interp unless the shot set them", () => {
+    const { prow: _prow, interp: _interp, ...rest } = craneSettings;
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: rest,
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).not.toContain("--prow");
+    expect(joined).not.toContain("--interp");
+    expect(joined).toContain("--step 1");
+  });
+
+  it("rebuilds the c16 command from the regression fixture, including step 1, and not as a default", () => {
+    const card = C16_REGRESSION_INPUTS.cards;
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: C16_REGRESSION_INPUTS,
+      exists: (p: string) => craneExists(p) || p === `/studio/${card}`,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toContain("--rise 0.3");
+    expect(joined).toContain("--push 0.22");
+    expect(joined).toContain("--side 0.05");
+    expect(joined).toContain("--tilt -6");
+    expect(joined).toContain("--pan 0.6");
+    expect(joined).toContain("--ease sine");
+    expect(joined).toContain("--frames 192");
+    expect(joined).toContain("--pct 200");
+    expect(joined).toContain("--prow 926");
+    expect(joined).toContain("--interp Cubic");
+    expect(joined).toContain(`--cards /studio/${card}:6.03`);
+    expect(joined).toContain("--step 1");
+    expect(joined).not.toContain("--keys");
+    expect(joined).not.toContain("--zoom");
+  });
+
+  it("accepts a deep push, a tight zoom, and a fast preview", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, push: 4, zoom_start: 1, zoom_end: 3, preview: true },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toContain("--push 4");
+    expect(joined).toContain("--zoom0 1");
+    expect(joined).toContain("--zoom1 3");
+    expect(joined).toContain("--pct 50");
+    expect(joined).toContain("--step 4");
+    expect(joined).toContain("--frames 192");
+    expect(plan.frameStep).toBe(4);
+  });
+
+  it("sends a snap as keyframes and does not soften it back to sine", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, ease: "snap", push: 4 },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toContain("--keys");
+    expect(joined).toContain(",n");
+    expect(joined).not.toContain("--ease");
+    expect(joined).not.toContain("--rise");
+  });
+
+  it("sends stored keyframes and the midpoint of a snap is still near the start", () => {
+    const keys = [
+      { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: 1, ease: "sine" },
+      { frame: 49, rise: 2, push: 4, side: 1, tilt: -30, pan: 40, zoom: 3, ease: "snap" },
+    ];
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, keyframes: keys },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toContain("--keys");
+    expect(joined).not.toContain("--rise");
+    const mid = sampleMove(keys, 13);
+    expect(mid.push).toBeLessThan(0.5);
   });
 });
 

@@ -37,7 +37,7 @@ describe("blender preflight", () => {
     expect(row.deviations.join(" ")).toMatch(/Clean plate is not set/);
   });
 
-  it("names a crane number past the proven range and still describes a queue", () => {
+  it("does not warn that a deep push-in or a big rise is too close", () => {
     const row = blenderPreflight({
       methodId: "meditate-crane",
       shotType: "performance",
@@ -45,11 +45,13 @@ describe("blender preflight", () => {
         layers: "STUDIO/terrace/layers_6547_c16",
         plate: "STUDIO/terrace/plates/c16.png",
         clean: "STUDIO/terrace/plates/c16_clean.png",
-        rise: "0.9",
+        rise: "2.5",
+        push: "4",
+        tilt: "-30",
       },
     });
     expect(row.expectedUsd).toBe(0);
-    expect(row.deviations.join(" ")).toMatch(/0\.9 m/);
-    expect(row.advisory ?? "").not.toMatch(/refused|blocked/i);
+    expect(row.deviations.join(" ")).not.toMatch(/proven|close|wide|soft/i);
+    expect(row.advisory ?? "").not.toMatch(/refused|blocked|soft/i);
   });
 });

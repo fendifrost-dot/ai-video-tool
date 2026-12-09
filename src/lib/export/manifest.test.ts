@@ -69,6 +69,7 @@ function shot(over: Partial<Shot> = {}): Shot {
     spec_json: null,
     locked: false,
     box_origin: null,
+    crane_json: null,
     history_json: [],
     song_section: "hook",
     timestamp_start: 32,

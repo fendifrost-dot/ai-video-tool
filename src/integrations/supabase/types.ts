@@ -2762,6 +2762,7 @@ export type Database = {
         Row: {
           box_origin: string | null
           camera_direction: string | null
+          crane_json: Json | null
           created_at: string
           duration_seconds: number | null
           environment: string | null
@@ -2803,6 +2804,7 @@ export type Database = {
         Insert: {
           box_origin?: string | null
           camera_direction?: string | null
+          crane_json?: Json | null
           created_at?: string
           duration_seconds?: never
           environment?: string | null
@@ -2843,6 +2845,7 @@ export type Database = {
         Update: {
           box_origin?: string | null
           camera_direction?: string | null
+          crane_json?: Json | null
           created_at?: string
           duration_seconds?: never
           environment?: string | null

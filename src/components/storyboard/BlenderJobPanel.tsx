@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
-import { BLENDER_METHODS, CRANE_LOCKED, RELIGHT_INPUTS, blenderPreflight, type BlenderMethodId } from "@/lib/blender/methods";
+import { BLENDER_METHODS, RELIGHT_INPUTS, blenderPreflight, type BlenderMethodId } from "@/lib/blender/methods";
+import { CraneControls } from "./CraneControls";
 
 type Props = {
   projectId: string;
@@ -9,25 +10,14 @@ type Props = {
   shotType: string | null | undefined;
 };
 
-const CRANE_FIELDS = [
-  ["plate", "Plate still, under the Studio root"],
-  ["clean", "Clean plate, under the Studio root"],
-  ["layers", "Layers folder on the Studio"],
-  ["frames", "Frames"],
-  ["rise", "Rise, metres"],
-  ["push", "Push, metres"],
-  ["side", "Side, metres"],
-  ["tilt", "Tilt, degrees"],
-  ["pan", "Pan"],
-] as const;
-
 /**
  * Queue a Blender job for the Mac Studio. $0. The checklist is shown and recorded.
  * It does not refuse the queue (Fendi, 8 Dec 2026). The SQL function has to be applied first.
+ * The crane starts blank on this shot. It is not the c16 move.
  */
 export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
   const [methodId, setMethodId] = useState<BlenderMethodId>("his-take-in-a-built-plate");
-  const [fields, setFields] = useState<Record<string, string>>({ ...CRANE_LOCKED, layers: "" });
+  const [fields, setFields] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const check = useMemo(() => blenderPreflight({ methodId, shotType, inputs: fields }), [methodId, shotType, fields]);
@@ -38,22 +28,7 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
   }
 
   function inputsFor(id: BlenderMethodId) {
-    if (id === "meditate-crane") {
-      return {
-        plate: fields.plate?.trim() ?? "",
-        clean: fields.clean?.trim() ?? "",
-        layers: fields.layers?.trim() ?? "",
-        frames: Number(fields.frames || CRANE_LOCKED.frames),
-        pct: Number(fields.pct || CRANE_LOCKED.pct),
-        rise: Number(fields.rise || CRANE_LOCKED.rise),
-        push: Number(fields.push || CRANE_LOCKED.push),
-        side: Number(fields.side || CRANE_LOCKED.side),
-        tilt: Number(fields.tilt || CRANE_LOCKED.tilt),
-        pan: Number(fields.pan || CRANE_LOCKED.pan),
-        ease: fields.ease === "linear" ? "linear" : "sine",
-        passes: ["env", "depth"],
-      };
-    }
+    if (id === "meditate-crane") return {};
     const out: Record<string, string | number> = {};
     for (const [key] of RELIGHT_INPUTS) {
       const raw = fields[key]?.trim() ?? "";
@@ -91,8 +66,6 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
     }
   }
 
-  const shown = methodId === "meditate-crane" ? CRANE_FIELDS : RELIGHT_INPUTS;
-
   return (
     <section className="space-y-2 rounded-lg border border-border/70 bg-white/[0.03] p-3" data-testid="blender-job">
       <div>
@@ -115,8 +88,12 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
           ))}
         </select>
       </label>
+      {methodId === "meditate-crane" ? (
+        <CraneControls projectId={projectId} shotId={shotId} />
+      ) : (
+      <>
       <div className="grid gap-2 sm:grid-cols-2">
-        {shown.map(([key, label]) => (
+        {RELIGHT_INPUTS.map(([key, label]) => (
           <label key={key} className="block space-y-1 text-[11px]">
             <span className="uppercase tracking-wide text-foreground/50">{label}</span>
             <input
@@ -145,6 +122,8 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
         {sending ? "Queuing…" : "Queue on the Studio · $0 · record this checklist"}
       </Button>
       {note && <p className="text-[11px] text-foreground/70" data-testid="blender-job-result">{note}</p>}
+      </>
+      )}
     </section>
   );
 }
