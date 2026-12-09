@@ -207,8 +207,11 @@ export async function pollOnce({
       settings: render.settings?.inputs ?? {},
     });
     if (!plan.ok) throw new Error(plan.error);
+    for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
     for (const argv of plan.commands) await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
-    const source = findFrames(plan.reviewDir || workDir) || findFrames(workDir);
+    // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
+    // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
+    const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);
     if (!source) throw new Error(`the script finished and wrote nothing in ${workDir}`);
     if (!uploadFile) throw new Error("the script finished but this worker has no upload step");
     if (!claim.upload?.signedUrl) throw new Error("the claim did not include an upload URL");

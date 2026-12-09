@@ -48,8 +48,8 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--pass env");
     expect(plan.commands[1].join(" ")).toContain("--pass depth");
     expect(joined).not.toMatch(/audio|song|finish_rap|perfmatch/i);
-    expect(scriptArgs(plan.commands[0]).positionals).toEqual([PLATE, CLEAN, "/tmp/out"]);
-    expect(scriptArgs(plan.commands[1]).positionals).toEqual([PLATE, CLEAN, "/tmp/out"]);
+    expect(scriptArgs(plan.commands[0]).positionals).toEqual([PLATE, CLEAN, "/tmp/out/env"]);
+    expect(scriptArgs(plan.commands[1]).positionals).toEqual([PLATE, CLEAN, "/tmp/out/depth"]);
   });
 
   it("uses a plate staged in the scratch dir when it is not under the Studio root", () => {
@@ -65,7 +65,7 @@ describe("blender allowlist", () => {
     });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
-    expect(scriptArgs(plan.commands[0]).positionals).toEqual([staged, stagedClean, "/tmp/out"]);
+    expect(scriptArgs(plan.commands[0]).positionals).toEqual([staged, stagedClean, "/tmp/out/env"]);
   });
 
   it("names a missing plate instead of launching terrace_set2.py without it", () => {
@@ -155,6 +155,43 @@ describe("blender allowlist", () => {
     expect(plan.commands[0]).toContain("0.85");
     expect(plan.commands[1]).toContain("--sat");
     expect(plan.commands[1].join(" ")).not.toMatch(/finish_rap|perfmatch|\.wav/);
+  });
+
+  it("gives env and depth separate folders and reviews the env frames", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: craneSettings,
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.reviewDir).toBe("/tmp/out/env");
+    expect(plan.passDirs).toEqual({ env: "/tmp/out/env", depth: "/tmp/out/depth" });
+    expect(plan.commands[0].join(" ")).not.toContain("--cards");
+  });
+
+  it("adds the verified c16 racks card as --cards <picture>:6.03", () => {
+    const card = "terrace/weapons_6547c/racks_rgba.png";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, cards: card },
+      exists: (p: string) => craneExists(p) || p === `/studio/${card}`,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    for (const argv of plan.commands) {
+      const i = argv.indexOf("--cards");
+      expect(i).toBeGreaterThan(0);
+      expect(argv[i + 1]).toBe(`/studio/${card}:6.03`);
+      const cli = terraceCli();
+      expect(cli.options.has("cards")).toBe(true);
+    }
   });
 
   it("refuses a path that leaves the Studio root", () => {
