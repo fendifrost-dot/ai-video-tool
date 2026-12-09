@@ -7,7 +7,7 @@
  * the current direction and its work — shots, edits, entities, the footage on each shot — to be edited on its own.
  */
 import { useState } from "react";
-import { ChevronDown, Copy, Pencil, Plus, Video } from "lucide-react";
+import { ArchiveRestore, ChevronDown, Copy, Pencil, Plus, Video } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +36,9 @@ export function VariationSwitcher({ projectId, compact = false }: { projectId: s
   const [prompt, setPrompt] = useState<Prompt | null>(null);
 
   const list = (variations.data ?? []).filter((v) => !v.archived);
+  // An archived video is put away, not gone: its shots, cranes and renders are still his. Without a way to open
+  // one here, a shot in it could be reached only through the connector (Meditate T1, 9 Dec 2026).
+  const putAway = (variations.data ?? []).filter((v) => v.archived);
   const activeId = project.data?.active_variation_id ?? null;
   const active = list.find((v) => v.id === activeId) ?? (variations.data ?? []).find((v) => v.id === activeId) ?? null;
   const busy = setActive.isPending || create.isPending || duplicate.isPending || update.isPending;
@@ -83,6 +86,18 @@ export function VariationSwitcher({ projectId, compact = false }: { projectId: s
             </DropdownMenuItem>
           ))}
           {list.length === 0 && <DropdownMenuItem disabled>No variations yet</DropdownMenuItem>}
+          {putAway.length > 0 && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-foreground/50">Archived</DropdownMenuLabel>
+              {putAway.map((v) => (
+                <DropdownMenuItem key={v.id} onSelect={() => void choose(v)} className={cn("flex items-center gap-2 text-foreground/70", v.id === activeId && "font-semibold")} data-testid="variation-option-archived" data-variation-id={v.id}>
+                  <span className="min-w-0 flex-1 truncate">{v.name}</span>
+                  {v.id === activeId && <span className="text-[10px] text-primary">working in</span>}
+                </DropdownMenuItem>
+              ))}
+            </>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => setPrompt({ kind: "new" })} data-testid="variation-new">
             <Plus className="mr-2 h-3.5 w-3.5" /> New variation…
@@ -90,6 +105,14 @@ export function VariationSwitcher({ projectId, compact = false }: { projectId: s
           {active && (
             <DropdownMenuItem onSelect={() => setPrompt({ kind: "duplicate", source: active })} data-testid="variation-duplicate">
               <Copy className="mr-2 h-3.5 w-3.5" /> Duplicate “{active.name}”…
+            </DropdownMenuItem>
+          )}
+          {active?.archived && (
+            <DropdownMenuItem
+              onSelect={() => void update.mutateAsync({ id: active.id, patch: { archived: false } }).then(() => toast.success(`“${active.name}” is back in the list`), (e) => toast.error(`Could not restore it: ${message(e)}`))}
+              data-testid="variation-restore"
+            >
+              <ArchiveRestore className="mr-2 h-3.5 w-3.5" /> Restore “{active.name}”
             </DropdownMenuItem>
           )}
           {active && (
