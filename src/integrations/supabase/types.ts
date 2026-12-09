@@ -1846,6 +1846,7 @@ export type Database = {
           id: string
           instructions: string
           is_current: boolean
+          parameter_schema: NonNullable<Json>
           preview_asset_id: string | null
           published_at: string | null
           skill_id: string
@@ -1865,6 +1866,7 @@ export type Database = {
           id?: string
           instructions: string
           is_current?: boolean
+          parameter_schema?: NonNullable<Json>
           preview_asset_id?: string | null
           published_at?: string | null
           skill_id: string
@@ -1883,6 +1885,7 @@ export type Database = {
           id?: string
           instructions?: string
           is_current?: boolean
+          parameter_schema?: NonNullable<Json>
           preview_asset_id?: string | null
           published_at?: string | null
           skill_id?: string
@@ -2764,6 +2767,37 @@ export type Database = {
           },
         ]
       }
+      shot_skill_runs: {
+        Row: {
+          created_at: string
+          id: string
+          project_id: string
+          requester_id: string
+          shot_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          project_id: string
+          requester_id: string
+          shot_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          project_id?: string
+          requester_id?: string
+          shot_id?: string
+          skill_version_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       shots: {
         Row: {
           box_origin: string | null
@@ -2912,6 +2946,128 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      skill_approvers: {
+        Row: {
+          created_at: string
+          credential_id: string
+          owner_user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          credential_id: string
+          owner_user_id: string
+        }
+        Update: {
+          created_at?: string
+          credential_id?: string
+          owner_user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "skill_approvers_credential_id_fkey"
+            columns: ["credential_id"]
+            isOneToOne: false
+            referencedRelation: "batch_credentials"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      skill_check_passes: {
+        Row: {
+          check_key: string
+          created_at: string
+          id: string
+          notes: string
+          passed: boolean
+          recorded_by: string
+          shot_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          check_key: string
+          created_at?: string
+          id?: string
+          notes?: string
+          passed: boolean
+          recorded_by: string
+          shot_id: string
+          skill_version_id: string
+          user_id: string
+        }
+        Update: {
+          check_key?: string
+          created_at?: string
+          id?: string
+          notes?: string
+          passed?: boolean
+          recorded_by?: string
+          shot_id?: string
+          skill_version_id?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      skill_override_requests: {
+        Row: {
+          approved_at: string | null
+          approver_id: string | null
+          approver_label: string | null
+          created_at: string
+          display: string | null
+          fendi_words: string | null
+          id: string
+          instructed_at: string | null
+          project_id: string
+          reason: string
+          requester_id: string
+          requester_label: string
+          shot_id: string
+          skill_version_id: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          approved_at?: string | null
+          approver_id?: string | null
+          approver_label?: string | null
+          created_at?: string
+          display?: string | null
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          project_id: string
+          reason: string
+          requester_id: string
+          requester_label: string
+          shot_id: string
+          skill_version_id: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          approved_at?: string | null
+          approver_id?: string | null
+          approver_label?: string | null
+          created_at?: string
+          display?: string | null
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          project_id?: string
+          reason?: string
+          requester_id?: string
+          requester_label?: string
+          shot_id?: string
+          skill_version_id?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       skill_validations: {
         Row: {
@@ -4104,6 +4260,29 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      approve_skill_override: {
+        Args: {
+          p_fendi_words: string
+          p_instructed_at: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
+      avt_apply_skill_gate: {
+        Args: {
+          p_project_id: string
+          p_settings: Json
+          p_shot_id: string
+          p_skill_version_id: string
+          p_user_id: string
+        }
+        Returns: string
+      }
+      avt_request_credential: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      avt_skill_task: { Args: { p_settings: Json }; Returns: string }
       claim_edit_render: {
         Args: { p_worker: string }
         Returns: {
@@ -4227,6 +4406,20 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      list_edit_workers: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          cache_bytes: number
+          cache_cap_bytes: number
+          cache_reported_at: string
+          capability_manifest: Json
+          id: string
+          label: string
+          last_seen_at: string
+          os_name: string
+          tool_versions: Json
+        }[]
+      }
       lyric_lines_in_window: {
         Args: { p_end: number; p_project: string; p_start: number }
         Returns: {
@@ -4298,6 +4491,44 @@ export type Database = {
           p_subject_table: string
           p_summary: Json
           p_tool: string
+        }
+        Returns: string
+      }
+      record_skill_check: {
+        Args: {
+          p_check_key: string
+          p_notes: string
+          p_passed: boolean
+          p_shot_id: string
+          p_skill_version_id: string
+        }
+        Returns: string
+      }
+      register_edit_worker: {
+        Args: {
+          p_cache_cap: number
+          p_label: string
+          p_manifest: Json
+          p_os: string
+          p_secret: string
+          p_tool_versions: Json
+        }
+        Returns: Json
+      }
+      report_worker_cache: {
+        Args: {
+          p_cache_bytes: number
+          p_cache_cap: number
+          p_report: Json
+          p_worker_id: string
+        }
+        Returns: Json
+      }
+      request_skill_override: {
+        Args: {
+          p_reason: string
+          p_shot_id: string
+          p_skill_version_id: string
         }
         Returns: string
       }
