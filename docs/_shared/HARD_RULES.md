@@ -4,6 +4,22 @@ Single copy of the rules that used to live in `CLAUDE.md`. `CLAUDE.md` loads thi
 
 Repo, branch, Supabase ref, Lovable project id, and the forbidden list live only in [`.deployment/manifest.yml`](../../.deployment/manifest.yml). Checkouts live only in [`DISK_RULES.md`](DISK_RULES.md). Live app: `aivideotool.lovable.app`.
 
+## ⛔ BUILD THROUGH AVT, NOT AROUND IT (Fendi, 9 Dec 2026)
+
+"Please use AVT app to build going forward and do not create on your own outside of AVT this is prohibited unless we
+determine otherwise like pulling footage from Google or grok plan and not api." His reason: "rules will continue to break
+if they aren't stored with the action."
+
+- Footage, photos and stills go **into the AVT project** (`avt_upload_asset` / `avt_file_asset`, or the app's upload).
+  A step does not read his media straight off the T7 or a scratch folder.
+- Renders and processing run as **AVT jobs on the registered worker** (`queue_crane_preview`, `queue_crane_render`,
+  `avt_job_submit`, the shot screen). An agent does not launch Blender, ffmpeg or a scratch script on the Studio
+  itself to make a picture.
+- A tool AVT lacks is **built into AVT**: a PR on `main`, merge, Lovable Publish and edge redeploy, Studio pull and
+  worker restart. Then it is used through AVT. Code in this repo is how AVT grows; a one-off outside it is not.
+- Exceptions only in his words. Standing ones: stills and video made on his Gemini or Grok **subscription in the
+  browser** (not the API), and footage pulled from Google, then filed into AVT.
+
 ## ⛔ LOOK UP THE SYMPTOM BEFORE YOU SOLVE IT (Fendi, 13 Nov 2026)
 
 **[`docs/PROBLEM_INDEX.md`](../PROBLEM_INDEX.md) maps every problem we have already solved (flicker, edges, mattes,
