@@ -4490,6 +4490,14 @@ export type Database = {
         }
         Returns: string
       }
+      queue_take_sync: {
+        Args: {
+          p_project_id: string
+          p_song_asset_id: string
+          p_take_asset_id: string
+        }
+        Returns: string
+      }
       reap_stale_edit_renders: { Args: { p_minutes?: number }; Returns: number }
       reap_stale_jacket_inpaints: {
         Args: Record<PropertyKey, never>
