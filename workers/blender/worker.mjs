@@ -3,10 +3,12 @@
 // Does not run a command from the job row. The allowlist in allowlist.mjs is the only argv.
 // The review file is silent: ffmpeg is called with -an, so the song is not muxed.
 //
+// AVT_BLENDER is optional. Unset, the worker uses the highest versioned
+// /Applications/Blender*.app (the Studio has "Blender 5.3.app").
+//
 //   AVT_WORKER_SECRET=... AVT_WORKER_API=.../functions/v1/edit-render-worker-api \
 //   AVT_MEDITATE_ROOT="/Volumes/T7/STUDIO" \
 //   AVT_SCRATCH_DIR="/Volumes/T7/avt-scratch" \
-//   AVT_BLENDER="/Applications/Blender.app/Contents/MacOS/Blender" \
 //   AVT_BLENDER_PYTHON="$HOME/.avt-venv/bin/python" \
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
@@ -70,6 +72,75 @@ export function findReviewFrames(dir, { readdir = readdirSync } = {}) {
   return { kind: "png", dir: folder, pattern: "f_%04d.png", start };
 }
 
+const BLENDER_APP_RE = /^Blender(?: (\d+(?:\.\d+)*))?\.app$/;
+const UNVERSIONED_BLENDER = "/Applications/Blender.app/Contents/MacOS/Blender";
+
+function defaultListApps() {
+  try {
+    return readdirSync("/Applications");
+  } catch {
+    return [];
+  }
+}
+
+/** Versioned app bundles first, highest version first. "Blender 5.3.app" beats "Blender.app". */
+export function rankBlenderApps(names) {
+  const apps = [];
+  for (const name of names) {
+    const match = BLENDER_APP_RE.exec(String(name));
+    if (!match) continue;
+    apps.push({
+      name,
+      version: match[1] ? match[1].split(".").map((part) => Number(part)) : null,
+      bin: `/Applications/${name}/Contents/MacOS/Blender`,
+    });
+  }
+  apps.sort((a, b) => {
+    if (a.version && !b.version) return -1;
+    if (!a.version && b.version) return 1;
+    const av = a.version ?? [];
+    const bv = b.version ?? [];
+    const length = Math.max(av.length, bv.length);
+    for (let i = 0; i < length; i++) {
+      const diff = (bv[i] ?? 0) - (av[i] ?? 0);
+      if (diff) return diff;
+    }
+    return a.name.localeCompare(b.name);
+  });
+  return apps;
+}
+
+/**
+ * AVT_BLENDER when it is set. Otherwise the Blender binary inside the highest
+ * versioned app under /Applications, then the unversioned app name.
+ */
+export function resolveBlenderBin({ env = process.env.AVT_BLENDER, exists = existsSync, listApps = defaultListApps } = {}) {
+  if (typeof env === "string" && env.trim()) return env.trim();
+  for (const app of rankBlenderApps(listApps())) {
+    if (exists(app.bin)) return app.bin;
+  }
+  return UNVERSIONED_BLENDER;
+}
+
+/** ffprobe's duration, in seconds. Empty, N/A, and 0 are not a duration. */
+export function parseProbeDuration(text) {
+  const line = String(text ?? "").trim().split(/\s+/)[0] ?? "";
+  const n = Number(line);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
+export function probeDurationArgv(ffprobe, file) {
+  return [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", file];
+}
+
+async function probeReviewDuration(ffprobe, file, spawnImpl) {
+  const text = await spawnCommand(probeDurationArgv(ffprobe, file), { spawnImpl });
+  const seconds = parseProbeDuration(text);
+  if (seconds == null) throw new Error("ffprobe did not report the review clip's duration");
+  return seconds;
+}
+
 /** A silent review. -an is fixed. No audio input is accepted. */
 export function silentReviewArgv(ffmpeg, source, outMp4) {
   if (source.kind === "mp4") return [ffmpeg, "-y", "-i", source.file, "-an", "-c:v", "copy", outMp4];
@@ -106,9 +177,10 @@ export async function pollOnce({
   api,
   workerId,
   root = process.env.AVT_MEDITATE_ROOT || "",
-  blender = process.env.AVT_BLENDER || "/Applications/Blender.app/Contents/MacOS/Blender",
+  blender,
   python = process.env.AVT_BLENDER_PYTHON || "python3",
   ffmpeg = process.env.AVT_FFMPEG || "ffmpeg",
+  ffprobe = process.env.AVT_FFPROBE || "ffprobe",
   exists = existsSync,
   spawnImpl = spawn,
   outDir = null,
@@ -116,6 +188,7 @@ export async function pollOnce({
   uploadFile = null,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
+  const blenderBin = blender || resolveBlenderBin();
   const claim = await api({ action: "claim", workerId, kinds: ["blender"] });
   if (!claim.render) return null;
   const render = claim.render;
@@ -124,7 +197,7 @@ export async function pollOnce({
   try {
     const plan = planCommands(methodId, {
       root,
-      blender,
+      blender: blenderBin,
       python,
       outDir: workDir,
       exists,
@@ -140,12 +213,13 @@ export async function pollOnce({
     const reviewArgv = silentReviewArgv(ffmpeg, source, review);
     if (!reviewArgv.includes("-an")) throw new Error("the review encode must be silent");
     await spawnCommand(reviewArgv, { spawnImpl, cwd: workDir });
+    const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
     await api({
       action: "complete",
       workerId,
       renderId: render.id,
-      durationSeconds: uploaded.durationSeconds ?? null,
+      durationSeconds,
       bytes: uploaded.bytes ?? 0,
       sha256: uploaded.sha256,
       probe: {

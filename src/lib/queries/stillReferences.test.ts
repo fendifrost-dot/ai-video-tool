@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // the module's hook reaches the browser's Supabase client; the functions under test are pure
 vi.mock("@/lib/supabase", () => ({ supabase: {} }));
 
-import { baseCapOf, NO_STILL_REFERENCE_SUPPORT, readSupport, stillCostNote, stillRateUsd, stillTierFor } from "./stillReferences";
+import { baseCapOf, NO_STILL_REFERENCE_SUPPORT, readSupport, stillCapabilityProbeBody, stillCostNote, stillRateUsd, stillTierFor } from "./stillReferences";
 
 /** What the generator answers a dry run with once it lists its edit models. */
 const PROBE = {
@@ -19,6 +19,17 @@ const PROBE = {
 };
 
 describe("what the app knows about the pictures a still can go with is what the generator says", () => {
+  it("asks about the photoreal still, one candidate, and does not spend", () => {
+    expect(stillCapabilityProbeBody("proj")).toEqual({
+      projectId: "proj",
+      prompt: "capability probe",
+      dryRun: true,
+      n: 1,
+      model: "gemini-nano-banana-2.1",
+      references: [],
+    });
+  });
+
   it("reads each listed model with its limit and its rate, in the order the generator tries them", () => {
     const s = readSupport(PROBE);
     expect(s).toMatchObject({ accepted: true, max: 5, model: null });

@@ -439,7 +439,12 @@ describe("a still on its own (the storyboard's Generate image)", () => {
     const r = await submitStills(shot, CTX, d);
     expect(d.calls).toEqual(["insert", "stills", "update:succeeded"]);
     const inserted = (d.insertJob as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(inserted.provider).toBe("grok");
+    expect(inserted.provider).toBe("gemini");
+    expect((d.generateStills as ReturnType<typeof vi.fn>).mock.calls[0][0]).toMatchObject({
+      model: "gemini-nano-banana-2.1",
+      n: 1,
+      jobRowId: "row-1",
+    });
     expect(inserted.request_payload_json).toMatchObject({ mode: "still_only", shotId: "shot-uuid-6", settings: { batchRun: "storyboard", batchShotId: "c006", stillPath: null } });
     expect(r).toMatchObject({ rowId: "row-1", picked: "u/p/worlds/a.png", candidates: ["u/p/worlds/a.png", "u/p/worlds/b.png"], costUsd: 0.14 });
     const patch = (d.updateJob as ReturnType<typeof vi.fn>).mock.calls[0][1];

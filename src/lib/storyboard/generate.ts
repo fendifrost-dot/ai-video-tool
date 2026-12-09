@@ -26,6 +26,7 @@ import {
 } from "@/lib/worldBatch";
 import type { StillReferencesOnJob } from "@/lib/worldBatch/runner";
 import { stillPrompt } from "@/lib/worldBatch/requests";
+import { PHOTOREAL_STILL_MODEL, PHOTOREAL_STILL_USD } from "@/lib/worldBatch/stillModel";
 import { browserRunnerDeps } from "@/lib/worldBatch/browserDeps";
 import { applyAssignmentOps, fetchAssignments } from "@/lib/queries/storyboard";
 import {
@@ -356,8 +357,11 @@ export function clipShot(
  */
 export function imageEstimateUsd(shot: BatchShot, pricing?: { pictures: number; support: StillReferenceSupport } | null): number {
   const tier = pricing && pricing.support.accepted && pricing.pictures > 0 ? stillTierFor(pricing.support, pricing.pictures) : null;
-  const each = tier ? stillRateUsd(tier, pricing!.pictures) : PROVIDER_RATES.still_usd_each;
-  return Number((each * shot.stills).toFixed(4));
+  // No tier yet: Generate image draws one Gemini still. A listed tier that is not Gemini keeps its own rate and count.
+  const model = tier?.model ?? PHOTOREAL_STILL_MODEL;
+  const candidates = model === PHOTOREAL_STILL_MODEL ? 1 : shot.stills;
+  const each = tier ? stillRateUsd(tier, pricing!.pictures) : model === PHOTOREAL_STILL_MODEL ? PHOTOREAL_STILL_USD : PROVIDER_RATES.still_usd_each;
+  return Number((each * candidates).toFixed(4));
 }
 
 /** List price of "Generate clip": the motion, plus the image when the box has none yet. */
@@ -407,12 +411,14 @@ export function previewStillRequest(
   const deliver = !!refs?.delivered && refs.sent.length > 0;
   const base = stillPrompt(shot, look);
   const prompt = deliver && refs!.legend ? `${base} ${refs!.legend}` : base;
+  const model = shot.model?.trim() || PHOTOREAL_STILL_MODEL;
   return {
     endpoint: "world-still-proxy",
     body: {
       projectId: box.projectId,
       prompt,
-      n: shot.stills,
+      model,
+      n: model === PHOTOREAL_STILL_MODEL ? 1 : shot.stills,
       aspectRatio: shot.aspect,
       resolution: "2k",
       shotLabel: `${STORYBOARD_RUN}_${shot.id}`,

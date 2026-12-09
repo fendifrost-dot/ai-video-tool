@@ -10,6 +10,8 @@ type Props = {
 };
 
 const CRANE_FIELDS = [
+  ["plate", "Plate still, under the Studio root"],
+  ["clean", "Clean plate, under the Studio root"],
   ["layers", "Layers folder on the Studio"],
   ["frames", "Frames"],
   ["rise", "Rise, metres"],
@@ -38,6 +40,8 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
   function inputsFor(id: BlenderMethodId) {
     if (id === "meditate-crane") {
       return {
+        plate: fields.plate?.trim() ?? "",
+        clean: fields.clean?.trim() ?? "",
         layers: fields.layers?.trim() ?? "",
         frames: Number(fields.frames || CRANE_LOCKED.frames),
         pct: Number(fields.pct || CRANE_LOCKED.pct),
