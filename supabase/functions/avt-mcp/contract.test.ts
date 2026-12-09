@@ -291,7 +291,12 @@ describe("avt_upload_asset", () => {
     expect(parseUploadRequest(OWNER, { ...fin, expected_sha256: HASH, expected_bytes: 490232593 })).toMatchObject({ ok: true, request: { mode: "finalize", expectedBytes: 490232593 } });
     expect(parseUploadRequest(OWNER, fin)).toMatchObject({ ok: true, request: { expectedBytes: null } });
     expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: 1.5 }).ok).toBe(false);
-    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: "490232593" }).ok).toBe(false);
+    // An older tool list sends the digits as text (seen live, 9 Dec 2026). Digits only; nothing else is read as a number.
+    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: "490232593" })).toMatchObject({ ok: true, request: { expectedBytes: 490232593 } });
+    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: "4.9e8" }).ok).toBe(false);
+    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: "0" }).ok).toBe(false);
+    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: "-5" }).ok).toBe(false);
+    expect(parseUploadRequest(OWNER, { ...fin, expected_bytes: " 5" }).ok).toBe(false);
     expect(parseUploadRequest(OWNER, { mode: "verify", bucket: "project-references", path: HELLO_PATH, local_sha256: HASH, local_bytes: 0 }).ok).toBe(false);
     expect(JSON.parse(atob(storageMetadataHeader(HASH)))).toEqual({ sha256: HASH });
     expect(parseUploadRequest(OWNER, { mode: "signed_url", bucket: "artist-assets", path: HELLO_PATH }).ok).toBe(false);
