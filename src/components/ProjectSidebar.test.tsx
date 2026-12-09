@@ -13,7 +13,7 @@
  *     in sync so Lane A (sidebar) and Lane G (mode store) cannot drift apart.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 import { ProjectSidebar, primaryItems, advancedItems } from "./ProjectSidebar";
 import {
@@ -123,6 +123,14 @@ describe("ProjectSidebar rail composition", () => {
     ]) {
       expect(labelCount(label)).toBeGreaterThanOrEqual(1);
     }
+  });
+
+  it("opening Advanced does not turn Specialist tools on", () => {
+    render(<ProjectSidebar projectId={PROJECT_ID} />);
+    expect(screen.getAllByRole("switch", { name: "Specialist tools" })[0]).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(screen.getAllByText("Advanced")[0]);
+    expect(labelCount("Assets")).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByRole("switch", { name: "Specialist tools" })[0]).toHaveAttribute("aria-checked", "false");
   });
 
   it("reveals Advanced when deep-linked onto an advanced route in creative mode", () => {

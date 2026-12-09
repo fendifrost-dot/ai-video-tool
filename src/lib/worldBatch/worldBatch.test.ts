@@ -328,11 +328,12 @@ describe("planRun / runPlan — no double spend", () => {
     expect(planRun([ANGLE], [job({ shotId: "S06c_low_hero", status: "succeeded", external_job_id: "j" })]).skip[0].why).toBe("already done in this run");
     expect(planRun([ANGLE], [job({ shotId: "S06c_low_hero", run: "other", status: "succeeded", external_job_id: "j" })].filter((j) => (j.request_payload_json as { settings: { batchRun: string } }).settings.batchRun === "r1")).submit).toHaveLength(1);
   });
-  it("a run above the ceiling submits nothing", async () => {
+  it("a run above the figure on the page still submits, and records the note", async () => {
     const d = deps();
     const plan = planRun([ANGLE, { ...ANGLE, id: "S11c_low_hero" }], []);
-    await expect(runPlan(plan, CTX, d, { ceilingUsd: 4 })).rejects.toThrow("estimate $4.44 exceeds the ceiling $4.00 — nothing was submitted");
-    expect(d.calls).toEqual([]);
+    const out = await runPlan(plan, CTX, d, { ceilingUsd: 4 });
+    expect(out.advisory).toMatch(/above the \$4.00/);
+    expect(out.submitted).toHaveLength(2);
   });
   it("one failure does not stop the rest; a refusal pattern stops that provider", async () => {
     let n = 0;

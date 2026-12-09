@@ -511,7 +511,7 @@ Mockups, desktop and phone together in each file. They use Meditate's shot list 
 
 ## 11. First delivery: him in the scene, not rapping
 
-This is the build that proves the path. It is not done in this PR.
+The shot screen now has the action. A press asks `montage-shot` for the plan (`dryRun: true`) and does not spend. The paid send stays off until a test budget is chosen. Publish and the edge redeploys below are still required before the published site shows it.
 
 **The shot.** Meditate, project `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`, shot list `8a8e7170-33cf-463b-b62e-e66dfb01ffbd`, slot **A1**. Subject `fendi_performance`, which `shotTypeOf` maps to `performance`. He sits, eyes closed, take 6547, song 0–1.583 s, 38 frames, status open, nothing built. Slot X1 is the wrong proof: `ai_broll` becomes `b_roll`, the silent clip is ignored, and the price becomes $1.849. A1's own "made" line is his real seated take. Generating him there instead of placing that take is a fallback from the built-plate method. The test does not start until he says A1 is the slot, or names another performance slot that is a seated or standing hold.
 

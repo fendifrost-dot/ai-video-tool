@@ -7,6 +7,7 @@ import { LINK_LABEL, linkSummary } from "@/lib/storyboard/links";
 import { METHOD_LABEL, routeLine } from "@/lib/storyboard/route";
 import type { StoryboardBox } from "@/lib/storyboard/boxes";
 import { PRODUCTION_METHODS, SHOT_LINK_KINDS, type ShotLinkKind } from "@/lib/treatment/shotSpec";
+import { VERIFIED_METHOD_CHOICES } from "@/lib/verifiedMethods/catalog";
 import { useStoryboard } from "./useStoryboardController";
 
 const selectClass = "h-9 w-full rounded-md border border-border bg-background/60 px-2 text-xs text-foreground";
@@ -79,8 +80,25 @@ export function ShotProductionEditor({ box }: { box: StoryboardBox }) {
         <span className="flex items-center gap-1 text-[10px] uppercase tracking-wide text-foreground/50">
           <Route className="h-3 w-3" /> Method
         </span>
-        <select className={selectClass} value={box.spec.production.method} disabled={busy} onChange={(e) => void sb.saveContinuity(box, { production: { method: e.target.value } })} data-testid="shot-production-method">
-          <option value="">from the shot type</option>
+        <select
+          className={selectClass}
+          value={box.spec.production.verifiedMethodId || box.spec.production.method}
+          disabled={busy}
+          onChange={(e) => {
+            const picked = VERIFIED_METHOD_CHOICES.find((m) => m.id === e.target.value);
+            if (picked) {
+              void sb.saveContinuity(box, { production: { method: picked.production, verifiedMethodId: picked.id } });
+              return;
+            }
+            void sb.saveContinuity(box, { production: { method: e.target.value, verifiedMethodId: "" } });
+          }}
+          data-testid="shot-production-method"
+        >
+          {VERIFIED_METHOD_CHOICES.map((m) => (
+            <option key={m.id || "from-type"} value={m.id}>
+              {m.label}
+            </option>
+          ))}
           {PRODUCTION_METHODS.map((m) => (
             <option key={m} value={m}>
               {METHOD_LABEL[m]}

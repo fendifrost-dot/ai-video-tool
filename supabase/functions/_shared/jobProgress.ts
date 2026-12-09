@@ -468,10 +468,22 @@ export async function fileRestagedClip(job: ProgressJob, restaged: NonNullable<R
   const variant = settingsOf(job).variant as { version?: unknown } | null | undefined;
   // a lip-synced clip is still what it was made from on the board (a montage stays a montage), with what was done
   const lipsync = settingsOf(job).lipsync as { sourceMethod?: unknown } | null | undefined;
-  const method = lipsync && typeof lipsync === "object"
+  const recipeF = settingsOf(job).method_id === "recipe-f-silent-broll";
+  const method = recipeF
+    ? "silent_broll"
+    : lipsync && typeof lipsync === "object"
     ? (lipsync.sourceMethod === "montage" ? "montage" : "restaged")
     : typeof variant?.version === "string" && variant.version.startsWith("montage") ? "montage" : "restaged";
-  const next: Record<string, unknown> = { ...meta, derived_from: { asset_id: restaged.sourceAssetId, source_window: restaged.sourceWindow, song_start: restaged.songStart, method, ...(lipsync && typeof lipsync === "object" ? { lipsync } : {}) } };
+  const next: Record<string, unknown> = {
+    ...meta,
+    derived_from: { asset_id: restaged.sourceAssetId, source_window: restaged.sourceWindow, song_start: restaged.songStart, method, ...(lipsync && typeof lipsync === "object" ? { lipsync } : {}) },
+    ...(recipeF
+      ? {
+          method_id: "recipe-f-silent-broll",
+          silent_window: { silent: true, duration_seconds: restaged.seconds, outfit: null },
+        }
+      : {}),
+  };
   // Seedance's "4 s" file is 97 frames. Store that length; a whole-second placeholder is the request, not the file.
   const filedSeconds =
     settingsOf(job).route === "seedance_ref" && restaged.seconds ? seedanceFileSeconds(restaged.seconds) : restaged.seconds;
@@ -479,7 +491,9 @@ export async function fileRestagedClip(job: ProgressJob, restaged: NonNullable<R
   if (!(stored > 0) && filedSeconds) next.duration_seconds = filedSeconds;
   else if (settingsOf(job).route === "seedance_ref" && filedSeconds && stored === restaged.seconds && filedSeconds !== stored)
     next.duration_seconds = filedSeconds;
-  await deps.updateAsset(assetId, { footage_role: "performance", metadata_json: next });
+  await deps.updateAsset(assetId, { footage_role: recipeF ? "broll" : "performance", metadata_json: next });
+  // Recipe F is not a performance take. It stays off that pool until someone selects it.
+  if (recipeF) return;
   if (await deps.syncOf(job.project_id, assetId)) return;
   const source = await deps.syncOf(job.project_id, restaged.sourceAssetId);
   const usable = source && (source.status === "confirmed" || source.status === "manual") ? source : null;

@@ -368,6 +368,8 @@ export const ProductionSchema = z.object({
   method: z.enum(["", ...PRODUCTION_METHODS]).default(""),
   /** Why — the effect or the constraint that decides it ("the grill rotates inside his real mouth"). */
   note: z.string().max(400).default(""),
+  /** A row from the verified-methods list. Empty means the menu is still "from the shot type". */
+  verifiedMethodId: z.string().max(80).optional(),
 });
 export type Production = z.infer<typeof ProductionSchema>;
 

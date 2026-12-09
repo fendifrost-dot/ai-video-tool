@@ -77,6 +77,10 @@ type Body = {
   lines?: string;
   /** Answer with the exact request and send nothing. */
   dryRun?: boolean;
+  /** Which verified method the caller says this is. Recorded on the job. Not a gate. */
+  methodId?: string;
+  /** The checklist the caller already showed. Recorded on the job. Not a gate. */
+  preflight?: { acknowledged?: boolean; methodId?: string; deviations?: string[]; expectedUsd?: number; advisory?: string | null };
   /** "still": the montage with his mouth shut in every shot he is in — the same scenes, no mouth movement (b-roll with him; Fendi, 23 Oct 2026). */
   mouth?: "still";
   /**
@@ -513,6 +517,13 @@ serve(async (req) => {
   const plan = planned.plan;
   if (reference && take)
     (plan.payload.settings as Row).reference = { assetId: take.id, silent: true, placedAtSongSeconds: shot.start };
+  const settingsRow = plan.payload.settings as Row;
+  if (body.methodId) settingsRow.method_id = body.methodId;
+  if (body.methodId === "recipe-f-silent-broll") settingsRow.method_version = 1;
+  if (body.preflight) settingsRow.preflight = body.preflight;
+  const advisory = broll && body.methodId === "recipe-f-silent-broll"
+    ? "The verified method for a shot he is not performing in is the place montage, without him. This call is recipe-f-silent-broll. On this shot type the function does not use a silent clip. The call proceeds."
+    : null;
   const facts = {
     mode: continuous ? "continuous" : "montage",
     ...(continuous ? { pictures: contImages.map((i) => ({ path: i.path, as: i.as })) } : {}),
@@ -542,6 +553,8 @@ serve(async (req) => {
     cutOnBeats: ((plan.payload.settings as Row).variant as Row | undefined)?.cutOn ?? null,
     thing: plan.thing,
     estimateUsd: plan.estimateUsd,
+    ...(advisory ? { advisory } : {}),
+    preflight: body.preflight ?? null,
     ...(plan.body.resolution === "1080p"
       ? { estimateNote: "1080p: the published token rule, never yet charged; an estimate, not a verified price" }
       : {}),
