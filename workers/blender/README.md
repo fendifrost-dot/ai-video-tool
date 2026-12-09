@@ -128,6 +128,16 @@ crane; a keyframe may carry `depth`). Off unless the shot switches it on. Nothin
    the still camera, so frame 1 is the same picture as the flat card. The mesh is still named `him`, so the aim lock's
    ray hits his face where it really is. `--fg-relief-gain` 0 is the flat card.
 
+**What the first run on a shot showed** (T1, 9 Dec 2026). Depth 0 gives the flat card's picture on every frame. With the
+measured depth his face sits about 0.27 m behind the card's plane (his shins are the front of him, plus the 0.08 m
+setback), so a push that ends close to the card ends less tight on his face than the flat card did: the card had his
+face 0.27 m nearer the camera than it was. That is the depth working, not a framing rule. To keep an old end framing,
+push further, or lower `subject3d_setback` (0 to 1 today; at 0 his face is still about 0.19 m behind the plane, so the
+setback alone does not bring it back). Nothing does this for the shot.
+
+**Watching a draft.** The file is silent. In the shot panel the crane's finished draft plays with the song's own stretch
+for that shot under it (`ClipWithSong.tsx`): the player runs the song beside the picture and changes neither file.
+
 The two models live in `AVT_MODELS_DIR` (on the Studio `~/avt_worker/models`): `selfie_multiclass_256x256.tflite` and
 `face_landmarker.task` (MediaPipe, Apache-2.0), with MediaPipe installed in `AVT_BLENDER_PYTHON`. They are not in the
 repo. Without either model the build stops and says which is missing; without the first a shot's relief step stops
