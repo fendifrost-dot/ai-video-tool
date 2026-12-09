@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, parseProbeDuration, pollOnce, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, parseProbeDuration, pollOnce, probeReviewDuration, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -158,6 +158,24 @@ describe("review duration", () => {
     expect(parseProbeDuration("0")).toBeNull();
     expect(parseProbeDuration("N/A")).toBeNull();
     expect(parseProbeDuration("")).toBeNull();
+  });
+
+  it("returns null instead of failing when ffprobe is missing or errors", async () => {
+    expect(await probeReviewDuration("ffprobe", "/tmp/review.mp4", () => spawnOk("ffprobe"))).toBe(8);
+    const enoent = () => ({
+      stdout: { on: () => {} },
+      stderr: { on: () => {} },
+      on: (ev: string, cb: (arg?: unknown) => void) => {
+        if (ev === "error") cb(new Error("spawn ffprobe ENOENT"));
+      },
+    });
+    expect(await probeReviewDuration("ffprobe", "/tmp/review.mp4", enoent)).toBeNull();
+    const na = () => ({
+      stdout: { on: (ev: string, cb: (chunk: string) => void) => { if (ev === "data") cb("N/A\n"); } },
+      stderr: { on: () => {} },
+      on: (ev: string, cb: (code?: number) => void) => { if (ev === "close") cb(0); },
+    });
+    expect(await probeReviewDuration("ffprobe", "/tmp/review.mp4", na)).toBeNull();
   });
 });
 
