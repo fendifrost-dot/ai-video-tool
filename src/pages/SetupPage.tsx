@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Check, CircleDashed, Loader2, Minus, Music } from "lucide-react";
@@ -17,7 +17,7 @@ import { projectAssetsKeys } from "@/lib/queries/projectAssets";
 import type { TablesUpdate } from "@/integrations/supabase/aliases";
 import { PROJECT_ASPECTS, aspectLabel, aspectOfProject, isProjectAspect } from "@/lib/project/aspect";
 import { projectsKeys, useSetProjectAudio, useUpdateProject } from "@/lib/queries/projects";
-import { useProjectMedia, useSaveTakeSync, useSetFootageRole, useSetFootageShows, useTakeSyncs } from "@/lib/queries/storyboard";
+import { storyboardKeys, useProjectMedia, useSaveTakeSync, useSetFootageRole, useSetFootageShows, useTakeSyncs } from "@/lib/queries/storyboard";
 import { useTreatmentInputs } from "@/lib/queries/treatmentInputs";
 import { buildStoragePath, makeUploadFilename, uploadToBucket } from "@/lib/storage";
 import { saveTreatment } from "@/lib/storyboard/build";
@@ -25,6 +25,7 @@ import { isOriginalTake, isUsableSync, type FootageRole, type MediaAsset, type T
 import { setupStatus, type SetupItem } from "@/lib/storyboard/setup";
 import { NoAudioError, TooLargeError, matchTakeInBrowser } from "@/lib/storyboard/syncAudio";
 import { isConfidentMatch, type MatchResult } from "@/lib/storyboard/syncMatch";
+import { studioSyncState, type StudioSyncJob } from "@/lib/storyboard/takeSyncJob";
 import { supabase } from "@/lib/supabase";
 import { parseTreatmentDoc } from "@/lib/treatment/treatmentDoc";
 import { cn } from "@/lib/utils";
@@ -376,6 +377,65 @@ function TakeRow({
   const [manual, setManual] = useState<string>(sync ? String(sync.offsetSeconds) : "0");
   const [preview, setPreview] = useState<string | null>(null);
   const usable = !!sync && isUsableSync(sync);
+  const qc = useQueryClient();
+  const [onStudio, setOnStudio] = useState(false);
+  // A measurement that arrives from outside this row (the Studio job finishing after the page stopped waiting)
+  // fills the offset box, so Confirm is offered for the number that was measured.
+  const autoOffset = sync && sync.status === "auto" ? sync.offsetSeconds : null;
+  const autoStamp = sync?.updatedAt ?? null;
+  useEffect(() => {
+    if (autoOffset !== null) setManual(String(autoOffset));
+  }, [autoOffset, autoStamp]);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+
+  /**
+   * The same measurement, on the Studio. A 4K original is too large to decode in a page, so the Studio worker takes
+   * the take and the song from this project, measures, and saves the result as "measured — confirm it". $0.
+   */
+  const measureOnStudio = async () => {
+    if (!song) {
+      toast.info("Upload the song first");
+      return;
+    }
+    setBusy("Sending this take to the Studio…");
+    setOnStudio(true);
+    setNote(null);
+    try {
+      const { data, error } = await supabase.rpc("queue_take_sync" as never, { p_project_id: projectId, p_take_asset_id: take.id, p_song_asset_id: song.id } as never);
+      if (error) throw new Error(error.message);
+      const jobId = String(data);
+      for (let i = 0; i < 225; i++) {
+        const { data: job, error: jobError } = await supabase.from("edit_renders").select("status, progress, error, settings").eq("id", jobId).maybeSingle();
+        if (!alive.current) return;
+        if (jobError) throw new Error(jobError.message);
+        const state = studioSyncState(job as StudioSyncJob | null);
+        if (state.done) {
+          if (state.offsetSeconds !== null && state.ok) setManual(String(state.offsetSeconds));
+          await qc.invalidateQueries({ queryKey: storyboardKeys.syncs(projectId) });
+          setNote(state.note);
+          return;
+        }
+        setBusy(state.busy);
+        await new Promise((r) => setTimeout(r, 4000));
+        if (!alive.current) return;
+      }
+      await qc.invalidateQueries({ queryKey: storyboardKeys.syncs(projectId) });
+      setNote("The Studio has not finished yet. The job is still queued: reload this page later and the result will be here.");
+    } catch (e) {
+      setNote(message(e));
+    } finally {
+      if (alive.current) {
+        setBusy(null);
+        setOnStudio(false);
+      }
+    }
+  };
 
   const match = async () => {
     if (!song) {
@@ -413,7 +473,7 @@ function TakeRow({
       );
     } catch (e) {
       if (e instanceof NoAudioError) setNote("This file has no sound the browser can read, so it cannot be matched by audio. Enter the offset by hand.");
-      else if (e instanceof TooLargeError) setNote(`${e.message}. Enter the offset by hand.`);
+      else if (e instanceof TooLargeError) setNote(`${e.message}. Use "Measure on the Studio", or enter the offset by hand.`);
       else setNote(message(e));
     } finally {
       setBusy(null);
@@ -474,7 +534,18 @@ function TakeRow({
       )}
       <div className="flex flex-wrap items-end gap-2">
         <Button size="sm" variant="outline" className="h-8 text-[11px]" disabled={!!busy} onClick={() => void match()} data-testid="setup-take-match">
-          {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Match by audio
+          {busy && !onStudio ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Match by audio
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 text-[11px]"
+          disabled={!!busy}
+          onClick={() => void measureOnStudio()}
+          title="For a large original the browser cannot read. The Studio worker measures the file itself. Free."
+          data-testid="setup-take-studio"
+        >
+          {onStudio ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null} Measure on the Studio
         </Button>
         <label className="text-[10px] text-foreground/50">
           Seconds the take starts after the song

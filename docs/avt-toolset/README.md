@@ -25,7 +25,7 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 
 | Stage | Reach for first |
 |---|---|
-| Song | `avt_beat_grid_get/save`, `lyric-align-proxy`, `performance-sync`, `avt_rpc lyric_lines_in_window` |
+| Song | `avt_beat_grid_get/save`, `lyric-align-proxy`, `performance-sync`, `queue_take_sync` / `get_take_sync` (a 4K take, on the Studio), `avt_rpc lyric_lines_in_window` |
 | Treatment, board, shot list | Treatment page, `avt_shot_list_get/save/apply`, Format Remake, `avt_project_rules_save` |
 | Stills and plates | Gemini (his plan in the browser on Meditate; `world-still-proxy` with the Gemini model named elsewhere), `asset-derivative` |
 | Motion | `avt_montage` / `montage-shot` (Seedance), `avt_alter_*` (480p drafts), `dress-clip` (Genjutsu) |

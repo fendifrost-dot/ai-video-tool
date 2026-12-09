@@ -24,6 +24,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `scripts/lyrics/align_lyrics.py` | Every lyric line and word on the song clock | $0 | n/a | :1 |
 | `scripts/sync/align_song_performance.py` | Aligns a continuous performance recording to the song | $0 | n/a | :1 |
 | `scripts/performance-sync.mjs` | Extracts PCM and posts it to performance-sync | $0 | n/a | file |
+| `queue_take_sync`, `get_take_sync` (MCP); Setup page, "Measure on the Studio" | The same measurement as a job on the Studio worker, for a take too large for the browser: the worker takes the take and the song from AVT Storage, checks each against the sha256 on its asset row, runs `scripts/performance-sync.mjs` unchanged, and one `performance_syncs` row (status `auto`) is written. A sync a person set or confirmed is not replaced | $0 | n/a | `takeSyncHandlers.ts`, SQL `queue_take_sync`, `workers/blender/takeSync.mjs` |
 
 ## B. Treatment, storyboard and shot list
 

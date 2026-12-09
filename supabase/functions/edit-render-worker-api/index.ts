@@ -30,6 +30,7 @@ import {
 } from "../_shared/editMedia.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
+import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -191,6 +192,38 @@ serve(async (req) => {
       });
     }
 
+    // A take sync (SQL queue_take_sync) names two assets and nothing else. The two files are read again from
+    // their rows here, must be this account's in this project's folder, and are signed for this one claim.
+    // There is no upload: the result is a measurement, written by `complete` below.
+    if (isTakeSync(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = takeSyncAssets(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: assets, error: assetsErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .in("id", [named.takeAssetId, named.songAssetId])
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject);
+      // a read that failed is not "the asset was not found"
+      if (assetsErr) return await stop(`the take and the song could not be read (${assetsErr.message}). Queue it again.`);
+      const rowOf = (id: string) => ((assets ?? []) as Record<string, unknown>[]).find((a) => typeof a.id === "string" && a.id.toLowerCase() === id.toLowerCase()) ?? null;
+      const inputs: (SyncInput & { signedUrl: string })[] = [];
+      for (const [role, id] of [["take", named.takeAssetId], ["song", named.songAssetId]] as const) {
+        const located = syncInputOf(role, rowOf(id), { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!located.ok) return await stop(located.error);
+        const { data: signedOne } = await db.storage.from(located.input.bucket).createSignedUrl(located.input.path, SIGN_TTL_SECONDS);
+        if (!signedOne?.signedUrl) return await stop(`the ${role} file could not be signed: it may not be in Storage`);
+        inputs.push({ ...located.input, signedUrl: signedOne.signedUrl });
+      }
+      return json(200, { ok: true, render: row, inputs, upload: null });
+    }
+
     const plan = (row.plan ?? {}) as {
       inputs?: { items?: Item[] };
       sequence?: { projectId?: string };
@@ -264,6 +297,54 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error });
+  }
+
+  // A take sync finishes with a measurement, not a file. The row's own two assets are the take and the song; the
+  // worker's body supplies only the numbers, range-checked. A sync a person set or confirmed is never replaced.
+  if (body.action === "complete" && isTakeSync(row)) {
+    const jobProject = (row.project_id as string) || "";
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = takeSyncAssets(row.settings);
+    const measured = acceptSyncMeasurement(body.sync);
+    if (!named.ok || !measured.ok) {
+      const why = !named.ok ? named.error : (measured as { error: string }).error;
+      await failRow(renderId, `Failed. ${why}`);
+      return json(400, { ok: false, error: "sync_not_accepted", message: why });
+    }
+    // the row could have been edited since the claim: both assets are read again, and must still be this account's
+    // in this project, before a sync is written for them
+    const { data: stillTheirs, error: stillErr } = await db
+      .from("project_assets")
+      .select("id")
+      .in("id", [named.takeAssetId, named.songAssetId])
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject);
+    if (stillErr) return json(500, { ok: false, error: "asset_read_failed", message: stillErr.message });
+    if ((stillTheirs ?? []).length !== 2) {
+      await failRow(renderId, "Failed. The take or the song is no longer an asset of this project.");
+      return json(400, { ok: false, error: "sync_not_accepted", message: "the take or the song is not an asset of this project" });
+    }
+    const stored = await storeSync(db, { id: row.id, userId: row.user_id, projectId: jobProject }, named, measured.value);
+    if (!stored.ok) return json(500, { ok: false, error: "sync_write_failed", message: stored.error });
+    const decision = { write: stored.stored, why: stored.why ?? "" };
+    const syncId = stored.syncId;
+    const summary = `sync: offset ${measured.value.offsetSeconds.toFixed(4)} s, drift ${measured.value.driftPpm.toFixed(1)} ppm, ${measured.value.confidence.windowsConsistent}/${measured.value.confidence.windowsTotal} windows agree${measured.value.confident ? "" : " (NOT confident)"}${decision.write ? "" : `; not stored: ${decision.why}`}`;
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { ...measured.value, stored: decision.write, sync_id: syncId, not_stored_reason: decision.write ? null : decision.why } },
+        finished_at: new Date().toISOString(),
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, syncId, stored: decision.write, note: decision.write ? null : decision.why });
   }
 
   if (body.action === "complete") {

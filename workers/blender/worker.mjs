@@ -13,11 +13,12 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planCommands } from "./allowlist.mjs";
+import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 
 export function tailLines(text, count = 30) {
   const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
@@ -327,6 +328,7 @@ export async function pollOnce({
   outDir = null,
   findFrames = findReviewFrames,
   uploadFile = null,
+  takeSync = runTakeSync,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
@@ -347,6 +349,17 @@ export async function pollOnce({
       api({ action: "progress", workerId, renderId: render.id, line: "heartbeat" }).catch(() => {});
     }, 30000);
     if (typeof beat.unref === "function") beat.unref();
+    // Lining a take up to the song is a measurement, not a render: no Blender, no review file, no upload.
+    if (methodId === TAKE_SYNC_METHOD) {
+      // nothing is rendered: the scratch folder made for this claim is not needed
+      if (!outDir) rmSync(workDir, { recursive: true, force: true });
+      const body = await takeSync(claim, { say, spawnImpl, ffmpeg });
+      clearInterval(beat);
+      const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+      const s = body.sync;
+      await say("done", { progress: 1, detail: `offset ${Number(s.offsetSeconds).toFixed(4)} s, drift ${Number(s.driftPpm).toFixed(1)} ppm${s.confident ? "" : ", NOT confident"}${done?.stored === false ? `; not stored: ${done.note ?? ""}` : ""}` });
+      return { id: render.id, ok: true };
+    }
     let settings = { ...(render.settings?.inputs ?? {}) };
     const lockOn = settings.subject_lock === true;
     const pointSupplied = hasAimPoint(settings);
@@ -437,7 +450,13 @@ export async function pollOnce({
     const message = error instanceof Error ? error.message : String(error);
     const failed = message.startsWith("Failed") ? message : `Failed. ${message}`;
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: failed }));
-    await api({ action: "fail", workerId, renderId: render.id, error: failed });
+    // The API may already have failed the row with its own reason (a refused result), and then it refuses this
+    // call too. That must not stop the worker: the reason is on the row and in this log.
+    try {
+      await api({ action: "fail", workerId, renderId: render.id, error: failed });
+    } catch (reportError) {
+      console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail_not_recorded", renderId: render.id, detail: reportError instanceof Error ? reportError.message : String(reportError) }));
+    }
     return { id: render.id, ok: false };
   }
 }
