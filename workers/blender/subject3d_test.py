@@ -144,6 +144,11 @@ def test_the_head_ends_at_the_lowest_face_skin_and_never_at_his_hands():
     got = R.head_until([cls], 20, 179)
     assert abs(got - (39 / 160 + R.HEAD_MARGIN)) < 0.01
     assert R.head_until([np.where(cls == S.FACE_SKIN, 4, cls).astype(np.uint8)], 20, 179) is None
+    # a smaller patch of face skin between his chin and 45 % of him (a hand by his chest) is not his chin either
+    near = cls.copy()
+    near[120:130, 45:55] = 4
+    near[78:84, 44:56] = S.FACE_SKIN
+    assert abs(R.head_until([cls, near], 20, 179) - got) < 1e-9
 
 
 def test_gain_zero_leaves_the_picture_alone():

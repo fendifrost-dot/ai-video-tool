@@ -131,7 +131,8 @@ crane; a keyframe may carry `depth`). Off unless the shot switches it on. Nothin
 **His head is one flat plane.** The relief step finds where his head ends (the lowest face skin over the shot's
 frames, plus 3 % of his height) and holds everything above it at his face's own distance, parallel to the card. A plane
 seen from any camera is only perspective, as on the flat card. His body below keeps its measured depth, and the plane
-eases into it over 8 % of his height. The job's `subject3d` log line says where the head ended (`head_flat_to`), how far
+eases into it over 16 % of his height (the step under his chin is about 5 cm; a shorter ease squeezes his collar when
+the camera is above him). The job's `subject3d` log line says where the head ended (`head_flat_to`), how far
 back it sits (`head_m`) and how much it bows (`head_bow_mm`, which is 0). Why: the first T1 preview gave his head the
 same rounded cross-section as his body, which put the sides of his face 8 cm behind the middle of it, and the close end
 of the crane showed that as a warped face (Fendi, 9 Dec 2026: "There shouldn't be any warping of my head").
