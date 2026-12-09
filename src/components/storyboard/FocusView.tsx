@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Clapperboard, Film, Image as ImageIcon, LayoutGrid, Layers, Loader2, Lock, Maximize, Minimize, Plus, Quote, Scissors, Shirt, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import { LyricSyncPanel } from "./LyricSync";
 import { ReframePanel } from "./Reframe";
 import { Overlay } from "./Overlay";
 import { useStoryboard } from "./useStoryboardController";
+import { mediaRefKey, useSignedRefs } from "./signedUrls";
 import { PLATE_MODELS } from "@/lib/composite/plateMotion";
 
 type Tab = "details" | "media" | "versions";
@@ -40,6 +41,15 @@ const SWIPE_PX = 56;
  * its footage and its earlier versions. Swipe (or the arrows, or ← →) moves through the shots in song order;
  * "Back to storyboard" returns to the board. It is a view, not a route: nothing here is a second copy of the shot.
  */
+/** The Blender panel, with the song's address so a finished crane draft plays with the song under it. */
+function BlenderWithSong({ box }: { box: StoryboardBox }) {
+  const sb = useStoryboard();
+  const songRefs = useMemo(() => (sb.song ? [sb.song] : []), [sb.song]);
+  const signed = useSignedRefs(songRefs);
+  const songUrl = sb.song ? signed[mediaRefKey(sb.song)] : undefined;
+  return <BlenderJobPanel projectId={sb.projectId} shotId={box.id} shotType={box.spec.shotType} songUrl={songUrl} songStart={box.start} />;
+}
+
 export function FocusView() {
   const sb = useStoryboard();
   const index = sb.boxes.findIndex((b) => b.id === sb.focusId);
@@ -214,7 +224,9 @@ export function FocusView() {
               sceneLine={sceneText(box)}
               busy={!!busy}
             />
-            <BlenderJobPanel projectId={sb.projectId} shotId={box.id} shotType={box.spec.shotType} />
+            {/* Keyed by shot: stepping to another shot starts the panel fresh, so one shot's draft clip or
+                unsaved crane values never show on the next. */}
+            <BlenderWithSong key={box.id} box={box} />
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
               <Button variant="generation" disabled={!!busy} onClick={() => (blocked ? toast.info(blocked) : void sb.rewrite(box))} title={blocked ?? undefined} data-testid="focus-rewrite">
                 <Wand2 className="mr-2 h-4 w-4" /> Regenerate scene

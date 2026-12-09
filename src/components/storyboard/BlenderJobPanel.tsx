@@ -8,6 +8,9 @@ type Props = {
   projectId: string;
   shotId: string;
   shotType: string | null | undefined;
+  /** The song's address and this shot's start on it. A crane draft then plays with the song under it. */
+  songUrl?: string;
+  songStart?: number;
 };
 
 /**
@@ -15,7 +18,7 @@ type Props = {
  * It does not refuse the queue (Fendi, 8 Dec 2026). The SQL function has to be applied first.
  * The crane starts blank on this shot. It is not the c16 move.
  */
-export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
+export function BlenderJobPanel({ projectId, shotId, shotType, songUrl, songStart }: Props) {
   const [methodId, setMethodId] = useState<BlenderMethodId>("his-take-in-a-built-plate");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [note, setNote] = useState<string | null>(null);
@@ -89,7 +92,12 @@ export function BlenderJobPanel({ projectId, shotId, shotType }: Props) {
         </select>
       </label>
       {methodId === "meditate-crane" ? (
-        <CraneControls projectId={projectId} shotId={shotId} />
+        <CraneControls
+          projectId={projectId}
+          shotId={shotId}
+          songUrl={songUrl}
+          songStart={songStart}
+        />
       ) : (
       <>
       <div className="grid gap-2 sm:grid-cols-2">
