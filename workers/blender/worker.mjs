@@ -282,6 +282,13 @@ export function scratchDir() {
   return mkdtempSync(join(root, "avt-blender-"));
 }
 
+export function lockViewLines(text) {
+  return String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("LOCK_VIEW") || line.startsWith("LOCK_CARD"));
+}
+
 export function hasAimPoint(settings) {
   const present = (row, col) => row != null && row !== "" && col != null && col !== "";
   return present(settings.subject_row, settings.subject_col)
@@ -373,6 +380,7 @@ export async function pollOnce({
       await say("progress", { progress: i / total, detail: only ? `frame ${only}` : `pass ${i + 1}/${total}` });
       const ran = await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
       if (ran?.stderr) blenderErr = ran.stderr;
+      for (const line of lockViewLines(ran?.stdout)) await say("lock", { detail: line });
       settleOnlyFrame(argv);
     }
     const hold = plan.frameStep > 1 ? plan.frameStep : 1;
