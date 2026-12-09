@@ -31,8 +31,8 @@ describe("crane controls", () => {
     expect(screen.getByTestId("crane-close-up-note").textContent).toMatch(/soft close-up/);
     expect(document.body.textContent).not.toMatch(/Reset to Verified|proven range/i);
     fireEvent.click(screen.getByTestId("crane-close-up"));
-    await waitFor(() => expect((screen.getByTestId("crane-push") as HTMLInputElement).value).toBe("2.4"));
-    expect((screen.getByTestId("crane-zoom-end") as HTMLInputElement).value).toBe("3");
+    expect((screen.getByTestId("crane-push") as HTMLInputElement).value).toBe("");
+    expect((screen.getByTestId("crane-zoom-end") as HTMLInputElement).value).toBe("");
     fireEvent.change(screen.getByTestId("crane-push"), { target: { value: "6" } });
     expect((screen.getByTestId("crane-push") as HTMLInputElement).value).toBe("6");
   });

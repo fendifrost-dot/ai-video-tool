@@ -18,12 +18,12 @@ describe("crane move rules stay the same in the worker and the edge function", (
     const blank = worker.blankCrane();
     expect(worker.queueErrors(blank).join(" ")).not.toMatch(/close|soft|wide|proven/i);
     const close = worker.withCloseUp(blank);
-    expect(close.push).toBe(2.4);
-    expect(close.zoomEnd).toBe(3);
-    expect(worker.queueErrors({ ...close, plate: "a", clean: "b", layers: "c", frames: 48, pct: 200, rise: 0, side: 0, tilt: 0, pan: 0, ease: "snap" })).toEqual([]);
+    expect(close.closeUp).toBe(true);
+    expect(close.push).toBeNull();
+    expect(close.zoomEnd).toBeNull();
     const dolly = worker.withDollyZoom({ ...blank, push: 4 });
-    expect(dolly.zoomStart).toBe(1);
-    expect(dolly.zoomEnd).toBe(0.65);
+    expect(dolly.dollyZoom).toBe(true);
+    expect(dolly.zoomEnd).toBeNull();
   });
 
   it("round-trips a snap key through the terrace keys parser", () => {
@@ -49,9 +49,10 @@ print(json.dumps(parse_keys(sys.argv[1])))
     const inside = worker.withInsideSet(move);
     expect(inside.rise).toBe(4);
     expect(inside.tilt).toBe(-18);
-    expect(worker.setWarning(inside)).toBeNull();
-    expect(inside.insideReport).toMatch(/Kept the rise at 4 m/);
-    expect(inside.insideReport).toMatch(/fills the frame|stays in frame/);
+    expect(inside.zoomEnd).toBeNull();
+    expect(inside.insideReport).toMatch(/was not changed/);
+    expect(worker.setWarning(inside)).toMatch(/leaves the set/);
+    expect(worker.queueErrors({ ...move, plate: "a", clean: "b", layers: "c", pct: 200, push: 0, side: 0, pan: 0 })).toEqual([]);
   });
 
   it("does not send a hand-solved zoom aim for the T1 close-up", () => {
@@ -71,13 +72,24 @@ print(json.dumps(parse_keys(sys.argv[1])))
       subjectCol: 500,
       fgDistance: 2.2461,
     };
-    const inputs = worker.jobInputs(move);
-    expect(inputs.subject_lock).toBe(true);
-    expect(inputs.subject_row).toBe(1080);
-    expect(inputs.subject_col).toBe(500);
-    expect(inputs.zoom_row).toBeUndefined();
-    expect(inputs.zoom_col).toBeUndefined();
-    expect(JSON.stringify(inputs)).not.toContain("3578");
+    const inputs = worker.jobInputs({ ...move, zoomRow: 1080, zoomCol: 500 });
+    expect(inputs.subject_lock).toBeUndefined();
+    expect(inputs.zoom_row).toBe(1080);
+    expect(inputs.zoom_col).toBe(500);
+    expect(inputs.zoom_end).toBe(3);
+    const locked = worker.jobInputs({ ...move, lockOn: true, lockX: 0.2, lockY: 0.9, lockFollow: 0 });
+    expect(locked.subject_lock).toBe(true);
+    expect(locked.lock.follow).toBe(0);
+    expect(locked.zoom_end).toBe(3);
+    const carried = worker.withCarriedEntry(
+      { frames: 100, exitFrom: 90, pan: 20, rise: 0, push: 0, side: 0, tilt: 0, ease: "linear", keyframes: [] },
+      { frames: 48, pan: 0, rise: 1, push: 0, side: 0, tilt: 0, zoomStart: 1, zoomEnd: 2, ease: "sine", entryFrames: 10, keyframes: [] },
+    );
+    expect(carried.zoomEnd).toBe(2);
+    expect(carried.keyframes[0].pan).toBe(0);
+    expect(carried.keyframes[1].pan).not.toBe(0);
+    expect(carried.keyframes.at(-1).rise).toBe(1);
+    expect(carried.carryReport).toMatch(/zoom was not changed/);
   });
 
   it("frames C1 with the zoom included, and the same numbers every time", () => {

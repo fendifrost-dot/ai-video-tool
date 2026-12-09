@@ -1,26 +1,46 @@
-"""The T1 close-up. His subject point stays in the picture, and ends on the upper third."""
+"""The aim lock only moves a point when the shot asks, and it can let go."""
+import os
+import subprocess
+import sys
 import unittest
 
 from crane_launch import call_render, take_frames_list, take_lock
-from subject_lock import LOCK_TARGET, locked_screen, plate_to_ndc, unlocked_ndc
+from subject_lock import sample_lock
 
 
 class LockTest(unittest.TestCase):
-    def test_t1_subject_stays_in_frame_and_ends_on_the_upper_third(self):
-        start = plate_to_ndc(500, 1080)
-        for frame in range(1, 193):
-            x, y = locked_screen(frame, 192, "sine", start)
-            self.assertGreaterEqual(x, 0.0)
-            self.assertLessEqual(x, 1.0)
-            self.assertGreaterEqual(y, 0.0)
-            self.assertLessEqual(y, 1.0)
-        end = locked_screen(192, 192, "sine", start)
-        self.assertLessEqual(abs(end[0] - LOCK_TARGET[0]), 0.15)
-        self.assertLessEqual(abs(end[1] - LOCK_TARGET[1]), 0.15)
-        # The hand-solve that job f6320746 sent walks onto the floor. The lock does not send that aim.
-        floor = unlocked_ndc(192)
-        self.assertLess(floor[1], 0.1)
-        self.assertGreater(end[1], 0.5)
+    def test_a_lock_with_no_target_adds_nothing(self):
+        self.assertIsNone(sample_lock(40, {}, (0.2, 0.7)))
+        self.assertIsNone(sample_lock(40, {"x": 0.5, "y": 0.5}, (0.2, 0.7)))
+
+    def test_follow_zero_and_a_gap_between_keys_let_the_move_go_past_him(self):
+        start = (0.2, 0.7)
+        held = sample_lock(10, {"keys": [
+            {"frame": 1, "x": 0.5, "y": 0.25, "follow": 100, "ease": "linear"},
+            {"frame": 20, "x": 0.5, "y": 0.25, "follow": 100, "ease": "linear"},
+            {"frame": 30, "x": 0.1, "y": 0.9, "follow": 0, "ease": "linear"},
+            {"frame": 80, "x": 0.8, "y": 0.4, "follow": 100, "ease": "linear"},
+        ]}, start)
+        self.assertIsNotNone(held)
+        released = sample_lock(30, {"keys": [
+            {"frame": 1, "x": 0.5, "y": 0.25, "follow": 100, "ease": "linear"},
+            {"frame": 30, "x": 0.1, "y": 0.9, "follow": 0, "ease": "linear"},
+        ]}, start)
+        self.assertIsNone(released)
+        before = sample_lock(1, {"from": 40, "to": 80, "x": 0.5, "y": 0.2, "follow": 100}, start)
+        self.assertIsNone(before)
+        after = sample_lock(90, {"from": 40, "to": 80, "x": 0.5, "y": 0.2, "follow": 100}, start)
+        self.assertIsNone(after)
+
+    def test_the_launcher_imports_when_blender_starts_it_from_another_directory(self):
+        launcher = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crane_launch.py")
+        proc = subprocess.run(
+            [sys.executable, "-c", "import runpy, sys; runpy.run_path(sys.argv[1], run_name='crane_launch_import')", launcher],
+            cwd="/tmp",
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_an_animation_call_renders_only_the_listed_frames(self):
         painted = []
@@ -53,12 +73,18 @@ class LockTest(unittest.TestCase):
 
     def test_lock_flags_are_taken_off_the_terrace_arguments(self):
         argv, wanted = take_frames_list(["plate", "--frames-list", "1,5,192", "--rise", "1.2"])
-        argv, lock = take_lock(argv + ["--subject-row", "1080", "--subject-col", "500", "--lock-frames", "192", "--lock-ease", "sine", "--lock-distance", "2.2461"])
+        argv, absent = take_lock(argv + ["--subject-row", "1080", "--subject-col", "500"])
+        self.assertIsNone(absent)
+        argv, lock = take_lock(argv + [
+            "--subject-row", "1080", "--subject-col", "500", "--lock-distance", "2.2",
+            "--lock-json", '{"x": 0.2, "y": 0.8, "follow": 40}',
+        ])
         self.assertEqual(wanted, {1, 5, 192})
         self.assertEqual(argv, ["plate", "--rise", "1.2"])
         self.assertEqual(lock["row"], 1080)
-        self.assertEqual(lock["col"], 500)
-        self.assertEqual(lock["distance"], 2.2461)
+        self.assertEqual(lock["x"], 0.2)
+        self.assertEqual(lock["follow"], 40)
+        self.assertEqual(lock["distance"], 2.2)
 
 
 if __name__ == "__main__":

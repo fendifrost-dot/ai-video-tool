@@ -1,20 +1,17 @@
-"""Close-up lock for one crane move.
+"""Optional aim lock. Off unless a shot asks, and only as far as that shot says.
 
-The zoom aim is not solved by hand. In Blender, each frame,
-crane_launch.py projects the subject point with
-bpy_extras.object_utils.world_to_camera_view and shifts the camera so that
-point walks from where he starts to the upper third. The arithmetic here is
-the same walk, so the T1 move can be tested without starting Blender.
+There is no framing target in this file. x and y are fractions of the frame
+the shot set (0 to 1, x from the left, y from the top). follow is 0 to 100.
+A follow of 0, or a frame outside the keys, leaves the picture where the
+move put it. The camera is not pulled back.
 
-Plate pixels: row 0 is the top, column 0 is the left. The 6547 plate is
-2160 wide by 3840 tall. Blender's camera y is 0 at the bottom.
+Plate pixels, when a point is named: row 0 is the top, column 0 is the left.
+The 6547 plate is 2160 wide by 3840 tall. Blender's camera y is 0 at the bottom.
 """
 import math
 
 PLATE_W = 2160
 PLATE_H = 3840
-# Column centre, upper third. Blender ndc: x left to right, y bottom to top.
-LOCK_TARGET = (0.5, 2.0 / 3.0)
 
 
 def ease(t, name="sine"):
@@ -36,39 +33,40 @@ def plate_to_ndc(col, row, width=PLATE_W, height=PLATE_H):
     return (col / width, 1.0 - row / height)
 
 
-def goal_ndc(frame, frames, ease_name, start, target=LOCK_TARGET):
-    if frames <= 1:
-        return target
-    weight = ease((frame - 1) / (frames - 1), ease_name)
+def _blend(start, x, y, follow):
+    if x is None or y is None or follow is None or float(follow) <= 0:
+        return None
+    weight = max(0.0, min(100.0, float(follow))) / 100.0
+    target = (float(x), 1.0 - float(y))
     return (
         start[0] + (target[0] - start[0]) * weight,
         start[1] + (target[1] - start[1]) * weight,
     )
 
 
-def shift_to_goal(base, goal):
-    """One shift of 1 moves a world point by one frame. Screen = base - shift."""
-    return (base[0] - goal[0], base[1] - goal[1])
-
-
-def screen_after(base, shift):
-    return (base[0] - shift[0], base[1] - shift[1])
-
-
-def unlocked_ndc(frame, frames=192, ease_name="sine"):
-    """Where the failed hand-solve put the aim: row 1080 col 500, then the floor.
-
-    Job f6320746 ended at row 3578, column 0. That drift is what the lock undoes.
-    It is not the aim that gets sent.
-    """
-    weight = ease((frame - 1) / (frames - 1), ease_name) if frames > 1 else 1.0
-    row = 1080 + (3578 - 1080) * weight
-    col = 500 + (0 - 500) * weight
-    return plate_to_ndc(col, row)
-
-
-def locked_screen(frame, frames=192, ease_name="sine", start=None):
-    start = start or plate_to_ndc(500, 1080)
-    base = unlocked_ndc(frame, frames, ease_name)
-    goal = goal_ndc(frame, frames, ease_name, start)
-    return screen_after(base, shift_to_goal(base, goal))
+def sample_lock(frame, spec, start):
+    """Where to put the subject this frame, or None when the lock adds nothing."""
+    if not spec:
+        return None
+    keys = spec.get("keys") or []
+    if keys:
+        ordered = sorted(keys, key=lambda key: key["frame"])
+        if frame < ordered[0]["frame"] or frame > ordered[-1]["frame"]:
+            return None
+        if frame >= ordered[-1]["frame"]:
+            last = ordered[-1]
+            return _blend(start, last.get("x"), last.get("y"), last.get("follow"))
+        for earlier, later in zip(ordered, ordered[1:]):
+            if earlier["frame"] <= frame <= later["frame"]:
+                span = later["frame"] - earlier["frame"] or 1
+                t = ease((frame - earlier["frame"]) / span, later.get("ease") or "linear")
+                x = earlier["x"] + (later["x"] - earlier["x"]) * t
+                y = earlier["y"] + (later["y"] - earlier["y"]) * t
+                follow = earlier.get("follow", 0) + (later.get("follow", 0) - earlier.get("follow", 0)) * t
+                return _blend(start, x, y, follow)
+        return None
+    if spec.get("from") is not None and frame < spec["from"]:
+        return None
+    if spec.get("to") is not None and frame > spec["to"]:
+        return None
+    return _blend(start, spec.get("x"), spec.get("y"), spec.get("follow"))

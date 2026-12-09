@@ -12,6 +12,7 @@ import {
   queueErrors,
   setWarning,
   subjectNote,
+  withCarriedEntry,
   withInsideSet,
 } from "../../../supabase/functions/_shared/crane/move";
 
@@ -25,6 +26,8 @@ type KeyDraft = {
   zoom: string;
   ease: string;
 };
+
+type LockKeyDraft = { frame: string; x: string; y: string; follow: string; ease: string };
 
 type Draft = {
   frames: string;
@@ -50,13 +53,25 @@ type Draft = {
   fgDistance: string;
   subjectRow: string;
   subjectCol: string;
+  subjectAuto: boolean;
+  lockOn: boolean;
+  lockX: string;
+  lockY: string;
+  lockFollow: string;
+  lockFrom: string;
+  lockTo: string;
+  lockKeys: LockKeyDraft[];
+  exitFrom: string;
+  exitLabel: string;
+  entryFromShot: string;
+  entryFrames: string;
   plate: string;
   clean: string;
   layers: string;
   keyframes: KeyDraft[];
 };
 
-type OtherShot = { id: string; shot_number: number };
+type OtherShot = { id: string; shot_number: number; crane_json: unknown };
 
 const EMPTY_KEY: KeyDraft = { frame: "", rise: "", push: "", side: "", tilt: "", pan: "", zoom: "", ease: "sine" };
 
@@ -85,6 +100,18 @@ function blankDraft(): Draft {
     fgDistance: "",
     subjectRow: "",
     subjectCol: "",
+    subjectAuto: false,
+    lockOn: false,
+    lockX: "",
+    lockY: "",
+    lockFollow: "",
+    lockFrom: "",
+    lockTo: "",
+    lockKeys: [],
+    exitFrom: "",
+    exitLabel: "",
+    entryFromShot: "",
+    entryFrames: "",
     plate: "",
     clean: "",
     layers: "",
@@ -123,6 +150,18 @@ function draftFrom(move: {
   fgDistance: number | null;
   subjectRow: number | null;
   subjectCol: number | null;
+  subjectAuto?: boolean;
+  lockOn?: boolean;
+  lockX: number | null;
+  lockY: number | null;
+  lockFollow: number | null;
+  lockFrom: number | null;
+  lockTo: number | null;
+  lockKeys?: { frame: number; x: number; y: number; follow: number; ease: string }[];
+  exitFrom: number | null;
+  exitLabel: string | null;
+  entryFromShot: string | null;
+  entryFrames: number | null;
   plate: string | null;
   clean: string | null;
   layers: string | null;
@@ -154,6 +193,18 @@ function draftFrom(move: {
     fgDistance: text(move.fgDistance),
     subjectRow: text(move.subjectRow),
     subjectCol: text(move.subjectCol),
+    subjectAuto: move.subjectAuto === true,
+    lockOn: move.lockOn === true,
+    lockX: text(move.lockX),
+    lockY: text(move.lockY),
+    lockFollow: text(move.lockFollow),
+    lockFrom: text(move.lockFrom),
+    lockTo: text(move.lockTo),
+    lockKeys: (move.lockKeys ?? []).map((key) => ({ frame: text(key.frame), x: text(key.x), y: text(key.y), follow: text(key.follow), ease: key.ease || "linear" })),
+    exitFrom: text(move.exitFrom),
+    exitLabel: move.exitLabel ?? "",
+    entryFromShot: move.entryFromShot ?? "",
+    entryFrames: text(move.entryFrames),
     plate: move.plate ?? "",
     clean: move.clean ?? "",
     layers: move.layers ?? "",
@@ -194,6 +245,18 @@ function rawFrom(draft: Draft) {
     fgDistance: num(draft.fgDistance),
     subjectRow: num(draft.subjectRow),
     subjectCol: num(draft.subjectCol),
+    subjectAuto: draft.subjectAuto,
+    lockOn: draft.lockOn,
+    lockX: num(draft.lockX),
+    lockY: num(draft.lockY),
+    lockFollow: num(draft.lockFollow),
+    lockFrom: num(draft.lockFrom),
+    lockTo: num(draft.lockTo),
+    lockKeys: draft.lockKeys.map((key) => ({ frame: num(key.frame), x: num(key.x), y: num(key.y), follow: num(key.follow), ease: key.ease || "linear" })),
+    exitFrom: num(draft.exitFrom),
+    exitLabel: draft.exitLabel,
+    entryFromShot: draft.entryFromShot,
+    entryFrames: num(draft.entryFrames),
     plate: draft.plate,
     clean: draft.clean,
     layers: draft.layers,
@@ -281,7 +344,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
       setOthers(
         (listed.data ?? [])
           .filter((row) => row.id !== shotId && row.crane_json)
-          .map((row) => ({ id: row.id, shot_number: row.shot_number })),
+          .map((row) => ({ id: row.id, shot_number: row.shot_number, crane_json: row.crane_json })),
       );
     })();
     return () => {
@@ -492,14 +555,80 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
             data-testid="crane-close-up"
             onChange={(e) => applySwitch({ ...draft, closeUp: e.target.checked, dollyZoom: e.target.checked ? false : draft.dollyZoom })}
           />
-          Push to a close-up on him, when the plate and the take have him in frame. The zoom aims at his row and column.
+          Mark this shot as a close-up. Does not set a push, a zoom, or an aim.
+        </label>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={draft.subjectAuto} data-testid="crane-subject-auto" onChange={(e) => set("subjectAuto", e.target.checked)} />
+          Measure a point on his card when the job runs. Does not aim the camera.
         </label>
         <Button type="button" size="sm" variant="ghost" data-testid="crane-inside" onClick={() => {
           const fit = withInsideSet(parseCrane(rawFrom(draft)).move);
-          setDraft(draftFrom(fit));
           setNote(fit.insideReport ?? null);
         }}>
-          Keep this close-up inside the set
+          Show what would keep this inside the set
+        </Button>
+      </div>
+      <div className="space-y-2 rounded-md border border-border/60 p-2">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Aim lock, optional</p>
+        <p className="text-[11px] text-foreground/55">Off unless you turn it on. It does not change your keyframes or your zoom. 0 follow, or a frame outside the range, lets the camera go past him.</p>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={draft.lockOn} data-testid="crane-lock" onChange={(e) => set("lockOn", e.target.checked)} />
+          Hold a point while this is on
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Target across, 0 to 1" value={draft.lockX} onChange={(v) => set("lockX", v)} min={0} max={1} step={0.01} testId="crane-lock-x" />
+          <Field label="Target down, 0 to 1" value={draft.lockY} onChange={(v) => set("lockY", v)} min={0} max={1} step={0.01} testId="crane-lock-y" />
+          <Field label="Follow, 0 to 100" value={draft.lockFollow} onChange={(v) => set("lockFollow", v)} min={0} max={100} step={1} testId="crane-lock-follow" />
+          <Field label="Lock from frame" value={draft.lockFrom} onChange={(v) => set("lockFrom", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-from" />
+          <Field label="Lock until frame" value={draft.lockTo} onChange={(v) => set("lockTo", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-to" />
+        </div>
+        <Button type="button" size="sm" variant="ghost" onClick={() => set("lockKeys", [...draft.lockKeys, { frame: "", x: "", y: "", follow: "", ease: "linear" }])}>Add an aim key</Button>
+        {draft.lockKeys.map((key, index) => (
+          <div key={index} className="grid grid-cols-5 gap-1">
+            {(["frame", "x", "y", "follow"] as const).map((field) => (
+              <input key={field} className="h-8 rounded-md border border-border bg-background/60 px-2 text-xs" value={key[field]} aria-label={`Aim key ${index + 1} ${field}`} placeholder={field} onChange={(e) => {
+                const lockKeys = draft.lockKeys.slice();
+                lockKeys[index] = { ...key, [field]: e.target.value };
+                set("lockKeys", lockKeys);
+              }} />
+            ))}
+            <select className="h-8 rounded-md border border-border bg-background/60 px-1 text-xs" value={key.ease} aria-label={`Aim key ${index + 1} ease`} onChange={(e) => {
+              const lockKeys = draft.lockKeys.slice();
+              lockKeys[index] = { ...key, ease: e.target.value };
+              set("lockKeys", lockKeys);
+            }}>
+              {EASES.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </div>
+        ))}
+      </div>
+      <div className="space-y-2 rounded-md border border-border/60 p-2">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Exit and entry, optional</p>
+        <p className="text-[11px] text-foreground/55">A name does not set a move. Carry writes the other shot's end speed into this start, then keeps your end pose and your zoom.</p>
+        <Field label="Exit starts at frame" value={draft.exitFrom} onChange={(v) => set("exitFrom", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-exit-from" />
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Exit name</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.exitLabel} aria-label="Exit name" data-testid="crane-exit-label" placeholder="whip, push-through, pan-off, fly-past, or your own words" onChange={(e) => set("exitLabel", e.target.value)} />
+        </label>
+        <label className="block space-y-1 text-[11px]">
+          <span className="uppercase tracking-wide text-foreground/50">Entry from shot</span>
+          <select className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" aria-label="Entry from shot" data-testid="crane-entry" value={draft.entryFromShot} onChange={(e) => set("entryFromShot", e.target.value)}>
+            <option value="">None</option>
+            {others.map((shot) => <option key={shot.id} value={shot.id}>Shot {shot.shot_number}</option>)}
+          </select>
+        </label>
+        <Field label="Frames the carried speed runs" value={draft.entryFrames} onChange={(v) => set("entryFrames", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-entry-frames" />
+        <Button type="button" size="sm" variant="ghost" data-testid="crane-carry" onClick={() => {
+          const other = others.find((shot) => shot.id === draft.entryFromShot);
+          if (!other) {
+            setNote("Pick the shot whose exit this one should follow.");
+            return;
+          }
+          const carried = withCarriedEntry(parseCrane(other.crane_json).move, parseCrane(rawFrom(draft)).move);
+          setDraft(draftFrom(carried));
+          setNote(carried.carryReport ?? null);
+        }}>
+          Carry that exit into this start
         </Button>
       </div>
       <div className="space-y-2">

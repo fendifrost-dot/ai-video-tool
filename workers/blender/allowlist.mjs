@@ -37,10 +37,9 @@ export const RELIGHT_FLAGS = [
 
 export const GRADE_FLAGS = ["--sat", "0.8", "--pillow-soft", "2.0", "--pillow-sat", "0.85"];
 
-/** Passes when a job does not name them. The move itself has no default. */
+/** Passes when a job does not name them. Not a camera move. */
 export const CRANE_DEFAULTS = {
   passes: ["env", "depth"],
-  cardsDistance: 6.03,
 };
 
 export function methodOf(id) {
@@ -174,16 +173,13 @@ function readOptional(value, key, label, missing) {
   return needNumber(value, key, undefined, missing);
 }
 
-/** An aim outside the picture is pulled back onto it. The job still runs. */
-function readAim(value, key, notes) {
+/** A finite aim is sent as written, including off the plate. A non-number is rejected. */
+function readAim(value, key, missing) {
   if (value === undefined || value === null || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return null;
-  const [min, max] = BOUNDS[key];
-  if (n < min || n > max) {
-    const clamped = Math.min(max, Math.max(min, n));
-    notes.push(`The zoom aim ${key.replace("zoom_", "")} ${Math.round(n)} is outside the picture. Using ${clamped}.`);
-    return clamped;
+  if (!Number.isFinite(n)) {
+    missing.push(`${key} must be a finite number`);
+    return null;
   }
   return n;
 }
@@ -204,8 +200,8 @@ function parseKeyframeInputs(raw, missing, notes = []) {
     const tilt = needNumber(k.tilt, "tilt", undefined, missing);
     const pan = needNumber(k.pan, "pan", undefined, missing);
     const zoom = k.zoom === undefined || k.zoom === null || k.zoom === "" ? null : needNumber(k.zoom, "zoom", undefined, missing);
-    const zoomRow = readAim(k.zoomRow ?? k.zoom_row, "zoom_row", notes);
-    const zoomCol = readAim(k.zoomCol ?? k.zoom_col, "zoom_col", notes);
+    const zoomRow = readAim(k.zoomRow ?? k.zoom_row, "zoom_row", missing);
+    const zoomCol = readAim(k.zoomCol ?? k.zoom_col, "zoom_col", missing);
     const namedEase = k.ease != null && k.ease !== "";
     const ease = normalizeEase(k.ease) ?? (namedEase ? null : "sine");
     if (namedEase && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
@@ -242,7 +238,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const preview = inputs.preview === true;
     // A preview paints every frame at preview size. quick_check is the old skip, and it stays off.
     const quickCheck = preview && inputs.quick_check === true;
-    let pct = preview ? 50 : needNumber(inputs.pct, "pct", undefined, missing);
+    const previewPct = readOptional(inputs.preview_pct, "pct", "preview picture size", missing);
+    let pct = preview ? (previewPct ?? 50) : needNumber(inputs.pct, "pct", undefined, missing);
+    const samples = preview ? readOptional(inputs.samples, "step", "preview samples", missing) ?? 4 : null;
     const rise = useKeys ? null : needNumber(inputs.rise, "rise", undefined, missing);
     const push = useKeys ? null : needNumber(inputs.push, "push", undefined, missing);
     const side = useKeys ? null : needNumber(inputs.side, "side", undefined, missing);
@@ -252,8 +250,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (!useKeys && !ease) missing.push("easing must be sine, linear, ease-in, ease-out, cubic, or snap");
     const zoomStart = readOptional(inputs.zoom_start, "zoom_start", "zoom at the start", missing);
     const zoomEnd = readOptional(inputs.zoom_end, "zoom_end", "zoom at the end", missing);
-    const zoomRow = readAim(inputs.zoom_row, "zoom_row", notes);
-    const zoomCol = readAim(inputs.zoom_col, "zoom_col", notes);
+    const zoomRow = readAim(inputs.zoom_row, "zoom_row", missing);
+    const zoomCol = readAim(inputs.zoom_col, "zoom_col", missing);
     const prow = readOptional(inputs.prow, "prow", "camera row", missing);
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
@@ -273,20 +271,25 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     } else if (cleanPasses.includes("fg")) {
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
-    const fgDistance = fg ? readOptional(inputs.fg_distance, "fg_distance", "how far he sits", missing) : null;
+    const fgDistance = readOptional(inputs.fg_distance, "fg_distance", "how far he sits", missing);
     if (!cleanPasses.length) missing.push("passes must include env or his card");
-    // The racks card from the verified c16 scene pass: --cards <picture>:6.03
-    // (rap/render_rap.sh:14, him/make_env_sunB.sh:9). Optional: only added when the job names a card.
+    // The racks card is added only when the shot names both the picture and how far it sits.
     let cards = null;
     if (typeof inputs.cards === "string" && inputs.cards.trim() !== "") {
       const card = resolveStudioOrScratch(root, outDir, inputs.cards, "cards", missing, exists, notes);
-      const distance = needNumber(inputs.cards_distance, "cards_distance", CRANE_DEFAULTS.cardsDistance, missing);
-      if (card) cards = `${card}:${fmt(distance)}`;
+      const distance = readOptional(inputs.cards_distance, "cards_distance", "how far the racks card sits", missing);
+      if (card && distance == null) notes.push("The racks card was not added. Set how far it sits. No distance is filled in.");
+      if (card && distance != null) cards = `${card}:${fmt(distance)}`;
     }
     const subjectRow = readOptional(inputs.subject_row, "zoom_row", "his row", missing);
     const subjectCol = readOptional(inputs.subject_col, "zoom_col", "his column", missing);
-    const subjectLock = inputs.subject_lock === true && subjectRow != null && subjectCol != null;
-    if (subjectLock) notes.push("The close-up lock holds his face on the upper third. The zoom aim is where his card is, measured in Blender.");
+    const subjectLock = inputs.subject_lock === true;
+    const lock = subjectLock && inputs.lock && typeof inputs.lock === "object" ? inputs.lock : null;
+    const lockAims = Boolean(lock && ((lock.x != null && lock.y != null && lock.follow != null) || (Array.isArray(lock.keys) && lock.keys.length)));
+    if (subjectLock && !lockAims) notes.push("The aim lock is on and has no target, so it adds nothing.");
+    if (lockAims && (subjectRow == null || subjectCol == null || fgDistance == null)) {
+      notes.push("The aim lock needs his plate point and how far he sits. Neither number is filled in, so the lock adds nothing.");
+    }
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.
@@ -300,6 +303,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       passDirs[pass] = passOut;
       const argv = [
         blender,
+        "--python-exit-code", "1",
         "-b",
         "--factory-startup",
         "-P",
@@ -349,15 +353,14 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (prow != null) argv.push("--prow", fmt(prow));
       if (interp) argv.push("--interp", interp);
       argv.push("--step", fmt(meshStep), "--pass", pass);
-      if (preview) argv.push("--samples", "4");
+      if (preview) argv.push("--samples", fmt(samples));
       if (sampled) argv.push("--frames-list", sampled.join(","));
-      if (subjectLock) {
+      if (lockAims && subjectRow != null && subjectCol != null && fgDistance != null) {
         argv.push(
           "--subject-row", fmt(subjectRow),
           "--subject-col", fmt(subjectCol),
-          "--lock-frames", fmt(frames),
-          "--lock-ease", ease || "sine",
-          "--lock-distance", fmt(fgDistance ?? 2.2461),
+          "--lock-distance", fmt(fgDistance),
+          "--lock-json", JSON.stringify(lock),
         );
       }
       if (cards) argv.push("--cards", cards);
