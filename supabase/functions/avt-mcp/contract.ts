@@ -6,6 +6,7 @@ import { CAMERA_MOVE_TOOLS } from "../_shared/cameraMoves/toolDefs.ts";
 import { ALTER_TOOLS } from "../_shared/alter/toolDefs.ts";
 import { JOB_TOOL_DEFS } from "./jobContract.ts";
 import { CRANE_TOOLS } from "./craneHandlers.ts";
+import { TAKE_SYNC_TOOLS } from "./takeSyncHandlers.ts";
 
 export const SERVER_NAME = "avt";
 export const SERVER_VERSION = "1.12.0";
@@ -1260,6 +1261,7 @@ export const TOOLS = [
     },
   },
   ...CRANE_TOOLS,
+  ...TAKE_SYNC_TOOLS,
   ...CAMERA_MOVE_TOOLS,
   ...ALTER_TOOLS,
   ...JOB_TOOL_DEFS,

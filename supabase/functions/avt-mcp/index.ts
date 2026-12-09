@@ -29,6 +29,7 @@ import { editGet, editList, editRender, editSave } from "./editTools.ts";
 import { JOB_TOOL_NAMES } from "./jobContract.ts";
 import { runJobTool } from "./jobHandlers.ts";
 import { CRANE_TOOL_NAMES, runCraneTool } from "./craneHandlers.ts";
+import { TAKE_SYNC_TOOL_NAMES, runTakeSyncTool } from "./takeSyncHandlers.ts";
 import { deleteGuardStatus } from "./storeContract.ts";
 import { lockedPathBlock, runStoreTool, STORE_TOOL_NAMES } from "./storeHandlers.ts";
 import { CAMERA_MOVE_TOOL_NAMES } from "../_shared/cameraMoves/toolDefs.ts";
@@ -544,6 +545,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
   if ((CRANE_TOOL_NAMES as readonly string[]).includes(name)) {
     try {
       return toolText(await runCraneTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if ((TAKE_SYNC_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runTakeSyncTool(ctx.user, name, args));
     } catch (e) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }

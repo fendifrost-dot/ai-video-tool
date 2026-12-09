@@ -18,6 +18,7 @@ import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planCommands } from "./allowlist.mjs";
+import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 
 export function tailLines(text, count = 30) {
   const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
@@ -327,6 +328,7 @@ export async function pollOnce({
   outDir = null,
   findFrames = findReviewFrames,
   uploadFile = null,
+  takeSync = runTakeSync,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
@@ -347,6 +349,15 @@ export async function pollOnce({
       api({ action: "progress", workerId, renderId: render.id, line: "heartbeat" }).catch(() => {});
     }, 30000);
     if (typeof beat.unref === "function") beat.unref();
+    // Lining a take up to the song is a measurement, not a render: no Blender, no review file, no upload.
+    if (methodId === TAKE_SYNC_METHOD) {
+      const body = await takeSync(claim, { say, spawnImpl, ffmpeg });
+      clearInterval(beat);
+      const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+      const s = body.sync;
+      await say("done", { progress: 1, detail: `offset ${Number(s.offsetSeconds).toFixed(4)} s, drift ${Number(s.driftPpm).toFixed(1)} ppm${s.confident ? "" : ", NOT confident"}${done?.stored === false ? `; not stored: ${done.note ?? ""}` : ""}` });
+      return { id: render.id, ok: true };
+    }
     let settings = { ...(render.settings?.inputs ?? {}) };
     const lockOn = settings.subject_lock === true;
     const pointSupplied = hasAimPoint(settings);
