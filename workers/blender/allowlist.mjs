@@ -18,6 +18,15 @@ function frameLaunchPath() {
   }
 }
 
+/** The terrace set ships with AVT (Fendi, 9 Dec 2026: build through AVT). The Studio copies are fallbacks only. */
+export function repoTerracePath() {
+  try {
+    return fileURLToPath(new URL("./terrace_set2.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/terrace_set2.py");
+  }
+}
+
 export const SCRIPT_CANDIDATES = {
   relight: ["INT/relight_plate.py", "integrate/relight_plate.py"],
   grade: ["INT/apply_grade_placed.py", "integrate/apply_grade_placed.py"],
@@ -242,7 +251,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
 
   if (methodId === "meditate-crane") {
     const notes = [];
-    const found = findScript(root, SCRIPT_CANDIDATES.crane, exists, notes);
+    const repoSet = repoTerracePath();
+    const found = exists(repoSet) ? { path: repoSet, tried: [repoSet] } : findScript(root, SCRIPT_CANDIDATES.crane, exists, notes);
+    if (found.path && found.path !== repoSet) notes.push(`terrace_set2.py came from the Studio (${found.path}), not from AVT`);
     if (!found.path) missing.push(`script not on this machine: ${found.tried.join(", ")}`);
     // terrace_set2.py requires <plate> <clean> <out_dir> before its flags. The plate and the clean
     // plate are files under the Studio root, or copies staged in this job's scratch dir.

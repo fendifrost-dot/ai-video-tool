@@ -48,8 +48,10 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 4. **`lipsync-shot` exists** (Sync Lipsync 2.0): barred on Fendi.
 5. **`treatment-writer-proxy` and `lyric-visualizer-proxy` were Grok-only.** Fendi, 8 Dec: they "should have all options
    available, not just Grok" (being added).
-6. **The Meditate Blender chain is not in this repo** (`terrace_set2.py`, `carry_still.py`, the rap scripts live on the
-   Studio/T7; `docs/videos/meditate/build/`). Encoding it as a pinned AVT skill with a validation would close it.
+6. **Most of the Meditate Blender chain is not in this repo** (`carry_still.py` and the rap scripts live on the
+   Studio/T7; `docs/videos/meditate/build/`). `terrace_set2.py` moved in on 9 Dec 2026 (`workers/blender/terrace_set2.py`,
+   the crane job runs that copy; the Studio file is a fallback the job names). Encoding the rest as a pinned AVT skill
+   with a validation would close it.
 
 ## Underused on Meditate (RECOMMENDATIONS; all $0 to plan)
 

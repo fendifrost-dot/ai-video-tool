@@ -195,7 +195,7 @@ hero_gate, composite_verify, coverage_qa, look_consistency), `scripts/vfx/blende
 | Gallery (Allen) | `gallery_rebuild_allen.py`, `gallery_bench_rejected.py` |
 | Hyenas set | `hyenas_set_build.py`, `hyenas_set_layers.py`, `hyenas_set_matte.py`, `hyenas_set_comp.py`, `hyenas_performer_depth.py` |
 | Storm set (Partnership) | `storm_set_build.py`, `storm_set_comp.py`, `storm_him_comp.py` |
-| Meditate terrace | not in the repo: `STUDIO/terrace/terrace_set2.py` and its chain (`docs/videos/meditate/build/05_BLENDER_SET.md`) |
+| Meditate terrace | `workers/blender/terrace_set2.py` (in the repo since 9 Dec 2026; the crane job runs it). The rest of its chain is on the Studio (`docs/videos/meditate/build/05_BLENDER_SET.md`) |
 
 The Blender MCP (`mcp__blender__*`) drives a running Blender interactively (scene, inspect, look, render): use it to
 look at and check a set, not in place of the scripted chain (`HANDOFF_BLENDER_MCP_LIVE_AND_MEDITATE_WHITE_GUARDS_2026-12-07.md`).
