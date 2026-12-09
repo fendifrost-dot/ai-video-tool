@@ -1,5 +1,29 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, pollOnce, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, parseProbeDuration, pollOnce, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+
+const craneInputs = {
+  layers: "STUDIO/terrace/layers_6547_c16",
+  plate: "STUDIO/terrace/plates/c16.png",
+  clean: "STUDIO/terrace/plates/c16_clean.png",
+};
+
+function craneOnDisk(p: string) {
+  return p.endsWith("terrace_set2.py") || p.endsWith("c16.png") || p.endsWith("c16_clean.png");
+}
+
+function spawnOk(bin?: string) {
+  return {
+    stdout: {
+      on: (ev: string, cb: (chunk: string) => void) => {
+        if (ev === "data" && bin === "ffprobe") cb("8.0\n");
+      },
+    },
+    stderr: { on: () => {} },
+    on: (ev: string, cb: (code?: number) => void) => {
+      if (ev === "close") cb(0);
+    },
+  };
+}
 
 describe("blender worker poll", () => {
   it("fails the job when the Meditate script is not on the machine, and does not spawn", async () => {
@@ -30,7 +54,7 @@ describe("blender worker poll", () => {
         return {
           render: {
             id: "job-2",
-            settings: { method_id: "meditate-crane", inputs: { layers: "STUDIO/terrace/layers_6547_c16" } },
+            settings: { method_id: "meditate-crane", inputs: craneInputs },
           },
         };
       }
@@ -48,7 +72,7 @@ describe("blender worker poll", () => {
       workerId: "mac",
       root: "/studio",
       blender: "blender",
-      exists: (p: string) => p.endsWith("terrace_set2.py"),
+      exists: craneOnDisk,
       spawnImpl,
       outDir: "/tmp/out",
       findFrames: () => null,
@@ -69,41 +93,71 @@ describe("blender worker poll", () => {
         return {
           render: {
             id: "job-3",
-            settings: { method_id: "meditate-crane", inputs: { layers: "STUDIO/terrace/layers_6547_c16" } },
+            settings: { method_id: "meditate-crane", inputs: craneInputs },
           },
           upload: { signedUrl: "https://example.test/upload" },
         };
       }
       return { ok: true };
     });
-    const spawnImpl = vi.fn(() => ({
-      stdout: { on: () => {} },
-      stderr: { on: () => {} },
-      on: (ev: string, cb: (code?: number) => void) => {
-        if (ev === "close") cb(0);
-      },
-    }));
+    const spawnImpl = vi.fn((bin: string) => spawnOk(bin));
     const uploadFile = vi.fn(async () => ({ sha256: sha, bytes: 12, durationSeconds: null }));
     await pollOnce({
       api,
       workerId: "mac",
       root: "/studio",
       blender: "blender",
-      exists: (p: string) => p.endsWith("terrace_set2.py"),
+      exists: craneOnDisk,
       spawnImpl,
       outDir: "/tmp/out",
       findFrames: () => ({ kind: "png", dir: "/tmp/out/env", pattern: "f_%04d.png", start: 1 }),
       uploadFile,
     });
-    const encode = spawnImpl.mock.calls.at(-1);
-    expect(encode[1]).toContain("-an");
-    expect(encode[1].join(" ")).not.toMatch(/\.wav|audio/);
+    const encode = spawnImpl.mock.calls.find((call) => call[0] === "ffmpeg");
+    expect(encode?.[1]).toContain("-an");
+    expect(encode?.[1].join(" ")).not.toMatch(/\.wav|audio/);
+    const probed = spawnImpl.mock.calls.find((call) => call[0] === "ffprobe");
+    expect(probed?.[1]).toContain("format=duration");
     expect(uploadFile).toHaveBeenCalledWith("https://example.test/upload", "/tmp/out/review.mp4");
     const done = api.mock.calls.map((c) => c[0]).find((b) => b.action === "complete");
     expect(done.sha256).toBe(sha);
+    expect(done.durationSeconds).toBe(8);
     expect(done.probe.method_id).toBe("meditate-crane");
     expect(done.probe.silent).toBe(true);
     expect(done.probe.cost_usd).toBe(0);
+  });
+});
+
+describe("blender on this Mac", () => {
+  it("uses the highest versioned app when AVT_BLENDER is unset", () => {
+    const bin = resolveBlenderBin({
+      env: "",
+      exists: () => true,
+      listApps: () => ["Notes.app", "Blender.app", "Blender 4.2.app", "Blender 5.3.app", "Blender 5.10.app"],
+    });
+    expect(bin).toBe("/Applications/Blender 5.10.app/Contents/MacOS/Blender");
+  });
+
+  it("keeps an explicit AVT_BLENDER and falls back to the unversioned name when nothing is installed", () => {
+    expect(resolveBlenderBin({
+      env: "/opt/blender/blender",
+      exists: () => true,
+      listApps: () => ["Blender 5.3.app"],
+    })).toBe("/opt/blender/blender");
+    expect(resolveBlenderBin({
+      env: undefined,
+      exists: () => false,
+      listApps: () => [],
+    })).toBe("/Applications/Blender.app/Contents/MacOS/Blender");
+  });
+});
+
+describe("review duration", () => {
+  it("reads a positive ffprobe duration and rejects 0", () => {
+    expect(parseProbeDuration("8.0\n")).toBe(8);
+    expect(parseProbeDuration("0")).toBeNull();
+    expect(parseProbeDuration("N/A")).toBeNull();
+    expect(parseProbeDuration("")).toBeNull();
   });
 });
 

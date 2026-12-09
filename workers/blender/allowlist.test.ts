@@ -1,7 +1,20 @@
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { planCommands, studioPath } from "./allowlist.mjs";
 
-const craneSettings = { layers: "STUDIO/terrace/layers_6547_c16" };
+const craneSettings = {
+  layers: "STUDIO/terrace/layers_6547_c16",
+  plate: "STUDIO/terrace/plates/c16.png",
+  clean: "STUDIO/terrace/plates/c16_clean.png",
+};
+
+const PLATE = "/studio/STUDIO/terrace/plates/c16.png";
+const CLEAN = "/studio/STUDIO/terrace/plates/c16_clean.png";
+
+function craneExists(p: string) {
+  return p.endsWith("terrace_set2.py") || p === PLATE || p === CLEAN;
+}
 
 describe("blender allowlist", () => {
   it("builds the locked crane command only for a script that is on disk", () => {
@@ -11,7 +24,7 @@ describe("blender allowlist", () => {
       python: "python3",
       outDir: "/tmp/out",
       settings: craneSettings,
-      exists: (p) => p.endsWith("terrace_set2.py"),
+      exists: craneExists,
     });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
@@ -26,10 +39,79 @@ describe("blender allowlist", () => {
     const joined = plan.commands[0].join(" ");
     expect(joined).toContain("--rise 0.3");
     expect(joined).toContain("--push 0.22");
+    expect(joined).toContain("--side 0.05");
     expect(joined).toContain("--tilt -6");
+    expect(joined).toContain("--pan 0.6");
+    expect(joined).toContain("--ease sine");
+    expect(joined).toContain("--frames 192");
+    expect(joined).toContain("--pct 200");
     expect(joined).toContain("--pass env");
     expect(plan.commands[1].join(" ")).toContain("--pass depth");
     expect(joined).not.toMatch(/audio|song|finish_rap|perfmatch/i);
+    expect(scriptArgs(plan.commands[0]).positionals).toEqual([PLATE, CLEAN, "/tmp/out"]);
+    expect(scriptArgs(plan.commands[1]).positionals).toEqual([PLATE, CLEAN, "/tmp/out"]);
+  });
+
+  it("uses a plate staged in the scratch dir when it is not under the Studio root", () => {
+    const staged = "/tmp/out/STUDIO/terrace/plates/c16.png";
+    const stagedClean = "/tmp/out/STUDIO/terrace/plates/c16_clean.png";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: craneSettings,
+      exists: (p) => p.endsWith("terrace_set2.py") || p === staged || p === stagedClean,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(scriptArgs(plan.commands[0]).positionals).toEqual([staged, stagedClean, "/tmp/out"]);
+  });
+
+  it("names a missing plate instead of launching terrace_set2.py without it", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { layers: craneSettings.layers, clean: craneSettings.clean },
+      exists: (p) => p.endsWith("terrace_set2.py") || p === CLEAN,
+    });
+    expect(plan.ok).toBe(false);
+    if (plan.ok) return;
+    expect(plan.error).toMatch(/plate is not set/);
+  });
+
+  it("matches terrace_set2.py argparse: three positionals, then only documented flags", () => {
+    const cli = terraceCli();
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: craneSettings,
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    for (const argv of plan.commands) {
+      const parsed = scriptArgs(argv);
+      expect(parsed.positionals).toHaveLength(cli.positionals.length);
+      expect(cli.positionals).toEqual(["plate", "clean", "out_dir"]);
+      for (const [flag, value] of parsed.flags) {
+        expect(cli.options.has(flag), `${cli.source} has no --${flag}`).toBe(true);
+        if (flag === "pass") expect(cli.passChoices.has(value)).toBe(true);
+      }
+      const flag = Object.fromEntries(parsed.flags);
+      expect(Number(flag.rise)).toBeCloseTo(0.3, 5);
+      expect(Number(flag.push)).toBeCloseTo(0.22, 5);
+      expect(Number(flag.side)).toBeCloseTo(0.05, 5);
+      expect(Number(flag.tilt)).toBe(-6);
+      expect(Number(flag.pan)).toBeCloseTo(0.6, 5);
+      expect(flag.ease).toBe("sine");
+      expect(flag.frames).toBe("192");
+      expect(flag.pct).toBe("200");
+    }
   });
 
   it("names a missing Meditate script instead of inventing one", () => {
@@ -95,3 +177,109 @@ describe("blender allowlist", () => {
     expect(planCommands("anything", { root: "/studio", blender: "b", python: "p", outDir: "/o" }).ok).toBe(false);
   });
 });
+
+/** Args after Blender's `--`, the way terrace_set2.py receives them. */
+function scriptArgs(argv: string[]) {
+  const rest = argv.slice(argv.indexOf("--") + 1);
+  const positionals: string[] = [];
+  const flags: [string, string][] = [];
+  for (let i = 0; i < rest.length; i++) {
+    const token = rest[i];
+    if (!token.startsWith("--")) {
+      positionals.push(token);
+      continue;
+    }
+    const name = token.slice(2);
+    const value = rest[i + 1];
+    if (value !== undefined && !value.startsWith("--")) {
+      flags.push([name, value]);
+      i += 1;
+    } else flags.push([name, ""]);
+  }
+  return { positionals, flags };
+}
+
+/**
+ * terrace_set2.py is not in this repo (it lives on the Studio). When a copy is
+ * on disk, its argparse is the contract. Otherwise the contract is the usage
+ * in docs/videos/meditate/build/05_BLENDER_SET.md, plus --layers from the render
+ * lines, plus the three required positionals <plate> <clean> <out_dir>.
+ */
+function terraceCli() {
+  const fromScript = readTerraceScript();
+  if (fromScript) return fromScript;
+  return {
+    source: "documented usage (terrace_set2.py is not in this repo)",
+    positionals: ["plate", "clean", "out_dir"],
+    options: new Set([
+      "F", "H", "tilt-cam", "prow", "cards", "frames", "rise", "push", "side", "tilt", "pan", "pct", "interp",
+      "zoom0", "zoom1", "zoom-row", "zoom-col", "ease", "t0", "t1", "keys", "mblur", "samples", "pass",
+      "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "filter", "track", "step", "only",
+      "layers",
+    ]),
+    passChoices: new Set(["env", "fg", "depth", "previz"]),
+  };
+}
+
+function readTerraceScript() {
+  const candidates = [
+    resolve("scripts/edit/terrace_set2.py"),
+    resolve("scripts/edit/blender/terrace_set2.py"),
+    resolve("STUDIO/terrace/terrace_set2.py"),
+    resolve("terrace/terrace_set2.py"),
+  ];
+  for (const path of candidates) {
+    if (!existsSync(path)) continue;
+    const parsed = parseArgparse(readFileSync(path, "utf8"));
+    if (parsed) return { source: path, ...parsed, passChoices: parsed.passChoices ?? new Set(["env", "fg", "depth", "previz"]) };
+  }
+  return null;
+}
+
+/** Pull add_argument names out of a Python argparse script. Nested calls are skipped when the parens do not balance. */
+function parseArgparse(source: string) {
+  const positionals: string[] = [];
+  const options = new Set<string>();
+  let passChoices: Set<string> | null = null;
+  const marker = "add_argument(";
+  let at = 0;
+  while (at < source.length) {
+    const start = source.indexOf(marker, at);
+    if (start < 0) break;
+    const open = start + marker.length - 1;
+    const body = balanced(source, open);
+    if (body == null) break;
+    const strings = [...body.matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]);
+    const flags = strings.filter((s) => s.startsWith("-"));
+    if (flags.length) {
+      for (const flag of flags) options.add(flag.replace(/^-+/, ""));
+      const choices = body.match(/choices\s*=\s*[\(\[]([^\)\]]+)[\)\]]/);
+      if (choices && flags.some((f) => f === "--pass" || f === "-pass")) {
+        passChoices = new Set([...choices[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]));
+      }
+    } else if (strings[0] && !strings[0].startsWith("-")) positionals.push(strings[0]);
+    at = open + body.length + 2;
+  }
+  if (!positionals.length && options.size === 0) return null;
+  return { positionals, options, passChoices };
+}
+
+function balanced(source: string, open: number) {
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (ch === "\\") { i += 1; continue; }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') { quote = ch; continue; }
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) return source.slice(open + 1, i);
+    }
+  }
+  return null;
+}

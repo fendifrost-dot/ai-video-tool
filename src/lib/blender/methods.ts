@@ -71,6 +71,8 @@ export function blenderPreflight(input: {
     deviations.push(`shot type is ${input.shotType}; these methods keep his real performance take`);
   }
   if (known?.id === "meditate-crane") {
+    missing(inputs, "plate", "Plate", deviations);
+    missing(inputs, "clean", "Clean plate", deviations);
     missing(inputs, "layers", "Layers folder", deviations);
     const rise = Number(inputs.rise ?? CRANE_LOCKED.rise);
     const push = Number(inputs.push ?? CRANE_LOCKED.push);

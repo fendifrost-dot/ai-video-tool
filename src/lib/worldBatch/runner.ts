@@ -19,6 +19,7 @@ import type { OutfitRecord } from "@/lib/wardrobe/outfits";
 import { missingInput, type BatchShot, type ExtraImageBucket } from "./dialect";
 import { estimateBatchUsd, estimateShotUsd } from "./estimate";
 import { buildMotionRequest, motionPrompt, providerOfRoute, stillPrompt } from "./requests";
+import { PHOTOREAL_STILL_MODEL } from "./stillModel";
 import { describeSeam, isStackedPanels, type PanelSeam } from "./stillCheck";
 
 export type BatchJobSettings = {
@@ -109,7 +110,7 @@ export type RunnerDeps = {
     project_id: string;
     /** The video variation the job is submitted against. Recorded on the row once; the user may switch while it runs. */
     variation_id?: string | null;
-    provider: "higgsfield" | "runway" | "grok" | "veo";
+    provider: "higgsfield" | "runway" | "grok" | "veo" | "gemini";
     status: "queued";
     request_payload_json: Record<string, unknown>;
   }): Promise<string>;
@@ -401,6 +402,10 @@ export async function submitStills(shot: BatchShot, ctx: RunContext, deps: Runne
   }
   // the legend names the pictures by position: it goes in only when the pictures do
   const prompt = deliver && refs!.legend ? `${stillPrompt(shot, ctx.look)} ${refs!.legend}` : stillPrompt(shot, ctx.look);
+  // Generate image draws a photoreal plate. Name Gemini; omitting model makes world-still-proxy run Grok.
+  // The Gemini route accepts one candidate and claims a provider_jobs row whose provider is gemini.
+  const model = shot.model?.trim() || PHOTOREAL_STILL_MODEL;
+  const photoreal = model === PHOTOREAL_STILL_MODEL;
   const settings: BatchJobSettings = {
     batchRun: ctx.runId,
     batchShotId: shot.id,
@@ -421,14 +426,15 @@ export async function submitStills(shot: BatchShot, ctx: RunContext, deps: Runne
         },
       }
     : {};
-  const payload = { promptText: prompt, mode: "still_only", aspectRatio: shot.aspect, ...shotIdOf(ctx, shot), ...(ctx.entityId ? { entityId: ctx.entityId } : {}), ...references };
-  const rowId = await deps.insertJob({ project_id: ctx.projectId, ...(ctx.variationId ? { variation_id: ctx.variationId } : {}), provider: "grok", status: "queued", request_payload_json: { ...payload, settings } });
+  const payload = { promptText: prompt, mode: "still_only", model, aspectRatio: shot.aspect, ...shotIdOf(ctx, shot), ...(ctx.entityId ? { entityId: ctx.entityId } : {}), ...references };
+  const rowId = await deps.insertJob({ project_id: ctx.projectId, ...(ctx.variationId ? { variation_id: ctx.variationId } : {}), provider: photoreal ? "gemini" : "grok", status: "queued", request_payload_json: { ...payload, settings } });
   let r: Awaited<ReturnType<RunnerDeps["generateStills"]>>;
   try {
     r = await deps.generateStills({
       projectId: ctx.projectId,
       prompt,
-      n: shot.stills,
+      model,
+      n: photoreal ? 1 : shot.stills,
       aspectRatio: shot.aspect,
       resolution: "2k",
       shotLabel: `${ctx.runId}_${shot.id}`,

@@ -13,17 +13,40 @@ describe("blender preflight", () => {
     const row = blenderPreflight({
       methodId: "meditate-crane",
       shotType: "performance",
-      inputs: { layers: "STUDIO/terrace/layers_6547_c16", rise: "0.30", push: "0.22", side: "0.05", tilt: "-6" },
+      inputs: {
+        layers: "STUDIO/terrace/layers_6547_c16",
+        plate: "STUDIO/terrace/plates/c16.png",
+        clean: "STUDIO/terrace/plates/c16_clean.png",
+        rise: "0.30",
+        push: "0.22",
+        side: "0.05",
+        tilt: "-6",
+      },
     });
     expect(row.advisory).toBeNull();
     expect(row.deviations).toEqual([]);
+  });
+
+  it("names a missing plate and clean plate", () => {
+    const row = blenderPreflight({
+      methodId: "meditate-crane",
+      shotType: "performance",
+      inputs: { layers: "STUDIO/terrace/layers_6547_c16" },
+    });
+    expect(row.deviations.join(" ")).toMatch(/Plate is not set/);
+    expect(row.deviations.join(" ")).toMatch(/Clean plate is not set/);
   });
 
   it("names a crane number past the proven range and still describes a queue", () => {
     const row = blenderPreflight({
       methodId: "meditate-crane",
       shotType: "performance",
-      inputs: { layers: "STUDIO/terrace/layers_6547_c16", rise: "0.9" },
+      inputs: {
+        layers: "STUDIO/terrace/layers_6547_c16",
+        plate: "STUDIO/terrace/plates/c16.png",
+        clean: "STUDIO/terrace/plates/c16_clean.png",
+        rise: "0.9",
+      },
     });
     expect(row.expectedUsd).toBe(0);
     expect(row.deviations.join(" ")).toMatch(/0\.9 m/);

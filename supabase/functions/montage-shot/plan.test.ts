@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipAspect, planBrollMontage, planMontage, picturesAfterPlace, wornPieces, type MontageInput } from "./plan.ts";
+import { clipAspect, planBrollMontage, planMontage, picturesAfterPlace, referencesForPreflight, wornPieces, type MontageInput } from "./plan.ts";
 import {
   montagePrompt,
   planMontageScenes,
@@ -16,6 +16,9 @@ import {
   planShotMontageScenes,
   planBeatLockedScenes,
   DEFAULT_LOOK_SUFFIX,
+  CALM_CAMERA,
+  FIGHT_CAMERA,
+  defaultMontageLines,
 } from "../_shared/montagePrompt.ts";
 
 /** c042 on 16 Oct 2026: the Mastic corner shot (73.8–75.28 s) and its dressed take (first frame at 73.5268 s, 4.004 s long). */
@@ -502,6 +505,66 @@ describe("a montage of a shot he is not in (b-roll)", () => {
     expect(settings.variant).toEqual(
       montageRecord(scenes.scenes, null, null, { cast: CAST, broll: true, cutOn: { beats: 0, cuts: 2 } }),
     );
+  });
+
+  it("a single-shot B-roll uses the treatment's camera and does not cut the shot in half", () => {
+    const camera =
+      "locked-off or slow lateral wide, one unbroken 6.5 s take, no crash zooms or cuts. locked-off or slow lateral wide, one unbroken 6.5 s take, no crash zooms or cuts";
+    const treatment =
+      "THE UNBROKEN WIDE, 6.5 s, one take: guards against invaders across the courtyard, staffs and swords.";
+    const base = c002();
+    const r = planBrollMontage({
+      ...base,
+      shot: { ...base.shot, key: "D4", start: 75.79, end: 82.33 },
+      lines: defaultMontageLines(null),
+      singleShot: true,
+      camera,
+      purpose: "Fight through temple",
+      treatment,
+      references: [
+        { id: base.plate.id, bucket: base.plate.bucket, path: base.plate.path, kind: "plate", label: "courtyard plate" },
+        { id: "guards", bucket: "project-references", path: "u/p/worlds/guards.jpg", kind: "cast", label: "the guards" },
+      ],
+    });
+    if (!r.ok) throw new Error(r.detail);
+    expect(r.plan.scenes).toEqual([{ from: 0, to: 7, text: treatment }]);
+    expect(r.plan.prompt).toContain("one unbroken 6.5 s take, no crash zooms or cuts");
+    expect(r.plan.prompt.match(/one unbroken 6\.5 s take/g)).toHaveLength(1);
+    expect(r.plan.prompt).toContain("@Image2 is the guards.");
+    expect(r.plan.prompt).not.toMatch(/shaky handheld|news footage|found-footage|HARD CUT|3\.27/);
+    expect(r.plan.references).toEqual(
+      referencesForPreflight(base.plate, [
+        { id: base.plate.id, bucket: base.plate.bucket, path: base.plate.path, kind: "plate", label: "courtyard plate" },
+        { id: "guards", bucket: "project-references", path: "u/p/worlds/guards.jpg", kind: "cast", label: "the guards" },
+      ]),
+    );
+    const settings = r.plan.payload.settings as { extraImages?: { path: string }[] };
+    expect(settings.extraImages).toEqual([{ bucket: "project-references", path: "u/p/worlds/guards.jpg" }]);
+    expect(r.plan.body).not.toHaveProperty("referenceImageUrls");
+  });
+
+  it("a fight with no camera sentence is punchy, and a calm shot is a slow push-in, each as one take", () => {
+    const base = c002();
+    const fight = planBrollMontage({
+      ...base,
+      singleShot: true,
+      purpose: "Fight through temple",
+      lines: "guards and invaders",
+    });
+    if (!fight.ok) throw new Error(fight.detail);
+    expect(fight.plan.scenes).toHaveLength(1);
+    expect(fight.plan.prompt).toContain(FIGHT_CAMERA);
+    expect(fight.plan.prompt).not.toMatch(/shaky handheld|found-footage/);
+    const calm = planBrollMontage({
+      ...base,
+      singleShot: true,
+      purpose: "meditation on the terrace",
+      lines: "the terrace in the morning",
+    });
+    if (!calm.ok) throw new Error(calm.detail);
+    expect(calm.plan.scenes).toHaveLength(1);
+    expect(calm.plan.prompt).toContain(CALM_CAMERA);
+    expect(calm.plan.prompt).not.toMatch(/martial-arts|shaky handheld/);
   });
 
   it("refuses with no lines (there is no prefill for a place without him) and refuses timed events", () => {

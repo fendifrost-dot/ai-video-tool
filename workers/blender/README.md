@@ -18,14 +18,16 @@ Scratch goes on the T7, not the internal disk.
 export AVT_MEDITATE_ROOT="/Volumes/T7/STUDIO"
 export AVT_SCRATCH_DIR="/Volumes/T7/avt-scratch"
 mkdir -p "$AVT_SCRATCH_DIR"
-export AVT_BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+# Optional. Unset, the worker uses the highest versioned /Applications/Blender*.app
+# (this Studio: /Applications/Blender 5.3.app). Set it to pin a binary.
+# export AVT_BLENDER="/Applications/Blender 5.3.app/Contents/MacOS/Blender"
 export AVT_BLENDER_PYTHON="$HOME/.avt-venv/bin/python"
 export AVT_FFMPEG="$(command -v ffmpeg)"
 export AVT_WORKER_API="https://qoyxgnkvjukovkrvdaiq.supabase.co/functions/v1/edit-render-worker-api"
 export AVT_WORKER_SECRET="$(sed -n 's/^AVT_WORKER_SECRET=//p' ~/.secrets/avt_render_worker_mac.env)"
 export AVT_WORKER_ID="mac-studio-blender"
 
-"$AVT_BLENDER" --version
+if [ -n "${AVT_BLENDER:-}" ]; then "$AVT_BLENDER" --version; else echo "AVT_BLENDER unset; the worker picks the highest Blender*.app"; fi
 "$AVT_BLENDER_PYTHON" -c 'import numpy, cv2; print("python ok")'
 "$AVT_FFMPEG" -version | head -n 1
 
@@ -38,7 +40,7 @@ If a line says NOT, a job for that method fails with the path it looked for.
 
 Before the first queue, two things that this PR does not do itself:
 
-1. Apply `supabase/migrations/20261209010000_queue_blender_job.sql` in Lovable's SQL editor on project `qoyxgnkvjukovkrvdaiq`. Not with the Supabase CLI.
+1. Apply `supabase/migrations/20261209010000_queue_blender_job.sql` in Lovable's SQL editor on project `qoyxgnkvjukovkrvdaiq`, then `supabase/migrations/20261209140000_queue_blender_job_crane_plates.sql` so a crane job's plate and clean plate are checked the same way as the layers path. Not with the Supabase CLI.
 2. Redeploy the edge function `edit-render-worker-api`. Until that deploy, a claim asking for `blender` is ignored and the worker stays idle. Publishing the site is a separate step and does not redeploy the function.
 
 The worker row also needs `owner_user_id` set, the same way the put-back worker does. A worker with no owner is handed nothing.
@@ -59,7 +61,7 @@ node workers/blender/worker.mjs
 | Method id | Runs when these files exist | Settings the shot screen sends | Does not run |
 |---|---|---|---|
 | `his-take-in-a-built-plate` | `relight_plate.py` and `apply_grade_placed.py` under `INT/` or `integrate/` | Room-light model, Beeble passes, take frames, placed frames, `take_to_placed_H.npy`, `fold_dump.npy`, first and last frame. Flags stay `--face 0.85`, `--ratio 6.7`, `--sat 0.8`, `--pillow-soft 2.0`, `--pillow-sat 0.85`. | `finish_rap.sh` (it muxes the song). `perfmatch_rap.py` (it grades his face and scalp). |
-| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | A layers folder. Defaults are the locked c16 move: rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, `--pct 200`. Passes `env` and `depth`. | His card pass, unless a later change adds `fg` with an `fg_dir`. The fal camera-move planner. |
+| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | A plate still, a clean plate, and a layers folder. The plate and the clean plate are relative paths under `AVT_MEDITATE_ROOT`, or the same relative path staged in the job's scratch dir. They are the three positionals `terrace_set2.py` requires: `<plate> <clean> <out_dir>`, and `out_dir` is the scratch dir. Defaults are the locked c16 move: rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, `--pct 200`. Passes `env` and `depth`. The review clip's duration is the ffprobe duration, not 0. | His card pass, unless a later change adds `fg` with an `fg_dir`. The fal camera-move planner. |
 
 Both fail closed when the layers folder or the relight paths are empty. The checklist on the shot screen names that and still lets the queue happen.
 

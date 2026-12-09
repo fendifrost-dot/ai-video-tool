@@ -198,6 +198,71 @@ export function brollMontagePrompt(scenes: readonly MontageScene[], castImage: n
     .join(" ");
 }
 
+/** A fight b-roll with no camera sentence of its own. Punchy, and still one shot. */
+export const FIGHT_CAMERA =
+  "Punchy martial-arts camera, moving with the fight, close enough to read the blows. No news-footage shake, no crash zoom, no cut inside the shot.";
+/** A calm or meditation shot, and any place shot that is not a fight, when the treatment names no move. */
+export const CALM_CAMERA =
+  "Slow, smooth push-ins and leans only. No punch, no crash zoom, no handheld shake, no cut inside the shot.";
+export const ONE_SHOT =
+  "One unbroken shot from the first frame to the last: no cut, no second angle, no fade and no flash inside this clip.";
+
+const FIGHT_WORDS = /\b(fight|fighting|martial|sword|staffs|invader|attack|combat|war|courtyard)\b/i;
+const CALM_WORDS = /\b(meditat|calm|prayer|stillness|breath)\b/i;
+
+/** The treatment's own camera sentence, said once. A repeated sentence in the spec is not said twice. */
+export function cameraOnce(text: string): string {
+  const parts = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of parts) {
+    const key = part.trim().toLowerCase().replace(/[.!?]+$/, "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(part.trim());
+  }
+  return out.join(" ");
+}
+
+/**
+ * Camera language for one B-roll shot. The treatment's own camera sentence wins.
+ * With none, a fight is punchy and anything else is a slow push-in. Never the found-footage montage line.
+ */
+export function brollCameraLanguage(input: {
+  purpose?: string | null;
+  camera?: string | null;
+  treatment?: string | null;
+}): { kind: "written" | "fight" | "calm"; camera: string } {
+  const written = cameraOnce(input.camera ?? "");
+  const blob = [input.purpose, input.treatment, written].filter(Boolean).join(" ");
+  if (written.length > 12) return { kind: "written", camera: written };
+  if (FIGHT_WORDS.test(blob) && !CALM_WORDS.test(blob)) return { kind: "fight", camera: FIGHT_CAMERA };
+  return { kind: "calm", camera: CALM_CAMERA };
+}
+
+/** One B-roll generation: the place, one camera move, no internal cut, no found-footage default. */
+export function singleShotBrollPrompt(input: {
+  seconds: number;
+  camera: string;
+  action: string;
+  pictures?: readonly string[];
+  castImage?: number | null;
+}): string {
+  const action = input.action.replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+  return [
+    `One continuous take, ${input.seconds} seconds, in the place of @Image1.`,
+    ONE_SHOT,
+    `The camera, the only move: ${cameraOnce(input.camera).replace(/[.]+$/, "")}. It runs from the first frame to the last.`,
+    ...(input.pictures ?? []),
+    action ? `${action}.` : "",
+    BROLL_PLACE,
+    BROLL_NO_FEET,
+    input.castImage != null ? castLine(input.castImage) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /**
  * The scenes of a montage that renders longer than its shot (a b-roll shot of 1.5 s still renders the model's 4 s
  * minimum): the lines share the SHOT's seconds, and the last scene holds to the end of the render, which the edit

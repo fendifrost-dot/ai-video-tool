@@ -9,6 +9,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { PHOTOREAL_STILL_MODEL } from "@/lib/worldBatch/stillModel";
 
 /**
  * One edit model the generator can draw a still with pictures on, as the generator itself reports it: how many
@@ -96,14 +97,20 @@ export function stillCostNote(support: StillReferenceSupport, pictures: number):
   return ` (an estimate from the list price of ${tier.model}: ${pictures} pictures are more than ${base.model ?? "the usual image model"} takes (${base.max}), so this still is drawn on a different model from your stills with up to ${base.max} pictures. What it bills, and how exactly it reproduces a garment, are not yet verified — check each piece against its photo)`;
 }
 
+/** The dry run that asks what Generate image can send. Named model, one candidate, nothing billed. */
+export function stillCapabilityProbeBody(projectId: string) {
+  return { projectId, prompt: "capability probe", dryRun: true, n: 1, model: PHOTOREAL_STILL_MODEL, references: [] as const };
+}
+
 export function useStillReferenceSupport(projectId: string | undefined) {
   return useQuery<StillReferenceSupport>({
     queryKey: ["still_reference_support", projectId ?? "_none_"],
     enabled: !!projectId,
     staleTime: 10 * 60_000,
     queryFn: async () => {
+      if (!projectId) return NO_STILL_REFERENCE_SUPPORT;
       const { data, error } = await supabase.functions.invoke<Record<string, unknown>>("world-still-proxy", {
-        body: { projectId, prompt: "capability probe", dryRun: true, references: [] },
+        body: stillCapabilityProbeBody(projectId),
       });
       if (error) return NO_STILL_REFERENCE_SUPPORT;
       return readSupport(data);

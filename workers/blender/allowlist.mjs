@@ -70,6 +70,30 @@ export function findScript(root, candidates, exists = () => false) {
   return { path: null, tried };
 }
 
+/**
+ * A relative path that is on disk under the Studio root, or under this job's scratch dir.
+ * The scratch dir is where a staged plate lands. Nothing outside those two folders is used.
+ */
+function resolveStudioOrScratch(root, scratch, rel, label, missing, exists) {
+  if (typeof rel !== "string" || rel.trim() === "") {
+    missing.push(`${label} is not set`);
+    return null;
+  }
+  const trimmed = rel.trim();
+  const underRoot = studioPath(root, trimmed);
+  const scratchRoot = typeof scratch === "string" ? scratch.replace(/\/$/, "") : "";
+  const underScratch = scratchRoot ? studioPath(scratchRoot, trimmed) : null;
+  if (!underRoot) {
+    missing.push(`${label} is not a relative path under the Studio root`);
+    return null;
+  }
+  if (exists(underRoot)) return underRoot;
+  if (underScratch && exists(underScratch)) return underScratch;
+  const tried = [underRoot, underScratch].filter(Boolean).join(", ");
+  missing.push(`${label} is not under the Studio root or the scratch dir (${tried})`);
+  return null;
+}
+
 function needPath(root, rel, label, missing) {
   if (typeof rel !== "string" || rel.trim() === "") {
     missing.push(`${label} is not set`);
@@ -125,6 +149,12 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
   if (methodId === "meditate-crane") {
     const found = findScript(root, SCRIPT_CANDIDATES.crane, exists);
     if (!found.path) missing.push(`script not on this machine: ${found.tried.join(", ")}`);
+    // terrace_set2.py requires <plate> <clean> <out_dir> before its flags. The plate and the clean
+    // plate are files under the Studio root, or copies staged in this job's scratch dir.
+    const plate = resolveStudioOrScratch(root, outDir, inputs.plate, "plate", missing, exists);
+    const clean = resolveStudioOrScratch(root, outDir, inputs.clean, "clean", missing, exists);
+    const out = typeof outDir === "string" && outDir.trim() ? String(outDir).replace(/\/$/, "") : null;
+    if (!out) missing.push("out_dir is not set");
     const layers = needPath(root, inputs.layers, "layers", missing);
     const frames = needNumber(inputs.frames, "frames", CRANE_DEFAULTS.frames, missing);
     const pct = needNumber(inputs.pct, "pct", CRANE_DEFAULTS.pct, missing);
@@ -142,7 +172,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     if (cleanPasses.includes("fg")) {
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
-    if (missing.length || !found.path) return { ok: false, error: missing.join("; "), missing };
+    if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     const commands = cleanPasses.map((pass) => {
       const argv = [
         blender,
@@ -151,6 +181,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         "-P",
         found.path,
         "--",
+        plate,
+        clean,
+        out,
         "--layers",
         layers,
         "--frames",

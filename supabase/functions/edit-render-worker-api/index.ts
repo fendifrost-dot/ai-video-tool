@@ -38,6 +38,15 @@ async function sha256Hex(text: string): Promise<string> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OUTPUT_BUCKET = "project-exports";
 
+/** A clip length. Null and 0 are not a duration: Number(null) is 0, and that used to be stored. */
+function clipDuration(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (typeof raw === "string" && raw.trim() === "") return null;
+  const n = typeof raw === "number" ? raw : Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n;
+}
+
 type Item = { assetId: string; bucket: string; path: string };
 
 serve(async (req) => {
@@ -254,7 +263,7 @@ serve(async (req) => {
     if (checkErr || !check) return json(400, { ok: false, error: "upload_missing" });
     const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" } });
     if (!head.ok) return json(400, { ok: false, error: "upload_missing", status: head.status });
-    const duration = Number(body.durationSeconds);
+    const duration = clipDuration(body.durationSeconds);
     // a put-back is filed only with its proof, checked again here; without it the row fails and no asset is made
     let putback: Record<string, unknown> | null = null;
     if (row.job_kind === "putback") {
