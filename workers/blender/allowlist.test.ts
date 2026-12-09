@@ -331,7 +331,44 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--frames 192");
     expect(plan.commands).toHaveLength(1);
     expect(plan.frameStep).toBe(4);
+    expect(plan.sampled?.[0]).toBe(1);
+    expect(plan.sampled?.[plan.sampled.length - 1]).toBe(192);
     expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
+  });
+
+  it("locks the close-up in Blender and does not send a zoom aim", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: {
+        ...craneSettings,
+        rise: 1.2,
+        push: 1.5,
+        side: 0,
+        tilt: -12,
+        pan: 0,
+        zoom_start: 1,
+        zoom_end: 3,
+        subject_lock: true,
+        subject_row: 1080,
+        subject_col: 500,
+        fg_distance: 2.2461,
+        preview: true,
+      },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands.map((argv) => argv.join(" ")).join("\n");
+    expect(joined).toContain("--subject-row 1080");
+    expect(joined).toContain("--subject-col 500");
+    expect(joined).toContain("--lock-frames 192");
+    expect(joined).toContain("--lock-distance 2.2461");
+    expect(joined).not.toContain("--zoom-row");
+    expect(joined).not.toContain("--zoom-col");
+    expect(joined).toContain("crane_launch.py");
   });
 
   it("sends a snap as keyframes and does not soften it back to sine", () => {

@@ -37,6 +37,15 @@ describe("crane mcp tools", () => {
     expect(CRANE_TOOLS.map((t) => t.name)).toEqual(["get_shot_crane", "set_shot_crane", "queue_crane_preview", "queue_crane_render"]);
   });
 
+  it("lists keep_inside_set on set_shot_crane, with a description", () => {
+    const tool = CRANE_TOOLS.find((t) => t.name === "set_shot_crane");
+    expect(tool).toBeTruthy();
+    const props = tool!.inputSchema.properties as Record<string, { description?: string }>;
+    expect(Object.keys(props)[1]).toBe("keep_inside_set");
+    expect(props.keep_inside_set.description).toMatch(/inside the set/);
+    expect(tool!.description).toMatch(/keep_inside_set/);
+  });
+
   it("saves a deep push and a close-up, and queues that move", async () => {
     const user = fakeUser({ id: "shot-1", project_id: "proj-1", shot_number: 4, crane_json: null });
     const saved = await runCraneTool(user, "set_shot_crane", {

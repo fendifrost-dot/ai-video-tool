@@ -351,6 +351,7 @@ serve(async (req) => {
       .from("edit_renders")
       .update({
         status: "complete",
+        progress: 1,
         output_bucket: OUTPUT_BUCKET,
         output_path: path,
         output_asset_id: asset.id,

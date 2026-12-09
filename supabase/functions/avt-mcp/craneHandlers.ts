@@ -15,11 +15,15 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move. Top-level fields, or the same fields inside move: fg_dir (his card folder), fg_distance (metres), subject_row, subject_col, keep_inside_set (true applies the storyboard 'keep this close-up inside the set' rule and returns drama_kept), rise, push, side, tilt, pan, ease, frames, pct, zoom_start, zoom_end, zoom_row, zoom_col, close_up, dolly_zoom, keyframes. Ranges are wide. A deep push-in is stored, not clamped. $0. Does not render.",
+      "Save this shot's crane move. keep_inside_set true applies the storyboard control Keep this close-up inside the set and returns drama_kept. Other fields, top-level or inside move: fg_dir (his card folder), fg_distance (metres), subject_row, subject_col, rise, push, side, tilt, pan, ease, frames, pct, zoom_start, zoom_end, zoom_row, zoom_col, close_up, dolly_zoom, keyframes. Ranges are wide. A deep push-in is stored, not clamped. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
         shot_id: { type: "string" },
+        keep_inside_set: {
+          type: "boolean",
+          description: "Apply the storyboard control Keep this close-up inside the set. Keeps the rise and the tilt, raises the zoom until the set fills every frame, and returns drama_kept. Does not render.",
+        },
         move: { type: "object" },
         frames: { type: "number" },
         pct: { type: "number" },
@@ -46,7 +50,6 @@ export const CRANE_TOOLS = [
         fg_distance: { type: "number", description: "How far his card sits, in metres. 6547 is 2.2461." },
         subject_row: { type: "number", description: "His row on the plate, pixels from the top. Same grid as zoom_row. The 6547 plate is 3840 tall, principal row 1852." },
         subject_col: { type: "number", description: "His column on the plate, pixels from the left. Same grid as zoom_col. The 6547 plate is 2160 wide, principal column 1080." },
-        keep_inside_set: { type: "boolean", description: "Apply the storyboard control Keep this close-up inside the set. Keeps the rise and the tilt, raises the zoom until the set fills every frame, and returns drama_kept. Does not render." },
         keyframes: { type: "array", items: { type: "object" } },
       },
       required: ["shot_id"],

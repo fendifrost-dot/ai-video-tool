@@ -281,13 +281,17 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       const distance = needNumber(inputs.cards_distance, "cards_distance", CRANE_DEFAULTS.cardsDistance, missing);
       if (card) cards = `${card}:${fmt(distance)}`;
     }
-    if (typeof inputs.aim_warning === "string" && inputs.aim_warning.trim()) notes.push(inputs.aim_warning.trim());
+    const subjectRow = readOptional(inputs.subject_row, "zoom_row", "his row", missing);
+    const subjectCol = readOptional(inputs.subject_col, "zoom_col", "his column", missing);
+    const subjectLock = inputs.subject_lock === true && subjectRow != null && subjectCol != null;
+    if (subjectLock) notes.push("The close-up lock holds his face on the upper third. The zoom aim is where his card is, measured in Blender.");
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.
     const passDirs = {};
     const sampled = preview ? previewFrames(frames, frameStep) : null;
     const keysCarryAim = useKeys && keys.some((k) => k.zoomRow != null && k.zoomCol != null);
+    const launch = preview || subjectLock;
     const commands = [];
     for (const pass of cleanPasses) {
       const passOut = `${out}/${pass}`;
@@ -297,10 +301,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         "-b",
         "--factory-startup",
         "-P",
-        preview ? frameLaunchPath() : found.path,
+        launch ? frameLaunchPath() : found.path,
         "--",
       ];
-      if (preview) argv.push(found.path);
+      if (launch) argv.push(found.path);
       argv.push(
         plate,
         clean,
@@ -334,9 +338,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (!useKeys) {
         if (zoomStart != null) argv.push("--zoom0", fmt(zoomStart));
         if (zoomEnd != null) argv.push("--zoom1", fmt(zoomEnd));
-        if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
-        if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
-      } else if (!keysCarryAim) {
+        if (!subjectLock && zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
+        if (!subjectLock && zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
+      } else if (!keysCarryAim && !subjectLock) {
         if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
         if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
       }
@@ -346,6 +350,15 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (sampled) {
         argv.push("--frames-list", sampled.join(","), "--samples", "4");
       }
+      if (subjectLock) {
+        argv.push(
+          "--subject-row", fmt(subjectRow),
+          "--subject-col", fmt(subjectCol),
+          "--lock-frames", fmt(frames),
+          "--lock-ease", ease || "sine",
+          "--lock-distance", fmt(fgDistance ?? 2.2461),
+        );
+      }
       if (cards) argv.push("--cards", cards);
       if (pass === "fg" && fg) {
         argv.push("--fg-dir", fg);
@@ -354,7 +367,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       commands.push(argv);
     }
     const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, meshStep, composite: Boolean(fg), notes };
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, sampled, meshStep, composite: Boolean(fg), notes };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);

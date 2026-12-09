@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, framesOutsideList, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -206,6 +206,15 @@ describe("silent review", () => {
     const argv = silentReviewArgv("ffmpeg", { kind: "png", dir: "/tmp/frames", pattern: "f_%04d.png", start: 1 }, "/tmp/review.mp4");
     expect(argv).toContain("-an");
     expect(argv.join(" ")).not.toMatch(/\.wav/);
+  });
+
+  it("holds every fourth frame so 192 frames last 8 seconds", () => {
+    const argv = silentReviewArgv("ffmpeg", { kind: "png", dir: "/tmp/frames", pattern: "f_%04d.png", start: 1 }, "/tmp/review.mp4", { fps: 24, hold: 4 });
+    expect(argv).toContain("-framerate");
+    expect(argv[argv.indexOf("-framerate") + 1]).toBe("6");
+    expect(argv[argv.indexOf("-r") + 1]).toBe("24");
+    const listed = [1, 5, 9, 192];
+    expect(framesOutsideList(["f_0001.png", "f_0002.png", "f_0005.png", "f_0192.png"], listed)).toEqual(["f_0002.png"]);
   });
 
   it("sees only f_0001.png names under the scratch folder", () => {
