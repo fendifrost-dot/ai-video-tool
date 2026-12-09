@@ -14,7 +14,14 @@ PLATE_W = 2160
 PLATE_H = 3840
 # Technical smoothing when blend_in is left empty. Not a framing choice.
 # An empty blend_out does not release: the lock holds through lock_to.
-DEFAULT_BLEND_IN = 12
+DEFAULT_BLEND_IN = 24
+# During the blend, the aim may turn at most this many times the move's own
+# per-frame turn. 0 turns the cap off. Not a framing target.
+DEFAULT_ANGLE_CAP = 1.5
+# Sensor model for the aim direction. The frame is 1 wide and the focal length
+# is 1 in that unit. It converts a screen point into a direction so the blend
+# can slerp. It is not a lens setting and it does not move the camera.
+AIM_FOCAL = 1.0
 
 
 def ease(t, name="sine"):
@@ -74,8 +81,61 @@ def cam_for_display(display_ndc, zoom):
     )
 
 
+def _norm(vector):
+    length = math.sqrt(sum(part * part for part in vector)) or 1.0
+    return tuple(part / length for part in vector)
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def aim_direction(ndc, focal=AIM_FOCAL):
+    """Unit aim through a camera-view point. The camera looks down -Z."""
+    return _norm((float(ndc[0]) - 0.5, float(ndc[1]) - 0.5, -focal))
+
+
+def ndc_of_direction(direction, focal=AIM_FOCAL):
+    d = _norm(direction)
+    z = d[2] if abs(d[2]) >= 1e-8 else (-1e-8 if d[2] <= 0 else 1e-8)
+    scale = -focal / z
+    return (0.5 + d[0] * scale, 0.5 + d[1] * scale)
+
+
+def _slerp(a, b, t):
+    """Slerp two aim directions. The short way around."""
+    a = _norm(a)
+    b = _norm(b)
+    dot = max(-1.0, min(1.0, _dot(a, b)))
+    if dot < 0.0:
+        b = tuple(-part for part in b)
+        dot = -dot
+    if dot > 0.9995:
+        return _norm(tuple(a[i] + (b[i] - a[i]) * t for i in range(3)))
+    theta = math.acos(dot)
+    sine = math.sin(theta)
+    w1 = math.sin((1.0 - t) * theta) / sine
+    w2 = math.sin(t * theta) / sine
+    return _norm(tuple(w1 * a[i] + w2 * b[i] for i in range(3)))
+
+
+def slerp_ndc(a, b, t, focal=AIM_FOCAL):
+    """Screen point `t` of the way from a to b, along the aim rotation."""
+    if t <= 0.0:
+        return (float(a[0]), float(a[1]))
+    if t >= 1.0:
+        return (float(b[0]), float(b[1]))
+    return ndc_of_direction(_slerp(aim_direction(a, focal), aim_direction(b, focal), t), focal)
+
+
+def aim_angle(a, b, focal=AIM_FOCAL):
+    """Radians between the aims through two camera-view points."""
+    dot = max(-1.0, min(1.0, _dot(aim_direction(a, focal), aim_direction(b, focal))))
+    return math.acos(dot)
+
+
 def _lengths(span, blend_in, blend_out):
-    """Empty blend_in is 12 frames of smoothing. Empty blend_out holds through the end. Explicit 0 snaps."""
+    """Empty blend_in is 24 frames of smoothing. Empty blend_out holds through the end. Explicit 0 snaps."""
     inn = DEFAULT_BLEND_IN if blend_in is None else max(0.0, float(blend_in))
     out = 0.0 if blend_out is None else max(0.0, float(blend_out))
     if span > 0 and inn + out > span and inn + out > 0:
@@ -108,26 +168,47 @@ def envelope(frame, start_frame, end_frame, blend_in, blend_out, ease_name):
 def _display_target(start, x, y, follow, zoom):
     """start is the camera-view point with no shift. Result is the camera-view aim.
 
-    lock y is 0 at the top. Blender y is 0 at the bottom. The zoom is undone
-    here so the point lands on that target after the zoom about the centre.
+    lock y is 0 at the top. Blender y is 0 at the bottom. The weight slerps the
+    aim from where this frame already puts the point to the target. The zoom is
+    undone so the point lands on that target after the zoom about the centre.
     """
     if x is None or y is None or follow is None:
         return start
     weight = max(0.0, min(100.0, float(follow))) / 100.0
     natural_display = display_of(start, zoom)
-    blended_display = (
-        natural_display[0] + (float(x) - natural_display[0]) * weight,
-        natural_display[1] + ((1.0 - float(y)) - natural_display[1]) * weight,
-    )
+    target_display = (float(x), 1.0 - float(y))
+    blended_display = slerp_ndc(natural_display, target_display, weight)
     return cam_for_display(blended_display, zoom)
 
 
-def sample_lock(frame, spec, start):
-    """Camera-view point to shift onto, or None when the lock is not in effect.
+def _angle_cap(spec):
+    """Missing cap is 1.5. An explicit 0 leaves the blend uncapped."""
+    if not spec or spec.get("angle_cap") is None:
+        return DEFAULT_ANGLE_CAP
+    return max(0.0, float(spec["angle_cap"]))
 
-    At the first frame of a blend the result is `start`, so the picture does
-    not jump. follow is applied after the blend envelope.
+
+def _cap_step(prev, frame, unlocked, candidate, cap):
+    """Keep this frame's aim turn within cap times the move's own turn.
+
+    A still frame (no turn of its own) is not capped: the blend still eases.
+    A gap in the frame list is not capped across the gap.
     """
+    if prev is None or cap is None or cap <= 0:
+        return candidate
+    if prev.get("frame") is None or frame != prev["frame"] + 1:
+        return candidate
+    base = aim_angle(prev["unlocked"], unlocked)
+    if base < 1e-6:
+        return candidate
+    limit = cap * base
+    step = aim_angle(prev["applied"], candidate)
+    if step <= limit + 1e-9:
+        return candidate
+    return slerp_ndc(prev["applied"], candidate, limit / step)
+
+
+def _sample_uncapped(frame, spec, start):
     if not spec or start is None:
         return None
     zoom = zoom_at(frame, spec)
@@ -170,6 +251,19 @@ def sample_lock(frame, spec, start):
     weight = envelope(frame, begin, finish, spec.get("blend_in"), spec.get("blend_out"), ease_name)
     follow = 0.0 if spec.get("follow") is None else float(spec["follow"]) * weight
     return _display_target(start, spec.get("x"), spec.get("y"), follow, zoom)
+
+
+def sample_lock(frame, spec, start, prev=None):
+    """Camera-view point to shift onto, or None when the lock is not in effect.
+
+    At the first frame of a blend the result is `start`, so the picture does
+    not jump. The blend slerps, with ease-in-out unless the shot set another
+    ease. prev, when the previous frame was measured, caps the turn.
+    """
+    goal = _sample_uncapped(frame, spec, start)
+    if goal is None:
+        return None
+    return _cap_step(prev, frame, start, goal, _angle_cap(spec))
 
 
 def shown_subject(col, row, spec, frame):

@@ -389,6 +389,33 @@ describe("blender allowlist", () => {
     expect(joined).toContain("crane_launch.py");
   });
 
+  it("aims the lock at the override point, not the saved subject point", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: {
+        ...craneSettings,
+        subject_lock: true,
+        lock: { x: 0.5, y: 0.35, follow: 100 },
+        subject_row: 2054,
+        subject_col: 1007,
+        lock_target_row: 900,
+        lock_target_col: 1080,
+        fg_distance: 2.2461,
+        preview: true,
+      },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const joined = plan.commands[0].join(" ");
+    expect(joined).toContain("--subject-row 900");
+    expect(joined).toContain("--subject-col 1080");
+    expect(joined).not.toContain("--subject-row 2054");
+  });
+
   it("sends a snap as keyframes and does not soften it back to sine", () => {
     const plan = planCommands("meditate-crane", {
       root: "/studio",

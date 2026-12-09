@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from crane_launch import call_render, take_frames_list, take_lock
-from subject_lock import display_of, sample_lock, shown_subject, zoom_at
+from subject_lock import aim_angle, display_of, sample_lock, shown_subject, slerp_ndc, zoom_at
 
 
 class LockTest(unittest.TestCase):
@@ -70,8 +70,68 @@ class LockTest(unittest.TestCase):
         self.assertLessEqual(abs(landed[0] - 0.48), 0.03)
         self.assertLessEqual(abs(landed[1] - 0.35), 0.03)
 
-    def test_the_detected_face_lands_on_the_lock_target(self):
-        # Job b10cb0e8: face at row 2054, column 1007 on the 4K plate. lock_y 0.35 is from the top.
+    def test_slerp_is_not_a_straight_slide_across_the_frame(self):
+        a = (0.05, 0.08)
+        b = (0.92, 0.88)
+        mid = slerp_ndc(a, b, 0.5)
+        straight = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        self.assertGreater(abs(mid[0] - straight[0]) + abs(mid[1] - straight[1]), 0.005)
+
+    def test_an_empty_blend_in_eases_over_24_frames(self):
+        spec = {
+            "x": 0.5, "y": 0.2, "follow": 100,
+            "from": 40, "to": 192, "angle_cap": 0,
+        }
+        start = (0.2, 0.35)
+        early = sample_lock(52, spec, start)
+        full = sample_lock(64, spec, start)
+        self.assertGreater(abs(early[0] - start[0]) + abs(early[1] - start[1]), 0.01)
+        self.assertGreater(abs(full[0] - early[0]) + abs(full[1] - early[1]), 0.01)
+        self.assertAlmostEqual(full[0], 0.5, places=6)
+        self.assertAlmostEqual(full[1], 0.8, places=6)
+        steps = []
+        prev = None
+        for frame in range(40, 65):
+            goal = sample_lock(frame, spec, start, prev)
+            if prev is not None:
+                steps.append((frame, aim_angle(prev["applied"], goal)))
+            prev = {"frame": frame, "unlocked": start, "applied": goal}
+        by_frame = dict(steps)
+        self.assertLess(by_frame[41], by_frame[52])
+
+    def test_the_blend_does_not_outrun_the_move(self):
+        spec = {
+            "x": 0.5, "y": 0.35, "follow": 100,
+            "from": 40, "to": 192,
+            "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine",
+        }
+        prev = None
+        ratios = []
+        for frame in range(2, 193):
+            unlocked = self._moving(frame)
+            goal = sample_lock(frame, spec, unlocked, prev)
+            applied = unlocked if goal is None else goal
+            if prev is not None and frame == prev["frame"] + 1 and 41 <= frame <= 80:
+                base = aim_angle(prev["unlocked"], unlocked)
+                step = aim_angle(prev["applied"], applied)
+                if base > 1e-6:
+                    ratios.append(step / base)
+            prev = {"frame": frame, "unlocked": unlocked, "applied": applied}
+        self.assertGreater(len(ratios), 10)
+        self.assertLessEqual(max(ratios), 1.5 + 1e-6)
+        open_cap = dict(spec, angle_cap=0, blend_in=12)
+        prev = None
+        open_steps = []
+        for frame in range(40, 53):
+            unlocked = self._moving(frame)
+            goal = sample_lock(frame, open_cap, unlocked, prev)
+            if prev is not None and goal is not None:
+                open_steps.append(aim_angle(prev["applied"], goal))
+            prev = {"frame": frame, "unlocked": unlocked, "applied": unlocked if goal is None else goal}
+        self.assertGreater(max(open_steps), 1.5 * aim_angle(self._moving(45), self._moving(46)))
+
+    def test_a_plate_point_lands_on_the_lock_target(self):
+        # Plate point row 2054, column 1007. lock_y 0.35 is from the top.
         spec = {
             "x": 0.48, "y": 0.35, "follow": 100,
             "from": 40, "to": 192, "blend_in": 24, "blend_out": 0,

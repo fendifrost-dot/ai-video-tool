@@ -7,11 +7,12 @@ The worker runs:
 of the whole animation is replaced with one still per listed frame. Frames
 outside the list are not written into the pass folder.
 
---subject-row, --subject-col, --lock-frames, --lock-ease and --lock-distance
-are also removed. On each rendered frame the subject point (the plate pixel,
-placed at his card distance) is projected with
-bpy_extras.object_utils.world_to_camera_view and the camera shift is solved
-so that point walks to the upper third by the last frame.
+--subject-row, --subject-col, --lock-distance and --lock-json are also
+removed. On each rendered frame the subject point (the plate pixel, placed
+at his card distance) is projected with
+bpy_extras.object_utils.world_to_camera_view. The camera shift is solved so
+that point follows the shot's aim lock. The lock is off unless the shot set
+one. It does not change the move.
 """
 import json
 import os
@@ -126,7 +127,7 @@ def install(wanted, lock):
     original = bpy.ops.render.render
     skip_dir = os.path.join(bpy.app.tempdir or "/tmp", "crane_skip")
     os.makedirs(skip_dir, exist_ok=True)
-    state = {"point": None, "start": None}
+    state = {"point": None, "prev": None, "prior": None}
 
     def render(*args, **kwargs):
         return call_render(original, bpy.context.scene, wanted, args, kwargs)
@@ -155,7 +156,16 @@ def install(wanted, lock):
         cam.data.shift_y = 0.0
         seen = world_to_camera_view(scene, cam, state["point"])
         cam.data.shift_x, cam.data.shift_y = saved
-        goal = sample_lock(scene.frame_current, lock, (seen.x, seen.y))
+        unlocked = (seen.x, seen.y)
+        # A second render_pre on the same frame must use the same previous frame.
+        if state["prev"] and state["prev"]["frame"] == scene.frame_current:
+            prior = state["prior"]
+        else:
+            prior = state["prev"]
+        goal = sample_lock(scene.frame_current, lock, unlocked, prior)
+        applied = unlocked if goal is None else goal
+        state["prior"] = prior
+        state["prev"] = {"frame": scene.frame_current, "unlocked": unlocked, "applied": applied}
         if goal is None:
             return
         solve_shift(cam, scene, state["point"], goal)

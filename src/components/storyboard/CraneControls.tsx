@@ -63,6 +63,11 @@ type Draft = {
   lockBlendIn: string;
   lockBlendOut: string;
   lockEase: string;
+  lockAngleCap: string;
+  lockTargetRow: string;
+  lockTargetCol: string;
+  lockTargetU: string;
+  lockTargetV: string;
   lockKeys: LockKeyDraft[];
   exitFrom: string;
   exitLabel: string;
@@ -113,6 +118,11 @@ function blankDraft(): Draft {
     lockBlendIn: "",
     lockBlendOut: "",
     lockEase: "",
+    lockAngleCap: "",
+    lockTargetRow: "",
+    lockTargetCol: "",
+    lockTargetU: "",
+    lockTargetV: "",
     lockKeys: [],
     exitFrom: "",
     exitLabel: "",
@@ -166,6 +176,11 @@ function draftFrom(move: {
   lockBlendIn: number | null;
   lockBlendOut: number | null;
   lockEase: string | null;
+  lockAngleCap?: number | null;
+  lockTargetRow?: number | null;
+  lockTargetCol?: number | null;
+  lockTargetU?: number | null;
+  lockTargetV?: number | null;
   lockKeys?: { frame: number; x: number; y: number; follow: number; ease: string }[];
   exitFrom: number | null;
   exitLabel: string | null;
@@ -212,6 +227,11 @@ function draftFrom(move: {
     lockBlendIn: text(move.lockBlendIn),
     lockBlendOut: text(move.lockBlendOut),
     lockEase: move.lockEase ?? "",
+    lockAngleCap: text(move.lockAngleCap),
+    lockTargetRow: text(move.lockTargetRow),
+    lockTargetCol: text(move.lockTargetCol),
+    lockTargetU: text(move.lockTargetU),
+    lockTargetV: text(move.lockTargetV),
     lockKeys: (move.lockKeys ?? []).map((key) => ({ frame: text(key.frame), x: text(key.x), y: text(key.y), follow: text(key.follow), ease: key.ease || "linear" })),
     exitFrom: text(move.exitFrom),
     exitLabel: move.exitLabel ?? "",
@@ -267,6 +287,11 @@ function rawFrom(draft: Draft) {
     lockBlendIn: num(draft.lockBlendIn),
     lockBlendOut: num(draft.lockBlendOut),
     lockEase: draft.lockEase || null,
+    lockAngleCap: num(draft.lockAngleCap),
+    lockTargetRow: num(draft.lockTargetRow),
+    lockTargetCol: num(draft.lockTargetCol),
+    lockTargetU: num(draft.lockTargetU),
+    lockTargetV: num(draft.lockTargetV),
     lockKeys: draft.lockKeys.map((key) => ({ frame: num(key.frame), x: num(key.x), y: num(key.y), follow: num(key.follow), ease: key.ease || "linear" })),
     exitFrom: num(draft.exitFrom),
     exitLabel: draft.exitLabel,
@@ -574,7 +599,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
         </label>
         <label className="flex items-center gap-2 text-[11px]">
           <input type="checkbox" checked={draft.subjectAuto} data-testid="crane-subject-auto" onChange={(e) => set("subjectAuto", e.target.checked)} />
-          Measure a point on his card when the job runs. Does not aim the camera.
+          Measure his face on the card when the job runs. The centre of the face is the point. Does not aim unless the aim lock is on.
         </label>
         <Button type="button" size="sm" variant="ghost" data-testid="crane-inside" onClick={() => {
           const fit = withInsideSet(parseCrane(rawFrom(draft)).move);
@@ -596,8 +621,13 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           <Field label="Follow, 0 to 100" value={draft.lockFollow} onChange={(v) => set("lockFollow", v)} min={0} max={100} step={1} testId="crane-lock-follow" />
           <Field label="Lock from frame" value={draft.lockFrom} onChange={(v) => set("lockFrom", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-from" />
           <Field label="Lock until frame" value={draft.lockTo} onChange={(v) => set("lockTo", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-to" />
-          <Field label="Blend in, frames" value={draft.lockBlendIn} onChange={(v) => set("lockBlendIn", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-in" note="Empty is 12 frames, a short smoothing from the aim this frame already has. 0 snaps." />
+          <Field label="Blend in, frames" value={draft.lockBlendIn} onChange={(v) => set("lockBlendIn", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-in" note="Empty is 24 frames. The aim slerps, easing in and out, from where this frame already puts the point. 0 snaps." />
           <Field label="Blend out, frames" value={draft.lockBlendOut} onChange={(v) => set("lockBlendOut", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-out" note="Empty holds through the last lock frame. 0 snaps off." />
+          <Field label="Turn cap" value={draft.lockAngleCap} onChange={(v) => set("lockAngleCap", v)} min={0} max={BOUNDS.angle_cap[1]} step={0.1} testId="crane-angle-cap" note="Empty is 1.5. During the blend the aim turns at most this many times the move's own per-frame turn. 0 turns the cap off." />
+          <Field label="Lock point row" value={draft.lockTargetRow} onChange={(v) => set("lockTargetRow", v)} min={BOUNDS.zoom_row[0]} max={BOUNDS.zoom_row[1]} step={1} testId="crane-lock-target-row" note="Optional. Plate pixels from the top. With the column, this is the point the lock holds. The face is used when both are empty." />
+          <Field label="Lock point column" value={draft.lockTargetCol} onChange={(v) => set("lockTargetCol", v)} min={BOUNDS.zoom_col[0]} max={BOUNDS.zoom_col[1]} step={1} testId="crane-lock-target-col" />
+          <Field label="Lock point across the card" value={draft.lockTargetU} onChange={(v) => set("lockTargetU", v)} min={0} max={1} step={0.01} testId="crane-lock-target-u" note="Optional. 0 to 1 across the card, used when the row and column are empty." />
+          <Field label="Lock point down the card" value={draft.lockTargetV} onChange={(v) => set("lockTargetV", v)} min={0} max={1} step={0.01} testId="crane-lock-target-v" note="Optional. 0 at the top of the card, 1 at the bottom." />
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={() => set("lockKeys", [...draft.lockKeys, { frame: "", x: "", y: "", follow: "", ease: "linear" }])}>Add an aim key</Button>
         {draft.lockKeys.map((key, index) => (
