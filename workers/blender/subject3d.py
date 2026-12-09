@@ -87,8 +87,11 @@ def side_profile(mask, yaw_deg=90.0, front_halfwidth=None):
     s = max(0.2, abs(np.sin(np.radians(yaw_deg))))
     c = abs(np.cos(np.radians(yaw_deg)))
     if front_halfwidth is not None and c > 1e-3:
+        # a rounded body seen part-way round shows sqrt((depth sin)^2 + (width cos)^2). Taking width*cos straight off
+        # (a box) removed more than is there and left his chest with no thickness at 55 degrees.
         w = np.asarray(front_halfwidth, float)
-        mid, half = (f + b) / 2, np.maximum(0.0, (f - b) / 2 - w * c)
+        seen = (f - b) / 2
+        mid, half = (f + b) / 2, np.sqrt(np.maximum(0.0, seen * seen - (w * c) ** 2))
         f, b = mid + half, mid - half
     # Below his furthest-forward low point (his shins) the outline in a side picture is the
     # near knee, a hem, or a scrap of what he sits on. None of it is further back in the
@@ -99,6 +102,45 @@ def side_profile(mask, yaw_deg=90.0, front_halfwidth=None):
     zero = float(f[k])
     f, b = (f - zero) / s, (b - zero) / s
     return {"front": f, "back": b, "faces_left": bool(fl), "yaw_deg": float(yaw_deg)}
+
+
+def cut_by_frame(mask, share=0.03):
+    """True when he runs off the left or right edge of the picture: that much of his height lies on the edge column."""
+    m = np.asarray(mask, bool)
+    if not m.any():
+        return False
+    top, bottom, _, _ = rows_of(m)
+    need = share * (bottom - top + 1)
+    edge = max(1, m.shape[1] // 200)
+    return bool(m[:, :edge].any(axis=1).sum() >= need or m[:, -edge:].any(axis=1).sum() >= need)
+
+
+TORSO = (0.24, 0.60)    # below his head, above his lap, as fractions of his height
+
+
+def torso_reach(profile):
+    """How far his torso reaches front to back in a side profile, as a fraction of his height. Smallest in a true profile."""
+    f, b = np.asarray(profile["front"], float), np.asarray(profile["back"], float)
+    a, z = int(TORSO[0] * N_HEIGHTS), int(TORSO[1] * N_HEIGHTS)
+    return float(np.median((f - b)[a:z]))
+
+
+def angle_from_outline(profile, true_profile, front_halfwidth):
+    """How far round a side picture was taken, in degrees, read off his outline.
+
+    His torso is wider than it is deep, so a camera short of square-on to his side sees it wider than a true
+    profile does: seen^2 = depth^2 sin^2 + width^2 cos^2. true_profile is the narrowest view (taken as 90).
+    Returns None where his width and depth are too alike to tell.
+    """
+    a, z = int(TORSO[0] * N_HEIGHTS), int(TORSO[1] * N_HEIGHTS)
+    seen = (np.asarray(profile["front"], float) - np.asarray(profile["back"], float))[a:z]
+    deep = (np.asarray(true_profile["front"], float) - np.asarray(true_profile["back"], float))[a:z]
+    wide = 2.0 * np.asarray(front_halfwidth, float)[a:z]
+    ok = wide > 1.2 * deep
+    if ok.sum() < 6:
+        return None
+    cos2 = np.clip((seen[ok] ** 2 - deep[ok] ** 2) / (wide[ok] ** 2 - deep[ok] ** 2), 0.0, 1.0)
+    return float(np.degrees(np.arccos(np.sqrt(np.median(cos2)))))
 
 
 def front_sections(mask):

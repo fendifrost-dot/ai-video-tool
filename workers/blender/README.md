@@ -134,7 +134,12 @@ repo. Without either model the build stops and says which is missing; without th
 too. A shot is never rendered flat without saying so: a subject that is gone, a worker older than this feature, or
 the Studio's older copy of the set script each stop the job with the reason. A take whose sync he rejected is not
 used; one nobody confirmed yet is used and the report says so. A view whose face cannot be read is taken as a side
-view, and the report names it. His card keeps the flat card's own material; the relief's faces are stored far to
+view, and the report names it. A side take's angle is not taken from his face unless his face reads in most of the moments: from his side it
+reads only when he turns his head to the camera, and that is his head's angle, not the camera's (the first build
+through AVT read IMG_6548 as 45 degrees that way and left his chest with no thickness). Of the side takes, the one
+that shows his torso narrowest front to back is taken as square-on to his side; the others get their angle from
+how much more they show. A take where he runs off the side of the frame is not used for his depth while another
+side take exists. His card keeps the flat card's own material; the relief's faces are stored far to
 near so a nearer part of him is drawn over a further one. Limits, stated in every report: no view from behind him means a
 camera that passes behind him has no real pixels to show; a side camera that sat low and close bends the profile a
 little, and the report's cross-check between two side views says by how much.

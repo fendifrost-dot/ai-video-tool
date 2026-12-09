@@ -83,6 +83,17 @@ describe("a 3D subject's report, in plain words", () => {
     expect(subject3dReportLines({ mouth: [{ assetId: SIDE, readable: 20, agreement: 0.45 }] }, nameOf)).toEqual(["IMG_6548: his mouth moves only partly in step with the front take (0.45 of 1)"]);
     expect(subject3dReportLines({ mouth: [{ assetId: SIDE, readable: 20, agreement: -0.1 }] }, nameOf)).toEqual(["IMG_6548: his mouth does not move in step with the front take (-0.10 of 1). Check where this take sits on the song"]);
     // a face read in some moments only is said with its count; the older yes/no still reads
+    // his face does not read from his side: the truest side view is named, the other's angle comes from his outline
+    expect(subject3dReportLines({
+      profileFrom: OTHER,
+      views: [
+        { assetId: OTHER, role: "view", yawDeg: 90, yawFrom: "assumed", samples: 24, found: 24, faceReadable: 8, usedForProfile: true },
+        { assetId: SIDE, role: "view", yawDeg: 61.6, yawFrom: "outline", samples: 24, found: 24, faceReadable: 9, usedForProfile: false, cutByFrame: true },
+      ],
+    }, nameOf)).toEqual([
+      "Depth read from IMG_6549 (the view square-on to his side, 24 of 24 moments)",
+      "IMG_6548: side view (about 62° round, read off his outline), he was found in 24 of 24 moments, he runs off the edge of the frame, his face reads in 9 of 24 moments",
+    ]);
     expect(subject3dReportLines({ views: [{ assetId: OTHER, role: "view", yawDeg: 70, samples: 24, found: 24, faceReadable: 9 }] }, nameOf)).toEqual(["IMG_6549: side view, he was found in 24 of 24 moments, his face reads in 9 of 24 moments"]);
     expect(subject3dReportLines({ views: [{ assetId: OTHER, faceReadable: false }] }, nameOf)).toEqual(["IMG_6549: his face cannot be read from here"]);
     // the angle is read off the number when the report gives no word for it

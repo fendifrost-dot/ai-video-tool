@@ -133,8 +133,10 @@ export type Subject3dView = {
   role: "front" | "view";
   /** Where the camera stood around him, in degrees: 0 is straight on. */
   yawDeg: number;
-  /** How the angle was found: read off his face, assumed from the take's seat, or given. */
-  yawFrom: "face" | "assumed" | "given";
+  /** How the angle was found: read off his face, off his outline against the truest side view, taken as square-on to his side, or given. */
+  yawFrom: "face" | "outline" | "assumed" | "given";
+  /** He runs off the side of the frame in this take, so his full depth is not in it. */
+  cutByFrame?: boolean;
   samples: number;
   found: number;
   faceReadable: number;
@@ -239,14 +241,14 @@ export function acceptSubject3d(raw: unknown, named?: { frontAssetId: string; vi
       role = view.role;
     }
     if (!finite(view.yawDeg) || Math.abs(view.yawDeg) > 180) return { ok: false, error: "a take's angle is not within half a turn" };
-    if (view.yawFrom !== "face" && view.yawFrom !== "assumed" && view.yawFrom !== "given") return { ok: false, error: "a take record does not say how its angle was found" };
+    if (view.yawFrom !== "face" && view.yawFrom !== "outline" && view.yawFrom !== "assumed" && view.yawFrom !== "given") return { ok: false, error: "a take record does not say how its angle was found" };
     if (!count(view.samples) || !count(view.found) || !count(view.faceReadable) || view.found > view.samples || view.faceReadable > view.samples) {
       return { ok: false, error: "a take's sample counts do not add up" };
     }
     if (typeof view.usedForProfile !== "boolean") return { ok: false, error: "a take record does not say whether it was used for the profile" };
     const spreadRaw = view.profileSpread ?? null;
     if (spreadRaw !== null && (!finite(spreadRaw) || spreadRaw < 0 || spreadRaw > PROFILE_LIMIT)) return { ok: false, error: "a take's spread from the profile is not a distance" };
-    views.push({ assetId, role, yawDeg: view.yawDeg, yawFrom: view.yawFrom, samples: view.samples, found: view.found, faceReadable: view.faceReadable, usedForProfile: view.usedForProfile, profileSpread: spreadRaw });
+    views.push({ assetId, role, yawDeg: view.yawDeg, yawFrom: view.yawFrom, samples: view.samples, found: view.found, faceReadable: view.faceReadable, usedForProfile: view.usedForProfile, profileSpread: spreadRaw, ...(view.cutByFrame === true ? { cutByFrame: true } : {}) });
   }
   if (views.filter((v) => v.role === "front").length > 1) return { ok: false, error: "two takes are recorded as the front" };
 
