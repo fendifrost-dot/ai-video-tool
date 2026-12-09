@@ -1,5 +1,6 @@
 // Job, worker, and cache decisions. dry_run defaults to true. Cost is always 0.
 import { checkCompatibility, parseDependencies, type ToolManifest } from "../_shared/skillDeps.ts";
+import { gateJob, parseSkillSchema, taskForCall, type SkillPin } from "../_shared/skillGate.ts";
 import { assetsToFetch, evictionPlan, isProtected, type CacheEntry } from "../_shared/workerCache.ts";
 import { planPutback } from "../_shared/putback.ts";
 
@@ -74,43 +75,8 @@ export function planJobSubmit(args: Record<string, unknown>, deps: unknown, mani
   };
 }
 
-export type SkillPin = { slug: string; skill_version_id: string };
-
-/**
- * A pinned skill is the method for that task. An explicit skill_override leaves the caller's choice and is logged.
- * Creative shot numbers are not filled in here.
- */
-export function resolvePinnedSkill(
-  args: Record<string, unknown>,
-  pins: readonly SkillPin[],
-): { skill_version_id: string | null; settings: Record<string, unknown> } {
-  const settings = args.settings && typeof args.settings === "object" && !Array.isArray(args.settings)
-    ? { ...(args.settings as Record<string, unknown>) }
-    : {};
-  const given = args.skill_version_id == null || args.skill_version_id === "" ? null : String(args.skill_version_id);
-  if (settings.skill_override === true) {
-    return {
-      skill_version_id: given,
-      settings: {
-        ...settings,
-        skill_override_logged: true,
-        skill_override_at: typeof settings.skill_override_at === "string" ? settings.skill_override_at : new Date().toISOString(),
-      },
-    };
-  }
-  const task = typeof settings.task === "string" ? settings.task : "";
-  const match = task ? pins.find((pin) => pin.slug === task) : undefined;
-  const pin = match ?? (!given && pins.length === 1 ? pins[0] : undefined);
-  if (!pin) return { skill_version_id: given, settings };
-  return {
-    skill_version_id: pin.skill_version_id,
-    settings: {
-      ...settings,
-      pinned_skill_applied: pin.slug,
-      ...(given && given !== pin.skill_version_id ? { skill_replaced: given } : {}),
-    },
-  };
-}
+export { gateJob, parseSkillSchema, taskForCall };
+export type { SkillPin };
 
 export function planCancel(status: string): JobResult<"cancelled"> {
   if (status === "complete") return fail("a finished job is not cancelled");
@@ -176,7 +142,7 @@ export function planCacheReport(args: Record<string, unknown>, now = Date.now())
 export const JOB_TOOL_DEFS = [
   {
     name: "avt_job_submit",
-    description: "Queue a render job on the existing edit_renders row (edit, vfx, qc, blender, beat_cut, or putback). When settings.task names a skill pinned on the project, that skill is used. A different skill is kept only when settings.skill_override is true, and that choice is logged on the job. Creative shot numbers are not filled in. A putback is the face-preserving put-back of a clothing or creature swap (docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md), run unchanged by a worker: settings is { preset } and nothing else (c033_showroom for clothes on his take, hyenas_verse_creature for a creature or prop beside him), input_asset_ids is exactly [the take's window, the swap made from that window]; both must be files of that project under the owner's own folder, and the swap must say which window it was made from (a dress-clip result does by itself when the first asset is the window file it sent, or a cut of the same take over the same window; a creature or prop swap made through the provider call is filed with metadata_json.swap_of = { asset_id: the window }). avt_job_status gives a put-back's reason when it fails and the asset it filed. The clip is filed only when the script's proof prints 0 AND it found his face in every scene; it is filed unselected and unapproved. A worker that can run a put-back must be started for it (workers/edit-render/run-once-putback.sh): a queued one waits, at no cost. dry_run defaults to true and inserts nothing. cost_usd is 0. Pins the skill and effect versions. Refuses a worker whose tools do not satisfy the skill when dry_run is false. Audited only when a row is written.",
+    description: "Queue a render job on the existing edit_renders row (edit, vfx, qc, blender, beat_cut, or putback). When settings.task names a skill pinned on the project, the method and the locked settings must match that skill. A job that does not match is refused, naming the skill and its version. A free setting, such as a crane number or a lock aid, is not a reason to refuse. A deviation is allowed only after an approved override on that shot. Creative shot numbers are not filled in. A putback is the face-preserving put-back of a clothing or creature swap (docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md), run unchanged by a worker: settings is { preset } and nothing else (c033_showroom for clothes on his take, hyenas_verse_creature for a creature or prop beside him), input_asset_ids is exactly [the take's window, the swap made from that window]; both must be files of that project under the owner's own folder, and the swap must say which window it was made from (a dress-clip result does by itself when the first asset is the window file it sent, or a cut of the same take over the same window; a creature or prop swap made through the provider call is filed with metadata_json.swap_of = { asset_id: the window }). avt_job_status gives a put-back's reason when it fails and the asset it filed. The clip is filed only when the script's proof prints 0 AND it found his face in every scene; it is filed unselected and unapproved. A worker that can run a put-back must be started for it (workers/edit-render/run-once-putback.sh): a queued one waits, at no cost. dry_run defaults to true and inserts nothing. cost_usd is 0. Pins the skill and effect versions. Refuses a worker whose tools do not satisfy the skill when dry_run is false. Audited only when a row is written.",
     inputSchema: {
       type: "object",
       properties: {
@@ -265,6 +231,39 @@ export const JOB_TOOL_DEFS = [
         evict: { type: "array", items: { type: "string" } },
       },
       required: ["worker_id", "entries"],
+    },
+  },
+  {
+    name: "avt_override_request",
+    description: "Ask to leave a pinned skill on one shot. Any agent may ask. The ask is not itself permission to run a different method. The requester cannot approve it. $0. Audited.",
+    inputSchema: {
+      type: "object",
+      properties: { shot_id: { type: "string" }, skill_version_id: { type: "string" }, reason: { type: "string" } },
+      required: ["shot_id", "skill_version_id", "reason"],
+    },
+  },
+  {
+    name: "avt_override_approve",
+    description: "Approve one override request. Fendi can do this in the app. A designated approver agent can do it here only with fendi_words (his exact instruction) and instructed_at (when he said it). The agent that requested it is refused, even if that agent is on the approver list. $0. Audited.",
+    inputSchema: {
+      type: "object",
+      properties: { request_id: { type: "string" }, fendi_words: { type: "string" }, instructed_at: { type: "string" } },
+      required: ["request_id"],
+    },
+  },
+  {
+    name: "avt_skill_check_record",
+    description: "Record a pass or a fail for one required check on a shot (identity, mouth_sync, alter_retime, grain_last, and the checks named on the skill). Does not approve the shot. $0.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shot_id: { type: "string" },
+        skill_version_id: { type: "string" },
+        check_key: { type: "string" },
+        passed: { type: "boolean" },
+        notes: { type: "string" },
+      },
+      required: ["shot_id", "skill_version_id", "check_key", "passed"],
     },
   },
 ] as const;

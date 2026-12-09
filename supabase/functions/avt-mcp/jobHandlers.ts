@@ -1,6 +1,6 @@
 // Render jobs, worker registration, and cache reports. dry_run inserts nothing.
 import { planPutback, queuePutbackArgs } from "../_shared/putback.ts";
-import { planCacheReport, planCancel, planJobSubmit, planWorkerRegister, resolvePinnedSkill, type SkillPin } from "./jobContract.ts";
+import { planCacheReport, planCancel, planJobSubmit, planWorkerRegister, gateJob, parseSkillSchema, taskForCall, type SkillPin } from "./jobContract.ts";
 import { isUuid } from "./storeContract.ts";
 
 type Row = Record<string, unknown>;
@@ -35,16 +35,40 @@ async function owned(ctx: Ctx, table: string, id: string): Promise<Row> {
   return data as Row;
 }
 
-async function submit(ctx: Ctx, args: Record<string, unknown>) {
+async function loadPins(ctx: Ctx, projectId: unknown): Promise<SkillPin[]> {
+  if (typeof projectId !== "string") return [];
   const pins = (bang(
-    await ctx.db.from("project_skill_pins").select("skill_id, skill_version_id").eq("user_id", ctx.userId).eq("project_id", args.project_id),
+    await ctx.db.from("project_skill_pins").select("skill_id, skill_version_id").eq("user_id", ctx.userId).eq("project_id", projectId),
   ) ?? []) as { skill_id: string; skill_version_id: string }[];
-  const skills = pins.length
-    ? ((bang(await ctx.db.from("production_skills").select("id, slug").eq("user_id", ctx.userId)) ?? []) as { id: string; slug: string }[])
-    : [];
-  const byId = new Map(skills.map((skill) => [skill.id, skill.slug]));
-  const resolved = resolvePinnedSkill(args, pins.map((pin): SkillPin => ({ slug: byId.get(pin.skill_id) ?? "", skill_version_id: pin.skill_version_id })));
-  args = { ...args, skill_version_id: resolved.skill_version_id, settings: resolved.settings };
+  if (!pins.length) return [];
+  const skills = (bang(await ctx.db.from("production_skills").select("id, slug").eq("user_id", ctx.userId)) ?? []) as { id: string; slug: string }[];
+  const versions = (bang(await ctx.db.from("production_skill_versions").select("id, parameter_schema").eq("user_id", ctx.userId)) ?? []) as { id: string; parameter_schema: unknown }[];
+  const slugOf = new Map(skills.map((skill) => [skill.id, skill.slug]));
+  const schemaOf = new Map(versions.map((version) => [version.id, version.parameter_schema]));
+  return pins.map((pin) => {
+    const slug = slugOf.get(pin.skill_id) ?? "";
+    return { slug, skill_version_id: pin.skill_version_id, schema: parseSkillSchema(schemaOf.get(pin.skill_version_id), slug) };
+  });
+}
+
+async function hasApprovedOverride(ctx: Ctx, shotId: string, skillVersionId: string): Promise<boolean> {
+  const rows = (bang(
+    await ctx.db.from("skill_override_requests").select("status, skill_version_id").eq("user_id", ctx.userId).eq("shot_id", shotId),
+  ) ?? []) as { status: string; skill_version_id: string }[];
+  return rows.some((row) => row.status === "approved" && row.skill_version_id === skillVersionId);
+}
+
+async function submit(ctx: Ctx, args: Record<string, unknown>) {
+  const settings = args.settings && typeof args.settings === "object" && !Array.isArray(args.settings) ? (args.settings as Record<string, unknown>) : {};
+  const pins = await loadPins(ctx, args.project_id);
+  const task = typeof settings.task === "string" ? settings.task : taskForCall(null, settings);
+  const pin = task ? pins.find((item) => item.slug === task) : undefined;
+  const shotId = typeof settings.shot_id === "string" ? settings.shot_id : "";
+  const approvedOverride = pin && shotId ? await hasApprovedOverride(ctx, shotId, pin.skill_version_id) : false;
+  const given = args.skill_version_id == null || args.skill_version_id === "" ? null : String(args.skill_version_id);
+  const gated = gateJob({ task, skillVersionId: given, settings, pins, approvedOverride });
+  if (!gated.ok) throw new Error(gated.error);
+  args = { ...args, skill_version_id: gated.skill_version_id, settings: gated.settings };
   let deps: unknown = null;
   let manifest: Record<string, string> | null = null;
   if (isUuid(args.skill_version_id)) {
@@ -184,5 +208,32 @@ export async function runJobTool(db: Db, userId: string, credentialId: string, n
   if (name === "avt_worker_list") return { workers: bang(await ctx.db.rpc("list_edit_workers", {})) ?? [] };
   if (name === "avt_worker_check") return check(ctx, args);
   if (name === "avt_cache_report") return cacheReport(ctx, args);
+  if (name === "avt_override_request") {
+    if (!isUuid(args.shot_id) || !isUuid(args.skill_version_id)) throw new Error("shot_id and skill_version_id must be uuids");
+    const id = bang(await ctx.db.rpc("request_skill_override", { p_shot_id: args.shot_id, p_skill_version_id: args.skill_version_id, p_reason: args.reason ?? "" }));
+    const logged = await audit(ctx, "avt_override_request", "request", "skill_override_requests", String(id), { shot_id: args.shot_id });
+    return { id, ...logged };
+  }
+  if (name === "avt_override_approve") {
+    if (!isUuid(args.request_id)) throw new Error("request_id must be a uuid");
+    const row = bang(await ctx.db.rpc("approve_skill_override", {
+      p_request_id: args.request_id,
+      p_fendi_words: typeof args.fendi_words === "string" ? args.fendi_words : null,
+      p_instructed_at: typeof args.instructed_at === "string" ? args.instructed_at : null,
+    }));
+    const logged = await audit(ctx, "avt_override_approve", "approve", "skill_override_requests", String(args.request_id), { display: (row as Row | null)?.display ?? null });
+    return { ...(row as Row), ...logged };
+  }
+  if (name === "avt_skill_check_record") {
+    if (!isUuid(args.shot_id) || !isUuid(args.skill_version_id)) throw new Error("shot_id and skill_version_id must be uuids");
+    const id = bang(await ctx.db.rpc("record_skill_check", {
+      p_shot_id: args.shot_id,
+      p_skill_version_id: args.skill_version_id,
+      p_check_key: args.check_key ?? "",
+      p_passed: args.passed === true,
+      p_notes: typeof args.notes === "string" ? args.notes : "",
+    }));
+    return { id };
+  }
   throw new Error(`unknown job tool ${name}`);
 }

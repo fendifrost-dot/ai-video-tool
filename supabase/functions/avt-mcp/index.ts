@@ -34,6 +34,7 @@ import { lockedPathBlock, runStoreTool, STORE_TOOL_NAMES } from "./storeHandlers
 import { CAMERA_MOVE_TOOL_NAMES } from "../_shared/cameraMoves/toolDefs.ts";
 import { runCameraMoveTool } from "../_shared/cameraMoves/tools.ts";
 import { ALTER_TOOL_NAMES } from "../_shared/alter/toolDefs.ts";
+import { refusalForCall } from "../_shared/skillGateLoad.ts";
 import { runAlterTool } from "../_shared/alter/tools.ts";
 import { planStyleFromToolArgs } from "../_shared/styleLearn.ts";
 import type { EditSequence, RenderAspect, RenderKind } from "../_shared/editModel.ts";
@@ -381,6 +382,8 @@ async function callFunction(ctx: Ctx, args: Record<string, unknown>) {
   const policy = typeof name === "string" ? functionPolicy(name, FUNCTION_DOCS.map((f) => f.name)) : null;
   if (!policy) throw new ToolError(`no function "${name}" — avt_functions lists them`);
   if (policy.access === "blocked") throw new ToolError(`"${name}" cannot be called from here: ${policy.why}`);
+  const refusal = await refusalForCall(ctx.user, ctx.session.userId, name, body);
+  if (refusal) throw new ToolError(refusal);
 
   const target = new URL(`${ctx.url}/functions/v1/${name}`);
   if (method === "GET") for (const [k, v] of Object.entries(body)) target.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));

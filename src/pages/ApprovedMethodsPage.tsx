@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { PageHeader } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
@@ -13,36 +12,68 @@ type Version = {
   is_current: boolean;
   instructions: string | null;
 };
-type Shot = {
+type Shot = { id: string; shot_number: number | null };
+type RequestRow = {
   id: string;
-  shot_number: number | null;
-  override_json: { skill_override?: { note?: string; at?: string } } | null;
+  shot_id: string;
+  status: string;
+  reason: string;
+  display: string | null;
+  requester_label: string;
+};
+type Credential = { id: string; label: string };
+
+type LooseFrom = {
+  select: (columns: string) => {
+    eq: (
+      column: string,
+      value: string,
+    ) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  };
+  insert: (row: object) => PromiseLike<{ error: { message: string } | null }>;
+  delete: () => {
+    eq: (column: string, value: string) => PromiseLike<{ error: { message: string } | null }>;
+  };
+};
+
+const loose = supabase as unknown as {
+  from: (table: string) => LooseFrom;
+  rpc: (fn: string, args: object) => Promise<{ error: { message: string } | null }>;
 };
 
 async function loadMethods(projectId: string) {
-  const [pins, skills, versions, assets, shots] = await Promise.all([
-    supabase
-      .from("project_skill_pins")
-      .select("skill_id, skill_version_id, pinned_at")
-      .eq("project_id", projectId),
-    supabase.from("production_skills").select("id, slug, name, summary"),
-    supabase
-      .from("production_skill_versions")
-      .select("id, skill_id, status, is_current, instructions"),
-    supabase
-      .from("project_assets")
-      .select("metadata_json, tags, version_number")
-      .eq("project_id", projectId)
-      .contains("metadata_json", { format: "avt.project_rules" })
-      .order("version_number", { ascending: false })
-      .limit(8),
-    supabase
-      .from("shots")
-      .select("id, shot_number, override_json")
-      .eq("project_id", projectId)
-      .order("shot_number", { ascending: true })
-      .limit(200),
-  ]);
+  const { data: auth } = await supabase.auth.getUser();
+  const userId = auth.user?.id ?? "";
+  const [pins, skills, versions, assets, shots, requests, approvers, credentials] =
+    await Promise.all([
+      supabase
+        .from("project_skill_pins")
+        .select("skill_id, skill_version_id, pinned_at")
+        .eq("project_id", projectId),
+      supabase.from("production_skills").select("id, slug, name, summary"),
+      supabase
+        .from("production_skill_versions")
+        .select("id, skill_id, status, is_current, instructions"),
+      supabase
+        .from("project_assets")
+        .select("metadata_json, tags, version_number")
+        .eq("project_id", projectId)
+        .contains("metadata_json", { format: "avt.project_rules" })
+        .order("version_number", { ascending: false })
+        .limit(8),
+      supabase
+        .from("shots")
+        .select("id, shot_number")
+        .eq("project_id", projectId)
+        .order("shot_number", { ascending: true })
+        .limit(200),
+      loose
+        .from("skill_override_requests")
+        .select("id, shot_id, status, reason, display, requester_label")
+        .eq("project_id", projectId),
+      loose.from("skill_approvers").select("credential_id").eq("owner_user_id", userId),
+      loose.from("batch_credentials").select("id, label").eq("owner_user_id", userId),
+    ]);
   const rulesRow = (assets.data ?? []).find(
     (row) => !((row.tags as string[] | null) ?? []).includes("superseded"),
   );
@@ -54,6 +85,12 @@ async function loadMethods(projectId: string) {
     versions: (versions.data ?? []) as Version[],
     rules: document,
     shots: (shots.data ?? []) as Shot[],
+    requests: requests.error ? [] : ((requests.data ?? []) as RequestRow[]),
+    approverIds: approvers.error
+      ? []
+      : ((approvers.data ?? []) as { credential_id: string }[]).map((row) => row.credential_id),
+    credentials: credentials.error ? [] : ((credentials.data ?? []) as Credential[]),
+    userId,
   };
 }
 
@@ -69,34 +106,28 @@ export function ApprovedMethodsPanel({
     queryFn: () => loadMethods(projectId),
   });
   const client = useQueryClient();
-  const [shotId, setShotId] = useState("");
-  const [note, setNote] = useState("");
-  const save = useMutation({
-    mutationFn: async () => {
-      const shot = query.data?.shots.find((row) => row.id === shotId);
-      if (!shot || note.trim() === "")
-        throw new Error("Pick a shot and write why this one departs from the skill.");
-      const prior =
-        shot.override_json &&
-        typeof shot.override_json === "object" &&
-        !Array.isArray(shot.override_json)
-          ? shot.override_json
-          : {};
-      const { error } = await supabase
-        .from("shots")
-        .update({
-          override_json: {
-            ...prior,
-            skill_override: { at: new Date().toISOString(), note: note.trim(), by: "Fendi" },
-          },
-        })
-        .eq("id", shot.id);
-      if (error) throw error;
+  const approve = useMutation({
+    mutationFn: async (requestId: string) => {
+      const { error } = await loose.rpc("approve_skill_override", {
+        p_request_id: requestId,
+        p_fendi_words: null,
+        p_instructed_at: null,
+      });
+      if (error) throw new Error(error.message);
     },
-    onSuccess: () => {
-      setNote("");
-      void client.invalidateQueries({ queryKey: ["approved-methods", projectId] });
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["approved-methods", projectId] }),
+  });
+  const toggleApprover = useMutation({
+    mutationFn: async (credential: Credential) => {
+      const on = query.data?.approverIds.includes(credential.id);
+      const result = on
+        ? await loose.from("skill_approvers").delete().eq("credential_id", credential.id)
+        : await loose
+            .from("skill_approvers")
+            .insert({ owner_user_id: query.data?.userId, credential_id: credential.id });
+      if (result.error) throw new Error(result.error.message);
     },
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["approved-methods", projectId] }),
   });
   if (query.isLoading)
     return <p className="text-sm text-muted-foreground">Loading approved methods…</p>;
@@ -111,7 +142,6 @@ export function ApprovedMethodsPanel({
       !pinnedIds.has(skill.id) &&
       data.versions.some((version) => version.skill_id === skill.id && version.status === "draft"),
   );
-  const overrides = data.shots.filter((shot) => shot.override_json?.skill_override);
   const rule =
     typeof data.rules?.method_rule === "string"
       ? data.rules.method_rule
@@ -155,56 +185,72 @@ export function ApprovedMethodsPanel({
           </ul>
         </div>
       )}
-      {overrides.length > 0 && (
+      <div className="text-sm">
+        <p className="font-medium">Overrides</p>
+        {data.requests.length === 0 && (
+          <p className="text-muted-foreground">No one has asked to leave a skill on a shot.</p>
+        )}
+        <ul className="space-y-2">
+          {data.requests.map((request) => {
+            const shot = data.shots.find((row) => row.id === request.shot_id);
+            return (
+              <li key={request.id}>
+                <span>
+                  Shot {shot?.shot_number ?? "?"}:{" "}
+                  {request.status === "approved"
+                    ? request.display
+                    : `${request.requester_label} asked — ${request.reason}`}
+                </span>
+                {request.status === "requested" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="ml-2"
+                    disabled={approve.isPending}
+                    onClick={() => approve.mutate(request.id)}
+                  >
+                    Approve
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {approve.error && (
+          <p className="text-xs text-destructive">
+            {approve.error instanceof Error ? approve.error.message : "The approval was not saved."}
+          </p>
+        )}
+      </div>
+      {!compact && (
         <div className="text-sm">
-          <p className="font-medium">Overrides on this project</p>
+          <p className="font-medium">Designated approvers</p>
+          <p className="text-muted-foreground">
+            Fendi chooses these. An agent cannot add itself. The AVT Execution Manager approves only
+            after he puts that credential on this list, and only with his exact words.
+          </p>
           <ul>
-            {overrides.map((shot) => (
-              <li key={shot.id}>
-                Shot {shot.shot_number ?? "?"}: {shot.override_json?.skill_override?.note}
+            {data.credentials.map((credential) => (
+              <li key={credential.id}>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={data.approverIds.includes(credential.id)}
+                    onChange={() => toggleApprover.mutate(credential)}
+                  />
+                  {credential.label}
+                </label>
               </li>
             ))}
           </ul>
+          {toggleApprover.error && (
+            <p className="text-xs text-destructive">
+              {toggleApprover.error instanceof Error
+                ? toggleApprover.error.message
+                : "The list was not saved."}
+            </p>
+          )}
         </div>
-      )}
-      <form
-        className="flex flex-wrap items-end gap-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          save.mutate();
-        }}
-      >
-        <label className="text-xs">
-          Shot
-          <select
-            className="mt-1 block h-8 rounded-md border border-border bg-background px-2 text-xs"
-            value={shotId}
-            onChange={(event) => setShotId(event.target.value)}
-          >
-            <option value="">Choose</option>
-            {data.shots.map((shot) => (
-              <option key={shot.id} value={shot.id}>
-                Shot {shot.shot_number ?? shot.id.slice(0, 8)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="min-w-64 flex-1 text-xs">
-          Why this shot leaves the skill
-          <input
-            className="mt-1 h-8 w-full rounded-md border border-border bg-background px-2 text-xs"
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </label>
-        <Button type="submit" size="sm" disabled={save.isPending}>
-          Log override
-        </Button>
-      </form>
-      {save.error && (
-        <p className="text-xs text-destructive">
-          {save.error instanceof Error ? save.error.message : "The override was not saved."}
-        </p>
       )}
     </section>
   );
