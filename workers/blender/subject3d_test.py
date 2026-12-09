@@ -115,6 +115,42 @@ def test_median_profile_ignores_one_gesture():
     assert np.allclose(mid["front"], a["front"])
 
 
+def test_his_head_is_one_flat_plane_and_his_body_keeps_its_depth():
+    front = seated_front()
+    profile = S.side_profile(seated_side())
+    top, bottom, _l, _r = S.rows_of(front)
+    h = bottom - top + 1
+    round_z = S.relief(front, front, profile, person_height_m=0.9, setback_m=0.08)
+    flat_z = S.relief(front, front, profile, person_height_m=0.9, setback_m=0.08, head_until=0.25, head_blend=0.08)
+    head = slice(0, top + int(0.25 * h))
+    # rounded, his head bows by centimetres; held flat it does not bow at all, across its width or down its height
+    assert np.ptp(round_z[top:head.stop][front[top:head.stop]]) > 0.02
+    assert np.ptp(flat_z[head]) < 1e-5
+    assert -0.6 < float(flat_z[top, 0]) < -0.08          # behind the card, at his face's own distance
+    # below the blend his body is untouched
+    below = top + int((0.25 + 0.08) * h) + 2
+    assert np.allclose(flat_z[below:], round_z[below:])
+    # and the plane eases into it with no crease: no row jumps more than the rounded surface already does
+    step = np.abs(np.diff(flat_z, axis=0)).max()
+    assert step <= max(np.abs(np.diff(round_z, axis=0)).max(), 0.02) + 1e-6
+
+
+def test_the_head_ends_at_the_lowest_face_skin_and_never_at_his_hands():
+    import subject3d_relief as R
+    cls = np.zeros((200, 100), np.uint8)
+    cls[20:180, 30:70] = 4                               # clothes, his whole height
+    cls[20:60, 40:60] = S.FACE_SKIN                      # face down to a quarter of him
+    cls[120:130, 45:55] = S.FACE_SKIN                    # a hand misread as face, far below
+    got = R.head_until([cls], 20, 179)
+    assert abs(got - (39 / 160 + R.HEAD_MARGIN)) < 0.01
+    assert R.head_until([np.where(cls == S.FACE_SKIN, 4, cls).astype(np.uint8)], 20, 179) is None
+    # a smaller patch of face skin between his chin and 45 % of him (a hand by his chest) is not his chin either
+    near = cls.copy()
+    near[120:130, 45:55] = 4
+    near[78:84, 44:56] = S.FACE_SKIN
+    assert abs(R.head_until([cls, near], 20, 179) - got) < 1e-9
+
+
 def test_gain_zero_leaves_the_picture_alone():
     front = seated_front()
     z = S.relief(front, front, S.side_profile(seated_side()), 0.9)
