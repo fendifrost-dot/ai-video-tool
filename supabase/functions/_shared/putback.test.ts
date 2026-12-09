@@ -303,6 +303,7 @@ describe("the server's side: what a claimed put-back is handed, and what it may 
     expect(claimKinds(undefined)).toEqual(["edit"]);
     expect(claimKinds([])).toEqual(["edit"]);
     expect(claimKinds(["putback"])).toEqual(["putback"]);
+    expect(claimKinds(["blender"])).toEqual(["blender"]);
     expect(claimKinds(["putback", "edit", "vfx", 4, "'; drop table"])).toEqual(["edit", "putback"]);
     expect(claimKinds("putback")).toEqual(["edit"]);
   });

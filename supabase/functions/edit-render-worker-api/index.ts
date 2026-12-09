@@ -283,7 +283,13 @@ serve(async (req) => {
         user_id: row.user_id,
         asset_type: "edited_clip",
         file_url: path,
-        notes: putback ? putbackNote(putback) : `Timeline ${row.kind} render (free, ffmpeg worker)`,
+        // a Blender result is a review draft. It is not the performance take.
+        ...(row.job_kind === "blender" ? { footage_role: "reference" } : {}),
+        notes: putback
+          ? putbackNote(putback)
+          : row.job_kind === "blender"
+            ? `Blender review draft, method ${String((row.settings as { method_id?: string } | null)?.method_id ?? "")} ($0, not selected)`
+            : `Timeline ${row.kind} render (free, ffmpeg worker)`,
         metadata_json: {
           bucket: OUTPUT_BUCKET,
           edit_render_id: row.id,
@@ -294,6 +300,13 @@ serve(async (req) => {
           // a put-back's probe is its checked record's `output`; the worker's raw summary is not kept beside it
           probe: putback ? (putback.output ?? null) : (body.probe ?? null),
           cost_usd: 0,
+          ...(row.job_kind === "blender"
+            ? {
+                method_id: (row.settings as { method_id?: string } | null)?.method_id ?? null,
+                shot_id: (row.settings as { shot_id?: string } | null)?.shot_id ?? null,
+                review_draft: true,
+              }
+            : {}),
           // what it was made from, in the shape the provenance walk reads (_shared/performanceProvenance.ts): the
           // take's window, by the put-back, so his performance is still the take's
           // (method "dressed" is that walk's word for a face-preserving wardrobe change; `putback: true` says this
