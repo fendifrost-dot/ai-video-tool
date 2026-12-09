@@ -33,6 +33,10 @@ export const BOUNDS = {
   relief_depth: [0, 3],
   relief_smooth: [0.002, 0.08],
   relief_setback: [0, 1],
+  // His head is held as one flat plane so a close camera cannot bend his face. relief_head is where his head ends,
+  // as a share of his height from the top: empty finds it from his face on the shot's frames, 0 leaves it rounded.
+  relief_head: [0, 0.6],
+  relief_head_blend: [0.02, 0.5],
 };
 
 const EASE_LETTER = {
@@ -97,6 +101,8 @@ export function blankCrane() {
     subject3dDepth: null,
     subject3dSmooth: null,
     subject3dSetback: null,
+    subject3dHead: null,
+    subject3dHeadBlend: null,
     keyframes: [],
   };
 }
@@ -237,6 +243,8 @@ export function parseCrane(raw) {
   move.subject3dDepth = readNumber(src.subject3dDepth ?? src.subject3d_depth, "relief_depth", "How deep he is", errors);
   move.subject3dSmooth = readNumber(src.subject3dSmooth ?? src.subject3d_smooth, "relief_smooth", "How much his depth is smoothed", errors);
   move.subject3dSetback = readNumber(src.subject3dSetback ?? src.subject3d_setback, "relief_setback", "How far his shins sit behind his card", errors);
+  move.subject3dHead = readNumber(src.subject3dHead ?? src.subject3d_head, "relief_head", "Where his head ends", errors);
+  move.subject3dHeadBlend = readNumber(src.subject3dHeadBlend ?? src.subject3d_head_blend, "relief_head_blend", "How far his head eases into his chest", errors);
   const keys = Array.isArray(src.keyframes) ? src.keyframes : [];
   move.keyframes = keys.map((k, i) => readKeyframe(k, i, errors)).filter(Boolean);
   return { ok: errors.length === 0, move, errors };
@@ -644,6 +652,8 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     depth: move.subject3dDepth ?? 1,
     ...(move.subject3dSmooth != null ? { smooth: move.subject3dSmooth } : {}),
     ...(move.subject3dSetback != null ? { setback: move.subject3dSetback } : {}),
+    ...(move.subject3dHead != null ? { head: move.subject3dHead } : {}),
+    ...(move.subject3dHeadBlend != null ? { headBlend: move.subject3dHeadBlend } : {}),
     ...(depthKeys.length ? { keys: depthKeys } : {}),
   } : null;
   const lock = move.lockOn === true ? {

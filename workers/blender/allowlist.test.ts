@@ -591,6 +591,20 @@ describe("blender allowlist", () => {
       expect(cameraMoveArgs(envCmd ?? [])).toEqual(cameraMoveArgs(fgCmd ?? []));
     });
 
+    it("leaves his head to the relief step unless the shot sets it, and passes a rounded head (0) through", () => {
+      const id = "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+      const auto = plan3d({ id });
+      expect(auto.ok).toBe(true);
+      if (!auto.ok) return;
+      expect(auto.commands[0].join(" ")).not.toContain("--head-");
+      const set = plan3d({ id, head: 0, headBlend: 0.25 });
+      expect(set.ok).toBe(true);
+      if (!set.ok) return;
+      expect(set.commands[0].join(" ")).toContain("--head-until 0 --head-blend 0.25");
+      const bad = plan3d({ id, head: 2 });
+      expect(bad.ok).toBe(false);
+    });
+
     it("takes the depth as measured when the shot names none", () => {
       const plan = plan3d({ id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b" });
       expect(plan.ok).toBe(true);

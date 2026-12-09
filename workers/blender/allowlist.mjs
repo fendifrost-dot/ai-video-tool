@@ -327,6 +327,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         const depth = needNumber(subject3d.depth, "relief_depth", 1, missing);
         const smooth = readOptional(subject3d.smooth, "relief_smooth", "how much his depth is smoothed", missing);
         const setback = readOptional(subject3d.setback, "relief_setback", "how far his shins sit behind his card", missing);
+        const head = readOptional(subject3d.head, "relief_head", "where his head ends", missing);
+        const headBlend = readOptional(subject3d.headBlend, "relief_head_blend", "how far his head eases into his chest", missing);
         const depthKeys = [];
         for (const key of Array.isArray(subject3d.keys) ? subject3d.keys.slice(0, 2400) : []) {
           const frame = needNumber(key?.frame, "frames", undefined, missing);
@@ -336,7 +338,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         depthKeys.sort((a, b) => a.frame - b.frame);
         // one key is not a change: the shot's own depth is used, and the job says so
         if (depthKeys.length === 1) notes.push(`one keyframe carries a depth (frame ${fmt(depthKeys[0].frame)}); a change of depth needs two, so the shot's own depth is used`);
-        relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, keys: depthKeys.length >= 2 ? depthKeys : [] };
+        relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, head, headBlend, keys: depthKeys.length >= 2 ? depthKeys : [] };
       }
     }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
@@ -390,6 +392,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         ...(fgDistance != null ? ["--card-m", fmt(fgDistance)] : []),
         ...(relief.smooth != null ? ["--smooth", fmt(relief.smooth)] : []),
         ...(relief.setback != null ? ["--setback", fmt(relief.setback)] : []),
+        ...(relief.head != null ? ["--head-until", fmt(relief.head)] : []),
+        ...(relief.headBlend != null ? ["--head-blend", fmt(relief.headBlend)] : []),
       ]);
     }
     for (const pass of cleanPasses) {
