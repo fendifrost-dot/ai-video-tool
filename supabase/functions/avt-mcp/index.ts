@@ -63,6 +63,7 @@ import {
   signedUploadResult,
   storageMetadataHeader,
   storedObjectResult,
+  storedObjectSize,
   tusUploadPlan,
   tableAccess,
   toolText,
@@ -307,6 +308,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
         contentType: req.contentType,
         uploadLength: req.uploadLength,
         upsert: req.upsert,
+        sha256: req.expectedSha256,
       }),
       ...audit,
     };
@@ -341,6 +343,13 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
     return { ...storedObjectResult(req.bucket, req.path, plan.sizeBytes, plan.sha256), sha256_source: "metadata", ...audit };
   }
 
+  // Read the size first. Downloading a take to hash it ran the function out of time (9 Dec 2026, 490 MB).
+  const storedSize = storedObjectSize(info);
+  if (storedSize !== null && storedSize > FINALIZE_MAX_BYTES) {
+    throw new ToolError(
+      `object is ${storedSize} bytes and has no stored sha256${req.expectedSha256 ? " to compare with expected_sha256" : ""}; finalize does not read back more than ${FINALIZE_MAX_BYTES} bytes. Upload it with mode tus and expected_sha256 so the hash is stored with the object.`,
+    );
+  }
   const { data, error } = await ctx.user.storage.from(req.bucket).download(req.path);
   if (error || !data) throw new ToolError(error?.message ?? "object not found");
   const bytes = await bytesOfDownload(data);

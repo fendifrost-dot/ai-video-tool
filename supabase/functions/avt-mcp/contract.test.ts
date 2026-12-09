@@ -22,6 +22,7 @@ import {
   parseFilters,
   parseUploadRequest,
   planFinalizeRead,
+  storedObjectSize,
   resolveOwnerStoragePath,
   resolveUploadBucket,
   sha256HexBytes,
@@ -258,6 +259,16 @@ describe("avt_upload_asset", () => {
     expect(planFinalizeRead({ expectedSha256: HASH, info: { metadata: { sha256: HASH } } })).toEqual({ action: "download" });
     expect(planFinalizeRead({ expectedSha256: HASH, info: { size: 5, metadata: { sha256: "a".repeat(64) } } }).action).toBe("reject");
     expect(planFinalizeRead({ expectedSha256: HASH, info: null })).toEqual({ action: "download" });
+    expect(storedObjectSize({ size: 490232593 })).toBe(490232593);
+    expect(storedObjectSize({ metadata: { size: "70000" } })).toBe(70000);
+    expect(storedObjectSize(null)).toBeNull();
+    // A take is too big for finalize to read back, so a large tus upload has to bring its hash.
+    const big = { mode: "tus", bucket: "project-references", path: HELLO_PATH, upload_length: 490232593 };
+    const refused = parseUploadRequest(OWNER, big);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.error).toMatch(/needs expected_sha256/);
+    expect(parseUploadRequest(OWNER, { ...big, expected_sha256: HASH })).toMatchObject({ ok: true, request: { mode: "tus", expectedSha256: HASH } });
+    expect(parseUploadRequest(OWNER, { ...big, upload_length: 70000 })).toMatchObject({ ok: true, request: { mode: "tus", expectedSha256: null } });
     expect(JSON.parse(atob(storageMetadataHeader(HASH)))).toEqual({ sha256: HASH });
     expect(parseUploadRequest(OWNER, { mode: "signed_url", bucket: "artist-assets", path: HELLO_PATH }).ok).toBe(false);
     expect(parseUploadRequest(OTHER, { mode: "finalize", bucket: "project-exports", path: HELLO_PATH }).ok).toBe(false);

@@ -212,7 +212,7 @@ export type UploadMode = (typeof UPLOAD_MODES)[number];
 
 export type ParsedUpload =
   | { mode: "signed_url"; bucket: UploadBucket; path: string; upsert: boolean }
-  | { mode: "tus"; bucket: UploadBucket; path: string; upsert: boolean; contentType: string; uploadLength: number }
+  | { mode: "tus"; bucket: UploadBucket; path: string; upsert: boolean; contentType: string; uploadLength: number; expectedSha256: string | null }
   | { mode: "base64"; bucket: UploadBucket; path: string; upsert: boolean; bytes: Uint8Array; contentType: string }
   | { mode: "finalize"; bucket: UploadBucket; path: string; expectedSha256: string | null }
   | { mode: "verify"; bucket: UploadBucket; path: string; localSha256: string };
@@ -344,7 +344,13 @@ export function parseUploadRequest(userId: string, args: Record<string, unknown>
     }
     const contentType = resolveContentType(args.content_type);
     if (!contentType.ok) return contentType;
-    return { ok: true, request: { mode: "tus", bucket: bucket.bucket, path: path.path, upsert, contentType: contentType.contentType, uploadLength: length } };
+    const expected = parseExpectedSha256(args.expected_sha256);
+    if (!expected.ok) return expected;
+    // finalize cannot read a large object back to hash it. Above the read-back limit the hash has to travel with the upload.
+    if (length > FINALIZE_MAX_BYTES && !expected.sha256) {
+      return { ok: false, error: `a file over ${FINALIZE_MAX_BYTES} bytes needs expected_sha256 (hash it locally): finalize cannot read it back to hash it` };
+    }
+    return { ok: true, request: { mode: "tus", bucket: bucket.bucket, path: path.path, upsert, contentType: contentType.contentType, uploadLength: length, expectedSha256: expected.sha256 } };
   }
   if (mode === "signed_url") return { ok: true, request: { mode: "signed_url", bucket: bucket.bucket, path: path.path, upsert } };
   const contentType = resolveContentType(args.content_type);
@@ -361,8 +367,13 @@ export function signedUploadResult(bucket: string, path: string, signed: { signe
 }
 
 /**
- * Resumable upload the caller performs. The signed token is the bearer.
- * This function does not upload and does not delete.
+ * Resumable upload the caller performs. This function does not upload and does not delete.
+ *
+ * The signed upload token is not a user session, so it goes to the SIGNED route (`/upload/resumable/sign`) in
+ * `x-signature`. Sent as a bearer to `/upload/resumable` it is refused ("new row violates row-level security
+ * policy", 9 Dec 2026, four takes of 490 to 784 MB). With `sha256`, the plan's metadata carries it as the object's
+ * own metadata, which is what lets `finalize` answer without reading the object back (proved the same day on a
+ * 70 kB probe: sha256_source "metadata").
  */
 export function tusUploadPlan(input: {
   supabaseUrl: string;
@@ -372,30 +383,47 @@ export function tusUploadPlan(input: {
   contentType: string;
   uploadLength: number;
   upsert: boolean;
+  sha256?: string | null;
 }) {
   const base = input.supabaseUrl.replace(/\/$/, "");
-  const metadata = {
+  const metadata: Record<string, string> = {
     bucketName: input.bucket,
     objectName: input.path,
     contentType: input.contentType,
     cacheControl: "3600",
   };
+  if (input.sha256) metadata.metadata = JSON.stringify({ sha256: input.sha256 });
   return {
     protocol: "tus-1.0.0",
-    endpoint: `${base}/storage/v1/upload/resumable`,
+    endpoint: `${base}/storage/v1/upload/resumable/sign`,
     method: "POST",
     chunk_bytes: TUS_CHUNK_BYTES,
     upload_length: input.uploadLength,
     headers: {
-      authorization: `Bearer ${input.token}`,
       "tus-resumable": "1.0.0",
       "upload-length": String(input.uploadLength),
       "x-upsert": String(input.upsert),
       "x-signature": input.token,
     },
     metadata,
+    steps: [
+      "POST endpoint with headers and upload-metadata: each metadata pair as `key base64(value)`, joined by commas. 201 answers a Location.",
+      "PATCH Location per chunk with x-signature, tus-resumable, upload-offset and content-type application/offset+octet-stream. 204 answers the new Upload-Offset.",
+      "After a failed PATCH, HEAD Location for Upload-Offset and resume from it.",
+      "Then mode finalize with the same expected_sha256.",
+    ],
     expires_in: SIGNED_UPLOAD_EXPIRES_IN,
   };
+}
+
+/** Size of a stored object from its info, or null. finalize reads this before it decides to download. */
+export function storedObjectSize(info: unknown): number | null {
+  const root = asRecord(info);
+  const meta = asRecord(root?.metadata);
+  const raw = root?.size ?? meta?.size;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && /^\d+$/.test(raw)) return Number(raw);
+  return null;
 }
 
 /**
@@ -735,7 +763,7 @@ export const TOOLS = [
   {
     name: "avt_upload_asset",
     description:
-      "Put a file into Storage as the credential's owner. Cost is $0: this never calls a paid provider. mode signed_url returns {bucket, path, signed_url, token, expires_in} from createSignedUploadUrl on the owner's client (row level security, no service role). PUT the bytes to signed_url, then call mode finalize, which reads the object back and returns {bucket, path, size_bytes, sha256, sha256_source}. mode finalize accepts expected_sha256. When object metadata.sha256 equals it and the metadata includes a size, the bytes are not downloaded (sha256_source metadata). Otherwise the object is read back (sha256_source bytes) and a provided expected_sha256 must match. mode tus returns a tus 1.0.0 plan (endpoint, headers, metadata, chunk_bytes) for a file up to 4 GB; PATCH the chunks yourself, then finalize. mode verify compares local_sha256 to the stored object's sha256 and returns {match, clear_scratch, deleted: false}. It never deletes. Clear local scratch only when clear_scratch is true. mode base64 takes data_base64, capped at 52428800 decoded bytes, stores sha256 in object metadata, and returns {bucket, path, size_bytes, sha256}; over the cap the error says to use signed_url or tus. path must start with the owner's user id and a slash. Rejects another user's prefix, '..', percent signs, and absolute paths. bucket is project-exports, project-clips, project-references, or project-audio. upsert defaults to false and is honored only when boolean true. Each call writes one mcp_upload_events row (tool avt_upload_asset, credential id, bucket, path, bytes, sha256) through record_mcp_upload. The result includes audit_id. If that function is not deployed yet, the upload still returns, audit_id is null, and audit_error says why. " +
+      "Put a file into Storage as the credential's owner. Cost is $0: this never calls a paid provider. mode signed_url returns {bucket, path, signed_url, token, expires_in} from createSignedUploadUrl on the owner's client (row level security, no service role). PUT the bytes to signed_url, then call mode finalize, which reads the object back and returns {bucket, path, size_bytes, sha256, sha256_source}. mode finalize accepts expected_sha256. When object metadata.sha256 equals it and the metadata includes a size, the bytes are not downloaded (sha256_source metadata). Otherwise the object is read back (sha256_source bytes) and a provided expected_sha256 must match. mode tus returns a tus 1.0.0 plan (the signed resumable endpoint, headers, metadata, chunk_bytes, steps) for a file up to 4 GB; pass expected_sha256 (required over 209715200 bytes) so the hash is stored with the object, PATCH the chunks yourself, then finalize with the same hash. finalize never downloads an object over 209715200 bytes: without a stored hash it says so. mode verify compares local_sha256 to the stored object's sha256 and returns {match, clear_scratch, deleted: false}. It never deletes. Clear local scratch only when clear_scratch is true. mode base64 takes data_base64, capped at 52428800 decoded bytes, stores sha256 in object metadata, and returns {bucket, path, size_bytes, sha256}; over the cap the error says to use signed_url or tus. path must start with the owner's user id and a slash. Rejects another user's prefix, '..', percent signs, and absolute paths. bucket is project-exports, project-clips, project-references, or project-audio. upsert defaults to false and is honored only when boolean true. Each call writes one mcp_upload_events row (tool avt_upload_asset, credential id, bucket, path, bytes, sha256) through record_mcp_upload. The result includes audit_id. If that function is not deployed yet, the upload still returns, audit_id is null, and audit_error says why. " +
       FILE_ASSET_RECIPE,
     inputSchema: {
       type: "object",
@@ -746,7 +774,7 @@ export const TOOLS = [
         upsert: { type: "boolean", description: "default false. Only boolean true overwrites." },
         content_type: { type: "string", description: "base64 mode. Default application/octet-stream." },
         data_base64: { type: "string", description: "base64 mode only. Decoded size must be ≤ 52428800 bytes." },
-        expected_sha256: { type: "string", description: "finalize only. 64 lowercase hex characters. Skips the download when object metadata already has this hash and a size." },
+        expected_sha256: { type: "string", description: "finalize and tus. 64 lowercase hex characters. On tus it is stored with the object. On finalize it skips the download when object metadata already has this hash and a size." },
         upload_length: { type: "integer", description: "tus only. Byte length of the file, up to 4 GB." },
         local_sha256: { type: "string", description: "verify only. Hash of the local scratch file. The tool compares it to the stored object and deletes nothing." },
       },
