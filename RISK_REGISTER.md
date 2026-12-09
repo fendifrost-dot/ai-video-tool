@@ -255,6 +255,16 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 
 ---
 
+## APP-CACHE-1 — The page's data cache was dropped every time the tab came back into view
+
+- **Severity:** High (wrong picture of the project on screen; a director acts on what the page shows) · **Confidence:** Confirmed (reproduced in the live app with a request log, 9 Dec 2026; the library path read in `@supabase/auth-js` 2.105.4 `_onVisibilityChanged` → `_recoverAndRefresh` → `SIGNED_IN`; the stale read reproduced in `src/lib/queries/variations.refresh.test.ts`) · **Status:** Fixed in the PR that adds this entry; live after Lovable Publish.
+- **Summary:** `src/routes/__root.tsx` called `queryClient.clear()` on every `SIGNED_IN`, `SIGNED_OUT` and `USER_UPDATED`. Supabase sends `SIGNED_IN` each time the tab is shown again, not only at a sign-in. A cleared cache removes every query while the components on screen keep reading the removed ones, so a later refresh reaches nothing: after switching tabs and coming back, a change did not show until a reload. Seen on Meditate: the switcher said "Now working in The hall fight", the write had happened, and the board stayed on the other video. A second, smaller fault made that case certain: a read of the project row started in the same instant as the write, and the refresh asked for after the write was folded into that older read.
+- **Fix:** the cache is dropped when the person changes and only then (`src/lib/authIdentity.ts`: signed out, an anonymous session and a durable account are three identities; another user id is another identity; a first event that is not the opening session still drops it). After the working video is switched, the older read of the project row is stopped before the refresh (`refreshAfterSwitch`).
+- **What the fix must keep:** rows fetched as one person are never shown to the next. A sign-out, a sign-in after it, another account, and an anonymous session becoming a durable account each still drop the cache (tests in `src/lib/authIdentity.test.ts`).
+- **Not covered:** other places that refresh right after a write may have the same fold-into-an-older-read race when the row has never been read; with the cache no longer dropped under the page that needs a first read still in flight, which is rare. No sweep of them was done.
+
+---
+
 ## ARCH-2 — The proven put-back, matte and light-match methods run only as offline scripts
 
 - **Severity:** High (money and time, not data) · **Confidence:** Confirmed · **Status:** Open (design proposed, slice a coded on a draft branch, nothing live) · **Owner:** Products (AVT) · **Opened:** 2026-11-19

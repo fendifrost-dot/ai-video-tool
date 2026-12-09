@@ -10,6 +10,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
+import { createIdentityWatch } from "@/lib/authIdentity";
 import { AppShell } from "@/components/AppShell";
 import { SignInForm } from "@/components/SignInForm";
 import { supabase } from "@/lib/supabase";
@@ -166,11 +167,14 @@ function RootComponent() {
   const session = useSessionState();
   const router = useRouter();
 
-  // When the session identity changes (anonymous -> durable magic-link account),
-  // drop cached rows fetched under the old auth.uid() and refetch.
+  // When the session identity changes (sign-out, another account, anonymous -> durable magic-link account),
+  // drop cached rows fetched under the old auth.uid() and refetch. Not on every SIGNED_IN: auth-js sends that
+  // each time the tab comes back into view, and a dropped cache leaves the page reading rows nothing refreshes
+  // (lib/authIdentity.ts).
   useEffect(() => {
-    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") {
+    const identityChanged = createIdentityWatch();
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (identityChanged(event, session)) {
         queryClient.clear();
         router.invalidate();
       }
