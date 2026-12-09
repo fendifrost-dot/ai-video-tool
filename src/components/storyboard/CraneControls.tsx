@@ -15,6 +15,7 @@ import {
   withCarriedEntry,
   withInsideSet,
 } from "../../../supabase/functions/_shared/crane/move";
+import { ClipWithSong } from "./ClipWithSong";
 
 type KeyDraft = {
   frame: string;
@@ -393,7 +394,18 @@ function Field({
 /**
  * This shot's crane. Starts blank. A deep push to a close-up is a target, not a warning.
  */
-export function CraneControls({ projectId, shotId }: { projectId: string; shotId: string }) {
+export function CraneControls({
+  projectId,
+  shotId,
+  songUrl,
+  songStart,
+}: {
+  projectId: string;
+  shotId: string;
+  /** The song's address and where this shot starts on it, so a finished draft plays with the song under it. */
+  songUrl?: string;
+  songStart?: number;
+}) {
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [others, setOthers] = useState<OtherShot[]>([]);
   const [subjects, setSubjects] = useState<Subject3d[]>([]);
@@ -823,7 +835,7 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
         <Button type="button" size="sm" variant="outline" disabled={sending} onClick={() => void queue(false)} data-testid="crane-render">{sending ? "Queuing…" : "Full render · $0"}</Button>
       </div>
       {note && <p className="text-[11px] text-foreground/70" data-testid="crane-note">{note}</p>}
-      {clip && <video className="w-full rounded-md" src={clip} controls data-testid="crane-clip" />}
+      {clip && <ClipWithSong src={clip} songUrl={songUrl} songStart={songStart} testId="crane-clip" />}
     </div>
   );
 }
