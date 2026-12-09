@@ -1,0 +1,68 @@
+# Blender worker (Mac Studio)
+
+The website does not run Blender. This process on the Studio claims `job_kind = blender` rows and runs only the allowlist in `allowlist.mjs`. Cost is $0. The review file is encoded with `-an`, so the song is not muxed. `finish_rap.sh` and `perfmatch_rap.py` are not called. A job row cannot carry a shell command.
+
+The Meditate scripts are not in this repo. They have to already be on the drive. If a script or an input path is missing, the job fails and names the path. Nothing else is substituted.
+
+The file that comes back is a silent review draft (`footage_role = reference`). It is not selected as the performance take. Cuts, the song, and his face pixels are not inputs to these two methods.
+
+## One time, on the Studio, as workhard
+
+Blender 5.3 is already on this Mac (the 7 Dec 2026 check). The worker secret is the same one the put-back worker uses. Do not paste it into chat.
+
+`AVT_MEDITATE_ROOT` is the folder that contains the scripts. The build book uses `INT/` and `STUDIO/terrace/`. The recipe also names `/Users/workhard/avt_work/meditate_2026-11-26` with `integrate/` and `terrace/`. Point the variable at the tree you actually have. The worker tries both layouts and stops if neither file is there.
+
+Scratch goes on the T7, not the internal disk.
+
+```bash
+export AVT_MEDITATE_ROOT="/Volumes/T7/STUDIO"
+export AVT_SCRATCH_DIR="/Volumes/T7/avt-scratch"
+mkdir -p "$AVT_SCRATCH_DIR"
+export AVT_BLENDER="/Applications/Blender.app/Contents/MacOS/Blender"
+export AVT_BLENDER_PYTHON="$HOME/.avt-venv/bin/python"
+export AVT_FFMPEG="$(command -v ffmpeg)"
+export AVT_WORKER_API="https://qoyxgnkvjukovkrvdaiq.supabase.co/functions/v1/edit-render-worker-api"
+export AVT_WORKER_SECRET="$(sed -n 's/^AVT_WORKER_SECRET=//p' ~/.secrets/avt_render_worker_mac.env)"
+export AVT_WORKER_ID="mac-studio-blender"
+
+"$AVT_BLENDER" --version
+"$AVT_BLENDER_PYTHON" -c 'import numpy, cv2; print("python ok")'
+"$AVT_FFMPEG" -version | head -n 1
+
+test -f "$AVT_MEDITATE_ROOT/INT/relight_plate.py" -o -f "$AVT_MEDITATE_ROOT/integrate/relight_plate.py" && echo "relight present" || echo "relight NOT on this path"
+test -f "$AVT_MEDITATE_ROOT/INT/apply_grade_placed.py" -o -f "$AVT_MEDITATE_ROOT/integrate/apply_grade_placed.py" && echo "grade present" || echo "grade NOT on this path"
+test -f "$AVT_MEDITATE_ROOT/STUDIO/terrace/terrace_set2.py" -o -f "$AVT_MEDITATE_ROOT/terrace/terrace_set2.py" && echo "terrace set present" || echo "terrace set NOT on this path"
+```
+
+If a line says NOT, a job for that method fails with the path it looked for.
+
+Before the first queue, two things that this PR does not do itself:
+
+1. Apply `supabase/migrations/20261209010000_queue_blender_job.sql` in Lovable's SQL editor on project `qoyxgnkvjukovkrvdaiq`. Not with the Supabase CLI.
+2. Redeploy the edge function `edit-render-worker-api`. Until that deploy, a claim asking for `blender` is ignored and the worker stays idle. Publishing the site is a separate step and does not redeploy the function.
+
+The worker row also needs `owner_user_id` set, the same way the put-back worker does. A worker with no owner is handed nothing.
+
+## Each session
+
+From a checkout of this repo:
+
+```bash
+cd /path/to/ai-video-tool
+node workers/blender/worker.mjs --once
+# leave it up:
+node workers/blender/worker.mjs
+```
+
+## Day one
+
+| Method id | Runs when these files exist | Settings the shot screen sends | Does not run |
+|---|---|---|---|
+| `his-take-in-a-built-plate` | `relight_plate.py` and `apply_grade_placed.py` under `INT/` or `integrate/` | Room-light model, Beeble passes, take frames, placed frames, `take_to_placed_H.npy`, `fold_dump.npy`, first and last frame. Flags stay `--face 0.85`, `--ratio 6.7`, `--sat 0.8`, `--pillow-soft 2.0`, `--pillow-sat 0.85`. | `finish_rap.sh` (it muxes the song). `perfmatch_rap.py` (it grades his face and scalp). |
+| `meditate-crane` | `terrace_set2.py` under `STUDIO/terrace/` or `terrace/` | A layers folder. Defaults are the locked c16 move: rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, `--pct 200`. Passes `env` and `depth`. | His card pass, unless a later change adds `fg` with an `fg_dir`. The fal camera-move planner. |
+
+Both fail closed when the layers folder or the relight paths are empty. The checklist on the shot screen names that and still lets the queue happen.
+
+Showroom, Hyenas, and storm scripts in `scripts/edit/blender/` are not on this allowlist. The registry does not call them a verified production method.
+
+The whole approved chain is longer than these two jobs. Placement, the sharp 4K scene, `finish_rap`, and perfmatch stay on the Studio, run by hand, until each one has the same kind of allowlist. This worker does not pretend to run them.

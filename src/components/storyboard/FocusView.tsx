@@ -21,6 +21,7 @@ import { BeatStrip } from "./TimedBeats";
 import { CastChips } from "./Cast";
 import { ContinuityChips } from "./Continuity";
 import { ProductionChips } from "./ShotProduction";
+import { BlenderJobPanel } from "./BlenderJobPanel";
 import { SilentBrollPanel } from "./SilentBrollPanel";
 import { isSyncedTake } from "@/lib/storyboard/footageEdit";
 import { FootageEditPanel } from "./FootageEdit";
@@ -213,6 +214,7 @@ export function FocusView() {
               sceneLine={sceneText(box)}
               busy={!!busy}
             />
+            <BlenderJobPanel projectId={sb.projectId} shotId={box.id} shotType={box.spec.shotType} />
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-1">
               <Button variant="generation" disabled={!!busy} onClick={() => (blocked ? toast.info(blocked) : void sb.rewrite(box))} title={blocked ?? undefined} data-testid="focus-rewrite">
                 <Wand2 className="mr-2 h-4 w-4" /> Regenerate scene

@@ -416,7 +416,7 @@ export const putbackOutputPath = (userId: string, projectId: string, jobId: stri
   `${userId}/${projectId}/renders/${jobId}_a${Math.max(1, Math.round(attempt))}.mp4`;
 
 /** The kinds a worker may ask for at this door. Anything else in a claim is dropped. */
-export const CLAIMABLE_KINDS = ["edit", "putback"] as const;
+export const CLAIMABLE_KINDS = ["edit", "putback", "blender"] as const;
 export function claimKinds(raw: unknown): string[] {
   const asked = Array.isArray(raw) ? raw.filter((k): k is string => typeof k === "string") : [];
   const kinds = CLAIMABLE_KINDS.filter((k) => asked.includes(k));

@@ -115,7 +115,7 @@ Two placements that keep his real pixels. A wardrobe or scene swap that redraws 
 | | |
 |---|---|
 | Status | VERIFIED on one shot. Fendi, 3 Dec 2026, Meditate shot 1 c16: "from my eye this is ready." |
-| Tool | Offline on the Mac Studio (Blender 5.3 and the `integrate` scripts). Not in this repo yet. The plate's people are a Seedance video of the approved still. His pixels are relit, not redrawn. |
+| Tool | Offline on the Mac Studio (Blender 5.3 and the `integrate` scripts). Not in this repo yet. The plate's people are a Seedance video of the approved still. His pixels are relit, not redrawn. The shot screen can queue the relight and grade as a $0 silent review draft: [`../../workers/blender/README.md`](../../workers/blender/README.md). |
 | Run | [`../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`](../recipes/HIS_TAKE_IN_A_BUILT_PLATE.md). Meditate detail, read before any step: [`../videos/meditate/build/README.md`](../videos/meditate/build/README.md) and [`../videos/meditate/build/01_THE_CHAIN.md`](../videos/meditate/build/01_THE_CHAIN.md). |
 | Settings | Read every target off the plate. Scale 0.9 on that shot (his number). Lens blur f/11 in `comp_scene.py`, not a look f-stop (f/4). Light wrap 0.15. One grain pass, last, from his take. Sun 4 degrees wide, shadow at 0.28 of lit (his Director's look on that shot). Re-read the plate for the next shot; do not copy the numbers blindly. |
 | Verified | Asset `51480f42`, 8 s, 2160×3840, song 16.886–24.886. Handoff [`../handoffs/HANDOFF_MEDITATE_AFTER_C16_LOCK_2026-12-03.md`](../handoffs/HANDOFF_MEDITATE_AFTER_C16_LOCK_2026-12-03.md). |
@@ -218,7 +218,7 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 | | |
 |---|---|
 | Status | VERIFIED on the locked Meditate shots. A rap shot is not a static frame and not only a flat zoom. |
-| Tool | Blender, `terrace_set2.py`: `--rise --push --side` in metres, `--tilt` in degrees, `--pan`, sine ease, or `--ease linear`. The same move on the scene pass, the depth pass, and his card. |
+| Tool | Blender, `terrace_set2.py`: `--rise --push --side` in metres, `--tilt` in degrees, `--pan`, sine ease, or `--ease linear`. The same move on the scene pass, the depth pass, and his card. The shot screen can queue the scene and depth passes as a $0 silent review draft: [`../../workers/blender/README.md`](../../workers/blender/README.md). |
 | Run | [`../videos/meditate/build/06_CAMERA_MOVES.md`](../videos/meditate/build/06_CAMERA_MOVES.md). |
 | Settings | Locked examples: shot 1 c16, rise 0.30, push 0.22, side 0.05, tilt −6, pan 0.6, sine, 192 frames, 4K. S05, lens zoom 1.12 to 1.07. Ending Z1, push 0.08, side 0.025, linear. Proven range: rise or drop about 0.3 m, push 0.22 m, side 0.05 m, tilt 6°. A bigger change of view is a cut. Lens zoom 1×–2.2×. Punch-in is a lens zoom with no travel. |
 | Verified | Those locked shots, 3–4 Dec 2026, and his crane directions of 28 Nov–5 Dec, quoted on that page. |
