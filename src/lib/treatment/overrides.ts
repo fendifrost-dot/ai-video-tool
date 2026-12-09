@@ -51,7 +51,7 @@ export type ContinuityOverride = {
   /** Which outfit the shot wears (shotSpec wardrobe.outfitMode / outfitKey): inherit its scene's, an exception, or none. */
   outfit?: { mode?: string; key?: string | null };
   /** How the shot is made (shotSpec PRODUCTION_METHODS; "" = not said). */
-  production?: { method?: string; note?: string };
+  production?: { method?: string; note?: string; verifiedMethodId?: string };
 };
 
 function statesContinuity(c: ContinuityOverride | null | undefined): boolean {
@@ -349,9 +349,14 @@ function overrideLinks(raw: readonly { kind: string; shot: string; note?: string
   return out;
 }
 
-function overrideProduction(raw: { method?: string; note?: string }, current: ShotSpec["production"]): ShotSpec["production"] {
+function overrideProduction(raw: { method?: string; note?: string; verifiedMethodId?: string }, current: ShotSpec["production"]): ShotSpec["production"] {
   const method = typeof raw.method === "string" ? (raw.method === "" ? "" : PRODUCTION_METHODS.find((m) => m === raw.method)) : current.method;
-  return { method: method ?? current.method, note: typeof raw.note === "string" ? raw.note.trim().slice(0, 400) : current.note };
+  const verifiedMethodId = typeof raw.verifiedMethodId === "string" ? raw.verifiedMethodId.trim().slice(0, 80) : current.verifiedMethodId;
+  return {
+    method: method ?? current.method,
+    note: typeof raw.note === "string" ? raw.note.trim().slice(0, 400) : current.note,
+    ...(verifiedMethodId ? { verifiedMethodId } : {}),
+  };
 }
 
 /** Apply a whole map of overrides (keyed by spec id) to a list of specs. */

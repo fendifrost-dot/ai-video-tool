@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · All tools</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1a1c22; color: #f4f1ea; font: 15px/1.45 "Avenir Next", "Segoe UI", sans-serif; }
+  header.note { padding: 20px 28px 0; max-width: 1100px; }
+  header.note h1 { font: 600 22px/1.2 Georgia, serif; margin: 0 0 6px; }
+  header.note p { margin: 0; color: #c9c3b6; max-width: 78ch; }
+  .stage { display: flex; gap: 28px; align-items: flex-start; padding: 24px 28px 48px; flex-wrap: wrap; }
+  .label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a9386; margin: 0 0 8px; }
+  .desk, .phone { background: #0e1016; border: 1px solid rgba(255,255,255,.12); border-radius: 18px; overflow: hidden; }
+  .desk { width: 880px; }
+  .phone { width: 390px; }
+  .pad { padding: 22px; }
+  h2 { font: 600 26px/1.15 Georgia, serif; margin: 0 0 12px; }
+  input { width: 100%; border-radius: 12px; border: 1px solid rgba(255,255,255,.16); background: #161922; color: inherit; font: inherit; padding: 12px 14px; }
+  ul { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 8px; }
+  li { border: 1px solid rgba(255,255,255,.1); border-radius: 12px; padding: 10px 12px; }
+  li b { display: block; }
+  li span { color: #c9c3b6; font-size: 13px; }
+  li.warn { border-color: rgba(231,160,138,.6); }
+  li.off { opacity: .45; }
+  li.off b::after { content: " · not on this shot"; font-weight: 500; color: #c9c3b6; }
+  .hide { display: none; }
+  details { margin-top: 6px; color: #c9c3b6; font-size: 13px; }
+</style>
+</head>
+<body>
+<header class="note">
+  <h1>All tools</h1>
+  <p>Mockup only. Search the creator-facing list. Try “silent”, “montage”, or “plate”. The Montage button stays in the list and is marked as a different job from silent B-roll. Model names open on the row. This search does not leave the file.</p>
+</header>
+<div class="stage">
+  <div>
+    <p class="label">Desktop</p>
+    <div class="desk"><div class="pad">
+      <h2>All tools</h2>
+      <input id="q" type="search" placeholder="Search tools" value="silent" aria-label="Search tools" />
+      <ul id="list"></ul>
+    </div></div>
+  </div>
+  <div>
+    <p class="label">Phone</p>
+    <div class="phone"><div class="pad">
+      <h2>All tools</h2>
+      <input id="q2" type="search" placeholder="Search" value="silent" aria-label="Search tools on the phone" />
+      <ul id="list2"></ul>
+    </div></div>
+  </div>
+</div>
+<script>
+const tools = [
+  ["Him in the scene, not rapping", "A new picture of him from a silent clip. Only on a performance shot. Available on A1.", "montage-shot with a silent reference. List $2.219 at 4s, up to $6.656 at 12s.", "on"],
+  ["Change my outfit", "Keeps the filmed take and changes the clothes. Does not generate a new picture of him.", "Genjutsu, then the Mac put-back. The put-back has no page yet.", "on"],
+  ["Montage button", "Re-shoots the performance with his mouth in sync. A different job from the card above.", "The shot button, and montage-shot with no silent clip.", "warn"],
+  ["The place, without me", "Not available on A1. A1 is a performance shot. This run is for a shot he is not in, and it ignores a silent clip.", "planBrollMontage. List $1.849 at 4s.", "off"],
+  ["Put me in a new location", "Places the filmed take in a built scene. The Meditate chain is on the studio Mac, not on a page.", "Blender on the Mac. Not in this repo.", "off"],
+  ["Animate the plate", "A still of the place starts moving. On the shot today. Default is 1080p, a price that has not been charged.", "Seedance, Wan, Kling, Veo, or Grok.", "on"],
+  ["Hero Frame", "Repair and outfit lanes. Not the verified way to finish a performance.", "Advanced today.", "off"],
+  ["Camera moves", "137 moves. The page does not send. No approved shot came from one.", "Library only.", "off"]
+];
+function draw(ul, q) {
+  const n = q.trim().toLowerCase();
+  ul.innerHTML = "";
+  tools.filter(t => !n || (t[0] + t[1] + t[2]).toLowerCase().includes(n)).forEach(t => {
+    const li = document.createElement("li");
+    li.className = t[3] === "warn" ? "warn" : t[3] === "off" ? "off" : "";
+    li.innerHTML = "<b></b><span></span><details><summary>Model and run details</summary><p></p></details>";
+    li.querySelector("b").textContent = t[0];
+    li.querySelector("span").textContent = t[1];
+    li.querySelector("p").textContent = t[2];
+    ul.appendChild(li);
+  });
+}
+const q = document.getElementById("q");
+const q2 = document.getElementById("q2");
+q.addEventListener("input", () => draw(document.getElementById("list"), q.value));
+q2.addEventListener("input", () => draw(document.getElementById("list2"), q2.value));
+draw(document.getElementById("list"), q.value);
+draw(document.getElementById("list2"), q2.value);
+</script>
+</body>
+</html>

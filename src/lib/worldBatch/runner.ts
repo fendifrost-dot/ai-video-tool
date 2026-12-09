@@ -59,6 +59,8 @@ export type BatchJobSettings = {
   /** When the result was put on its shot, and by whom ("server" = provider-jobs-tick). */
   attachedAt?: string;
   attachedBy?: string;
+  /** The checklist the caller acknowledged before this press. Absent on older jobs. */
+  preflight?: { acknowledged: true; methodId: string; deviations: string[]; expectedUsd: number; advisory: string | null };
   /** What the shot was when this was asked for (a storyboard job). Absent on a Runs-page batch and on older jobs. */
   madeFrom?: MadeFrom;
   /**
@@ -135,6 +137,8 @@ export type RunContext = {
   madeFrom?: Record<string, MadeFrom>;
   /** The outfit each shot wore when asked for (batch shot id → record). Recorded on the job as `settings.outfit`. */
   outfits?: Record<string, OutfitRecord>;
+  /** Soft checklist answers. Recorded on the job. Never a reason to refuse the run. */
+  preflight?: { acknowledged: true; methodId: string; deviations: string[]; expectedUsd: number; advisory: string | null };
   /**
    * The reference pictures each still is drawn with (batch shot id → plan; storyboard/references.ts). The job records
    * what was sent and what was not, always. The pictures go to the generator only when `delivered` is true — the
@@ -323,6 +327,7 @@ export async function submitShot(
     // an alternate lands on its shot unselected (supabase/functions/_shared/jobProgress.ts reads this)
     ...(shot.alternate ? { alternate: true, ...(shot.variant ? { variant: shot.variant } : {}) } : {}),
     ...madeFromOf(ctx, shot),
+    ...(ctx.preflight ? { preflight: ctx.preflight } : {}),
   };
   // WRITE-AHEAD: the record exists before the money moves.
   const rowId = await deps.insertJob({
@@ -406,6 +411,7 @@ export async function submitStills(shot: BatchShot, ctx: RunContext, deps: Runne
     stillPath: null,
     selectStill: ctx.selectStill ?? true,
     ...madeFromOf(ctx, shot),
+    ...(ctx.preflight ? { preflight: ctx.preflight } : {}),
   };
   const references = refs
     ? {
@@ -470,7 +476,13 @@ export async function submitStills(shot: BatchShot, ctx: RunContext, deps: Runne
   return { rowId, prompt, candidates, whole, picked, costUsd };
 }
 
-export type RunOutcome = { submitted: SubmitResult[]; failed: { shotId: string; error: string }[]; skipped: Plan["skip"] };
+export type RunOutcome = {
+  submitted: SubmitResult[];
+  failed: { shotId: string; error: string }[];
+  skipped: Plan["skip"];
+  /** Set when the estimate is past the figure on the page. The run still starts. */
+  advisory: string | null;
+};
 
 /**
  * Run a plan under a ceiling. Shots are submitted one after another (each call can take minutes); one failure does
@@ -482,10 +494,23 @@ export async function runPlan(
   deps: RunnerDeps,
   opts: { ceilingUsd: number; refusalPatterns?: Record<string, string[]>; onProgress?: (shotId: string, phase: "submitting" | "submitted" | "failed") => void },
 ): Promise<RunOutcome> {
-  if (plan.estimateUsd > opts.ceilingUsd) {
-    throw new Error(`estimate $${plan.estimateUsd.toFixed(2)} exceeds the ceiling $${opts.ceilingUsd.toFixed(2)} — nothing was submitted`);
-  }
-  const out: RunOutcome = { submitted: [], failed: [], skipped: [...plan.skip] };
+  const over = plan.estimateUsd > opts.ceilingUsd;
+  const advisory = over
+    ? `estimate $${plan.estimateUsd.toFixed(2)} is above the $${opts.ceilingUsd.toFixed(2)} figure on this page. The checklist was acknowledged and the run proceeds.`
+    : null;
+  const runCtx: RunContext = advisory
+    ? {
+        ...ctx,
+        preflight: {
+          acknowledged: true,
+          methodId: "runs-batch",
+          deviations: [advisory],
+          expectedUsd: plan.estimateUsd,
+          advisory,
+        },
+      }
+    : ctx;
+  const out: RunOutcome = { submitted: [], failed: [], skipped: [...plan.skip], advisory };
   const exhausted = new Set<string>();
   for (const { shot, reuseStillPath } of plan.submit) {
     const provider = shot.route.includes("runway") ? "runway" : "higgsfield";
@@ -495,7 +520,7 @@ export async function runPlan(
     }
     opts.onProgress?.(shot.id, "submitting");
     try {
-      out.submitted.push(await submitShot(shot, ctx, deps, reuseStillPath));
+      out.submitted.push(await submitShot(shot, runCtx, deps, reuseStillPath));
       opts.onProgress?.(shot.id, "submitted");
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);

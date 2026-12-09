@@ -24,6 +24,20 @@ Append one record. Do not mark a result approved without his words. Times are Am
 
 Older rows below use a shorter table. A new approval uses this record, then the index count is updated in the same change.
 
+## Before a paid call
+
+**DECISION, Fendi, 8 Dec 2026.** Do not put a permission or a refusal in front of a paid call. No server refusal when the call does not match a row here. No required dry run. No price ceiling. No extra approval step. A hard gate stalls a directive he has already given Claude or Grok Bot.
+
+The caller, whether the site, `avt-mcp`, or an agent, shows a checklist and then proceeds:
+
+1. Which row in this file matches the shot type, and which method id is about to run.
+2. Whether model, resolution, duration, and reference length match that row. List every difference.
+3. The expected list cost for that length, including a longer reference. For Recipe F at 720p the ladder is $2.219 (4 s), $2.773 (5 s), $3.328 (6 s), $4.438 (8 s), $6.656 (12 s), from `seedanceUsd` in `supabase/functions/_shared/montagePrompt.ts`. A place montage with no reference is $1.849 at 4 s (`plan.test.ts`).
+
+If the call is off the row, the checklist says so in words. Example: the verified method for a `b_roll` shot is the place montage, and this call is Recipe F. The caller acknowledges that, the call still goes, and the acknowledgement plus the differences are stored on the job. In `avt-mcp` those are fields or an advisory, not an error. On the site they are a card that does not disable Run.
+
+Recipe F (`broll-with-him`) applies when the shot type is performance and a silent reference is sent. The Montage button, and `montage-shot` with no reference, are the in-sync re-shoot. `montage-shot` on `b_roll` is the place with no him, and a reference sent on that type is ignored by the function as it works today. The checklist names that. It does not add a refusal. The design is [`../proposals/VERIFIED_METHODS_IN_APP.md`](../proposals/VERIFIED_METHODS_IN_APP.md).
+
 ## Index
 
 | Category | Entries |

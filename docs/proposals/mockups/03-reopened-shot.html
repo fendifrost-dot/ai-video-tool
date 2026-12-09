@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Mockup · Reopened shot · Meditate B3</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #1a1c22; color: #f4f1ea; font: 15px/1.45 "Avenir Next", "Segoe UI", sans-serif; }
+  header.note { padding: 20px 28px 0; max-width: 1100px; }
+  header.note h1 { font: 600 22px/1.2 Georgia, serif; margin: 0 0 6px; }
+  header.note p { margin: 0; color: #c9c3b6; max-width: 78ch; }
+  .stage { display: flex; gap: 28px; align-items: flex-start; padding: 24px 28px 48px; flex-wrap: wrap; }
+  .label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #9a9386; margin: 0 0 8px; }
+  .desk, .phone { background: #0e1016; border: 1px solid rgba(255,255,255,.12); border-radius: 18px; overflow: hidden; }
+  .desk { width: 880px; }
+  .phone { width: 390px; }
+  .pad { padding: 22px; }
+  h2 { font: 600 26px/1.15 Georgia, serif; margin: 0 0 4px; }
+  .sub { color: #c9c3b6; margin: 0 0 14px; }
+  .grid { display: grid; grid-template-columns: 200px 1fr; gap: 14px; }
+  .poster { border-radius: 12px; min-height: 280px; background: linear-gradient(180deg, #243044, #141820 60%, #1c1814); border: 1px solid rgba(255,255,255,.12); padding: 12px; display: flex; flex-direction: column; justify-content: space-between; }
+  .poster b { color: #e7c27a; }
+  .play { align-self: flex-start; border: 1px dashed rgba(255,255,255,.35); background: transparent; color: #c9c3b6; border-radius: 999px; padding: 8px 12px; font: 600 13px/1 inherit; }
+  .panel { display: grid; gap: 8px; }
+  .box { border-radius: 12px; padding: 12px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.03); }
+  .box strong { display: block; margin-bottom: 4px; }
+  .wait { border-color: rgba(231,194,122,.45); }
+  .left { color: #e7c27a; }
+  button.ghost { background: transparent; color: #f4f1ea; border: 1px solid rgba(255,255,255,.2); border-radius: 999px; padding: 10px 14px; font: 600 14px/1 inherit; }
+  .phone .grid { grid-template-columns: 1fr; }
+  .phone .poster { min-height: 180px; }
+</style>
+</head>
+<body>
+<header class="note">
+  <h1>Shot reopened</h1>
+  <p>Mockup only. Slot B3 from the same fixture: status review, story “Meditating performer (intercut)”, screen “Back to him chanting, a touch tighter.” The built line in the fixture is “b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)”. That is the latest result the file names. The fixture has no live job id, so the processing row is the pattern the screen must show, not a job that exists.</p>
+</header>
+<div class="stage">
+  <div>
+    <p class="label">Desktop</p>
+    <div class="desk"><div class="pad">
+      <h2>Back to him chanting</h2>
+      <p class="sub">B3 · Intro Chant · 9.250–12.500s · 78 frames · status review</p>
+      <div class="grid">
+        <div class="poster">
+          <b>B3</b>
+          <span>Back to him chanting, a touch tighter.</span>
+          <span class="play">No playable file in the fixture</span>
+        </div>
+        <div class="panel">
+          <div class="box"><strong>Latest result named in the list</strong>The words “b5003359 rap_b3_v1 (6547 terrace comp, 5 Dec)” are text on slot B3. They are not a file id in this fixture, so nothing plays.</div>
+          <div class="box wait"><strong>Still working</strong>No processing job is recorded on this fixture. When a clip is in provider-jobs-tick, this row names the job and stays until the file is on the shot.</div>
+          <div class="box"><strong class="left">Where you left off</strong>The list says review. There is no file in the fixture to watch. Next is to mark the named comp once a real file is attached, or start a new outcome.</div>
+          <button class="ghost" type="button">Make another outcome</button>
+        </div>
+      </div>
+    </div></div>
+  </div>
+  <div>
+    <p class="label">Phone</p>
+    <div class="phone"><div class="pad">
+      <h2>B3</h2>
+      <p class="sub">Review · chant, a touch tighter</p>
+      <div class="poster">
+        <b>B3 · terrace comp named in the list</b>
+        <span class="play">No playable file in the fixture</span>
+      </div>
+      <div class="panel">
+        <div class="box wait"><strong>Still working</strong>Pattern only. This fixture has no live job.</div>
+        <div class="box"><strong class="left">Left off at review</strong>No file to play. Mark it once a real file is attached, or pick a new outcome.</div>
+      </div>
+    </div></div>
+  </div>
+</div>
+</body>
+</html>
