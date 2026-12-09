@@ -1,0 +1,121 @@
+"""Turn a 3D subject into the relief one shot's card needs. $0, on the Studio, before Blender starts.
+
+usage: python -I subject3d_relief.py --subject subject.json --fg-dir DIR --out relief.npy
+        [--frames 192] [--card-m 2.2461] [--focal 1564.45] [--setback 0.08] [--smooth 0.012] [--step 6]
+        [--models DIR]
+
+The subject holds how far each height of him reaches forward and back, measured once from his takes
+(subject3d_build.py). This step lays that over THIS shot's own foreground frames: his outline is read from
+their alpha, his height in metres from where the shot placed him. The file it writes is what
+terrace_set2.py --fg-relief reads: one depth per grid point of the still camera's 1080x1920 frame, metres from
+the card, 0 = the card. The last line printed is one JSON object.
+"""
+import glob
+import json
+import os
+import sys
+
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import subject3d as S  # noqa: E402
+
+FRAME_W, FRAME_H = 1080, 1920
+
+
+def options(argv):
+    opt = {argv[i]: argv[i + 1] for i in range(0, len(argv) - 1, 2)}
+    need = [k for k in ("--subject", "--fg-dir", "--out") if not opt.get(k)]
+    if need:
+        raise SystemExit("missing " + ", ".join(need))
+    return opt
+
+
+def person_in(rgba, outline, masker, pad=0.15):
+    """Him alone inside a foreground picture. The segmenter reads a crop round the outline over dark grey:
+    on the whole frame he is too small for it, and on a lighter grey it takes the background for a person."""
+    top, bottom, left, right = S.rows_of(outline)
+    x0, x1 = int(np.nanmin(left)), int(np.nanmax(right))
+    m = int(pad * max(bottom - top, x1 - x0))
+    y0, y1, x0, x1 = max(0, top - m), min(outline.shape[0], bottom + m + 1), max(0, x0 - m), min(outline.shape[1], x1 + m + 1)
+    a = rgba[y0:y1, x0:x1, 3:4] / 255.0
+    comp = np.ascontiguousarray((rgba[y0:y1, x0:x1, :3] * a + 64 * (1 - a)).astype(np.uint8))
+    full = np.zeros(outline.shape, bool)
+    full[y0:y1, x0:x1] = masker(comp) > 0
+    full &= outline
+    return S.clean_mask(full) if full.any() else full
+
+
+def read_rgba(path, height=S.WORK_H):
+    im = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+    if im is None or im.ndim != 3 or im.shape[2] != 4:
+        raise SystemExit(f"{os.path.basename(path)} is not a picture with alpha")
+    if im.dtype == np.uint16:
+        im = (im / 257.0).astype(np.uint8)
+    w = int(round(im.shape[1] * height / im.shape[0]))
+    return cv2.resize(im, (w, height), interpolation=cv2.INTER_AREA)
+
+
+def main(argv):
+    opt = options(argv)
+    num = lambda k, d: float(opt.get(k, d))
+    with open(opt["--subject"]) as fh:
+        subject = json.load(fh)
+    profile = subject.get("profile") or {}
+    if not profile.get("front") or not profile.get("back"):
+        raise SystemExit("the subject has no profile")
+    files = sorted(glob.glob(os.path.join(opt["--fg-dir"], "f_[0-9][0-9][0-9][0-9].png")))
+    frames = int(num("--frames", len(files)))
+    files = files[:frames] if frames > 0 else files
+    if not files:
+        raise SystemExit("no foreground frames in the folder")
+    picks = [files[i] for i in sorted(set(np.linspace(0, len(files) - 1, min(9, len(files))).round().astype(int)))]
+    stack = [read_rgba(p) for p in picks]
+    alpha = np.stack([f[..., 3] > 127 for f in stack])
+    most = alpha.mean(axis=0) >= 0.5                       # where he is on most of the shot: a gesture does not move it
+    if most.sum() < 0.0005 * most.size:
+        raise SystemExit("he is not in most of this shot's foreground frames, so there is nothing to give depth to. Switch the 3D subject off on this shot, or check his card folder.")
+    outline = S.clean_mask(most)
+    mid = stack[len(stack) // 2]
+    masker = S.load_segmenter(S.models_dir(opt.get("--models")))
+    note = None
+    person = outline
+    if masker is None:
+        # without it what he sits on would be read as part of him and his depth laid over the wrong height
+        raise SystemExit(S.model_problem(S.models_dir(opt.get("--models")), S.SEGMENTER_FILE) or "the person segmenter could not be started on this machine.")
+    else:
+        found = person_in(mid, outline, masker)
+        if found.sum() > 0.3 * outline.sum():
+            person = found
+        else:
+            note = "the segmenter did not find him in the foreground, so his whole outline is used"
+    top, bottom, _l, _r = S.rows_of(person)
+    px_to_frame = FRAME_H / float(outline.shape[0])
+    height_m = (bottom - top + 1) * px_to_frame * num("--card-m", 2.2461) / num("--focal", 1564.45)
+    z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012))
+    step = max(2.0, num("--step", 6))
+    cols, rows = int(round(FRAME_W / step)) + 1, int(round(FRAME_H / step)) + 1
+    # one value at each point terrace_set2.py places: the points run edge to edge of the frame (0..1080, 0..1920)
+    zh, zw = z.shape
+    soft = cv2.GaussianBlur(z, (0, 0), max(0.5, 0.5 * step * zh / FRAME_H))
+    mx = np.clip(np.linspace(0.0, zw, cols) - 0.5, 0, zw - 1).astype(np.float32)
+    my = np.clip(np.linspace(0.0, zh, rows) - 0.5, 0, zh - 1).astype(np.float32)
+    grid = cv2.remap(soft, np.tile(mx[None, :], (rows, 1)), np.tile(my[:, None], (1, cols)), cv2.INTER_LINEAR).astype(np.float32)
+    os.makedirs(os.path.dirname(os.path.abspath(opt["--out"])), exist_ok=True)
+    np.save(opt["--out"], grid)
+    inside = z[outline]
+    print(json.dumps({
+        "ok": True, "out": opt["--out"], "grid": [rows, cols], "frames_read": len(picks),
+        "his_height_m": round(float(height_m), 3),
+        "nearest_m": round(float(inside.max()), 3), "furthest_m": round(float(inside.min()), 3),
+        **({"note": note} if note else {}),
+    }))
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except ValueError as e:
+        raise SystemExit(f"his depth could not be laid over this shot's frames ({e}). Switch the 3D subject off on this shot, or check his card folder.")

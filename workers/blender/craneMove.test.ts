@@ -131,4 +131,50 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(parsed.move.push).toBeNull();
     expect(worker.jobInputs(parsed.move).rise).toBe("");
   });
+  it("keeps the 3D subject off unless a shot switches it on, and keys its depth", () => {
+    for (const lib of [edge, worker]) {
+      const blank = lib.parseCrane({});
+      expect(blank.move.subject3dOn).toBe(false);
+      expect(lib.jobInputs(blank.move).subject3d).toBeUndefined();
+      const id = "0B0B0B0B-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
+      const on = lib.parseCrane({
+        plate: "p.jpg", clean: "c.jpg", layers: "l", fg_dir: "him/fg", subject3d_on: true, subject3d_id: id, subject3d_depth: 0.7,
+        keyframes: [
+          { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, depth: 0 },
+          { frame: 48, rise: 0.2, push: 0.3, side: 0, tilt: -2, pan: 0, depth: 1.2 },
+        ],
+      });
+      expect(on.ok).toBe(true);
+      expect(lib.queueErrors(on.move, { preview: true })).toEqual([]);
+      expect(lib.jobInputs(on.move, { preview: true }).subject3d).toEqual({ id: id.toLowerCase(), depth: 0.7, keys: [{ frame: 1, depth: 0 }, { frame: 48, depth: 1.2 }] });
+      // picked but switched off: nothing goes to the job
+      expect(lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg", subject3d_id: id }).move).subject3d).toBeUndefined();
+      // on with none picked, or with no card of him, is named before a job is queued
+      expect(lib.queueErrors(lib.parseCrane({ plate: "p", clean: "c", layers: "l", subject3d_on: true }).move).join(" ")).toContain("none is picked");
+      expect(lib.queueErrors(lib.parseCrane({ plate: "p", clean: "c", layers: "l", subject3d_on: true, subject3d_id: id }).move).join(" ")).toContain("needs his card folder");
+      expect(lib.parseCrane({ subject3d_id: "../../etc" }).errors.join(" ")).toContain("not one AVT built");
+      expect(lib.parseCrane({ subject3d_depth: 9 }).errors.join(" ")).toContain("How deep he is must be from 0 to 3");
+    }
+  });
+  it("keeps the 3D subject's keyed depth when another shot's end speed is carried in", () => {
+    for (const lib of [edge, worker]) {
+      const source = lib.parseCrane({ frames: 48, rise: 0.4, push: 0.2, side: 0, tilt: -2, pan: 4, ease: "linear" }).move;
+      const into = lib.parseCrane({
+        frames: 96, fg_dir: "him/fg", subject3d_on: true, subject3d_id: "0b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b",
+        keyframes: [
+          { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, depth: 0 },
+          { frame: 48, rise: 0.1, push: 0.2, side: 0, tilt: 0, pan: 0, depth: 0.5 },
+          { frame: 96, rise: 0.2, push: 0.4, side: 0, tilt: 0, pan: 0, depth: 1 },
+        ],
+      }).move;
+      const carried = lib.withCarriedEntry(source, into);
+      const keys = lib.jobInputs(carried, { preview: true }).subject3d.keys;
+      expect(keys[0]).toEqual({ frame: 1, depth: 0 });
+      expect(keys[keys.length - 1]).toEqual({ frame: 96, depth: 1 });
+      for (const key of keys) expect(key.depth).toBeCloseTo(lib.depthAt(into.keyframes, key.frame), 3);
+      // a move with no keyed depth gains none
+      const plain = lib.withCarriedEntry(source, lib.parseCrane({ frames: 96, rise: 0, push: 0, side: 0, tilt: 0, pan: 0 }).move);
+      expect(plain.keyframes.every((key) => key.depth === undefined)).toBe(true);
+    }
+  });
 });

@@ -18,6 +18,10 @@
 //              The reaper uses that heartbeat, not the original claim time. A Blender worker sends
 //              claim, a heartbeat about every 30 seconds, and done.
 //   fail     → marks the row failed with a reason
+// A 3D SUBJECT build (method "subject-3d-build", SQL queue_subject_3d_build, _shared/subject3d.ts): the claim signs
+// the front take and the other views named on the row, each with its place on the song (performance_syncs), plus an
+// upload URL for the report sheet; `complete` takes { subject } (the profile, range-checked), files the sheet as a
+// project asset and fills in the subjects_3d row. A failed build marks that row failed too.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -31,6 +35,21 @@ import {
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
+import {
+  SUBJECT_3D_METHOD,
+  SUBJECT_3D_TAKE_TYPES,
+  acceptSubject3d,
+  isSubject3dBuild,
+  latestSyncs,
+  shotSubject3dId,
+  storedProfile,
+  subject3dAssets,
+  subject3dSummary,
+  subjectMatchesJob,
+  subjectSheetPath,
+  totalBytesOf,
+  type Subject3dInput,
+} from "../_shared/subject3d.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -93,6 +112,21 @@ serve(async (req) => {
     await db.from("edit_renders").update({ status: "failed", error: why.slice(0, 2000), finished_at: new Date().toISOString() }).eq("id", id);
   };
 
+  // A 3D subject build has a second row, the subject itself. When its job fails, the subject says so too, or it
+  // would read "building" for ever. Only the subject that names this job back is touched (a job row can be written
+  // by a client; a subject row cannot), and a finished subject is never set back.
+  const failSubject = async (jobRow: { id: string; user_id?: unknown; settings?: unknown }, why: string) => {
+    const named = subject3dAssets(jobRow.settings);
+    if (!named.ok || typeof jobRow.user_id !== "string") return;
+    await db
+      .from("subjects_3d")
+      .update({ status: "failed", error: why.slice(0, 2000), updated_at: new Date().toISOString() })
+      .eq("id", named.subjectId)
+      .eq("user_id", jobRow.user_id)
+      .eq("build_render_id", jobRow.id)
+      .neq("status", "ready");
+  };
+
   // WHOSE jobs this worker runs. A job is work done on the worker's own machine — an edit job's plan can carry a
   // command line — so a worker runs only the jobs of the account it belongs to, never a visitor's (found 19 Nov
   // 2026: the claim handed any signed-in visitor's row to the always-on worker; RISK_REGISTER SEC-6). The owner is
@@ -134,6 +168,7 @@ serve(async (req) => {
     if (!row) return json(200, { ok: true, render: null });
     if (!serves(row.user_id)) {
       await failRow(row.id, "this worker does not run jobs for this account");
+      if (isSubject3dBuild(row)) await failSubject(row, "this worker does not run jobs for this account");
       return json(200, { ok: true, render: null, skipped: row.id });
     }
 
@@ -224,6 +259,90 @@ serve(async (req) => {
       return json(200, { ok: true, render: row, inputs, upload: null });
     }
 
+    // A 3D subject build (SQL queue_subject_3d_build) names a subject, one front take and 1 to 6 other views, and
+    // nothing else. The takes are read again from their rows here, must be this account's in this project's folder,
+    // and each must already sit on the song: the worker finds the same instant in every take from those numbers.
+    // The files are signed for this one claim. The one upload is the report sheet.
+    if (isSubject3dBuild(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        await failSubject(row, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = subject3dAssets(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: subject, error: subjectErr } = await db
+        .from("subjects_3d")
+        .select("id,name,status,front_asset_id,view_asset_ids,build_render_id")
+        .eq("id", named.subjectId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      // a read that failed is not "the subject was not found"
+      if (subjectErr) return await stop(`the subject could not be read (${subjectErr.message}). Queue it again.`);
+      const bound = subjectMatchesJob(subject, row.id, named);
+      if (!bound.ok) return await stop(bound.error);
+      const takeIds = [named.frontAssetId, ...named.viewAssetIds];
+      const { data: assets, error: assetsErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .in("id", takeIds)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject);
+      if (assetsErr) return await stop(`the takes could not be read (${assetsErr.message}). Queue it again.`);
+      const rowOf = (id: string) => ((assets ?? []) as Record<string, unknown>[]).find((a) => typeof a.id === "string" && a.id.toLowerCase() === id.toLowerCase()) ?? null;
+      const { data: syncRows, error: syncErr } = await db
+        .from("performance_syncs")
+        .select("performance_asset_id,offset_seconds,drift_ppm,status,updated_at,created_at")
+        .eq("project_id", jobProject)
+        .in("performance_asset_id", takeIds)
+        .order("updated_at", { ascending: false });
+      if (syncErr) return await stop(`the takes' places on the song could not be read (${syncErr.message}). Queue it again.`);
+      const located: Omit<Subject3dInput, "offsetSeconds" | "driftPpm" | "syncStatus">[] = [];
+      for (const id of takeIds) {
+        const role = id === named.frontAssetId ? "front" : "view";
+        const asset = rowOf(id);
+        const found = syncInputOf("take", asset, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!found.ok) return await stop(`${found.error} (${role}, asset ${id})`);
+        if (!(SUBJECT_3D_TAKE_TYPES as readonly string[]).includes(String(asset?.asset_type ?? ""))) return await stop(`the ${role} take is not a video asset (asset ${id})`);
+        located.push({ ...found.input, role });
+      }
+      const { syncOf, missing } = latestSyncs((syncRows ?? []) as Record<string, unknown>[], takeIds);
+      if (missing.length > 0) {
+        const names = missing.map((id) => `${located.find((l) => l.assetId.toLowerCase() === id.toLowerCase())?.name ?? "take"} (${id})`).join(", ");
+        return await stop(`${missing.length} of the takes are not lined up to the song yet: ${names}. Line each take up on Setup first.`);
+      }
+      const inputs: (Subject3dInput & { signedUrl: string })[] = [];
+      for (const take of located) {
+        const { data: signedOne } = await db.storage.from(take.bucket).createSignedUrl(take.path, SIGN_TTL_SECONDS);
+        if (!signedOne?.signedUrl) return await stop(`the ${take.role} file ${take.name} could not be signed: it may not be in Storage`);
+        const sync = syncOf.get(take.assetId.toLowerCase());
+        if (!sync) return await stop(`the ${take.role} take ${take.name} is not lined up to the song yet. Line each take up on Setup first.`);
+        inputs.push({ ...take, signedUrl: signedOne.signedUrl, offsetSeconds: sync.offsetSeconds, driftPpm: sync.driftPpm, syncStatus: sync.status });
+      }
+      // one sheet per subject. A retry of the same build writes over its own earlier attempt; a subject that is
+      // already built was refused above, so a sheet an asset points at is never replaced.
+      const sheetPath = subjectSheetPath(row.user_id, jobProject, named.subjectId);
+      const { data: up, error: upErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(sheetPath, { upsert: true });
+      if (upErr || !up) return await stop("the report sheet's upload could not be signed. Queue it again.");
+      const { error: buildingErr } = await db
+        .from("subjects_3d")
+        .update({ status: "building", error: null, updated_at: new Date().toISOString() })
+        .eq("id", named.subjectId)
+        .eq("user_id", row.user_id)
+        .eq("build_render_id", row.id);
+      if (buildingErr) return await stop(`the subject could not be marked as building (${buildingErr.message}). Queue it again.`);
+      return json(200, {
+        ok: true,
+        render: row,
+        inputs,
+        upload: { path: sheetPath, signedUrl: up.signedUrl, token: up.token },
+        subject: { id: named.subjectId, name: bound.name },
+      });
+    }
+
     const plan = (row.plan ?? {}) as {
       inputs?: { items?: Item[] };
       sequence?: { projectId?: string };
@@ -244,6 +363,37 @@ serve(async (req) => {
       const { data } = await db.storage.from(bucket).createSignedUrls(paths, SIGN_TTL_SECONDS);
       return alignSigned(paths, data ?? null);
     });
+    // A shot that switches the 3D subject on names one by id. Its profile is read here from that account's own
+    // row in this project, checked again, and handed to the worker with the claim. A path or a profile carried in
+    // the job is never used. A subject that is gone or not built stops the job with the reason, so the shot is
+    // never rendered flat without saying so.
+    let subject3d: { id: string; profile: { front: number[]; back: number[] } } | null = null;
+    const wanted = shotSubject3dId(row.settings);
+    if (wanted.asked) {
+      // A worker started before this feature would ignore the subject and render him flat without a word.
+      const can = Array.isArray(body.can) ? body.can : [];
+      if (!can.includes("subject3d")) {
+        await failRow(row.id, "This shot uses a 3D subject and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
+      if (!("id" in wanted)) {
+        await failRow(row.id, wanted.error);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
+      const { data: subjectRow, error: subjectErr } = await db
+        .from("subjects_3d")
+        .select("id,status,profile")
+        .eq("id", wanted.id)
+        .eq("user_id", row.user_id)
+        .eq("project_id", projectId)
+        .maybeSingle();
+      const stored = subjectErr ? { ok: false as const, error: `The 3D subject could not be read (${subjectErr.message}). Queue the shot again.` } : storedProfile(subjectRow);
+      if (!stored.ok) {
+        await failRow(row.id, stored.error);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
+      subject3d = { id: wanted.id, profile: stored.profile };
+    }
     let upload: { path: string; signedUrl: string; token: string } | null = null;
     if (UUID.test(projectId)) {
       const path = `${row.user_id}/${projectId}/renders/${row.id}.mp4`;
@@ -263,7 +413,7 @@ serve(async (req) => {
         .eq("id", row.id);
       return json(200, { ok: true, render: null, skipped: row.id });
     }
-    return json(200, { ok: true, render: row, signed, upload });
+    return json(200, { ok: true, render: row, signed, upload, ...(subject3d ? { subject3d } : {}) });
   }
 
   const renderId = String(body.renderId ?? "");
@@ -286,16 +436,19 @@ serve(async (req) => {
     const line = "stage: failed";
     const previous = String(row.log_text ?? "");
     const log = `${previous}${previous ? "\n" : ""}${line}`.slice(-8000);
+    const why = String(body.error ?? "Failed.").slice(0, 2000);
     const { error } = await db
       .from("edit_renders")
       .update({
         status: "failed",
         progress: 0,
         log_text: log,
-        error: String(body.error ?? "Failed.").slice(0, 2000),
+        error: why,
         finished_at: new Date().toISOString(),
       })
       .eq("id", renderId);
+    // the subject this job was building carries the same reason
+    if (!error && isSubject3dBuild(row)) await failSubject(row, why);
     return json(error ? 500 : 200, { ok: !error });
   }
 
@@ -345,6 +498,146 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, syncId, stored: decision.write, note: decision.write ? null : decision.why });
+  }
+
+  // A 3D subject build finishes with a profile and one file, the report sheet. The subject and its takes are the
+  // row's own; the worker's body supplies only the measurement, range-checked, and the sheet's hash and size. The
+  // sheet is looked for in Storage at the path this API signed, and has to be the size the worker says it uploaded.
+  if (body.action === "complete" && isSubject3dBuild(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      await failSubject(row, why);
+      return json(400, { ok: false, error: "subject_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      await failSubject(row, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = subject3dAssets(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    if (body.subject === undefined || body.subject === null) return await refuse("the worker sent no subject");
+    const accepted = acceptSubject3d(body.subject, named);
+    if (!accepted.ok) return await refuse(accepted.error);
+    // the subject could have been deleted, or the row edited, since the claim: read again before anything is filed
+    const { data: subject, error: subjectErr } = await db
+      .from("subjects_3d")
+      .select("id,name,status,front_asset_id,view_asset_ids,build_render_id,report_asset_id")
+      .eq("id", named.subjectId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (subjectErr) return json(500, { ok: false, error: "subject_read_failed", message: subjectErr.message });
+    const path = subjectSheetPath(row.user_id, jobProject, named.subjectId);
+    // `complete` sent again after the subject was filled in but before the job row was closed (the last write
+    // failed, or its answer was lost): the subject is this job's and is ready, so only the job row is closed.
+    // Nothing is measured, filed or overwritten a second time.
+    if (subject?.status === "ready" && typeof subject.build_render_id === "string" && subject.build_render_id.toLowerCase() === String(row.id).toLowerCase()) {
+      const { error } = await db
+        .from("edit_renders")
+        .update({ status: "complete", progress: 1, output_bucket: OUTPUT_BUCKET, output_path: path, output_asset_id: subject.report_asset_id ?? null, finished_at: new Date().toISOString(), error: null })
+        .eq("id", renderId);
+      return json(error ? 500 : 200, { ok: !error, subjectId: named.subjectId, assetId: subject.report_asset_id ?? null, path, already: true });
+    }
+    const bound = subjectMatchesJob(subject, row.id, named);
+    if (!bound.ok) return await refuse(bound.error);
+
+    const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+    if (checkErr || !check) return json(400, { ok: false, error: "upload_missing" });
+    const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" } });
+    const stored = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+    await head.body?.cancel().catch(() => {});
+    if (!head.ok) return json(400, { ok: false, error: "upload_missing", status: head.status });
+    if (stored !== accepted.value.sheet.bytes) {
+      return await refuse(`the report sheet in Storage is ${stored === null ? "of unknown size" : `${stored} bytes`}; the worker said ${accepted.value.sheet.bytes}`);
+    }
+
+    const result = accepted.value;
+    const sheetMeta = {
+      bucket: OUTPUT_BUCKET,
+      sha256: result.sheet.sha256,
+      bytes: result.sheet.bytes,
+      subject_id: named.subjectId,
+      method_id: SUBJECT_3D_METHOD,
+      edit_render_id: row.id,
+      cost_usd: 0,
+    };
+    const sheetNote = `3D subject report sheet${bound.name ? `: ${bound.name}` : ""} ($0, measured from his takes on the Studio)`;
+    // `complete` can be sent twice (an answer lost on the way back): the sheet filed the first time is used again
+    const { data: filed, error: filedErr } = await db
+      .from("project_assets")
+      .select("id")
+      .eq("project_id", jobProject)
+      .eq("user_id", row.user_id)
+      .eq("file_url", path)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (filedErr) return json(500, { ok: false, error: "asset_failed", message: filedErr.message });
+    let assetId: string | null = Array.isArray(filed) && typeof filed[0]?.id === "string" ? filed[0].id : null;
+    if (assetId) {
+      const { error: metaErr } = await db
+        .from("project_assets")
+        .update({ sha256: result.sheet.sha256, size_bytes: result.sheet.bytes, notes: sheetNote, metadata_json: sheetMeta })
+        .eq("id", assetId);
+      if (metaErr) return json(500, { ok: false, error: "asset_failed", message: metaErr.message });
+    } else {
+      const { data: asset, error: assetErr } = await db
+        .from("project_assets")
+        .insert({
+          project_id: jobProject,
+          user_id: row.user_id,
+          // a picture to read, not a take and not a shot's media: no shot, no duration
+          asset_type: "reference_image",
+          footage_role: "reference",
+          file_url: path,
+          sha256: result.sheet.sha256,
+          size_bytes: result.sheet.bytes,
+          notes: sheetNote,
+          metadata_json: sheetMeta,
+        })
+        .select("id")
+        .single();
+      if (assetErr || !asset) return json(500, { ok: false, error: "asset_failed", message: assetErr?.message ?? "no asset row came back" });
+      assetId = asset.id as string;
+    }
+
+    const now = new Date().toISOString();
+    const { data: ready, error: readyErr } = await db
+      .from("subjects_3d")
+      .update({
+        status: "ready",
+        profile: result.profile,
+        // the per-take records are kept with the report; the checked ones win over anything the report calls `views`
+        report: { ...result.report, views: result.views },
+        report_asset_id: assetId,
+        error: null,
+        updated_at: now,
+      })
+      .eq("id", named.subjectId)
+      .eq("user_id", row.user_id)
+      .eq("build_render_id", row.id)
+      .select("id");
+    if (readyErr) return json(500, { ok: false, error: "subject_write_failed", message: readyErr.message });
+    if (!Array.isArray(ready) || ready.length !== 1) return await refuse("the subject was deleted while it was being built");
+
+    const summary = subject3dSummary(bound.name.slice(0, 80), result);
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: path,
+        output_asset_id: assetId,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { subject_id: named.subjectId, views: result.views.length, sheet_sha256: result.sheet.sha256 } },
+        finished_at: now,
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, subjectId: named.subjectId, assetId, path, views: result.views.length });
   }
 
   if (body.action === "complete") {

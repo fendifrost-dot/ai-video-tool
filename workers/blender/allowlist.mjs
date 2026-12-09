@@ -18,6 +18,15 @@ function frameLaunchPath() {
   }
 }
 
+/** The step that turns a 3D subject into one shot's relief. It ships with AVT, beside the set. */
+export function reliefScriptPath() {
+  try {
+    return fileURLToPath(new URL("./subject3d_relief.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/subject3d_relief.py");
+  }
+}
+
 /** The terrace set ships with AVT (Fendi, 9 Dec 2026: build through AVT). The Studio copies are fallbacks only. */
 export function repoTerracePath() {
   try {
@@ -173,7 +182,7 @@ export function cameraMoveArgs(argv) {
   const dash = argv.indexOf("--");
   const rest = dash >= 0 ? argv.slice(dash + 1) : argv.slice();
   const tokens = rest.slice(4);
-  const skip = new Set(["--pass", "--fg-dir", "--fg-s"]);
+  const skip = new Set(["--pass", "--fg-dir", "--fg-s", "--fg-relief", "--fg-relief-gain", "--fg-relief-keys"]);
   const kept = [];
   let i = 0;
   while (i < tokens.length) {
@@ -244,7 +253,7 @@ function parseKeyframeInputs(raw, missing, notes = []) {
  * Commands for one method. Missing scripts and missing inputs are named.
  * Nothing here launches a process.
  */
-export function planCommands(methodId, { root, blender, python, outDir, exists = () => false, settings = {} } = {}) {
+export function planCommands(methodId, { root, blender, python, outDir, exists = () => false, settings = {}, subject3dFile = null } = {}) {
   if (!methodOf(methodId)) return { ok: false, error: `not a verified Blender method: ${methodId}` };
   const missing = [];
   const inputs = settings && typeof settings === "object" ? settings : {};
@@ -302,6 +311,34 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
     const fgDistance = readOptional(inputs.fg_distance, "fg_distance", "how far he sits", missing);
+    // The 3D subject: optional, off unless the shot asks. The subject itself is never read from the job row.
+    // The worker is handed it by AVT at the claim, writes it into the job folder and names that file here.
+    const subject3d = inputs.subject3d && typeof inputs.subject3d === "object" && !Array.isArray(inputs.subject3d) ? inputs.subject3d : null;
+    let relief = null;
+    if (subject3d) {
+      if (!fg) {
+        missing.push("The 3D subject is on and the shot has no card of him, so there is nothing to give depth to.");
+      } else if (found.path && found.path !== repoSet) {
+        // an older copy of the set would ignore the relief and render him flat without a word
+        missing.push("The 3D subject needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or switch the 3D subject off on the shot.");
+      } else if (typeof subject3dFile !== "string" || subject3dFile === "") {
+        missing.push("The 3D subject is on and AVT did not hand it to this worker. Build it on Setup, or switch it off on the shot.");
+      } else if (out) {
+        const depth = needNumber(subject3d.depth, "relief_depth", 1, missing);
+        const smooth = readOptional(subject3d.smooth, "relief_smooth", "how much his depth is smoothed", missing);
+        const setback = readOptional(subject3d.setback, "relief_setback", "how far his shins sit behind his card", missing);
+        const depthKeys = [];
+        for (const key of Array.isArray(subject3d.keys) ? subject3d.keys.slice(0, 2400) : []) {
+          const frame = needNumber(key?.frame, "frames", undefined, missing);
+          const at = needNumber(key?.depth, "relief_depth", undefined, missing);
+          if (frame !== null && at !== null) depthKeys.push({ frame, depth: at });
+        }
+        depthKeys.sort((a, b) => a.frame - b.frame);
+        // one key is not a change: the shot's own depth is used, and the job says so
+        if (depthKeys.length === 1) notes.push(`one keyframe carries a depth (frame ${fmt(depthKeys[0].frame)}); a change of depth needs two, so the shot's own depth is used`);
+        relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, keys: depthKeys.length >= 2 ? depthKeys : [] };
+      }
+    }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
     // The racks card is added only when the shot names both the picture and how far it sits.
     let cards = null;
@@ -345,6 +382,16 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       cleanPasses = ["fg", ...cleanPasses.filter((pass) => pass !== "fg")];
     }
     const commands = [];
+    if (relief && fg) {
+      // Before Blender: his depth for THIS shot's frames, from the subject AVT handed over. $0, no picture is made.
+      commands.push([
+        python || "python3", "-I", reliefScriptPath(),
+        "--subject", relief.subject, "--fg-dir", fg, "--out", relief.file, "--frames", fmt(frames),
+        ...(fgDistance != null ? ["--card-m", fmt(fgDistance)] : []),
+        ...(relief.smooth != null ? ["--smooth", fmt(relief.smooth)] : []),
+        ...(relief.setback != null ? ["--setback", fmt(relief.setback)] : []),
+      ]);
+    }
     for (const pass of cleanPasses) {
       const passOut = `${out}/${pass}`;
       passDirs[pass] = passOut;
@@ -414,6 +461,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (pass === "fg" && fg) {
         argv.push("--fg-dir", fg);
         if (fgDistance != null) argv.push("--fg-s", fmt(fgDistance));
+        if (relief) {
+          argv.push("--fg-relief", relief.file, "--fg-relief-gain", fmt(relief.depth));
+          if (relief.keys.length) argv.push("--fg-relief-keys", relief.keys.map((k) => `${fmt(k.frame)}:${fmt(k.depth)}`).join(","));
+        }
       }
       commands.push(argv);
     }

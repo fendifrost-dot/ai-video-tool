@@ -13,12 +13,13 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { planCommands } from "./allowlist.mjs";
+import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
+import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 
 export function tailLines(text, count = 30) {
   const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
@@ -266,12 +267,13 @@ function dirHasFrames(dir) {
   }
 }
 
-export async function uploadSigned(signedUrl, file, fetchImpl = fetch, hashFile = sha256File) {
+/** PUT one file to a signed upload link. A review is video/mp4; a 3D subject's report sheet says image/jpeg. */
+export async function uploadSigned(signedUrl, file, fetchImpl = fetch, hashFile = sha256File, contentType = "video/mp4") {
   const sha256 = await hashFile(file);
   const bytes = statSync(file).size;
   const res = await fetchImpl(signedUrl, {
     method: "PUT",
-    headers: { "content-type": "video/mp4", "x-upsert": "true" },
+    headers: { "content-type": contentType, "x-upsert": "true" },
     body: readFileSync(file),
   });
   if (!res.ok) throw new Error(`upload failed ${res.status} ${await res.text().catch(() => "")}`.trim());
@@ -314,6 +316,31 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
   }
 }
 
+/** What this worker's code understands beyond the plain render. Sent with every claim. */
+export const WORKER_CAN = ["subject3d"];
+
+/**
+ * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the
+ * job's own folder and that file is the only one the relief step reads. Returns the file, or null when the shot
+ * asks for none. A shot that asks and was handed nothing stops here with the reason.
+ */
+export function subject3dFileFor(claim, settings, workDir, write = writeFileSync) {
+  const asked = settings?.subject3d && typeof settings.subject3d === "object" && !Array.isArray(settings.subject3d);
+  if (!asked) return null;
+  const handed = claim?.subject3d;
+  const side = (list) => Array.isArray(list) && list.length === 96 && list.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 3);
+  if (!handed || !side(handed.profile?.front) || !side(handed.profile?.back)) {
+    throw new Error("The 3D subject is on for this shot and AVT did not hand it over. Build it on Setup, or switch it off on the shot.");
+  }
+  if (typeof handed.id === "string" && typeof settings.subject3d.id === "string" && handed.id.toLowerCase() !== settings.subject3d.id.toLowerCase()) {
+    throw new Error("AVT handed over a different 3D subject from the one this shot names.");
+  }
+  mkdirSync(workDir, { recursive: true });
+  const file = join(workDir, "subject3d.json");
+  write(file, JSON.stringify({ id: handed.id ?? null, profile: { front: handed.profile.front, back: handed.profile.back } }));
+  return file;
+}
+
 /** One claim. Returns the render id, or null when the queue is empty. */
 export async function pollOnce({
   api,
@@ -329,10 +356,12 @@ export async function pollOnce({
   findFrames = findReviewFrames,
   uploadFile = null,
   takeSync = runTakeSync,
+  subject3d = runSubject3dBuild,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
-  const claim = await api({ action: "claim", workerId, kinds: ["blender"] });
+  // `can` says what this worker's code understands, so AVT never hands a job to a worker that would ignore part of it
+  const claim = await api({ action: "claim", workerId, kinds: ["blender"], can: WORKER_CAN });
   if (!claim.render) return null;
   const render = claim.render;
   const methodId = render.settings?.method_id;
@@ -360,6 +389,28 @@ export async function pollOnce({
       await say("done", { progress: 1, detail: `offset ${Number(s.offsetSeconds).toFixed(4)} s, drift ${Number(s.driftPpm).toFixed(1)} ppm${s.confident ? "" : ", NOT confident"}${done?.stored === false ? `; not stored: ${done.note ?? ""}` : ""}` });
       return { id: render.id, ok: true };
     }
+    // A 3D subject is measured from his takes: no Blender. Its one file is a report sheet, a JPEG, not a review clip.
+    if (methodId === SUBJECT_3D_METHOD) {
+      try {
+        const body = await subject3d(claim, {
+          say,
+          spawnImpl,
+          python,
+          ffmpeg,
+          workDir,
+          uploadFile: uploadFile ? (url, file) => uploadFile(url, file, undefined, undefined, "image/jpeg") : null,
+        });
+        clearInterval(beat);
+        await api({ action: "complete", workerId, renderId: render.id, ...body });
+        const who = claim.subject?.name ? ` ${String(claim.subject.name).slice(0, 80)}` : "";
+        const views = Array.isArray(body?.subject?.views) ? body.subject.views.length : 0;
+        await say("done", { progress: 1, detail: `3D subject${who}: ${views} takes read, report sheet ${body?.subject?.sheet?.bytes ?? 0} bytes` });
+        return { id: render.id, ok: true };
+      } finally {
+        // the takes stay in the input cache; everything this build wrote is in its own folder, and goes
+        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+      }
+    }
     let settings = { ...(render.settings?.inputs ?? {}) };
     const lockOn = settings.subject_lock === true;
     const pointSupplied = hasAimPoint(settings);
@@ -375,6 +426,7 @@ export async function pollOnce({
         await say("subject", { detail: point?.error || "no face on the card" });
       }
     }
+    const subject3dFile = subject3dFileFor(claim, settings, workDir);
     const plan = planCommands(methodId, {
       root,
       blender: blenderBin,
@@ -382,6 +434,7 @@ export async function pollOnce({
       outDir: workDir,
       exists,
       settings,
+      subject3dFile,
     });
     if (!plan.ok) throw new Error(plan.error);
     for (const note of plan.notes ?? []) await say("mirror", { detail: note });
@@ -394,6 +447,8 @@ export async function pollOnce({
       await say("progress", { progress: i / total, detail: only ? `frame ${only}` : `pass ${i + 1}/${total}` });
       const ran = await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
       if (ran?.stderr) blenderErr = ran.stderr;
+      // the relief step says what it measured on this shot's frames: his height, and how far his depth reaches
+      if (argv[2] === reliefScriptPath()) await say("subject3d", { detail: tailLines(ran?.stdout ?? "", 1).slice(0, 400) });
       for (const line of lockViewLines(ran?.stdout)) {
         if (line.startsWith("LOCK_FAIL")) throw new Error(line);
         await say("lock", { detail: line });

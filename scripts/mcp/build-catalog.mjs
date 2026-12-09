@@ -32,6 +32,7 @@ const EXTRA_TABLES = [
   "skill_validations",
   "style_learn_profiles",
   "style_learn_effects",
+  "subjects_3d",
 ];
 const HEADER_MAX = 3000;
 const TYPE_MAX = 4000;

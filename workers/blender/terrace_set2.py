@@ -4,6 +4,7 @@
 usage: blender -b --factory-startup -P terrace_set2.py -- <plate.jpg> <clean.jpg> <out_dir> --layers DIR
         --F 1564.45 --H 0.68 --tilt-cam 13.9 [--prow 960] [--cards a.png:2.76,b.png:4.6] [--frames 192] [--only N]
         [--rise 0.1] [--push 0.14] [--side 0.08] [--tilt -1.0] [--pan 0] [--pct 100] [--noseq 1] [--zoom0 1.12 --zoom1 1.07]
+        [--fg-dir DIR --fg-s 2.246] [--fg-relief relief.npy --fg-relief-gain 1.0 --fg-relief-keys "1:0,96:1"]
 Geometry (camera axes: x right, y DOWN in the picture, depth d along the lens axis; the lens axis dips --tilt-cam):
   a floor pixel   d = H / (y cos t + sin t)                      (the floor is the plane H below the lens)
   a standing one  stands upright at the HORIZONTAL distance s of the floor under it: d = s / (cos t - y sin t)
@@ -159,6 +160,29 @@ if FG:
         xl, xr, yt, yb = (0 - CX) / F, (1080.0 - CX) / F, (0 - CY) / F, (1920.0 - CY) / F; dt, db = fs / max(cT - yt * sT, 0.05), fs / max(cT - yb * sT, 0.05)
         meF = bpy.data.meshes.new("him"); meF.from_pydata([(xl * db, -yb * db, -db), (xr * db, -yb * db, -db), (xr * dt, -yt * dt, -dt), (xl * dt, -yt * dt, -dt)], [], [(0, 1, 2, 3)]); uvF = meF.uv_layers.new(name="uv")
         for lp, t in zip(meF.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): uvF.data[lp].uv = t
+    # --fg-relief <file.npy> (9 Dec 2026): his card is no longer a sheet. The file is one depth per point of a grid laid
+    # over the still camera's whole 1080x1920 frame, in metres from the card: 0 is the card, a negative number is
+    # behind it (workers/blender/subject3d.py, measured from his own front and side takes). Every point stays on its
+    # own ray from the still camera, so frame 1 is the same picture as the flat card; only the MOVING camera sees his
+    # depth. --fg-relief-gain scales it (0 = the flat card, 1 = as measured). --fg-relief-keys "frame:gain,..." keys
+    # the gain. It replaces --fg-fold when both are given. The mesh is still named "him", so the aim lock hits it.
+    REL = opt.get("--fg-relief"); rel_full = None
+    if REL:
+        zr_ = np.load(REL).astype(np.float64); Rr_, Cr_ = zr_.shape
+        colr_ = np.linspace(0.0, 1080.0, Cr_); rowr_ = np.linspace(0.0, 1920.0, Rr_); xg_ = (colr_[None, :] - CX) / F; yg_ = (rowr_[:, None] - CY) / F; den_ = np.maximum(cT - yg_ * sT, 0.05)
+        def rel_grid(gain_):
+            d_ = np.maximum(fs - gain_ * zr_, 0.05) / den_; return np.stack([xg_ * d_, -yg_ * d_, -d_], axis=-1).reshape(-1, 3)
+        ix_ = np.arange(Rr_ * Cr_).reshape(Rr_, Cr_); fc_ = np.stack([ix_[1:, :-1], ix_[1:, 1:], ix_[:-1, 1:], ix_[:-1, :-1]], axis=-1).reshape(-1, 4)
+        # His material is the flat card's own, unchanged (blended, no depth written), so his soft edge is drawn the same
+        # way. A blended mesh draws its faces in the order they are stored, so they are stored FAR to NEAR: where a
+        # moved camera sees a nearer part of him over a further one (his lap over his chest), the nearer is drawn last.
+        fc_ = fc_[np.argsort(-np.linalg.norm(rel_grid(1.0), axis=1)[fc_].mean(axis=1), kind="stable")]
+        bpy.data.meshes.remove(meF); meF = bpy.data.meshes.new("him"); meF.from_pydata(rel_grid(0.0).tolist(), [], fc_.tolist()); uvF = meF.uv_layers.new(name="uv")
+        uvr_ = np.stack([np.broadcast_to(colr_[None, :] / 1080.0, (Rr_, Cr_)), np.broadcast_to(1.0 - rowr_[:, None] / 1920.0, (Rr_, Cr_))], axis=-1).reshape(-1, 2)
+        lpr_ = np.zeros(len(meF.loops), dtype=np.int32); meF.loops.foreach_get("vertex_index", lpr_); uvF.data.foreach_set("uv", uvr_[lpr_].ravel().astype(np.float32))
+        for pl_ in meF.polygons: pl_.use_smooth = True
+        rel_full = rel_grid(1.0); fold_d = lambda v_: fs
+        print(f"his card is a relief: {Rr_} x {Cr_} points, {float(zr_.min()):.3f} to {float(zr_.max()):.3f} m from the card", flush=True)
     # --fg-scale "s,px,py,pz" (1 Dec 2026, Fendi: "try me at 0.9x and sit me slightly lower"): his whole card (him AND his
     # pillow) made s times the size about ONE point of the floor under his pillow (still-camera axes: x right, y up,
     # z toward the camera, metres). The floor point does not move, so he stays on the same stone.
@@ -167,8 +191,14 @@ if FG:
         from mathutils import Vector
         pv_ = Vector(FGS[1:4])
         for v_ in meF.vertices: v_.co = pv_ + FGS[0] * (v_.co - pv_)
+        if rel_full is not None: rel_full = np.array(pv_)[None, :] + FGS[0] * (rel_full - np.array(pv_)[None, :])
         print(f"his card scaled {FGS[0]} about the floor point {tuple(pv_)}", flush=True)
     meF.materials.append(mF); him = bpy.data.objects.new("him", meF); sc.collection.objects.link(him); him.parent = cam0
+    if rel_full is not None:
+        him.shape_key_add(name="card"); kb_ = him.shape_key_add(name="relief"); kb_.slider_min, kb_.slider_max = -4.0, 4.0; kb_.data.foreach_set("co", rel_full.ravel().astype(np.float32)); kb_.value = g("--fg-relief-gain", 1.0)
+        if opt.get("--fg-relief-keys"):
+            for pair_ in opt["--fg-relief-keys"].split(","):
+                fr_, gv_ = pair_.split(":"); kb_.value = float(gv_); kb_.keyframe_insert("value", frame=int(float(fr_)))
 FAR = 300.0; s_ = 1.6; hw = FAR * 540.0 / F * s_; top = FAR * CY / F; bot = FAR * (PH * k - CY) / F; cyc = (top - bot) / 2; hh = (top + bot) / 2 * s_; e_ = (s_ - 1) / 2
 me = bpy.data.meshes.new("far"); me.from_pydata([(-hw, cyc - hh, -FAR), (hw, cyc - hh, -FAR), (hw, cyc + hh, -FAR), (-hw, cyc + hh, -FAR)], [], [(0, 1, 2, 3)]); uvl = me.uv_layers.new(name="uv")
 for lp, t in zip(me.polygons[0].loop_indices, ((-e_, -e_), (1 + e_, -e_), (1 + e_, 1 + e_), (-e_, 1 + e_))): uvl.data[lp].uv = t
