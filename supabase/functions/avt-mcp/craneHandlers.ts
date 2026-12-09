@@ -15,7 +15,7 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures a point on the card and does not aim. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
+      "Save this shot's crane move. Schema 2026-12-09b: the aim lock holds through lock_to unless blend out is set. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures a point on the card and does not aim. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,8 +30,8 @@ export const CRANE_TOOLS = [
         lock_follow: { type: "number", description: "How strongly the aim follows, 0 to 100. 0 leaves the move alone." },
         lock_from: { type: "number", description: "Frame the aim lock starts. Before this frame it adds nothing." },
         lock_to: { type: "number", description: "Frame the aim lock lets go. After this frame it adds nothing." },
-        lock_blend_in: { type: "number", description: "Frames to blend from the current aim onto the target when the lock engages. Omit it to use half the lock's own window. 0 is a deliberate snap." },
-        lock_blend_out: { type: "number", description: "Frames to blend back to the current aim when the lock lets go. Omit it to match blend in. 0 is a deliberate snap." },
+        lock_blend_in: { type: "number", description: "Frames to blend from this frame's own unlocked aim onto the target. Omit it for 12 frames of smoothing. 0 is a deliberate snap." },
+        lock_blend_out: { type: "number", description: "Frames to ease off the target before the lock ends. Omit it and the lock holds at full strength through lock_to. 0 snaps off." },
         lock_ease: { type: "string", description: "Ease of the blend in and the blend out: sine, linear, ease-in, ease-out, cubic, or snap." },
         lock_keys: { type: "array", items: { type: "object" }, description: "Aim keys: frame, x, y, follow, ease. The lock can hold, let go, and catch again." },
         subject_auto: { type: "boolean", description: "Measure a point on his card when the job runs. Does not aim the camera." },
@@ -146,7 +146,18 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const subject = move.subjectAuto
       ? "subject_auto is on. The Studio measures a point on the card when the job runs and writes it in the job log. The camera is not aimed."
       : subjectNote(move);
-    return { shot_id: id, move, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subject, would_change: wouldChange, carry_report: move.carryReport ?? null, applied: false };
+    return {
+      shot_id: id,
+      saved: true,
+      move,
+      lock_on: move.lockOn === true,
+      note: CLOSE_UP_NOTE,
+      set_warning: setWarning(move),
+      subject_note: subject,
+      would_change: wouldChange,
+      inside_set_applied: false,
+      carry_report: move.carryReport ?? null,
+    };
   }
   if (name === "queue_crane_preview" || name === "queue_crane_render") {
     const id = shotId(args);

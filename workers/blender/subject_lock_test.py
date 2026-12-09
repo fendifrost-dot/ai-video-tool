@@ -1,11 +1,12 @@
 """The aim lock only moves a point when the shot asks, and it can let go."""
+import math
 import os
 import subprocess
 import sys
 import unittest
 
 from crane_launch import call_render, take_frames_list, take_lock
-from subject_lock import sample_lock, shown_subject
+from subject_lock import display_of, sample_lock, shown_subject, zoom_at
 
 
 class LockTest(unittest.TestCase):
@@ -31,6 +32,43 @@ class LockTest(unittest.TestCase):
         self.assertIsNone(before)
         after = sample_lock(90, {"from": 40, "to": 80, "x": 0.5, "y": 0.2, "follow": 100}, start)
         self.assertIsNone(after)
+
+    def _moving(self, frame):
+        return (0.30 + frame * 0.0015, 0.75 - frame * 0.0012)
+
+    def _screen(self, frame, spec):
+        start = self._moving(frame)
+        goal = sample_lock(frame, spec, start)
+        cam = start if goal is None else goal
+        shown = display_of(cam, zoom_at(frame, spec))
+        return shown
+
+    def test_engaging_the_lock_does_not_jump(self):
+        spec = {"x": 0.5, "y": 0.35, "follow": 100, "from": 40, "to": 192, "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine"}
+        def step(frame):
+            a, b = self._screen(frame - 1, spec), self._screen(frame, spec)
+            return math.hypot(b[0] - a[0], b[1] - a[1])
+        at = step(40)
+        neighbours = [step(frame) for frame in (38, 39, 41, 42)]
+        self.assertLessEqual(at, 1.5 * (sum(neighbours) / len(neighbours)) + 1e-9)
+
+    def test_zero_strength_matches_the_unlocked_aim_on_that_frame(self):
+        spec = {"x": 0.5, "y": 0.35, "follow": 0, "from": 40, "to": 192, "zoom0": 1, "zoom1": 3, "frames": 192}
+        for frame in (40, 100, 192):
+            start = self._moving(frame)
+            got = sample_lock(frame, spec, start)
+            self.assertAlmostEqual(got[0], start[0], places=9)
+            self.assertAlmostEqual(got[1], start[1], places=9)
+
+    def test_an_empty_blend_out_holds_through_the_last_frame(self):
+        spec = {
+            "x": 0.48, "y": 0.35, "follow": 100,
+            "from": 40, "to": 192,
+            "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine",
+        }
+        landed = shown_subject(1007, 2054, spec, 192)
+        self.assertLessEqual(abs(landed[0] - 0.48), 0.03)
+        self.assertLessEqual(abs(landed[1] - 0.35), 0.03)
 
     def test_the_detected_face_lands_on_the_lock_target(self):
         # Job b10cb0e8: face at row 2054, column 1007 on the 4K plate. lock_y 0.35 is from the top.

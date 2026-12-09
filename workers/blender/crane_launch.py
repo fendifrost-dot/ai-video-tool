@@ -147,10 +147,15 @@ def install(wanted, lock):
             return
         if state["point"] is None:
             state["point"] = unproject(cam, scene, lock["col"], lock["row"], lock["distance"])
-            from bpy_extras.object_utils import world_to_camera_view
-            seen = world_to_camera_view(scene, cam, state["point"])
-            state["start"] = (seen.x, seen.y)
-        goal = sample_lock(scene.frame_current, lock, state["start"])
+        from bpy_extras.object_utils import world_to_camera_view
+        # The move's own aim this frame, with the lock's shift taken off.
+        # Reusing frame 1 here pulled every later frame back toward the opening.
+        saved = (cam.data.shift_x, cam.data.shift_y)
+        cam.data.shift_x = 0.0
+        cam.data.shift_y = 0.0
+        seen = world_to_camera_view(scene, cam, state["point"])
+        cam.data.shift_x, cam.data.shift_y = saved
+        goal = sample_lock(scene.frame_current, lock, (seen.x, seen.y))
         if goal is None:
             return
         solve_shift(cam, scene, state["point"], goal)
