@@ -174,8 +174,8 @@ export function useCreateVariation(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: Omit<Parameters<typeof createVariation>[0], "projectId">) => createVariation({ ...input, projectId }),
-    onSuccess: () => {
-      invalidateVariation(qc, projectId);
+    onSuccess: async () => {
+      await refreshAfterSwitch(qc, projectId); // a new or copied video becomes the working one
       void qc.invalidateQueries({ queryKey: ["provider_jobs"] });
     },
   });
@@ -198,8 +198,8 @@ export function useDuplicateVariation(projectId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ sourceId, name, makeActive }: { sourceId: string; name: string; makeActive?: boolean }) => duplicateVariation(projectId, sourceId, name, makeActive),
-    onSuccess: () => {
-      invalidateVariation(qc, projectId);
+    onSuccess: async () => {
+      await refreshAfterSwitch(qc, projectId); // a new or copied video becomes the working one
       void qc.invalidateQueries({ queryKey: ["provider_jobs"] });
     },
   });

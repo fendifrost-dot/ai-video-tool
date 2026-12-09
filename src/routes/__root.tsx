@@ -10,7 +10,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { Toaster } from "@/components/ui/sonner";
-import { createIdentityWatch } from "@/lib/authIdentity";
+import { createIdentityWatch, type IdentityMemory } from "@/lib/authIdentity";
 import { AppShell } from "@/components/AppShell";
 import { SignInForm } from "@/components/SignInForm";
 import { supabase } from "@/lib/supabase";
@@ -162,6 +162,9 @@ function useSessionState() {
   return state;
 }
 
+/** Who each cache's rows were fetched as. Beside the cache, not inside the layout, so a remount keeps it. */
+const identityMemory = new WeakMap<QueryClient, IdentityMemory>();
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const session = useSessionState();
@@ -171,12 +174,19 @@ function RootComponent() {
   // drop cached rows fetched under the old auth.uid() and refetch. Not on every SIGNED_IN: auth-js sends that
   // each time the tab comes back into view, and a dropped cache leaves the page reading rows nothing refreshes
   // (lib/authIdentity.ts).
+  // The last person seen is remembered per cache (identityMemory), so this layout mounting again does not forget
+  // them. A dropped cache does not detach the readers already on screen, so the shell is mounted afresh too
+  // (cacheEpoch): nothing keeps showing the last person's rows.
+  const [cacheEpoch, setCacheEpoch] = useState(0);
   useEffect(() => {
-    const identityChanged = createIdentityWatch();
+    let memory = identityMemory.get(queryClient);
+    if (!memory) identityMemory.set(queryClient, (memory = {}));
+    const identityChanged = createIdentityWatch(memory);
     const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
       if (identityChanged(event, session)) {
         queryClient.clear();
         router.invalidate();
+        setCacheEpoch((n) => n + 1);
       }
     });
     return () => sub.subscription.unsubscribe();
@@ -192,7 +202,7 @@ function RootComponent() {
       ) : needsSignIn ? (
         <SignInGate />
       ) : (
-        <AppShell />
+        <AppShell key={cacheEpoch} />
       )}
       <Toaster />
     </QueryClientProvider>
