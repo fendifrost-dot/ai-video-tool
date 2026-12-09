@@ -15,9 +15,9 @@ PLATE_H = 3840
 # Technical smoothing when blend_in is left empty. Not a framing choice.
 # An empty blend_out does not release: the lock holds through lock_to.
 DEFAULT_BLEND_IN = 24
-# During the blend, the aim may turn at most this many times the move's own
-# per-frame turn. 0 turns the cap off. Not a framing target.
-DEFAULT_ANGLE_CAP = 1.5
+# The blend is the clock. An empty cap does not slow it. Set angle_cap above 0
+# to limit the aim's turn to that many times the move's own per-frame turn.
+DEFAULT_ANGLE_CAP = 0.0
 # Sensor model for the aim direction. The frame is 1 wide and the focal length
 # is 1 in that unit. It converts a screen point into a direction so the blend
 # can slerp. It is not a lens setting and it does not move the camera.
@@ -166,23 +166,22 @@ def envelope(frame, start_frame, end_frame, blend_in, blend_out, ease_name):
 
 
 def _display_target(start, x, y, follow, zoom):
-    """start is the camera-view point with no shift. Result is the camera-view aim.
+    """start is world_to_camera_view this frame, lens included. Result is the same space.
 
     lock y is 0 at the top. Blender y is 0 at the bottom. The weight slerps the
-    aim from where this frame already puts the point to the target. The zoom is
-    undone so the point lands on that target after the zoom about the centre.
+    aim from where this frame already puts the point to the target. The lens
+    zoom is already in `start`, so it is not applied again. `zoom` is unused.
     """
+    del zoom
     if x is None or y is None or follow is None:
         return start
     weight = max(0.0, min(100.0, float(follow))) / 100.0
-    natural_display = display_of(start, zoom)
-    target_display = (float(x), 1.0 - float(y))
-    blended_display = slerp_ndc(natural_display, target_display, weight)
-    return cam_for_display(blended_display, zoom)
+    target = (float(x), 1.0 - float(y))
+    return slerp_ndc(start, target, weight)
 
 
 def _angle_cap(spec):
-    """Missing cap is 1.5. An explicit 0 leaves the blend uncapped."""
+    """Missing cap is off. The blend then finishes at lock_from + blend_in."""
     if not spec or spec.get("angle_cap") is None:
         return DEFAULT_ANGLE_CAP
     return max(0.0, float(spec["angle_cap"]))
@@ -267,11 +266,11 @@ def sample_lock(frame, spec, start, prev=None):
 
 
 def shown_subject(col, row, spec, frame):
-    """Where the plate point lands,  x from the left and y from the top, after the lock and the zoom."""
+    """Where the plate point lands, x from the left and y from the top.
+
+    The camera view already includes the lens, so this is not cropped a second time.
+    """
     natural = plate_to_ndc(col, row)
     goal = sample_lock(frame, spec, natural)
-    if goal is None:
-        shown = display_of(natural, zoom_at(frame, spec))
-    else:
-        shown = display_of(goal, zoom_at(frame, spec))
+    shown = natural if goal is None else goal
     return (shown[0], 1.0 - shown[1])

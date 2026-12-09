@@ -5,8 +5,8 @@ import subprocess
 import sys
 import unittest
 
-from crane_launch import call_render, take_frames_list, take_lock
-from subject_lock import aim_angle, display_of, sample_lock, shown_subject, slerp_ndc, zoom_at
+from crane_launch import barycentric, call_render, plate_uv, point_on_card, take_frames_list, take_lock, view_line
+from subject_lock import aim_angle, sample_lock, shown_subject, slerp_ndc
 
 
 class LockTest(unittest.TestCase):
@@ -39,9 +39,7 @@ class LockTest(unittest.TestCase):
     def _screen(self, frame, spec):
         start = self._moving(frame)
         goal = sample_lock(frame, spec, start)
-        cam = start if goal is None else goal
-        shown = display_of(cam, zoom_at(frame, spec))
-        return shown
+        return start if goal is None else goal
 
     def test_engaging_the_lock_does_not_jump(self):
         spec = {"x": 0.5, "y": 0.35, "follow": 100, "from": 40, "to": 192, "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine"}
@@ -99,17 +97,30 @@ class LockTest(unittest.TestCase):
         by_frame = dict(steps)
         self.assertLess(by_frame[41], by_frame[52])
 
-    def test_the_blend_does_not_outrun_the_move(self):
+    def test_an_empty_cap_finishes_the_blend_on_time(self):
+        # Job 2324190c: lock 40→192, y 0.35, blends and cap empty. The face is col 995, row 2110.
         spec = {
             "x": 0.5, "y": 0.35, "follow": 100,
             "from": 40, "to": 192,
             "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine",
         }
+        self.assertNotIn("angle_cap", spec)
+        mid = shown_subject(995, 2110, spec, 52)
+        done = shown_subject(995, 2110, spec, 64)
+        later = shown_subject(995, 2110, spec, 78)
+        end = shown_subject(995, 2110, spec, 192)
+        self.assertGreater(abs(mid[1] - 0.35), 0.02)
+        self.assertLessEqual(abs(done[0] - 0.5), 0.02)
+        self.assertLessEqual(abs(done[1] - 0.35), 0.02)
+        self.assertLessEqual(abs(later[1] - done[1]), 1e-9)
+        self.assertLessEqual(abs(end[0] - 0.5), 0.02)
+        self.assertLessEqual(abs(end[1] - 0.35), 0.02)
+        capped = dict(spec, angle_cap=1.5)
         prev = None
         ratios = []
         for frame in range(2, 193):
             unlocked = self._moving(frame)
-            goal = sample_lock(frame, spec, unlocked, prev)
+            goal = sample_lock(frame, capped, unlocked, prev)
             applied = unlocked if goal is None else goal
             if prev is not None and frame == prev["frame"] + 1 and 41 <= frame <= 80:
                 base = aim_angle(prev["unlocked"], unlocked)
@@ -119,6 +130,13 @@ class LockTest(unittest.TestCase):
             prev = {"frame": frame, "unlocked": unlocked, "applied": applied}
         self.assertGreater(len(ratios), 10)
         self.assertLessEqual(max(ratios), 1.5 + 1e-6)
+
+    def test_the_blend_does_not_outrun_the_move_when_the_cap_is_on(self):
+        spec = {
+            "x": 0.5, "y": 0.35, "follow": 100,
+            "from": 40, "to": 192, "angle_cap": 1.5,
+            "zoom0": 1, "zoom1": 3, "frames": 192, "ease": "sine",
+        }
         open_cap = dict(spec, angle_cap=0, blend_in=12)
         prev = None
         open_steps = []
@@ -144,6 +162,32 @@ class LockTest(unittest.TestCase):
         untouched = shown_subject(1007, 2054, {**spec, "follow": 0}, 40)
         self.assertLessEqual(abs(at_engage[0] - untouched[0]), 0.03)
         self.assertLessEqual(abs(at_engage[1] - untouched[1]), 0.03)
+
+    def test_a_point_parented_to_the_card_stays_on_the_face_when_the_camera_rises(self):
+        # The card is a plane. UV (0, 0) is the bottom left, (1, 1) the top right.
+        # Frame 1 freezes a world point. A 1.2 m rise carries the card, not that point.
+        u, v = plate_uv(995, 2110)
+        corners = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+        plane = ((-1.0, -1.0, -2.2461), (1.0, -1.0, -2.2461), (1.0, 1.0, -2.2461), (-1.0, 1.0, -2.2461))
+        triangles = (
+            ((corners[0], corners[1], corners[2]), (plane[0], plane[1], plane[2])),
+            ((corners[0], corners[2], corners[3]), (plane[0], plane[2], plane[3])),
+        )
+        local = point_on_card(triangles, u, v)
+        self.assertIsNotNone(local)
+        rise = 1.2
+        parented = (local[0], local[1] + rise, local[2])
+        camera = (0.0, rise, 0.0)
+        on_face = tuple(parented[i] - camera[i] for i in range(3))
+        frozen = tuple(local[i] - camera[i] for i in range(3))
+        self.assertAlmostEqual(on_face[1], local[1], places=6)
+        self.assertGreater(abs(frozen[1] - local[1]), 0.5)
+        hit = barycentric(corners[:3], plane[:3], u, v)
+        self.assertIsNotNone(hit)
+        self.assertAlmostEqual(hit[0], local[0], places=6)
+
+    def test_the_view_log_names_the_frames_he_asked_for(self):
+        self.assertEqual(view_line(192, 0.5, 0.35), "LOCK_VIEW frame 192 x 0.5000 y 0.3500")
 
     def test_the_launcher_imports_when_blender_starts_it_from_another_directory(self):
         launcher = os.path.join(os.path.dirname(os.path.abspath(__file__)), "crane_launch.py")
