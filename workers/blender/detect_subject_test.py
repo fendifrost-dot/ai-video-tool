@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zlib
 
-from detect_subject import head_point, measure_folder, read_rgba
+from detect_subject import detect_face_box, head_point, measure_folder, read_rgba
 
 
 def png(width, height, alpha_box):
@@ -78,6 +78,62 @@ class DetectTest(unittest.TestCase):
 
         measure_folder(folder, 40, 192, detect=detect)
         self.assertEqual(seen, ["f_0040.png"])
+
+    def test_opencv5_without_cascade_classifier_uses_yunet(self):
+        class Image:
+            ndim = 3
+            shape = (20, 16, 3)
+
+            def astype(self, _kind):
+                return self
+
+            def __getitem__(self, _item):
+                return self
+
+        class Detector:
+            def setInputSize(self, _size):
+                return None
+
+            def detect(self, _image):
+                return (1, [[4, 2, 8, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.95]])
+
+        class CV2:
+            IMREAD_UNCHANGED = -1
+            COLOR_BGR2GRAY = 6
+            COLOR_GRAY2BGR = 8
+
+            def imread(self, _path, _flag):
+                return Image()
+
+            def cvtColor(self, image, _code):
+                return image
+
+            def equalizeHist(self, image):
+                return image
+
+            def FaceDetectorYN_create(self, _model, _config, _size, *_rest):
+                return Detector()
+
+            def __getattr__(self, name):
+                raise AttributeError(f"module 'cv2' has no attribute '{name}'")
+
+        folder = tempfile.mkdtemp()
+        path = os.path.join(folder, "f_0001.png")
+        open(path, "wb").write(png(16, 20, (0, 10, 0, 8)))
+        found = detect_face_box(path, cv2_module=CV2())
+        self.assertEqual(found["detector"], "yunet")
+        self.assertEqual(found["box"], (4, 2, 8, 6))
+        self.assertFalse(any("CascadeClassifier" in item for item in found.get("errors", [])))
+
+    def test_a_cascade_attribute_error_is_caught_and_the_next_detector_runs(self):
+        def haar():
+            raise AttributeError("module 'cv2' has no attribute 'CascadeClassifier'")
+
+        found = detect_face_box("unused", steps=[("haar", haar), ("yunet", lambda: (8, 4, 10, 12))])
+        self.assertEqual(found["detector"], "yunet")
+        self.assertEqual(found["box"], (8, 4, 10, 12))
+        self.assertIn("CascadeClassifier", found["errors"][0])
+        self.assertIn("AttributeError", found["errors"][0])
 
 
 if __name__ == "__main__":

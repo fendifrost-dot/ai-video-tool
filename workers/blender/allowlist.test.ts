@@ -416,6 +416,26 @@ describe("blender allowlist", () => {
     expect(joined).not.toContain("--subject-row 2054");
   });
 
+  it("stops the job when the aim lock has no point", () => {
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: {
+        ...craneSettings,
+        subject_lock: true,
+        lock: { x: 0.5, y: 0.35, follow: 100 },
+        fg_distance: 2.2461,
+        preview: true,
+      },
+      exists: craneExists,
+    });
+    expect(plan.ok).toBe(false);
+    if (plan.ok) return;
+    expect(plan.error).toMatch(/aim lock is on/);
+  });
+
   it("sends a snap as keyframes and does not soften it back to sine", () => {
     const plan = planCommands("meditate-crane", {
       root: "/studio",

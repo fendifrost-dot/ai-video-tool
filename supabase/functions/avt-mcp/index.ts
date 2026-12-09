@@ -45,6 +45,7 @@ import {
   TOOL_NAMES,
   FINALIZE_MAX_BYTES,
   credentialFrom,
+  methodNeedsCredential,
   functionPolicy,
   initializeResult,
   isRpcRequest,
@@ -76,6 +77,7 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-batch-secret, mcp-session-id, mcp-protocol-version",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
+  "Cache-Control": "no-store",
 };
 
 function json(status: number, body: unknown) {
@@ -618,23 +620,30 @@ async function handleRequest(req: Request): Promise<Response> {
   }
 
   const secret = credentialFrom(req);
-  if (!secret)
+  const messagesPreview = (Array.isArray(payload) ? payload : [payload]) as unknown[];
+  const needsSecret = messagesPreview.some((message) => !isRpcRequest(message) || methodNeedsCredential(message.method));
+  if (!secret && needsSecret)
     return json(401, rpcError(null, RPC.invalidRequest, "missing credential: create one in AVT Settings → Machine credentials and send it as a bearer token, x-batch-secret, or at the end of this URL"));
 
-  let session: Session;
-  try {
-    session = await sessionFor(secret, url, anonKey);
-  } catch (e) {
-    if (e instanceof AuthError) return json(e.status, rpcError(null, RPC.invalidRequest, e.message));
-    throw e;
+  let ctx: Ctx;
+  if (!secret) {
+    ctx = { url, anonKey, secret: "", session: { accessToken: "", refreshToken: "", expiresAt: 0, userId: "", credentialId: "" }, user: null };
+  } else {
+    let session: Session;
+    try {
+      session = await sessionFor(secret, url, anonKey);
+    } catch (e) {
+      if (e instanceof AuthError) return json(e.status, rpcError(null, RPC.invalidRequest, e.message));
+      throw e;
+    }
+    ctx = {
+      url,
+      anonKey,
+      secret,
+      session,
+      user: createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${session.accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } }),
+    };
   }
-  const ctx: Ctx = {
-    url,
-    anonKey,
-    secret,
-    session,
-    user: createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${session.accessToken}` } }, auth: { persistSession: false, autoRefreshToken: false } }),
-  };
 
   const batch = Array.isArray(payload);
   const messages = batch ? (payload as unknown[]) : [payload];

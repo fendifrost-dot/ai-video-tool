@@ -59,7 +59,7 @@ describe("crane mcp tools", () => {
     expect(props.lock_target_u).toBeTruthy();
     expect(props.lock_target_v).toBeTruthy();
     expect(props.subject_auto).toBeTruthy();
-    expect(tool!.description).toMatch(/Schema 2026-12-09c/);
+    expect(tool!.description).toMatch(/Schema 2026-12-09d/);
     expect(tool!.description).toMatch(/face centre/);
   });
 

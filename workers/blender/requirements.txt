@@ -1,0 +1,5 @@
+# Face finding on the Studio. OpenCV 5.1 already on that machine has cv2.FaceDetectorYN
+# and does not have cv2.CascadeClassifier. The YuNet weights are vendored next to this
+# file, in models/face_detection_yunet_2023mar.onnx (opencv_zoo, Apache-2.0). MediaPipe
+# is only a later fallback and is not required.
+opencv-python>=4.5.4

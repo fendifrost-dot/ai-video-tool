@@ -11,6 +11,7 @@ import {
   SIGNED_UPLOAD_EXPIRES_IN,
   TOOLS,
   credentialFrom,
+  methodNeedsCredential,
   decodeUploadBase64,
   functionPolicy,
   initializeResult,
@@ -49,6 +50,9 @@ describe("the credential", () => {
     expect(credentialFrom(req(base, { authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x" }))).toBeNull();
     expect(credentialFrom(req(`${base}/avt-mcp`))).toBeNull();
     expect(credentialFrom(req(base))).toBeNull();
+    expect(methodNeedsCredential("tools/list")).toBe(false);
+    expect(methodNeedsCredential("initialize")).toBe(false);
+    expect(methodNeedsCredential("tools/call")).toBe(true);
   });
 });
 
