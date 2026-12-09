@@ -57,10 +57,14 @@ describe("BatchRunView", () => {
     expect(onRun).toHaveBeenCalledTimes(1);
   });
 
-  it("an estimate above the ceiling cannot be run", () => {
-    render(<BatchRunView {...props({ ceilingUsd: 2 })} />);
-    expect((screen.getByTestId("run") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("alert").textContent).toContain("above the ceiling");
+  it("an estimate above the figure on the page is a note, and the run can still be confirmed", () => {
+    const onRun = vi.fn();
+    render(<BatchRunView {...props({ ceilingUsd: 2, onRun })} />);
+    expect((screen.getByTestId("run") as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getByTestId("ceiling-advisory").textContent).toContain("not a stop");
+    fireEvent.click(screen.getByTestId("run"));
+    fireEvent.click(screen.getByTestId("confirm-run"));
+    expect(onRun).toHaveBeenCalledTimes(1);
   });
 
   it("an empty plan cannot be run", () => {

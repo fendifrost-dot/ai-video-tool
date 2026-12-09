@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   ChevronLeft,
@@ -88,7 +89,10 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const projectQuery = useProject(projectId);
   const { collapsed, setCollapsed } = useProjectRail();
-  const { isEngineering, setMode } = useEngineeringMode();
+  const { isEngineering } = useEngineeringMode();
+  // Opening this list is not the Specialist tools switch. Those used to be the same flag, so expanding
+  // Advanced turned the switch on by itself.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const projectTitle =
     projectQuery.data?.title?.trim() ||
     (projectQuery.isLoading ? "Loading…" : `${projectId.slice(0, 8)}…`);
@@ -97,7 +101,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
 
   // Deep-link safety: reveal Advanced when on an advanced route even if mode is creative.
   const onAdvancedRoute = advancedItems.some(isActive);
-  const showAdvanced = isEngineering || onAdvancedRoute;
+  const showAdvanced = advancedOpen || isEngineering || onAdvancedRoute;
 
   const renderLink = (item: NavItem, layout: "rail" | "chip") => {
     const active = isActive(item);
@@ -218,9 +222,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
                         variant="ghost"
                         size="sm"
                         className="h-9 w-full justify-center p-0 text-foreground/60 hover:text-foreground"
-                        onClick={() =>
-                          setMode(isEngineering ? "creative" : "engineering")
-                        }
+                        onClick={() => setAdvancedOpen((open) => !open)}
                         aria-expanded={showAdvanced}
                         aria-label={isEngineering ? "Hide Advanced" : "Show Advanced"}
                       >
@@ -236,7 +238,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setMode(isEngineering ? "creative" : "engineering")}
+                    onClick={() => setAdvancedOpen((open) => !open)}
                     aria-expanded={showAdvanced}
                     className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-foreground/45 transition-colors hover:text-foreground/70"
                   >
@@ -270,7 +272,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
             </div>
             <button
               type="button"
-              onClick={() => setMode(isEngineering ? "creative" : "engineering")}
+              onClick={() => setAdvancedOpen((open) => !open)}
               aria-expanded={showAdvanced}
               className={cn(
                 "flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition-all",

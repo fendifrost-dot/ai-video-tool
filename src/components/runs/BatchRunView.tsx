@@ -287,8 +287,8 @@ export function BatchRunView(p: BatchRunViewProps) {
             </p>
           )}
           {over && !nothing && (
-            <p className="text-sm text-destructive" role="alert">
-              The estimate is above the ceiling. Raise the ceiling or untick shots.
+            <p className="text-sm text-foreground/80" data-testid="ceiling-advisory">
+              The estimate is above the ${p.ceilingUsd.toFixed(2)} figure on this page. That is a note, not a stop. Confirming records it and the run still goes.
             </p>
           )}
           <span className="ml-auto flex items-center gap-2">
@@ -296,7 +296,7 @@ export function BatchRunView(p: BatchRunViewProps) {
               <>
                 <Button
                   variant="destructive"
-                  disabled={p.running || nothing || over}
+                  disabled={p.running || nothing}
                   onClick={() => {
                     setConfirming(false);
                     p.onRun();
@@ -310,7 +310,7 @@ export function BatchRunView(p: BatchRunViewProps) {
                 </Button>
               </>
             ) : (
-              <Button disabled={p.running || nothing || over} onClick={() => setConfirming(true)} data-testid="run">
+              <Button disabled={p.running || nothing} onClick={() => setConfirming(true)} data-testid="run">
                 {p.running ? "Submitting…" : "Run"}
               </Button>
             )}
