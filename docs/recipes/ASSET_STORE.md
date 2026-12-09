@@ -31,7 +31,7 @@ The project-wide cap overrides the buckets. A lower cap still returns HTTP 413.
 | mode | what it does | what it does not do |
 |---|---|---|
 | `signed_url` | short-lived PUT URL | upload the bytes |
-| `tus` | tus 1.0.0 plan (endpoint, signed bearer, 6 MB chunks) for up to 4 GB | upload the bytes |
+| `tus` | tus 1.0.0 plan (the signed resumable endpoint, token in `x-signature`, 6 MB chunks) for up to 4 GB. Pass `expected_sha256` (required over 200 MB): it is stored with the object, so `finalize` compares it and the stored size without reading the object back | upload the bytes |
 | `base64` | stores up to 50 MB | |
 | `finalize` | reads the object back, or trusts metadata when `expected_sha256` matches | |
 | `verify` | compares `local_sha256` to the stored hash | delete anything |

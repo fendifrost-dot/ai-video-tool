@@ -63,6 +63,7 @@ import {
   signedUploadResult,
   storageMetadataHeader,
   storedObjectResult,
+  storedObjectSize,
   tusUploadPlan,
   tableAccess,
   toolText,
@@ -307,6 +308,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
         contentType: req.contentType,
         uploadLength: req.uploadLength,
         upsert: req.upsert,
+        sha256: req.expectedSha256,
       }),
       ...audit,
     };
@@ -323,9 +325,8 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
     const info = await readObjectInfo(ctx, req.bucket, req.path);
     const meta = info && typeof info === "object" ? (info as { metadata?: { sha256?: unknown }; size?: unknown }).metadata : null;
     const remote = typeof meta?.sha256 === "string" ? meta.sha256 : null;
-    const sizeRaw = info && typeof info === "object" ? (info as { size?: unknown }).size : null;
-    const size = typeof sizeRaw === "number" ? sizeRaw : null;
-    const decision = scratchClearance(req.localSha256, remote);
+    const size = storedObjectSize(info);
+    const decision = scratchClearance(req.localSha256, remote, { localBytes: req.localBytes, remoteBytes: size });
     const bytes = decision.match && size && size > 0 ? size : null;
     const audit = decision.match
       ? await writeUploadAudit(ctx, { mode: "verify", bucket: req.bucket, path: req.path, bytes, sha256: remote })
@@ -334,11 +335,12 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
   }
 
   const info = await readObjectInfo(ctx, req.bucket, req.path);
-  const plan = planFinalizeRead({ expectedSha256: req.expectedSha256, info });
+  // The plan reads the size before any byte: downloading a take to hash it ran the function out of time (9 Dec 2026).
+  const plan = planFinalizeRead({ expectedSha256: req.expectedSha256, expectedBytes: req.expectedBytes, info });
   if (plan.action === "reject") throw new ToolError(plan.error);
   if (plan.action === "skip") {
     const audit = await writeUploadAudit(ctx, { mode: "finalize", bucket: req.bucket, path: req.path, bytes: plan.sizeBytes, sha256: plan.sha256 });
-    return { ...storedObjectResult(req.bucket, req.path, plan.sizeBytes, plan.sha256), sha256_source: "metadata", ...audit };
+    return { ...storedObjectResult(req.bucket, req.path, plan.sizeBytes, plan.sha256), sha256_source: "metadata", bytes_read_back: false, ...audit };
   }
 
   const { data, error } = await ctx.user.storage.from(req.bucket).download(req.path);
@@ -351,7 +353,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
   const sha256 = await sha256HexBytes(bytes);
   if (req.expectedSha256 && sha256 !== req.expectedSha256) throw new ToolError("downloaded sha256 does not match expected_sha256");
   const audit = await writeUploadAudit(ctx, { mode: "finalize", bucket: req.bucket, path: req.path, bytes: bytes.byteLength, sha256 });
-  return { ...storedObjectResult(req.bucket, req.path, bytes.byteLength, sha256), sha256_source: "bytes", ...audit };
+  return { ...storedObjectResult(req.bucket, req.path, bytes.byteLength, sha256), sha256_source: "bytes", bytes_read_back: true, ...audit };
 }
 
 async function deleteObject(ctx: Ctx, args: Record<string, unknown>) {

@@ -163,14 +163,34 @@ describe("catalog rules", () => {
       upsert: false,
     });
     expect(plan.protocol).toBe("tus-1.0.0");
-    expect(plan.endpoint).toBe("https://qoyxgnkvjukovkrvdaiq.supabase.co/storage/v1/upload/resumable");
+    // The signed route, with the token in x-signature. As a bearer on /upload/resumable storage refused it (9 Dec 2026).
+    expect(plan.endpoint).toBe("https://qoyxgnkvjukovkrvdaiq.supabase.co/storage/v1/upload/resumable/sign");
     expect(plan.chunk_bytes).toBe(6 * 1024 * 1024);
-    expect(plan.headers.authorization).toBe("Bearer tok");
+    expect(plan.headers["x-signature"]).toBe("tok");
+    expect("authorization" in plan.headers).toBe(false);
     expect(plan.upload_length).toBe(1700000000);
+    expect("metadata" in plan.metadata).toBe(false);
     const hash = "a".repeat(64);
+    const hashed = tusUploadPlan({
+      supabaseUrl: "https://qoyxgnkvjukovkrvdaiq.supabase.co/",
+      bucket: "project-clips",
+      path: `${OWNER}/take.mp4`,
+      token: "tok",
+      contentType: "video/mp4",
+      uploadLength: 1700000000,
+      upsert: false,
+      sha256: hash,
+    });
+    // The hash travels as the object's own metadata, so finalize can answer without reading 1.7 GB back.
+    expect(JSON.parse(hashed.metadata.metadata)).toEqual({ sha256: hash });
     expect(scratchClearance(hash, hash)).toMatchObject({ match: true, clear_scratch: true, deleted: false });
     expect(scratchClearance(hash, "b".repeat(64))).toMatchObject({ match: false, clear_scratch: false, deleted: false });
     expect(scratchClearance(hash, null).reason).toMatch(/missing/);
+    // The stored hash can be the uploader's own claim. The stored size is the server's, so it can refuse.
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: 10 }).clear_scratch).toBe(true);
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: 9 })).toMatchObject({ match: false, clear_scratch: false, reason: "stored size does not match local_bytes" });
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: null }).clear_scratch).toBe(false);
+    expect(scratchClearance(hash, hash, { localBytes: null, remoteBytes: 9 }).clear_scratch).toBe(true);
   });
   it("rejects a skill draft without instructions and an effect schema that is not an object", () => {
     expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "  ", supported_tools: ["ffmpeg"] }).ok).toBe(false);
