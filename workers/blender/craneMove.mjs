@@ -21,6 +21,7 @@ export const BOUNDS = {
   prow: [0, 8000],
   cards_distance: [0.1, 400],
   step: [1, 24],
+  fg_distance: [0.1, 40],
 };
 
 const EASE_LETTER = {
@@ -52,6 +53,10 @@ export function blankCrane() {
     interp: null,
     cards: null,
     cardsDistance: null,
+    fgDir: null,
+    fgDistance: null,
+    subjectRow: null,
+    subjectCol: null,
     plate: null,
     clean: null,
     layers: null,
@@ -147,6 +152,11 @@ export function parseCrane(raw) {
   move.cards = typeof src.cards === "string" ? src.cards.trim() : null;
   if (move.cards === "") move.cards = null;
   move.cardsDistance = readNumber(src.cardsDistance ?? src.cards_distance, "cards_distance", "How far the card is", errors);
+  move.fgDir = typeof (src.fgDir ?? src.fg_dir) === "string" ? String(src.fgDir ?? src.fg_dir).trim() : null;
+  if (move.fgDir === "") move.fgDir = null;
+  move.fgDistance = readNumber(src.fgDistance ?? src.fg_distance, "fg_distance", "How far he sits", errors);
+  move.subjectRow = readNumber(src.subjectRow ?? src.subject_row, "zoom_row", "His row on the plate", errors);
+  move.subjectCol = readNumber(src.subjectCol ?? src.subject_col, "zoom_col", "His column on the plate", errors);
   move.plate = typeof src.plate === "string" ? src.plate.trim() : null;
   move.clean = typeof src.clean === "string" ? src.clean.trim() : null;
   move.layers = typeof src.layers === "string" ? src.layers.trim() : null;
@@ -199,12 +209,18 @@ export function queueErrors(move) {
   return errors;
 }
 
+/**
+ * terrace_set2.py --keys: f:side,push,rise,tilt,pan,zoom[,zrow,zcol]:ease
+ * Ease letters: e sine, l linear, i ease-in, o ease-out, c cubic, n snap.
+ */
 export function keysArgument(keyframes) {
   return [...keyframes]
     .sort((a, b) => a.frame - b.frame)
-    .map((k) =>
-      [k.frame, k.rise, k.push, k.side, k.tilt, k.pan, k.zoom ?? "", EASE_LETTER[k.ease] ?? "e"].join(","),
-    )
+    .map((k) => {
+      const nums = [k.side, k.push, k.rise, k.tilt, k.pan, k.zoom ?? 1];
+      if (k.zoomRow != null && k.zoomCol != null) nums.push(k.zoomRow, k.zoomCol);
+      return `${k.frame}:${nums.join(",")}:${EASE_LETTER[k.ease] ?? "e"}`;
+    })
     .join(";");
 }
 
@@ -248,7 +264,7 @@ function pose(k) {
   return { rise: k.rise, push: k.push, side: k.side, tilt: k.tilt, pan: k.pan, zoom: k.zoom };
 }
 
-/** Turn the close-up option on and fill only the numbers that are still empty. Does not shrink a move. */
+/** Turn the close-up option on and fill only the numbers that are still empty. Does not shrink a move. Aims the zoom at his card when that position is set. */
 export function withCloseUp(move) {
   return {
     ...move,
@@ -256,6 +272,92 @@ export function withCloseUp(move) {
     push: move.push === null ? 2.4 : move.push,
     zoomStart: move.zoomStart === null ? 1 : move.zoomStart,
     zoomEnd: move.zoomEnd === null ? 3 : move.zoomEnd,
+    zoomRow: move.zoomRow === null ? move.subjectRow : move.zoomRow,
+    zoomCol: move.zoomCol === null ? move.subjectCol : move.zoomCol,
+  };
+}
+
+/**
+ * How far the relief still covers, from the build book: about ±0.8 m of side at his seat,
+ * and a rise past about 0.35 m or a tilt past about 8° leaves the still. Not a clamp.
+ */
+export const SET_HOLD = { rise: 0.35, push: 2, side: 0.8, tilt: 8, pan: 15 };
+
+function axisCover(value, hold) {
+  const amount = Math.abs(Number(value) || 0);
+  if (amount <= hold) return 1;
+  return hold / amount;
+}
+
+export function frameCoverage(pose) {
+  if (!pose) return 1;
+  return Math.min(
+    axisCover(pose.rise, SET_HOLD.rise),
+    axisCover(pose.push, SET_HOLD.push),
+    axisCover(pose.side, SET_HOLD.side),
+    axisCover(pose.tilt, SET_HOLD.tilt),
+    axisCover(pose.pan, SET_HOLD.pan),
+  );
+}
+
+function trackKeys(move) {
+  if (move.keyframes?.length >= 2) return move.keyframes;
+  const end = move.frames ?? 1;
+  return [
+    { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, zoom: move.zoomStart ?? 1, ease: "sine" },
+    {
+      frame: end,
+      rise: move.rise ?? 0,
+      push: move.push ?? 0,
+      side: move.side ?? 0,
+      tilt: move.tilt ?? 0,
+      pan: move.pan ?? 0,
+      zoom: move.zoomEnd ?? move.zoomStart ?? 1,
+      ease: move.ease || "sine",
+    },
+  ];
+}
+
+/** Plain words when the camera travels off the relief. Null while the move stays on the set. */
+export function setWarning(move) {
+  const total = move.frames ?? (move.keyframes?.length ? Math.max(...move.keyframes.map((k) => k.frame)) : null);
+  if (!total) return null;
+  const keys = trackKeys(move);
+  let leave = null;
+  let worst = 1;
+  for (let frame = 1; frame <= total; frame += 1) {
+    const cover = frameCoverage(sampleMove(keys, frame));
+    if (cover < worst) worst = cover;
+    if (cover < 0.999 && leave == null) leave = frame;
+  }
+  if (leave == null) return null;
+  const pct = Math.max(1, Math.round(worst * 100));
+  return `The camera leaves the set at about frame ${leave}. At the end of the move the set covers about ${pct}% of the frame.`;
+}
+
+export function subjectNote(move) {
+  if (move.fgDir) return null;
+  return "His card is not set, so this render shows the set only. Add his foreground folder to put him in the picture.";
+}
+
+function holdTo(value, hold) {
+  if (value == null) return value;
+  if (Math.abs(value) <= hold) return value;
+  return Math.sign(value) * hold;
+}
+
+/** Optional. A close-up that stays on the relief, mostly by zooming in on him. Does not run unless asked. */
+export function withInsideSet(move) {
+  const aimed = withCloseUp({ ...move, closeUp: true });
+  const over = ["rise", "push", "side", "tilt", "pan"].some((key) => aimed[key] != null && Math.abs(aimed[key]) > SET_HOLD[key]);
+  return {
+    ...aimed,
+    rise: holdTo(aimed.rise, SET_HOLD.rise),
+    push: holdTo(aimed.push, SET_HOLD.push),
+    side: holdTo(aimed.side, SET_HOLD.side),
+    tilt: holdTo(aimed.tilt, SET_HOLD.tilt),
+    pan: holdTo(aimed.pan, SET_HOLD.pan),
+    zoomEnd: over ? Math.max(aimed.zoomEnd ?? 1, 3) : aimed.zoomEnd,
   };
 }
 
@@ -299,6 +401,9 @@ export function jobInputs(move, { preview = false } = {}) {
     ...(move.prow != null ? { prow: move.prow } : {}),
     ...(move.interp ? { interp: move.interp } : {}),
     ...(move.cards ? { cards: move.cards, cards_distance: move.cardsDistance ?? 6.03 } : {}),
+    ...(move.fgDir ? { fg_dir: move.fgDir, ...(move.fgDistance != null ? { fg_distance: move.fgDistance } : {}) } : {}),
+    ...(move.subjectRow != null ? { subject_row: move.subjectRow } : {}),
+    ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
     ...(preview ? { preview: true } : {}),
   };

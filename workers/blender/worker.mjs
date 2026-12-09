@@ -169,17 +169,65 @@ export async function probeReviewDuration(ffprobe, file, spawnImpl) {
   }
 }
 
-/** A silent review. -an is fixed. No audio input is accepted. */
-export function silentReviewArgv(ffmpeg, source, outMp4) {
+/** A silent review. -an is fixed. No audio input is accepted. fps holds a skipped frame (6 fps holds every 4th frame at 24). */
+export function silentReviewArgv(ffmpeg, source, outMp4, { fps = 24 } = {}) {
   if (source.kind === "mp4") return [ffmpeg, "-y", "-i", source.file, "-an", "-c:v", "copy", outMp4];
   return [
     ffmpeg, "-y",
-    "-framerate", "24",
+    "-framerate", String(fps),
     "-start_number", String(source.start),
     "-i", join(source.dir, source.pattern),
     "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
     outMp4,
   ];
+}
+
+/** His card over the set. Both folders are consecutive f_0001 sequences. The result is the review. */
+export function overlayReviewArgv(ffmpeg, envDir, fgDir, outMp4, fps = 24) {
+  return [
+    ffmpeg, "-y",
+    "-framerate", String(fps),
+    "-i", join(envDir, "f_%04d.png"),
+    "-framerate", String(fps),
+    "-i", join(fgDir, "f_%04d.png"),
+    "-filter_complex", "[0:v][1:v]overlay=format=auto",
+    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    outMp4,
+  ];
+}
+
+function onlyFrameOf(argv) {
+  const i = argv.indexOf("--only");
+  if (i < 0) return null;
+  const n = Number(argv[i + 1]);
+  return Number.isInteger(n) ? n : null;
+}
+
+function passDirOf(argv) {
+  const i = argv.indexOf("--");
+  if (i < 0) return null;
+  return argv[i + 3] ?? null;
+}
+
+/** --only N sometimes writes f_0001.png. Keep the real frame number so later frames do not overwrite it. */
+export function settleOnlyFrame(argv, { exists = existsSync, rename = renameSync } = {}) {
+  const frame = onlyFrameOf(argv);
+  const dir = passDirOf(argv);
+  if (frame == null || !dir || frame === 1) return null;
+  const wanted = join(dir, `f_${String(frame).padStart(4, "0")}.png`);
+  if (exists(wanted)) return null;
+  const first = join(dir, "f_0001.png");
+  if (!exists(first)) return null;
+  rename(first, wanted);
+  return wanted;
+}
+
+function dirHasFrames(dir) {
+  try {
+    return readdirSync(dir).some((name) => /f_\d+\.png$/.test(name));
+  } catch {
+    return false;
+  }
 }
 
 export async function uploadSigned(signedUrl, file, fetchImpl = fetch, hashFile = sha256File) {
@@ -222,7 +270,13 @@ export async function pollOnce({
   const render = claim.render;
   const methodId = render.settings?.method_id;
   const workDir = outDir || scratchDir();
+  const say = (event, extra = {}) => {
+    const line = { ts: new Date().toISOString(), event, renderId: render.id, method: methodId ?? null, ...extra };
+    console.log(JSON.stringify(line));
+    return api({ action: "progress", workerId, renderId: render.id, progress: extra.progress ?? null, line: `${event}${extra.detail ? ` ${extra.detail}` : ""}` }).catch(() => {});
+  };
   try {
+    await say("claim", { detail: methodId ?? "" });
     const plan = planCommands(methodId, {
       root,
       blender: blenderBin,
@@ -233,20 +287,38 @@ export async function pollOnce({
     });
     if (!plan.ok) throw new Error(plan.error);
     for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
-    for (const argv of plan.commands) await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
-    if (plan.frameStep > 1 && plan.reviewDir) packSparseFrames(plan.reviewDir);
-    // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
-    // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
-    const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);
-    if (!source) throw new Error(`the script finished and wrote nothing in ${workDir}`);
+    const total = plan.commands.length || 1;
+    for (let i = 0; i < plan.commands.length; i += 1) {
+      const argv = plan.commands[i];
+      const only = onlyFrameOf(argv);
+      await say("progress", { progress: i / total, detail: only ? `frame ${only}` : `pass ${i + 1}/${total}` });
+      await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
+      settleOnlyFrame(argv);
+    }
+    const fps = plan.frameStep > 1 ? 24 / plan.frameStep : 24;
+    if (plan.frameStep > 1) {
+      for (const dir of Object.values(plan.passDirs ?? {})) packSparseFrames(dir);
+    }
+    const fgDir = plan.passDirs?.fg;
+    const envDir = plan.passDirs?.env;
+    const review = join(workDir, "review.mp4");
+    let reviewArgv;
+    if (plan.composite && fgDir && envDir && dirHasFrames(fgDir) && dirHasFrames(envDir)) {
+      reviewArgv = overlayReviewArgv(ffmpeg, envDir, fgDir, review, fps);
+    } else {
+      // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
+      // Falling back to the scratch root would walk into <scratch>/depth and could pick the depth pass.
+      const source = plan.reviewDir ? findFrames(plan.reviewDir) : findFrames(workDir);
+      if (!source) throw new Error(`the script finished and wrote nothing in ${workDir}`);
+      reviewArgv = silentReviewArgv(ffmpeg, source, review, { fps });
+    }
     if (!uploadFile) throw new Error("the script finished but this worker has no upload step");
     if (!claim.upload?.signedUrl) throw new Error("the claim did not include an upload URL");
-    const review = join(workDir, "review.mp4");
-    const reviewArgv = silentReviewArgv(ffmpeg, source, review);
     if (!reviewArgv.includes("-an")) throw new Error("the review encode must be silent");
     await spawnCommand(reviewArgv, { spawnImpl, cwd: workDir });
     const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
+    await say("done", { progress: 1, detail: render.id });
     await api({
       action: "complete",
       workerId,
@@ -265,6 +337,7 @@ export async function pollOnce({
     return render.id;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: message }));
     await api({ action: "fail", workerId, renderId: render.id, error: message });
     return render.id;
   }

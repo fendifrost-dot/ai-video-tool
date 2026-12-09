@@ -28,6 +28,8 @@ async function audit(ctx: Ctx, tool: string, action: string, table: string, id: 
 }
 
 async function owned(ctx: Ctx, table: string, id: string): Promise<Row> {
+  // A blender job has no edit sequence. edit_renders_owner also admits job_kind blender
+  // on a project this user owns, so status and list can read it. A put-back still uses putback_job.
   const data = bang(await ctx.db.from(table).select("*").eq("id", id).eq("user_id", ctx.userId).maybeSingle());
   if (!data) throw new Error(`${table} row not found`);
   return data as Row;

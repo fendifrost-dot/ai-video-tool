@@ -10,6 +10,9 @@ import {
   jobInputs,
   parseCrane,
   queueErrors,
+  setWarning,
+  subjectNote,
+  withInsideSet,
 } from "../../../supabase/functions/_shared/crane/move";
 
 type KeyDraft = {
@@ -43,6 +46,10 @@ type Draft = {
   interp: string;
   cards: string;
   cardsDistance: string;
+  fgDir: string;
+  fgDistance: string;
+  subjectRow: string;
+  subjectCol: string;
   plate: string;
   clean: string;
   layers: string;
@@ -74,6 +81,10 @@ function blankDraft(): Draft {
     interp: "",
     cards: "",
     cardsDistance: "",
+    fgDir: "",
+    fgDistance: "",
+    subjectRow: "",
+    subjectCol: "",
     plate: "",
     clean: "",
     layers: "",
@@ -108,6 +119,10 @@ function draftFrom(move: {
   interp: string | null;
   cards: string | null;
   cardsDistance: number | null;
+  fgDir: string | null;
+  fgDistance: number | null;
+  subjectRow: number | null;
+  subjectCol: number | null;
   plate: string | null;
   clean: string | null;
   layers: string | null;
@@ -135,6 +150,10 @@ function draftFrom(move: {
     interp: move.interp ?? "",
     cards: move.cards ?? "",
     cardsDistance: text(move.cardsDistance),
+    fgDir: move.fgDir ?? "",
+    fgDistance: text(move.fgDistance),
+    subjectRow: text(move.subjectRow),
+    subjectCol: text(move.subjectCol),
     plate: move.plate ?? "",
     clean: move.clean ?? "",
     layers: move.layers ?? "",
@@ -171,6 +190,10 @@ function rawFrom(draft: Draft) {
     interp: draft.interp || null,
     cards: draft.cards,
     cardsDistance: num(draft.cardsDistance),
+    fgDir: draft.fgDir,
+    fgDistance: num(draft.fgDistance),
+    subjectRow: num(draft.subjectRow),
+    subjectCol: num(draft.subjectCol),
     plate: draft.plate,
     clean: draft.clean,
     layers: draft.layers,
@@ -387,11 +410,17 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
     }
   }
 
+  const read = parseCrane(rawFrom(draft));
+  const leaves = setWarning(read.move);
+  const missingHim = subjectNote(read.move);
+
   return (
     <div className="space-y-3" data-testid="crane-controls">
       <p className="text-[11px] leading-snug text-foreground/70" data-testid="crane-close-up-note">
         {CLOSE_UP_NOTE}
       </p>
+      {missingHim && <p className="text-[11px] leading-snug text-foreground/70" data-testid="crane-subject-note">{missingHim}</p>}
+      {leaves && <p className="text-[11px] leading-snug text-foreground/80" data-testid="crane-set-warning">{leaves}</p>}
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block space-y-1 text-[11px]">
           <span className="uppercase tracking-wide text-foreground/50">Plate still, under the Studio root</span>
@@ -448,6 +477,14 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           <input type="checkbox" checked={draft.dollyZoom} data-testid="crane-dolly" onChange={(e) => applySwitch({ ...draft, dollyZoom: e.target.checked, closeUp: e.target.checked ? false : draft.closeUp })} />
           Dolly zoom. The lens changes with the push. Fills an empty end zoom. Does not shrink a move you already set.
         </label>
+        <label className="block space-y-1 text-[11px] sm:col-span-2">
+          <span className="uppercase tracking-wide text-foreground/50">His card folder, under the Studio root</span>
+          <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.fgDir} aria-label="His card folder, under the Studio root" data-testid="crane-fg" onChange={(e) => set("fgDir", e.target.value)} />
+          <span className="block text-foreground/55">The folder of his foreground frames. Without it the render is the set only, and he is not in the picture.</span>
+        </label>
+        <Field label="How far he sits, metres" value={draft.fgDistance} onChange={(v) => set("fgDistance", v)} min={BOUNDS.fg_distance[0]} max={BOUNDS.fg_distance[1]} step={0.01} testId="crane-fg-distance" />
+        <Field label="His row on the plate" value={draft.subjectRow} onChange={(v) => set("subjectRow", v)} min={BOUNDS.zoom_row[0]} max={BOUNDS.zoom_row[1]} step={1} testId="crane-subject-row" />
+        <Field label="His column on the plate" value={draft.subjectCol} onChange={(v) => set("subjectCol", v)} min={BOUNDS.zoom_col[0]} max={BOUNDS.zoom_col[1]} step={1} testId="crane-subject-col" />
         <label className="flex items-center gap-2 text-[11px]">
           <input
             type="checkbox"
@@ -455,8 +492,11 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
             data-testid="crane-close-up"
             onChange={(e) => applySwitch({ ...draft, closeUp: e.target.checked, dollyZoom: e.target.checked ? false : draft.dollyZoom })}
           />
-          Push to a close-up on him, when the plate and the take have him in frame.
+          Push to a close-up on him, when the plate and the take have him in frame. The zoom aims at his row and column.
         </label>
+        <Button type="button" size="sm" variant="ghost" data-testid="crane-inside" onClick={() => applySwitch(draftFrom(withInsideSet(parseCrane(rawFrom(draft)).move)))}>
+          Keep this close-up inside the set
+        </Button>
       </div>
       <div className="space-y-2">
         <div className="flex items-center justify-between">

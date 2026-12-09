@@ -122,6 +122,15 @@ function fmt(n) {
   return String(n);
 }
 
+/** Every Nth frame, ending on the last frame when it lands on the grid. 192 and 4 → 4, 8, …, 192. */
+export function previewFrames(total, every) {
+  const frames = [];
+  const step = Math.max(1, every);
+  for (let frame = step; frame <= total; frame += step) frames.push(frame);
+  if (!frames.length && total) frames.push(total);
+  return frames;
+}
+
 function readOptional(value, key, label, missing) {
   if (value === undefined || value === null || value === "") return null;
   return needNumber(value, key, undefined, missing);
@@ -191,15 +200,24 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const prow = readOptional(inputs.prow, "prow", "camera row", missing);
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
-    const step = preview ? 4 : 1;
+    // --step is the relief mesh density in pixels, not which frames render. 2 is the script's
+    // default. A full render uses 1 unless the shot names a mesh step. A preview keeps that mesh.
+    const meshStep = needNumber(inputs.mesh_step, "step", preview ? 2 : 1, missing);
+    // A preview renders every 4th frame and the review holds each one. --step is not that skip.
+    const frameStep = preview ? 4 : 1;
     const passes = Array.isArray(inputs.passes) && inputs.passes.length ? inputs.passes : CRANE_DEFAULTS.passes;
     const allowed = new Set(["env", "depth", "fg"]);
-    const cleanPasses = passes.filter((p) => allowed.has(p));
-    if (!cleanPasses.length) missing.push("passes must include env, depth, or fg");
+    let cleanPasses = passes.filter((p) => allowed.has(p));
+    if (preview) cleanPasses = cleanPasses.filter((p) => p !== "depth");
     let fg = null;
-    if (cleanPasses.includes("fg")) {
+    if (typeof inputs.fg_dir === "string" && inputs.fg_dir.trim() !== "") {
+      fg = resolveStudioOrScratch(root, outDir, inputs.fg_dir, "his card", missing, exists);
+      if (!cleanPasses.includes("fg")) cleanPasses.push("fg");
+    } else if (cleanPasses.includes("fg")) {
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
+    const fgDistance = fg ? readOptional(inputs.fg_distance, "fg_distance", "how far he sits", missing) : null;
+    if (!cleanPasses.length) missing.push("passes must include env or his card");
     // The racks card from the verified c16 scene pass: --cards <picture>:6.03
     // (rap/render_rap.sh:14, him/make_env_sunB.sh:9). Optional: only added when the job names a card.
     let cards = null;
@@ -212,9 +230,12 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
     // cannot overwrite the scene frames the review clip is built from.
     const passDirs = {};
-    const commands = cleanPasses.map((pass) => {
+    const sampled = preview ? previewFrames(frames, frameStep) : [null];
+    const commands = [];
+    for (const pass of cleanPasses) {
       const passOut = `${out}/${pass}`;
       passDirs[pass] = passOut;
+      for (const only of sampled) {
       const argv = [
         blender,
         "-b",
@@ -257,13 +278,18 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
       if (prow != null) argv.push("--prow", fmt(prow));
       if (interp) argv.push("--interp", interp);
-      argv.push("--step", fmt(step), "--pass", pass);
+      argv.push("--step", fmt(meshStep), "--pass", pass);
+      if (only != null) argv.push("--only", fmt(only));
       if (cards) argv.push("--cards", cards);
-      if (pass === "fg" && fg) argv.push("--fg-dir", fg);
-      return argv;
-    });
+      if (pass === "fg" && fg) {
+        argv.push("--fg-dir", fg);
+        if (fgDistance != null) argv.push("--fg-s", fmt(fgDistance));
+      }
+      commands.push(argv);
+      }
+    }
     const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep: step };
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, meshStep, composite: Boolean(fg) };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);

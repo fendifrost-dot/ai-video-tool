@@ -322,9 +322,12 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--zoom0 1");
     expect(joined).toContain("--zoom1 3");
     expect(joined).toContain("--pct 50");
-    expect(joined).toContain("--step 4");
+    expect(joined).toContain("--step 2");
+    expect(joined).toContain("--only 4");
+    expect(joined).not.toContain("--step 4");
     expect(joined).toContain("--frames 192");
     expect(plan.frameStep).toBe(4);
+    expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
   });
 
   it("sends a snap as keyframes and does not soften it back to sine", () => {
@@ -340,9 +343,30 @@ describe("blender allowlist", () => {
     if (!plan.ok) return;
     const joined = plan.commands[0].join(" ");
     expect(joined).toContain("--keys");
-    expect(joined).toContain(",n");
+    expect(joined).toContain(":n");
     expect(joined).not.toContain("--ease");
     expect(joined).not.toContain("--rise");
+  });
+
+  it("renders his card with the same move and skips depth on a preview", () => {
+    const fg = "him/fg4k_c13f";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: { ...craneSettings, fg_dir: fg, fg_distance: 2.2461, preview: true, subject_row: 1852, subject_col: 1080, zoom_row: 1852, zoom_col: 1080 },
+      exists: (p: string) => craneExists(p) || p === `/studio/${fg}`,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const fgCmd = plan.commands.find((argv) => argv.includes("fg"));
+    expect(fgCmd?.join(" ")).toContain(`--fg-dir /studio/${fg}`);
+    expect(fgCmd?.join(" ")).toContain("--fg-s 2.2461");
+    expect(fgCmd?.join(" ")).toContain("--zoom-row 1852");
+    expect(fgCmd?.join(" ")).toContain("--zoom-col 1080");
+    expect(plan.commands.some((argv) => argv.includes("depth"))).toBe(false);
+    expect(plan.composite).toBe(true);
   });
 
   it("sends stored keyframes and the midpoint of a snap is still near the start", () => {
