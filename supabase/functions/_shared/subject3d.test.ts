@@ -128,6 +128,13 @@ describe("3D subject build job", () => {
     expect(swapped).toMatchObject({ ok: true, value: { views: [{ assetId: FRONT, role: "front" }, { assetId: SIDE, role: "view" }] } });
     expect(acceptSubject3d({ ...good, views: [view("00000000-0000-4000-8000-000000000009", "view")] }, named)).toMatchObject({ ok: false, error: expect.stringMatching(/not in this job/) });
     expect(acceptSubject3d(good, named).ok).toBe(true);
+    // an angle read off his outline, and a take where he runs off the frame, are both kept as said
+    const outlined = acceptSubject3d({ ...good, views: [view(FRONT, "front"), view(SIDE, "view"), view(LOW, "view", { yawDeg: 61.6, yawFrom: "outline", cutByFrame: true })] });
+    expect(outlined.ok).toBe(true);
+    if (outlined.ok) {
+      expect(outlined.value.views[2]).toMatchObject({ yawFrom: "outline", cutByFrame: true });
+      expect("cutByFrame" in outlined.value.views[1]).toBe(false);
+    }
   });
 
   it("refuses a profile of the wrong length, a value that is not a number, and a front behind the back", () => {

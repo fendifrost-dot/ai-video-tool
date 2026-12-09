@@ -38,6 +38,7 @@ import subject3d as S  # noqa: E402
 
 NOMINAL_HEIGHT_M = 0.90      # only for the centimetres printed in the report; a shot uses its own placement
 SIDE_FROM_DEG = 50.0         # a view less far round than this does not show his depth
+FACE_MOST = 0.6              # his face has to read in this share of the moments for its angle to be the camera's
 MARGIN_SECONDS = 2.0
 SHEET_H = 560
 
@@ -202,7 +203,7 @@ def main(argv):
     front_half = np.median(np.stack([s["half"] for s in sections]), axis=0)
 
     notes = []
-    records, side_profiles = [], {}
+    records, side_profiles, unsure = [], {}, []
     for take in takes:
         found = [c for c in take.classes if c is not None]
         faces = [f for f in take.faces if f is not None]
@@ -210,14 +211,18 @@ def main(argv):
             yaw, yaw_from = 0.0, "given"
         elif isinstance(take.given_yaw, (int, float)) and math.isfinite(take.given_yaw):
             yaw, yaw_from = float(take.given_yaw), "given"
-        elif len(faces) >= max(2, 0.25 * max(1, len(found))):
+        elif len(faces) >= max(2, FACE_MOST * max(1, len(found))):
             yaw, yaw_from = float(np.median([f["yaw"] for f in faces])), "face"
         else:
-            # a face the reader cannot read on a person it can find is a face seen from the side
+            # A face read in few of the moments is a face seen from the side: it reads only when he turns his head
+            # to the camera, so its angle is his head's, not the camera's (IMG_6548 read 45 degrees on 9 of 24
+            # moments of a true side view). The angle is read off his outline below.
             yaw, yaw_from = 90.0, "assumed"
-            notes.append(f"{take.name}: his face could not be read, so this take is taken as a view from his side. If it is not, build again without it.")
+            unsure.append(take.asset_id)
         if take.sync_status and take.sync_status not in ("confirmed", "manual"):
             notes.append(f"{take.name}: its place on the song is measured, not confirmed. The moments compared across takes rest on it.")
+        cut = sum(1 for c in found if S.cut_by_frame(c > 0))
+        cut_off = take.role == "view" and cut > len(found) / 3.0
         spread = None
         if take.role == "view" and abs(yaw) >= SIDE_FROM_DEG and abs(yaw) <= 180 - SIDE_FROM_DEG and len(found) >= max(3, n // 3):
             per_moment = []
@@ -233,15 +238,52 @@ def main(argv):
             "assetId": take.asset_id, "role": take.role, "yawDeg": round(yaw, 1), "yawFrom": yaw_from,
             "samples": n, "found": len(found), "faceReadable": len(faces), "usedForProfile": False,
             "profileSpread": None if spread is None else round(spread, 4),
+            "cutByFrame": bool(cut_off),
         })
+
+    # The side views whose angle the face could not give: the one where his torso reaches least front to back is
+    # the truest profile (his torso is wider than deep, so any other angle shows more). The others get their angle
+    # from how much more they show, and are read again with it.
+    unsure = [k for k in unsure if k in side_profiles]
+    if unsure:
+        truest = min(unsure, key=lambda k: S.torso_reach(side_profiles[k]["median"]))
+        true_profile = side_profiles[truest]["median"]
+        by_id = {t.asset_id: t for t in takes}
+        for k in unsure:
+            rec = next(r for r in records if r["assetId"] == k)
+            if k == truest:
+                notes.append(f"{by_id[k].name}: taken as the view square-on to his side. Of the side views it shows his torso narrowest.")
+                continue
+            angle = S.angle_from_outline(side_profiles[k]["median"], true_profile, front_half)
+            if angle is None:
+                notes.append(f"{by_id[k].name}: taken as a view from his side; its exact angle could not be read off his outline.")
+                continue
+            rec["yawDeg"], rec["yawFrom"] = round(angle, 1), "outline"
+            if angle < SIDE_FROM_DEG:
+                del side_profiles[k]
+                rec["profileSpread"] = None
+                continue
+            again = []
+            for c in (c for c in by_id[k].classes if c is not None):
+                try:
+                    again.append(S.side_profile(c > 0, angle, front_half))
+                except ValueError:
+                    continue
+            if len(again) >= 3:
+                side_profiles[k] = {"median": S.median_profile(again), "yaw": angle, "n": len(again)}
+                rec["profileSpread"] = round(spread_of(again), 4)
 
     if not side_profiles:
         stop("none of the other views shows him from the side, so his depth cannot be measured. Add a take shot from his side and line it up to the song.")
-    # the view most square-on to his side; between two alike, the one where his face is read least (a face that
-    # cannot be read is a face in profile), then the steadier one
-    readable = {r["assetId"]: r["faceReadable"] for r in records}
+    # A take where he runs off the side of the frame does not hold his full depth: it is used only when no other
+    # side view exists. Then the view most square-on to his side; between two alike, the steadier one.
+    cut_off = {r["assetId"]: r["cutByFrame"] for r in records}
     steady = {r["assetId"]: r["profileSpread"] or 0.0 for r in records}
-    best = min(side_profiles, key=lambda k: (round(abs(90.0 - abs(side_profiles[k]["yaw"])) / 10.0), readable.get(k, 0), steady.get(k, 0.0)))
+    best = min(side_profiles, key=lambda k: (cut_off.get(k, False), round(abs(90.0 - abs(side_profiles[k]["yaw"])) / 10.0), steady.get(k, 0.0)))
+    for k in side_profiles:
+        if cut_off.get(k):
+            name = next(t.name for t in takes if t.asset_id == k)
+            notes.append(f"{name}: he runs off the edge of the frame in this take, so his full depth is not in it." + (" It is the only side view, so it is used; expect his legs too shallow." if k == best else " It is used for the angle of the other views, not for his depth."))
     profile = side_profiles[best]["median"]
     for rec in records:
         rec["usedForProfile"] = rec["assetId"] == best

@@ -73,8 +73,10 @@ function angleWords(view: Record<string, unknown>): string | null {
   const off = Math.abs(yaw) % 360;
   const a = off > 180 ? 360 - off : off;
   const words = a < 20 ? "nearly the front view" : a < 50 ? "three-quarter view" : a < 135 ? "side view" : "view from behind";
-  // the build could not read his face here, so the angle is a guess
-  return view.yawFrom === "assumed" ? `${words}, angle assumed` : words;
+  // his face does not read from his side, so the angle comes from his outline: the view that shows his torso
+  // narrowest is taken as square-on to his side, and the others are measured against it
+  if (view.yawFrom === "assumed") return a === 90 ? "the view square-on to his side" : `${words}, angle assumed`;
+  return view.yawFrom === "outline" ? `${words} (about ${Math.round(a)}° round, read off his outline)` : words;
 }
 
 /** A count of moments ("22"), or the older yes/no. Null when the report does not say. */
@@ -126,6 +128,7 @@ export function subject3dReportLines(report: unknown, nameOf: TakeNameOf = () =>
     const moments = momentsWords(v);
     if (moments) said.push(`he was found in ${moments}`);
     if (v.usedForProfile === true) said.push("also used for his depth");
+    if (v.cutByFrame === true) said.push("he runs off the edge of the frame");
     const face = readableWords(v.faceReadable, num(v.samples), "his face", "from here");
     if (face) said.push(face);
     if (said.length) lines.push(`${labelOf(v.assetId, nameOf)}: ${said.join(", ")}`);

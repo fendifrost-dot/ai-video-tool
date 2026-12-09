@@ -177,7 +177,7 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
             </label>
           </div>
 
-          <fieldset className="space-y-1" data-testid="setup-subject-3d-views">
+          <fieldset className="min-w-0 space-y-1" data-testid="setup-subject-3d-views">
             <legend className="text-[10px] text-foreground/50">Other views of the same performance (1 to {MAX_VIEWS})</legend>
             <ul className="divide-y divide-border/50">
               {takes

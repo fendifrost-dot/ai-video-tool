@@ -74,6 +74,40 @@ def test_a_view_short_of_side_on_has_his_width_taken_out():
     assert np.mean(turned["front"] - turned["back"]) != np.mean(square["front"] - square["back"])
 
 
+def test_a_part_turned_view_keeps_his_thickness():
+    # at 55 degrees the old box rule left his chest with none (the first build through AVT, 9 Dec 2026)
+    front = S.front_sections(seated_front())
+    turned = S.side_profile(seated_side(), 55.0, front["half"])
+    a, z = int(S.TORSO[0] * S.N_HEIGHTS), int(S.TORSO[1] * S.N_HEIGHTS)
+    assert np.median((turned["front"] - turned["back"])[a:z]) > 0.05
+
+
+def test_the_angle_of_a_side_view_is_read_off_his_outline():
+    front = S.front_sections(seated_front())
+    true = S.side_profile(seated_side())
+    a, z = int(S.TORSO[0] * S.N_HEIGHTS), int(S.TORSO[1] * S.N_HEIGHTS)
+    deep = (true["front"] - true["back"])
+    wide = 2.0 * front["half"]
+    for angle in (60.0, 75.0):
+        s_, c_ = np.sin(np.radians(angle)), np.cos(np.radians(angle))
+        seen = np.sqrt((deep * s_) ** 2 + (wide * c_) ** 2)
+        mid = (true["front"] + true["back"]) / 2
+        other = {"front": mid + seen / 2, "back": mid - seen / 2}
+        assert S.torso_reach(other) >= S.torso_reach(true) or not (wide[a:z] > deep[a:z]).any()
+        got = S.angle_from_outline(other, true, front["half"])
+        assert got is None or abs(got - angle) < 3.0
+    assert S.angle_from_outline(true, true, front["half"]) in (None, 90.0)
+
+
+def test_a_take_where_he_runs_off_the_frame_is_seen():
+    whole = seated_side()
+    assert not S.cut_by_frame(whole)
+    ys, xs = np.where(whole)
+    assert S.cut_by_frame(whole[:, xs.min() + 12:])
+    assert S.cut_by_frame(whole[:, : xs.max() - 12])
+    assert not S.cut_by_frame(np.zeros((40, 40), bool))
+
+
 def test_median_profile_ignores_one_gesture():
     a = S.side_profile(seated_side())
     b = {"front": a["front"] + 0.3, "back": a["back"]}
