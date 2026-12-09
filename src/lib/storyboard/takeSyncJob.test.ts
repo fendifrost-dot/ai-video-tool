@@ -22,6 +22,17 @@ describe("a take measured on the Studio", () => {
     expect(shaky).toMatchObject({ done: true, ok: true, note: expect.stringMatching(/only 3 of 8 parts.*carefully/) });
   });
 
+  it("says when a take lined up by rhythm, in words he can act on", () => {
+    // IMG_6548 on Meditate: a close-up, his voice over the playback
+    const both = studioSyncState({ status: "complete", settings: { result: { ...result, offsetSeconds: -12.1203, confident: false, confidence: { windowsTotal: 10, windowsConsistent: 1, rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6 } } } });
+    expect(both).toMatchObject({ ok: true, offsetSeconds: -12.1203, note: "Measured on the Studio, but only 1 of 10 parts of the take agree exactly and 6 of 9 parts agree by rhythm. Check the preview carefully before confirming." });
+    const only = studioSyncState({
+      status: "complete",
+      settings: { result: { ...result, method: "server_bandpass_envelope_gcc_phat_rhythm", confident: false, confidence: { windowsTotal: 10, windowsConsistent: 0, rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6 } } },
+    });
+    expect(only).toMatchObject({ ok: true, note: expect.stringMatching(/lined up by rhythm, 6 of 9 parts agree by rhythm, good to about a frame\. His voice on set covers the playback.*carefully/) });
+  });
+
   it("says when the file could not be checked, and when nothing was saved", () => {
     expect(studioSyncState({ status: "complete", settings: { result: { ...result, takeVerified: false } } })).toMatchObject({ note: expect.stringMatching(/no stored checksum/) });
     const kept = studioSyncState({ status: "complete", settings: { result: { ...result, stored: false, not_stored_reason: "this take already has a confirmed sync (manual)" } } });

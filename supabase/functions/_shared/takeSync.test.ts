@@ -78,6 +78,19 @@ describe("take sync job", () => {
     expect(odd).toMatchObject({ ok: true, value: { method: "worker_envelope_gcc_phat", takeSha256: null, takeVerified: false } });
   });
 
+  it("keeps the rhythm vote when it adds up, and drops one that does not", () => {
+    const rhythm = { rhythmWindowsTotal: 9, rhythmWindowsConsistent: 6, rhythmMedianOffsetSeconds: -12.12 };
+    const kept = acceptSyncMeasurement({ ...good, method: "server_bandpass_envelope_gcc_phat_rhythm", confident: false, confidence: { ...good.confidence, windowsConsistent: 0, ...rhythm } });
+    expect(kept).toMatchObject({ ok: true, value: { method: "server_bandpass_envelope_gcc_phat_rhythm", confidence: rhythm } });
+    for (const bad of [{ ...rhythm, rhythmWindowsConsistent: 10 }, { ...rhythm, rhythmWindowsTotal: 2.5 }, { ...rhythm, rhythmMedianOffsetSeconds: "x" }, { rhythmWindowsTotal: 9 }]) {
+      const out = acceptSyncMeasurement({ ...good, confidence: { ...good.confidence, ...bad } });
+      expect(out.ok).toBe(true);
+      if (out.ok) expect(Object.keys(out.value.confidence).some((k) => k.startsWith("rhythm"))).toBe(false);
+    }
+    // the IMG_6548 failure (9 Dec 2026): min and max of no windows arrived as null, and the job was refused. Still refused.
+    expect(acceptSyncMeasurement({ ...good, confidence: { ...good.confidence, minOffsetSeconds: null } }).ok).toBe(false);
+  });
+
   it("never replaces a sync a person set, and says so", () => {
     expect(syncRowDecision(null)).toEqual({ write: true });
     expect(syncRowDecision({ status: "auto", method: "browser_envelope_gcc_phat" })).toEqual({ write: true });
