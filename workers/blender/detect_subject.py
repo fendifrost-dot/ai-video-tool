@@ -149,22 +149,52 @@ def _largest(faces):
 
 
 YUNET_MODEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "face_detection_yunet_2023mar.onnx")
+YUNET_SCORE = 0.6
 
 
-def _as_uint8(image):
-    # A real ndarray goes through unchanged. Tests can pass a list-backed stand-in.
-    return image
+def _sample_max(image):
+    """Full scale of this array. 255 for 8-bit, 65535 for 16-bit. A stand-in with no dtype stays 8-bit."""
+    dtype = getattr(image, "dtype", None)
+    if dtype is None:
+        return 255
+    import numpy as np
+    if np.issubdtype(dtype, np.integer):
+        return int(np.iinfo(dtype).max)
+    if np.issubdtype(dtype, np.floating):
+        return 1.0
+    return 255
+
+
+def _to_uint8(values, peak):
+    import numpy as np
+    unit = values.astype("float32") / float(peak if peak else 1)
+    return np.clip(np.rint(np.clip(unit, 0.0, 1.0) * 255.0), 0, 255).astype("uint8")
 
 
 def _matte_bgr(cv2, image):
+    """Composite the card onto gray and hand the detectors an 8-bit BGR image.
+
+    His cards are 16-bit RGBA. Dividing alpha by 255 leaves the subject transparent
+    and YuNet finds nothing. Colour and alpha are both divided by the dtype's own max.
+    """
+    if not hasattr(image, "dtype"):
+        if getattr(image, "ndim", 3) == 2:
+            return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
+        if image.shape[2] == 4:
+            bgr = image[:, :, :3].astype("float32")
+            alpha = image[:, :, 3:4].astype("float32") / 255.0
+            return (bgr * alpha + 128.0 * (1.0 - alpha)).astype("uint8")
+        return image[:, :, :3]
+    import numpy as np
+    peak = _sample_max(image)
     if getattr(image, "ndim", 3) == 2:
-        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    channels = image.shape[2]
-    if channels == 4:
-        bgr = image[:, :, :3].astype("float32")
-        alpha = image[:, :, 3:4].astype("float32") / 255.0
-        return (bgr * alpha + 128.0 * (1.0 - alpha)).astype("uint8")
-    return image[:, :, :3]
+        return cv2.cvtColor(_to_uint8(image, peak), cv2.COLOR_GRAY2BGR)
+    if image.shape[2] == 4:
+        colour = image[:, :, :3].astype("float32") / float(peak)
+        alpha = image[:, :, 3:4].astype("float32") / float(peak)
+        flat = colour * alpha + (128.0 / 255.0) * (1.0 - alpha)
+        return np.clip(np.rint(np.clip(flat, 0.0, 1.0) * 255.0), 0, 255).astype("uint8")
+    return _to_uint8(image[:, :, :3], peak)
 
 
 def _yunet_create(cv2):
@@ -202,10 +232,10 @@ def yunet_box(cv2, bgr, model_path=YUNET_MODEL):
         raise FileNotFoundError(f"yunet model is not on this machine: {model_path}")
     height, width = bgr.shape[:2]
     create = _yunet_create(cv2)
-    detector = create(model_path, "", (width, height), 0.6, 0.3, 5000)
+    detector = create(model_path, "", (width, height), YUNET_SCORE, 0.3, 5000)
     if hasattr(detector, "setInputSize"):
         detector.setInputSize((width, height))
-    result = detector.detect(_as_uint8(bgr))
+    result = detector.detect(bgr)
     faces = result[1] if isinstance(result, tuple) else result
     return _box_from_yunet(faces)
 
@@ -251,8 +281,14 @@ def mediapipe_box(cv2, bgr):
     return best
 
 
+def _miss_note(name):
+    if name == "yunet":
+        return f"yunet: no face above {YUNET_SCORE}"
+    return f"{name}: no face"
+
+
 def run_detectors(steps):
-    """Each step is (name, fn). A raised error is recorded and the next step runs."""
+    """Each step is (name, fn). A miss or a raised error is recorded and the next step runs."""
     errors = []
     for name, fn in steps:
         try:
@@ -262,7 +298,33 @@ def run_detectors(steps):
             continue
         if box:
             return {"box": box, "detector": name, "errors": errors}, errors
+        errors.append(_miss_note(name))
     return None, errors
+
+
+def summarize_detector_notes(frame_notes, checked):
+    """One line per detector. YuNet's misses are counted across the frames that were read."""
+    yunet_miss = 0
+    rest = []
+    seen = set()
+    for note in frame_notes:
+        for part in str(note).split(";"):
+            part = part.strip()
+            if not part:
+                continue
+            if part.startswith("yunet: no face above"):
+                yunet_miss += 1
+                continue
+            if part not in seen:
+                seen.add(part)
+                rest.append(part)
+    lines = []
+    if yunet_miss:
+        lines.append(f"yunet: no face above {YUNET_SCORE} on {yunet_miss} frames")
+    lines.extend(rest)
+    if not lines:
+        lines.append(f"no face on the card in the lock range ({checked} frames)")
+    return "; ".join(lines)
 
 
 def detect_face_box(path, cv2_module=None, model_path=None, steps=None):
@@ -331,8 +393,9 @@ def measure_folder(folder, frame_from=None, frame_to=None, detect=None):
         x, y, w, h = box
         centres.append((x + w / 2.0, y + h / 2.0))
     if not centres or width is None:
-        detail = errors[-1] if errors else "no face on the card in the lock range"
-        return {"row": None, "error": detail, "source": "face", "frames": 0}
+        checked = len(paths)
+        detail = summarize_detector_notes(errors, checked)
+        return {"row": None, "error": detail, "source": "face", "frames": 0, "checked": checked}
     image_col = _median(point[0] for point in centres)
     image_row = _median(point[1] for point in centres)
     col, row = plate_point(image_col, image_row, width, height)

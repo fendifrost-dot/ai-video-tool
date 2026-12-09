@@ -5,7 +5,22 @@ import tempfile
 import unittest
 import zlib
 
-from detect_subject import detect_face_box, head_point, measure_folder, read_rgba
+import numpy as np
+
+from detect_subject import _matte_bgr, detect_face_box, head_point, measure_folder, read_rgba, summarize_detector_notes
+
+
+def png16(width, height, pixels):
+    """16-bit RGBA. pixels is rows of (r, g, b, a) in 0..65535."""
+    raw = b""
+    for row in pixels:
+        raw += b"\x00"
+        for red, green, blue, alpha in row:
+            raw += struct.pack(">HHHH", red, green, blue, alpha)
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    ihdr = struct.pack(">IIBBBBB", width, height, 16, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
 def png(width, height, alpha_box):
@@ -134,6 +149,43 @@ class DetectTest(unittest.TestCase):
         self.assertEqual(found["box"], (8, 4, 10, 12))
         self.assertIn("CascadeClassifier", found["errors"][0])
         self.assertIn("AttributeError", found["errors"][0])
+
+    def test_a_16_bit_card_is_matted_by_its_own_full_scale(self):
+        # Opaque red at 65535 must become 255. Dividing that alpha by 255 blows the matte out.
+        pixels = [
+            [(65535, 0, 0, 65535), (65535, 0, 0, 0)],
+            [(32896, 0, 0, 32896), (255, 0, 0, 255)],
+        ]
+        raw = png16(2, 2, pixels)
+        self.assertEqual(raw[24], 16)
+        folder = tempfile.mkdtemp()
+        path = os.path.join(folder, "f_0100.png")
+        open(path, "wb").write(raw)
+        card = np.array(pixels, dtype=np.uint16)
+        matted = _matte_bgr(None, card)
+        self.assertEqual(str(matted.dtype), "uint8")
+        self.assertEqual(tuple(int(v) for v in matted[0, 0]), (255, 0, 0))
+        self.assertEqual(tuple(int(v) for v in matted[0, 1]), (128, 128, 128))
+        eight = np.array([[[255, 0, 0, 255]]], dtype=np.uint8)
+        self.assertEqual(tuple(int(v) for v in _matte_bgr(None, eight)[0, 0]), (255, 0, 0))
+        self.assertTrue(os.path.isfile(path))
+
+    def test_a_miss_names_yunet_and_how_many_frames(self):
+        folder = tempfile.mkdtemp()
+        for name in ("f_0040.png", "f_0100.png"):
+            open(os.path.join(folder, name), "wb").write(png(8, 8, (0, 4, 0, 4)))
+
+        def detect(_path):
+            return {"box": None, "error": "yunet: no face above 0.6; haar: AttributeError: module 'cv2' has no attribute 'CascadeClassifier'"}
+
+        point = measure_folder(folder, 40, 192, detect=detect)
+        self.assertIsNone(point["row"])
+        self.assertIn("yunet: no face above 0.6 on 2 frames", point["error"])
+        self.assertIn("CascadeClassifier", point["error"])
+        self.assertEqual(summarize_detector_notes([
+            "yunet: no face above 0.6",
+            "yunet: no face above 0.6",
+        ], 2), "yunet: no face above 0.6 on 2 frames")
 
 
 if __name__ == "__main__":
