@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestLag, fft, isConfidentMatch, matchTakeToSong, nextPow2, onsetEnvelope } from "./syncMatch";
+import { bestLag, fft, isConfidentMatch, matchTakeToSong, nextPow2, onsetEnvelope, RHYTHM_SUFFIX } from "./syncMatch";
 
 /** Deterministic noise (mulberry32) so the tests are repeatable. */
 function rng(seed: number) {
@@ -98,6 +98,55 @@ describe("matching a take to the song", () => {
     expect(m.offsetSeconds).toBeCloseTo(-1.2, 2);
     expect(m.method).toBe("server_bandpass_envelope_gcc_phat");
     expect(m.confidence.windowsTotal).toBeGreaterThan(1);
+  });
+
+  /**
+   * A close-up: the phone hears his own voice over the playback. Same rhythm as the song, a different waveform.
+   * Built as the song's loudness curve carrying fresh noise, from `offset` seconds in.
+   */
+  function voiceOver(src: Float32Array, offset: number, seconds: number, seed = 5, room = 0.01): Float32Array {
+    const r = rng(seed);
+    const out = new Float32Array(Math.round(seconds * SR));
+    const shift = Math.round(offset * SR);
+    const half = Math.round(0.004 * SR);
+    for (let i = 0; i < out.length; i++) {
+      let level = 0;
+      for (let k = -half; k <= half; k++) {
+        const j = i + shift + k;
+        if (j >= 0 && j < src.length) level += Math.abs(src[j]);
+      }
+      out[i] = (level / (2 * half + 1)) * (r() - 0.5) * 2 + (r() - 0.5) * 2 * room;
+    }
+    return out;
+  }
+
+  it("lines a take up by rhythm when his voice covers the playback, and never calls that confident", () => {
+    const long = song(120, 21);
+    // room noise at 0.3 leaves no window the waveform can read; the onsets still stand out of it
+    const m = matchTakeToSong(long, voiceOver(long, -12.12 + 20, 80, 5, 0.3), SR)!;
+    expect(m).not.toBeNull();
+    expect(m.method.endsWith(RHYTHM_SUFFIX)).toBe(true);
+    expect(Math.abs(m.offsetSeconds - 7.88)).toBeLessThan(0.04);
+    expect(m.confidence.windowsConsistent).toBe(0);
+    expect(m.confidence.rhythmWindowsConsistent).toBeGreaterThanOrEqual(4);
+    expect(Number.isFinite(m.confidence.minOffsetSeconds)).toBe(true);
+    expect(Number.isFinite(m.confidence.maxOffsetSeconds)).toBe(true);
+    expect(isConfidentMatch(m)).toBe(false);
+  });
+
+  it("a clean take is still lined up sample for sample, with no rhythm vote on it", () => {
+    const m = matchTakeToSong(s, takeOf(s, 0.8538, 50), SR)!;
+    expect(m.method.endsWith(RHYTHM_SUFFIX)).toBe(false);
+    expect(m.confidence.rhythmWindowsTotal).toBeUndefined();
+  });
+
+  it("never reports the edge of its own search as a place on the song", () => {
+    // every number it reports is a number: the IMG_6548 failure was min/max of an empty list (Infinity, sent as null)
+    for (const seed of [3, 4, 5, 6]) {
+      const m = matchTakeToSong(s, voiceOver(s, 1.5, 45, seed, seed * 0.05), SR);
+      if (!m) continue;
+      for (const v of Object.values(m.confidence)) expect(Number.isFinite(v)).toBe(true);
+    }
   });
 
   it("returns null for a silent take, and for audio that is not the song", () => {

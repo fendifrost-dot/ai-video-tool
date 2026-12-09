@@ -23,7 +23,7 @@ export const TAKE_SYNC_TOOLS = [
   {
     name: "get_take_sync",
     description:
-      "Read how the project's takes sit on the song. For each performance take: its sync (offset_seconds, drift_ppm, status, whether the measurement was confident, how many windows agreed, whether the measured files matched their asset rows) and the take frame where the song starts. Also the latest sync job for each. A take with no sync says so. Read only. $0.",
+      "Read how the project's takes sit on the song. For each performance take: its sync (offset_seconds, drift_ppm, status, whether the measurement was confident, how many windows agreed sample for sample and, when that vote was taken, by rhythm, whether the measured files matched their asset rows) and the take frame where the song starts. Also the latest sync job for each. A take with no sync says so. Read only. $0.",
     inputSchema: {
       type: "object",
       properties: {
@@ -125,6 +125,9 @@ export async function runTakeSyncTool(user: any, name: string, args: Record<stri
               confident: conf.confident ?? null,
               windows_consistent: conf.windowsConsistent ?? null,
               windows_total: conf.windowsTotal ?? null,
+              rhythm_windows_consistent: conf.rhythmWindowsConsistent ?? null,
+              rhythm_windows_total: conf.rhythmWindowsTotal ?? null,
+              rhythm_offset_seconds: conf.rhythmMedianOffsetSeconds ?? null,
               take_verified: conf.take_verified ?? null,
               song_verified: conf.song_verified ?? null,
               // the take's own clock at song 0:00, and that as a frame of the take

@@ -83,8 +83,15 @@ on the Setup page). $0.
    with neither set the job stops), named by its sha256. A link that is not on this project's Storage host is
    refused. The bytes are hashed on the way in, and a cached copy is hashed again before it is used. A file that
    does not match the sha256 or the size on its asset row stops the job. A row with no sha256 is used, fetched
-   again every time, and the log says it was not checked.
+   again every time, and the log says it was not checked. A download that is cut off part way is carried on
+   from the byte it reached (a `Range` request), up to six tries in one job; what arrived stays in the cache as
+   `<sha256>.<ext>.part` and the next job for that file carries on from it. The finished file is still held to
+   its sha256.
 3. `scripts/performance-sync.mjs --song … --take …` runs unchanged. The job row cannot add an argument.
+   The matcher (`supabase/functions/_shared/syncMatch.ts`) lines the take up sample for sample where it can. On
+   a close-up his own voice covers the playback and few windows agree that way; it then also compares the same
+   windows by rhythm (onsets at 1 kHz) and reports both votes. A take lined up by rhythm alone has a method
+   ending `_rhythm`, is good to about a frame, and is never reported as confident.
 4. The API range-checks the numbers and writes one `performance_syncs` row, status `auto`:
    `song_time = take_time * (1 + drift_ppm/1e6) + offset_seconds`. A sync a person set or confirmed stays; the
    new numbers are then only on the job (`settings.result`).

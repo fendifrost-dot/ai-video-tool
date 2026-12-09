@@ -86,11 +86,45 @@ export function judgeInput(input, found) {
   return { ok: true, verified: false };
 }
 
+/** How many times one download is taken up again after it is cut off. */
+export const DOWNLOAD_ATTEMPTS = 6;
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** An empty start: any old part is removed. */
+function freshPart(part, exists, remove) {
+  if (exists(part)) {
+    try {
+      remove(part);
+    } catch {
+      // nothing to remove
+    }
+  }
+  return { digest: createHash("sha256"), bytes: 0 };
+}
+
+/** What a part on disk holds: its bytes hashed so far, so the download can carry on from its end. */
+async function partState(part) {
+  const digest = createHash("sha256");
+  let bytes = 0;
+  for await (const chunk of createReadStream(part)) {
+    digest.update(chunk);
+    bytes += chunk.length;
+  }
+  return { digest, bytes };
+}
+
+/** True when a 206 answer starts at the byte that was asked for. */
+function rangeStartsAt(res, from) {
+  const m = /^bytes (\d+)-/.exec(res.headers?.get?.("content-range") ?? "");
+  return m !== null && Number(m[1]) === from;
+}
+
 /**
  * One input on disk, checked. A cached copy is hashed again before it is trusted; a copy that fails is removed
  * and fetched once more. Returns { path, sha256, verified, cached }.
  */
-export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync, storageHost = null, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
+export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync, storageHost = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, retryWaitMs = 2000 } = {}) {
   if (!dir) throw new Error("no scratch folder is set for files from AVT: set AVT_SCRATCH_DIR (or AVT_INPUT_CACHE) on the worker");
   const name = cacheFileName(input);
   if (!name) throw new Error(`the ${input?.role ?? "input"} file has no hash and no asset id to cache it under`);
@@ -109,18 +143,68 @@ export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fet
     remove(file);
   }
   const part = `${file}.part`;
-  const res = await fetchImpl(input.signedUrl, { signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok || !res.body) throw new Error(`the ${input.role} file could not be fetched from AVT (${res.status})`);
-  const digest = createHash("sha256");
-  let bytes = 0;
-  const tap = new Transform({
-    transform(chunk, _enc, done) {
-      digest.update(chunk);
-      bytes += chunk.length;
-      done(null, chunk);
-    },
-  });
-  await pipeline(Readable.fromWeb(res.body), tap, createWriteStream(part));
+  // A take is hundreds of MB and a long download can be cut off part way (found on Meditate IMG_6550, 784 MB,
+  // 9 Dec 2026: "terminated" at 188 MB). What has arrived is kept and the download carries on from that byte, in
+  // this job or the next one. Only a file named by its hash is carried on: the finished file is still held to it.
+  let { digest, bytes } = hasHash && exists(part) ? await partState(part) : freshPart(part, exists, remove);
+  const deadline = Date.now() + timeoutMs;
+  let done = false;
+  let lastError = null;
+  for (let attempt = 0; attempt < DOWNLOAD_ATTEMPTS && !done; attempt++) {
+    const left = deadline - Date.now();
+    if (left <= 0) break;
+    if (attempt > 0) await wait(Math.min(retryWaitMs * attempt, left));
+    let res;
+    try {
+      res = await fetchImpl(input.signedUrl, { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())), ...(bytes > 0 ? { headers: { Range: `bytes=${bytes}-` } } : {}) });
+    } catch (e) {
+      lastError = e;
+      continue;
+    }
+    if (bytes > 0 && res.status === 416) {
+      // nothing after this byte: the part on disk is the whole file. The hash below says whether it is the right one.
+      done = true;
+      break;
+    }
+    if (res.status >= 500 || res.status === 429) {
+      lastError = new Error(`the ${input.role} file could not be fetched from AVT (${res.status})`);
+      continue;
+    }
+    if (!res.ok || !res.body) throw new Error(`the ${input.role} file could not be fetched from AVT (${res.status})`);
+    const carriesOn = bytes > 0 && res.status === 206 && rangeStartsAt(res, bytes);
+    if (res.status === 206 && !carriesOn) {
+      // a piece of the file that is not the piece asked for: never written as the file
+      lastError = new Error(`the ${input.role} file came back as a part that was not asked for`);
+      await res.body.cancel?.().catch(() => {});
+      continue;
+    }
+    if (bytes > 0 && !carriesOn) ({ digest, bytes } = freshPart(part, exists, remove)); // the whole file came again
+    const tap = new Transform({
+      transform(chunk, _enc, next) {
+        digest.update(chunk);
+        bytes += chunk.length;
+        next(null, chunk);
+      },
+    });
+    try {
+      await pipeline(Readable.fromWeb(res.body), tap, createWriteStream(part, { flags: carriesOn ? "a" : "w" }));
+      done = true;
+    } catch (e) {
+      lastError = e;
+      // The count above can be ahead of what reached the disk: read the part back and carry on from what is there.
+      // Only for a file named by its hash. With no hash the object could have been replaced between two tries, and
+      // nothing would catch a file spliced from the old head and the new tail: that one starts again from zero.
+      ({ digest, bytes } = hasHash && exists(part) ? await partState(part) : freshPart(part, exists, remove));
+    }
+  }
+  if (!done) {
+    const why = lastError instanceof Error ? lastError.message : "it ran out of time";
+    if (!hasHash) {
+      freshPart(part, exists, remove); // nothing to hold a part to: it is not kept
+      throw new Error(`the ${input.role} file did not finish downloading from AVT (${why}). Queue it again.`);
+    }
+    throw new Error(`the ${input.role} file did not finish downloading from AVT (${why}; ${bytes} bytes arrived and are kept). Queue it again to carry on.`);
+  }
   const found = { bytes, sha256: digest.digest("hex") };
   const verdict = judgeInput(input, found);
   if (!verdict.ok) {

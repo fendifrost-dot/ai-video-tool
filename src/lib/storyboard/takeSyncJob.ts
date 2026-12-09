@@ -22,7 +22,8 @@ export type StudioSyncState =
 type Result = {
   offsetSeconds?: unknown;
   confident?: unknown;
-  confidence?: { windowsTotal?: unknown; windowsConsistent?: unknown };
+  method?: unknown;
+  confidence?: { windowsTotal?: unknown; windowsConsistent?: unknown; rhythmWindowsTotal?: unknown; rhythmWindowsConsistent?: unknown; rhythmMedianOffsetSeconds?: unknown };
   stored?: unknown;
   not_stored_reason?: unknown;
   takeVerified?: unknown;
@@ -41,7 +42,22 @@ export function studioSyncState(job: StudioSyncJob | null | undefined): StudioSy
     const agree = num(result.confidence?.windowsConsistent);
     const total = num(result.confidence?.windowsTotal);
     if (offset === null) return { done: true, ok: false, note: "The Studio job finished without a measurement.", offsetSeconds: null };
-    const parts = agree !== null && total !== null ? `${agree} of ${total} parts of the take agree` : "the take lined up";
+    const rAgree = num(result.confidence?.rhythmWindowsConsistent);
+    const rTotal = num(result.confidence?.rhythmWindowsTotal);
+    const rAt = num(result.confidence?.rhythmMedianOffsetSeconds);
+    // The rhythm vote backs the number only when it points at the same place (within about a frame). When it
+    // points somewhere else, say so: two counts side by side would read as agreement.
+    const rhythmElsewhere = rAt !== null && Math.abs(rAt - offset) > 0.04;
+    const byRhythm =
+      rAgree === null || rTotal === null
+        ? null
+        : rhythmElsewhere
+          ? `the rhythm of the take points ${Math.abs(rAt - offset).toFixed(2)} s away (${rAgree} of ${rTotal} parts)`
+          : `${rAgree} of ${rTotal} parts agree by rhythm`;
+    const rhythmOnly = typeof result.method === "string" && result.method.endsWith("_rhythm");
+    const exact = agree !== null && total !== null ? `${agree} of ${total} parts of the take agree` : "the take lined up";
+    // A close-up where his own voice covers the playback lines up by rhythm, not sample for sample: say which.
+    const parts = rhythmOnly && byRhythm ? `lined up by rhythm, ${byRhythm}, good to about a frame` : byRhythm ? `${exact} exactly${rhythmElsewhere ? ", but" : " and"} ${byRhythm}` : exact;
     const unchecked = result.takeVerified === false ? " The take file has no stored checksum, so the Studio could not check it against its record." : "";
     if (result.stored === false) {
       return {
@@ -57,7 +73,9 @@ export function studioSyncState(job: StudioSyncJob | null | undefined): StudioSy
       note:
         result.confident === true
           ? `Measured on the Studio: ${parts}. Check the preview, then confirm.${unchecked}`
-          : `Measured on the Studio, but only ${parts}. Check the preview carefully before confirming.${unchecked}`,
+          : rhythmOnly
+            ? `Measured on the Studio: ${parts}. His voice on set covers the playback on this take. Check the preview carefully before confirming.${unchecked}`
+            : `Measured on the Studio, but only ${parts}. Check the preview carefully before confirming.${unchecked}`,
       offsetSeconds: offset,
     };
   }

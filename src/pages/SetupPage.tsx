@@ -469,7 +469,9 @@ function TakeRow({
       setNote(
         isConfidentMatch(m)
           ? `Measured: ${m.confidence.windowsConsistent} of ${m.confidence.windowsTotal} parts of the take agree. Check the preview, then confirm.`
-          : `Measured, but only ${m.confidence.windowsConsistent} of ${m.confidence.windowsTotal} parts of the take agree — check the preview carefully before confirming.`,
+          : m.method.endsWith("_rhythm")
+            ? `Measured by rhythm: ${m.confidence.rhythmWindowsConsistent ?? 0} of ${m.confidence.rhythmWindowsTotal ?? 0} parts of the take agree, good to about a frame. His voice on set covers the playback on this take — check the preview carefully before confirming.`
+            : `Measured, but only ${m.confidence.windowsConsistent} of ${m.confidence.windowsTotal} parts of the take agree — check the preview carefully before confirming.`,
       );
     } catch (e) {
       if (e instanceof NoAudioError) setNote("This file has no sound the browser can read, so it cannot be matched by audio. Enter the offset by hand.");

@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { cacheFileName, fetchInput, inputCacheDir, judgeInput, measureArgv, readMeasurement, runTakeSync, signedUrlOk, storageHostOf } from "./takeSync.mjs";
+import { cacheFileName, DOWNLOAD_ATTEMPTS, fetchInput, inputCacheDir, judgeInput, measureArgv, readMeasurement, runTakeSync, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 import { pollOnce } from "./worker.mjs";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -53,6 +53,113 @@ describe("a file from AVT", () => {
     await expect(fetchInput({ ...good, signedUrl: "file:///etc/passwd" }, { dir: mkdtempSync(join(tmpdir(), "avt-takesync-")) })).rejects.toThrow(/did not sign/);
     await expect(fetchInput(good, { dir, storageHost: "other.supabase.co", fetchImpl: fetchOf("hello") as never })).rejects.toThrow(/did not sign/);
     await expect(fetchInput(good, { dir: null })).rejects.toThrow(/no scratch folder/);
+  });
+
+  it("carries a download on from the byte where it was cut off, in the same job and in the next one", async () => {
+    // IMG_6550 on Meditate (784 MB) stopped at 188 MB with "terminated", 9 Dec 2026
+    const text = "0123456789abcdefghij";
+    const file = { role: "take", assetId: TAKE_ID, name: "t.mov", sha256: sha(text), bytes: text.length, signedUrl: SIGNED };
+    // the first bytes arrive and reach the disk; then the connection drops
+    const cutAfter = (n: number) => {
+      let sent = false;
+      return new ReadableStream({
+        async pull(c) {
+          if (!sent) {
+            sent = true;
+            c.enqueue(new TextEncoder().encode(text.slice(0, n)));
+            return;
+          }
+          await new Promise((r) => setTimeout(r, 40));
+          c.error(new Error("terminated"));
+        },
+      });
+    };
+    const ranged = (from: number) => ({ ok: true, status: 206, headers: new Headers({ "content-range": `bytes ${from}-${text.length - 1}/${text.length}` }), body: body(text.slice(from)) });
+
+    // 1. cut off once, carried on with a Range request, finished and verified
+    const dir = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    const calls: (string | undefined)[] = [];
+    const flaky = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      calls.push(init?.headers?.Range);
+      return calls.length === 1 ? { ok: true, status: 200, body: cutAfter(8) } : ranged(8);
+    });
+    const got = await fetchInput(file, { dir, fetchImpl: flaky as never, retryWaitMs: 0 });
+    expect(calls).toEqual([undefined, "bytes=8-"]);
+    expect(got).toMatchObject({ verified: true, cached: false, sha256: sha(text) });
+    expect(readFileSync(got.path, "utf8")).toBe(text);
+
+    // 2. a server that answers the Range request with the whole file: started over, not appended
+    const dir2 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let n = 0;
+    const whole = vi.fn(async () => (++n === 1 ? { ok: true, status: 200, body: cutAfter(8) } : { ok: true, status: 200, body: body(text) }));
+    expect(readFileSync((await fetchInput(file, { dir: dir2, fetchImpl: whole as never, retryWaitMs: 0 })).path, "utf8")).toBe(text);
+
+    // 3. it gives up after its tries, says how far it got, and keeps the part for the next job
+    const dir3 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let m = 0;
+    const dead = vi.fn(async () => (++m === 1 ? { ok: true, status: 200, body: cutAfter(8) } : Promise.reject(new Error("terminated"))));
+    await expect(fetchInput(file, { dir: dir3, fetchImpl: dead as never, retryWaitMs: 0 })).rejects.toThrow(/did not finish downloading.*terminated.*8 bytes arrived and are kept.*Queue it again/);
+    expect(dead).toHaveBeenCalledTimes(DOWNLOAD_ATTEMPTS);
+    expect(readdirSync(dir3)).toEqual([`${sha(text)}.mov.part`]);
+    const next: (string | undefined)[] = [];
+    const later = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      next.push(init?.headers?.Range);
+      return ranged(8);
+    });
+    expect(readFileSync((await fetchInput(file, { dir: dir3, fetchImpl: later as never, retryWaitMs: 0 })).path, "utf8")).toBe(text);
+    expect(next).toEqual(["bytes=8-"]);
+
+    // 4. a part that turns out not to be this file is thrown away, never kept as the file
+    const dir4 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    writeFileSync(join(dir4, `${sha(text)}.mov.part`), "XXXXXXXX");
+    await expect(fetchInput(file, { dir: dir4, fetchImpl: (async () => ranged(8)) as never, retryWaitMs: 0 })).rejects.toThrow(/does not match the sha256/);
+    expect(readdirSync(dir4)).toEqual([]);
+
+    // 5. a refusal (the signed link ran out) is not retried
+    const refused = fetchOf("", 403);
+    await expect(fetchInput(file, { dir: mkdtempSync(join(tmpdir(), "avt-takesync-")), fetchImpl: refused as never, retryWaitMs: 0 })).rejects.toThrow(/could not be fetched from AVT \(403\)/);
+    expect(refused).toHaveBeenCalledTimes(1);
+
+    // 5b. a 206 that does not start at the byte asked for is never written as the file
+    const dir5 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let k = 0;
+    const wrongPiece = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      k++;
+      if (k === 1) return { ok: true, status: 200, body: cutAfter(8) };
+      if (k === 2) return { ok: true, status: 206, headers: new Headers({ "content-range": `bytes 12-19/20` }), body: body(text.slice(12)) };
+      return init?.headers?.Range === "bytes=8-" ? ranged(8) : { ok: true, status: 200, body: body(text) };
+    });
+    expect(readFileSync((await fetchInput(file, { dir: dir5, fetchImpl: wrongPiece as never, retryWaitMs: 0 })).path, "utf8")).toBe(text);
+    expect(wrongPiece).toHaveBeenCalledTimes(3);
+
+    // 5c. a file with no hash is never carried on, even inside one job: the object could have been replaced
+    const dir5c = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    const asked: (string | undefined)[] = [];
+    const replaced = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      asked.push(init?.headers?.Range);
+      return asked.length === 1 ? { ok: true, status: 200, body: cutAfter(8) } : { ok: true, status: 200, body: body("a new song") };
+    });
+    const noHash = { role: "song", assetId: TAKE_ID, name: "s.wav", sha256: null, bytes: null, signedUrl: SIGNED };
+    expect(readFileSync((await fetchInput(noHash, { dir: dir5c, fetchImpl: replaced as never, retryWaitMs: 0 })).path, "utf8")).toBe("a new song");
+    expect(asked).toEqual([undefined, undefined]);
+    // and when it never finishes, nothing of it is left behind
+    const dir5d = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    let d = 0;
+    const neverDone = vi.fn(async () => (++d === 1 ? { ok: true, status: 200, body: cutAfter(8) } : Promise.reject(new Error("terminated"))));
+    await expect(fetchInput(noHash, { dir: dir5d, fetchImpl: neverDone as never, retryWaitMs: 0 })).rejects.toThrow(/did not finish downloading from AVT \(terminated\)\. Queue it again\.$/);
+    expect(readdirSync(dir5d)).toEqual([]);
+
+    // 6. a file with no hash on its row is never carried on from an old part
+    const dir6 = mkdtempSync(join(tmpdir(), "avt-takesync-"));
+    writeFileSync(join(dir6, `asset-${TAKE_ID}.wav.part`), "old");
+    const fresh: (string | undefined)[] = [];
+    const plain = vi.fn(async (_url: string, init?: { headers?: Record<string, string> }) => {
+      fresh.push(init?.headers?.Range);
+      return { ok: true, status: 200, body: body("new song") };
+    });
+    const song = await fetchInput({ role: "song", assetId: TAKE_ID, name: "s.wav", sha256: null, bytes: null, signedUrl: SIGNED }, { dir: dir6, fetchImpl: plain as never, retryWaitMs: 0 });
+    expect(fresh).toEqual([undefined]);
+    expect(readFileSync(song.path, "utf8")).toBe("new song");
   });
 
   it("is never taken from the cache when its row has no hash to hold it to", async () => {

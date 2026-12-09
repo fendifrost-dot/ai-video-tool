@@ -103,6 +103,10 @@ export type SyncMeasurement = {
     minOffsetSeconds: number;
     maxOffsetSeconds: number;
     peakSharpnessMedian: number;
+    /** The rhythm vote (syncMatch.ts step 3), when the matcher took one. */
+    rhythmWindowsTotal?: number;
+    rhythmWindowsConsistent?: number;
+    rhythmMedianOffsetSeconds?: number;
   };
   /** What the worker hashed, so the row says which bytes were measured. */
   takeSha256: string | null;
@@ -133,13 +137,24 @@ export function acceptSyncMeasurement(raw: unknown): { ok: true; value: SyncMeas
     return { ok: false, error: "the window counts do not add up" };
   }
   const hash = (v: unknown) => (typeof v === "string" && SHA256.test(v) ? v : null);
+  const method = typeof rec.method === "string" && /^[a-z0-9_]{1,64}$/.test(rec.method) ? rec.method : "worker_envelope_gcc_phat";
+  // the rhythm vote is kept only whole and only when it adds up; a partial or odd one is dropped, not refused
+  const rTotal = c.rhythmWindowsTotal;
+  const rAgree = c.rhythmWindowsConsistent;
+  const rMed = c.rhythmMedianOffsetSeconds;
+  const rhythm =
+    finite(rTotal) && finite(rAgree) && finite(rMed) && Number.isInteger(rTotal) && Number.isInteger(rAgree) &&
+    rTotal >= 1 && rAgree >= 0 && rAgree <= rTotal && rTotal <= 1000 && Math.abs(rMed) <= MAX_OFFSET_SECONDS
+      ? { rhythmWindowsTotal: rTotal, rhythmWindowsConsistent: rAgree, rhythmMedianOffsetSeconds: rMed }
+      : {};
   return {
     ok: true,
     value: {
       offsetSeconds: rec.offsetSeconds,
       driftPpm: rec.driftPpm,
-      method: typeof rec.method === "string" && /^[a-z0-9_]{1,64}$/.test(rec.method) ? rec.method : "worker_envelope_gcc_phat",
-      confident: rec.confident === true,
+      method,
+      // lined up by rhythm alone is good to about a frame: never confident, whatever the worker says
+      confident: rec.confident === true && !method.endsWith("_rhythm"),
       confidence: {
         windowsTotal: total,
         windowsConsistent: consistent,
@@ -147,6 +162,7 @@ export function acceptSyncMeasurement(raw: unknown): { ok: true; value: SyncMeas
         minOffsetSeconds: c.minOffsetSeconds as number,
         maxOffsetSeconds: c.maxOffsetSeconds as number,
         peakSharpnessMedian: c.peakSharpnessMedian as number,
+        ...rhythm,
       },
       takeSha256: hash(rec.takeSha256),
       songSha256: hash(rec.songSha256),
