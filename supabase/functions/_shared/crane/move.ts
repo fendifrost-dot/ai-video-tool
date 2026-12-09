@@ -20,6 +20,7 @@ export const BOUNDS = {
   lock_y: [0, 1],
   lock_follow: [0, 100],
   lock_blend: [0, 2400],
+  angle_cap: [0, 100],
   zoom_start: [0.05, 12],
   zoom_end: [0.05, 12],
   zoom_row: [0, 8000],
@@ -73,6 +74,11 @@ export function blankCrane() {
     lockBlendIn: null,
     lockBlendOut: null,
     lockEase: null,
+    lockAngleCap: null,
+    lockTargetRow: null,
+    lockTargetCol: null,
+    lockTargetU: null,
+    lockTargetV: null,
     lockKeys: [],
     exitFrom: null,
     exitLabel: null,
@@ -196,6 +202,11 @@ export function parseCrane(raw) {
   move.lockBlendOut = readNumber(src.lockBlendOut ?? src.lock_blend_out, "lock_blend", "Aim blend out, frames", errors);
   move.lockEase = src.lockEase || src.lock_ease ? normalizeEase(src.lockEase ?? src.lock_ease) : null;
   if ((src.lockEase || src.lock_ease) && !move.lockEase) errors.push("aim blend easing is not one of sine, linear, ease-in, ease-out, cubic, or snap");
+  move.lockAngleCap = readNumber(src.lockAngleCap ?? src.lock_angle_cap, "angle_cap", "Aim turn cap", errors);
+  move.lockTargetRow = readNumber(src.lockTargetRow ?? src.lock_target_row, "zoom_row", "Lock point row", errors);
+  move.lockTargetCol = readNumber(src.lockTargetCol ?? src.lock_target_col, "zoom_col", "Lock point column", errors);
+  move.lockTargetU = readNumber(src.lockTargetU ?? src.lock_target_u, "lock_x", "Lock point across the card", errors);
+  move.lockTargetV = readNumber(src.lockTargetV ?? src.lock_target_v, "lock_y", "Lock point down the card", errors);
   move.exitFrom = readNumber(src.exitFrom ?? src.exit_from, "frames", "Exit start frame", errors);
   move.exitLabel = typeof (src.exitLabel ?? src.exit_label) === "string" ? String(src.exitLabel ?? src.exit_label).trim() : null;
   if (move.exitLabel === "") move.exitLabel = null;
@@ -589,6 +600,7 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.lockBlendIn != null ? { blend_in: move.lockBlendIn } : {}),
     ...(move.lockBlendOut != null ? { blend_out: move.lockBlendOut } : {}),
     ...(move.lockEase ? { ease: move.lockEase } : {}),
+    ...(move.lockAngleCap != null ? { angle_cap: move.lockAngleCap } : {}),
     ...(move.zoomStart != null ? { zoom0: move.zoomStart } : {}),
     ...(move.zoomEnd != null ? { zoom1: move.zoomEnd } : {}),
     ...(move.frames != null ? { frames: move.frames } : {}),
@@ -618,6 +630,10 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.fgDir ? { fg_dir: move.fgDir, ...(move.fgDistance != null ? { fg_distance: move.fgDistance } : {}) } : {}),
     ...(move.subjectRow != null ? { subject_row: move.subjectRow } : {}),
     ...(move.subjectCol != null ? { subject_col: move.subjectCol } : {}),
+    ...(move.lockTargetRow != null ? { lock_target_row: move.lockTargetRow } : {}),
+    ...(move.lockTargetCol != null ? { lock_target_col: move.lockTargetCol } : {}),
+    ...(move.lockTargetU != null ? { lock_target_u: move.lockTargetU } : {}),
+    ...(move.lockTargetV != null ? { lock_target_v: move.lockTargetV } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
     ...(preview ? { preview: true } : {}),
     ...(preview && quickCheck ? { quick_check: true } : {}),

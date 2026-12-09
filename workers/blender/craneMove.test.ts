@@ -80,9 +80,17 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(inputs.zoom_row).toBe(1080);
     expect(inputs.zoom_col).toBe(500);
     expect(inputs.zoom_end).toBe(3);
-    const locked = worker.jobInputs({ ...move, lockOn: true, lockX: 0.2, lockY: 0.9, lockFollow: 0 });
+    const locked = worker.jobInputs({ ...move, lockOn: true, lockX: 0.2, lockY: 0.9, lockFollow: 0, lockTargetRow: 900, lockTargetCol: 1080, lockAngleCap: 1.5 });
     expect(locked.subject_lock).toBe(true);
     expect(locked.lock.follow).toBe(0);
+    expect(locked.lock.angle_cap).toBe(1.5);
+    expect(locked.lock_target_row).toBe(900);
+    expect(locked.lock_target_col).toBe(1080);
+    const parsed = worker.parseCrane({ lock_target_u: 0.5, lock_target_v: 0.2, lock_angle_cap: 0 });
+    expect(parsed.move.lockTargetU).toBe(0.5);
+    expect(parsed.move.lockTargetV).toBe(0.2);
+    expect(parsed.move.lockAngleCap).toBe(0);
+    expect(edge.parseCrane({ lock_target_row: 900, lock_target_col: 1080 }).move.lockTargetRow).toBe(900);
     expect(locked.zoom_end).toBe(3);
     const carried = worker.withCarriedEntry(
       { frames: 100, exitFrom: 90, pan: 20, rise: 0, push: 0, side: 0, tilt: 0, ease: "linear", keyframes: [] },

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zlib
 
-from detect_subject import head_point, read_rgba
+from detect_subject import head_point, measure_folder, read_rgba
 
 
 def png(width, height, alpha_box):
@@ -30,6 +30,54 @@ class DetectTest(unittest.TestCase):
         point = head_point(alpha, 100, 200)
         self.assertEqual(point["row"], 48)
         self.assertEqual(point["col"], 40)
+
+    def test_subject_auto_uses_the_face_centre_and_not_the_torso(self):
+        folder = tempfile.mkdtemp()
+        open(os.path.join(folder, "f_0040.png"), "wb").write(png(100, 200, (10, 190, 20, 80)))
+        open(os.path.join(folder, "f_0100.png"), "wb").write(png(100, 200, (10, 190, 20, 80)))
+
+        def detect(_path):
+            return {"box": (30, 12, 20, 24), "detector": "test"}
+
+        point = measure_folder(folder, 40, 192, detect=detect)
+        self.assertEqual(point["source"], "face")
+        self.assertEqual(point["image_row"], 24)
+        self.assertEqual(point["image_col"], 40)
+        self.assertEqual(point["row"], int(round(24 * 3840 / 200)))
+        self.assertEqual(point["col"], int(round(40 * 2160 / 100)))
+        self.assertNotEqual(point["image_row"], (10 + 190) // 2)
+        self.assertEqual(point["frames"], 2)
+
+    def test_no_face_does_not_fall_back_to_the_alpha_centre(self):
+        folder = tempfile.mkdtemp()
+        open(os.path.join(folder, "f_0001.png"), "wb").write(png(40, 80, (5, 70, 4, 30)))
+        point = measure_folder(folder, detect=lambda _path: None)
+        self.assertIsNone(point["row"])
+        self.assertIn("no face", point["error"])
+
+    def test_a_missing_detector_is_reported_and_no_point_is_invented(self):
+        folder = tempfile.mkdtemp()
+        open(os.path.join(folder, "f_0001.png"), "wb").write(png(20, 20, (0, 10, 0, 10)))
+
+        def detect(_path):
+            raise RuntimeError("face detector is not installed (opencv or mediapipe)")
+
+        point = measure_folder(folder, detect=detect)
+        self.assertIsNone(point["row"])
+        self.assertIn("not installed", point["error"])
+
+    def test_frames_outside_the_lock_range_are_not_read(self):
+        folder = tempfile.mkdtemp()
+        seen = []
+        for name in ("f_0001.png", "f_0040.png", "f_0200.png"):
+            open(os.path.join(folder, name), "wb").write(png(16, 16, (0, 8, 0, 8)))
+
+        def detect(path):
+            seen.append(os.path.basename(path))
+            return {"box": (1, 1, 4, 4), "detector": "test"}
+
+        measure_folder(folder, 40, 192, detect=detect)
+        self.assertEqual(seen, ["f_0040.png"])
 
 
 if __name__ == "__main__":

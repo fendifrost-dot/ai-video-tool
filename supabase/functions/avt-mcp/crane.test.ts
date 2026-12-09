@@ -53,7 +53,14 @@ describe("crane mcp tools", () => {
     expect(props.lock_keys).toBeTruthy();
     expect(props.lock_blend_in).toBeTruthy();
     expect(props.lock_blend_out).toBeTruthy();
+    expect(props.lock_angle_cap).toBeTruthy();
+    expect(props.lock_target_row).toBeTruthy();
+    expect(props.lock_target_col).toBeTruthy();
+    expect(props.lock_target_u).toBeTruthy();
+    expect(props.lock_target_v).toBeTruthy();
     expect(props.subject_auto).toBeTruthy();
+    expect(tool!.description).toMatch(/Schema 2026-12-09c/);
+    expect(tool!.description).toMatch(/face centre/);
   });
 
   it("saves a deep push and a close-up, and queues that move", async () => {

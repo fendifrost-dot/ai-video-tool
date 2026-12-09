@@ -282,12 +282,15 @@ export function scratchDir() {
   return mkdtempSync(join(root, "avt-blender-"));
 }
 
-async function measureSubject(python, root, rel, spawnImpl) {
+async function measureSubject(python, root, rel, spawnImpl, range = {}) {
   if (typeof rel !== "string" || !rel.trim()) return { error: "his card folder is not set" };
   const folder = rel.startsWith("/") ? rel : join(root, rel);
   const script = join(dirname(fileURLToPath(import.meta.url)), "detect_subject.py");
+  const argv = [python, script, folder];
+  if (range.from != null && range.from !== "") argv.push("--from", String(range.from));
+  if (range.to != null && range.to !== "") argv.push("--to", String(range.to));
   try {
-    const ran = await spawnCommand([python, script, folder], { spawnImpl });
+    const ran = await spawnCommand(argv, { spawnImpl });
     const text = typeof ran === "string" ? ran : ran.stdout;
     return JSON.parse(String(text).trim().split(/\n/).pop() || "{}");
   } catch (error) {
@@ -331,12 +334,13 @@ export async function pollOnce({
     if (typeof beat.unref === "function") beat.unref();
     let settings = { ...(render.settings?.inputs ?? {}) };
     if (settings.subject_auto === true && (settings.subject_row == null || settings.subject_row === "")) {
-      const point = await measureSubject(python, root, settings.fg_dir, spawnImpl);
-      if (point?.row != null) {
+      const lock = settings.lock && typeof settings.lock === "object" ? settings.lock : {};
+      const point = await measureSubject(python, root, settings.fg_dir, spawnImpl, { from: lock.from, to: lock.to });
+      if (point?.row != null && point?.source === "face") {
         settings = { ...settings, subject_row: point.row, subject_col: point.col };
-        await say("subject", { detail: `row ${point.row} col ${point.col}` });
+        await say("subject", { detail: `face row ${point.row} col ${point.col} ${point.detector || ""} ${point.frames || 0} frames`.trim() });
       } else {
-        await say("subject", { detail: point?.error || "the card did not yield a point" });
+        await say("subject", { detail: point?.error || "no face on the card" });
       }
     }
     const plan = planCommands(methodId, {

@@ -283,12 +283,25 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     }
     const subjectRow = readOptional(inputs.subject_row, "zoom_row", "his row", missing);
     const subjectCol = readOptional(inputs.subject_col, "zoom_col", "his column", missing);
+    const targetRow = readAim(inputs.lock_target_row, "lock_target_row", missing);
+    const targetCol = readAim(inputs.lock_target_col, "lock_target_col", missing);
+    const targetU = readOptional(inputs.lock_target_u, "lock_x", "lock point across the card", missing);
+    const targetV = readOptional(inputs.lock_target_v, "lock_y", "lock point down the card", missing);
+    let aimRow = subjectRow;
+    let aimCol = subjectCol;
+    if (targetRow != null && targetCol != null) {
+      aimRow = targetRow;
+      aimCol = targetCol;
+    } else if (targetU != null && targetV != null) {
+      aimCol = targetU * 2160;
+      aimRow = targetV * 3840;
+    }
     const subjectLock = inputs.subject_lock === true;
     const lock = subjectLock && inputs.lock && typeof inputs.lock === "object" ? inputs.lock : null;
     const lockAims = Boolean(lock && ((lock.x != null && lock.y != null && lock.follow != null) || (Array.isArray(lock.keys) && lock.keys.length)));
     if (subjectLock && !lockAims) notes.push("The aim lock is on and has no target, so it adds nothing.");
-    if (lockAims && (subjectRow == null || subjectCol == null || fgDistance == null)) {
-      notes.push("The aim lock needs his plate point and how far he sits. Neither number is filled in, so the lock adds nothing.");
+    if (lockAims && (aimRow == null || aimCol == null || fgDistance == null)) {
+      notes.push("The aim lock needs a plate point and how far he sits. Neither number is filled in, so the lock adds nothing.");
     }
     if (missing.length || !found.path || !plate || !clean || !out) return { ok: false, error: missing.join("; "), missing };
     // Each pass writes f_####.png into its own folder (<out>/env, <out>/depth), so the depth pass
@@ -355,10 +368,10 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       argv.push("--step", fmt(meshStep), "--pass", pass);
       if (preview) argv.push("--samples", fmt(samples));
       if (sampled) argv.push("--frames-list", sampled.join(","));
-      if (lockAims && subjectRow != null && subjectCol != null && fgDistance != null) {
+      if (lockAims && aimRow != null && aimCol != null && fgDistance != null) {
         argv.push(
-          "--subject-row", fmt(subjectRow),
-          "--subject-col", fmt(subjectCol),
+          "--subject-row", fmt(aimRow),
+          "--subject-col", fmt(aimCol),
           "--lock-distance", fmt(fgDistance),
           "--lock-json", JSON.stringify(lock),
         );

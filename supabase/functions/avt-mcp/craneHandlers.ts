@@ -15,7 +15,7 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move. Schema 2026-12-09b: the aim lock holds through lock_to unless blend out is set. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures a point on the card and does not aim. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
+      "Save this shot's crane move. Schema 2026-12-09c: the aim lock slerps with ease-in-out. An empty blend in is 24 frames. An empty blend out holds through lock_to. lock_angle_cap defaults to 1.5 times this move's own per-frame turn; 0 turns that cap off. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures the face centre on the card and does not aim. lock_target_row and lock_target_col, or lock_target_u and lock_target_v, pick the point the lock uses. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,11 +30,16 @@ export const CRANE_TOOLS = [
         lock_follow: { type: "number", description: "How strongly the aim follows, 0 to 100. 0 leaves the move alone." },
         lock_from: { type: "number", description: "Frame the aim lock starts. Before this frame it adds nothing." },
         lock_to: { type: "number", description: "Frame the aim lock lets go. After this frame it adds nothing." },
-        lock_blend_in: { type: "number", description: "Frames to blend from this frame's own unlocked aim onto the target. Omit it for 12 frames of smoothing. 0 is a deliberate snap." },
+        lock_blend_in: { type: "number", description: "Frames to slerp from this frame's own unlocked aim onto the target, ease-in-out unless lock_ease says otherwise. Omit it for 24 frames. 0 is a deliberate snap." },
         lock_blend_out: { type: "number", description: "Frames to ease off the target before the lock ends. Omit it and the lock holds at full strength through lock_to. 0 snaps off." },
-        lock_ease: { type: "string", description: "Ease of the blend in and the blend out: sine, linear, ease-in, ease-out, cubic, or snap." },
+        lock_ease: { type: "string", description: "Ease of the blend in and the blend out: sine, linear, ease-in, ease-out, cubic, or snap. Omit it for sine, which eases in and out." },
+        lock_angle_cap: { type: "number", description: "During the blend, the aim turns at most this many times the move's own per-frame turn. Omit it for 1.5. 0 turns the cap off." },
         lock_keys: { type: "array", items: { type: "object" }, description: "Aim keys: frame, x, y, follow, ease. The lock can hold, let go, and catch again." },
-        subject_auto: { type: "boolean", description: "Measure a point on his card when the job runs. Does not aim the camera." },
+        lock_target_row: { type: "number", description: "Optional plate row the lock holds, pixels from the top. Overrides the face and subject_row for the aim only." },
+        lock_target_col: { type: "number", description: "Optional plate column the lock holds, pixels from the left. Set it with lock_target_row." },
+        lock_target_u: { type: "number", description: "Optional point across the card, 0 at the left and 1 at the right. Used when row and column are empty. Maps onto the 2160-wide plate." },
+        lock_target_v: { type: "number", description: "Optional point down the card, 0 at the top and 1 at the bottom. Used with lock_target_u. Maps onto the 3840-tall plate." },
+        subject_auto: { type: "boolean", description: "Measure the face centre on his card over the lock range when the job runs. Does not aim the camera. Does not guess a torso point if no face is found." },
         exit_from: { type: "number", description: "Frame the exit starts. The end speed is measured from here. No move is filled in." },
         exit_label: { type: "string", description: "A name for the exit, such as whip, push-through, pan-off, or fly-past. The name does not set numbers." },
         entry_from_shot: { type: "string", description: "The shot whose ending speed this one can start from." },
@@ -144,7 +149,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     if (error) throw new Error(error.message);
     if (!data) throw new Error("shot not found");
     const subject = move.subjectAuto
-      ? "subject_auto is on. The Studio measures a point on the card when the job runs and writes it in the job log. The camera is not aimed."
+      ? "subject_auto is on. The Studio measures the face centre on the card when the job runs and writes it in the job log. A lock target, if set, is the point the aim uses. The camera is not aimed by the measurement."
       : subjectNote(move);
     return {
       shot_id: id,
