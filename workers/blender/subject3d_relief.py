@@ -33,19 +33,48 @@ def options(argv):
     return opt
 
 
-def person_in(rgba, outline, masker, pad=0.15):
-    """Him alone inside a foreground picture. The segmenter reads a crop round the outline over dark grey:
-    on the whole frame he is too small for it, and on a lighter grey it takes the background for a person."""
+def classes_in(rgba, outline, masker, pad=0.15):
+    """The segmenter's class for every pixel of a foreground picture, 0 outside his outline. It reads a crop
+    round the outline over dark grey: on the whole frame he is too small for it, and on a lighter grey it takes
+    the background for a person."""
     top, bottom, left, right = S.rows_of(outline)
     x0, x1 = int(np.nanmin(left)), int(np.nanmax(right))
     m = int(pad * max(bottom - top, x1 - x0))
     y0, y1, x0, x1 = max(0, top - m), min(outline.shape[0], bottom + m + 1), max(0, x0 - m), min(outline.shape[1], x1 + m + 1)
     a = rgba[y0:y1, x0:x1, 3:4] / 255.0
     comp = np.ascontiguousarray((rgba[y0:y1, x0:x1, :3] * a + 64 * (1 - a)).astype(np.uint8))
-    full = np.zeros(outline.shape, bool)
-    full[y0:y1, x0:x1] = masker(comp) > 0
-    full &= outline
+    full = np.zeros(outline.shape, np.uint8)
+    full[y0:y1, x0:x1] = masker(comp)
+    full[~outline] = 0
+    return full
+
+
+def person_in(rgba, outline, masker, pad=0.15):
+    """Him alone inside a foreground picture."""
+    full = classes_in(rgba, outline, masker, pad) > 0
     return S.clean_mask(full) if full.any() else full
+
+
+HEAD_MARGIN = 0.03      # below the lowest face skin, as a share of his height: his beard and the turn of his jaw
+HEAD_FALLBACK = S.TORSO[0]
+
+
+def head_until(class_maps, top, bottom):
+    """Where his head ends, as a fraction of his height: the lowest face skin over the shot's frames, with a margin.
+    Hands are body skin to the segmenter, and anything below 45 % of him is not his face. None when no face shows."""
+    hpx = float(bottom - top + 1)
+    ends = []
+    for cls in class_maps:
+        face = cls == S.FACE_SKIN
+        face[: max(0, top)] = False
+        face[int(top + 0.45 * hpx):] = False
+        rows = np.where(face.sum(axis=1) >= 2)[0]
+        if face.sum() < 20 or len(rows) == 0:
+            continue
+        ends.append((rows.max() - top) / hpx)
+    if not ends:
+        return None
+    return float(np.clip(max(ends) + HEAD_MARGIN, 0.08, 0.45))
 
 
 def read_rgba(path, height=S.WORK_H):
@@ -94,7 +123,15 @@ def main(argv):
     top, bottom, _l, _r = S.rows_of(person)
     px_to_frame = FRAME_H / float(outline.shape[0])
     height_m = (bottom - top + 1) * px_to_frame * num("--card-m", 2.2461) / num("--focal", 1564.45)
-    z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012))
+    # his head is held as one flat plane, so a close camera shows perspective and never a bent face
+    head_end = head_until([classes_in(f, outline, masker) for f in stack], top, bottom)
+    head_from = "face"
+    if head_end is None:
+        head_end, head_from = HEAD_FALLBACK, "height"
+        note = "his face was not found in the foreground, so the top quarter of his height is held flat as his head"
+    z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012), head_until=head_end)
+    head_rows = slice(top, int(top + head_end * (bottom - top + 1)))
+    head_z = z[head_rows]
     step = max(2.0, num("--step", 6))
     cols, rows = int(round(FRAME_W / step)) + 1, int(round(FRAME_H / step)) + 1
     # one value at each point terrace_set2.py places: the points run edge to edge of the frame (0..1080, 0..1920)
@@ -110,6 +147,8 @@ def main(argv):
         "ok": True, "out": opt["--out"], "grid": [rows, cols], "frames_read": len(picks),
         "his_height_m": round(float(height_m), 3),
         "nearest_m": round(float(inside.max()), 3), "furthest_m": round(float(inside.min()), 3),
+        "head_flat_to": round(float(head_end), 3), "head_from": head_from,
+        "head_m": round(float(np.median(head_z)), 3), "head_bow_mm": round(float(np.ptp(head_z)) * 1000, 2),
         **({"note": note} if note else {}),
     }))
 

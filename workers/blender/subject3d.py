@@ -162,7 +162,7 @@ def median_profile(profiles):
     return {"front": f, "back": b}
 
 
-def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.012):
+def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.012, head_until=None, head_blend=0.08):
     """Depth in metres for every pixel of the front picture. 0 is the card; negative is behind it.
 
     outline : bool HxW, everything the shot's foreground shows (him and what he sits on).
@@ -171,6 +171,12 @@ def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.0
     person_height_m : his height in the front picture in metres, from the shot's placement.
     setback_m : how far behind the card his shins sit. The card stands at the front of what he sits on.
     smooth : blur of the result, as a fraction of his height. It removes steps between heights.
+    head_until : where his head ends, as a fraction of his height from the top (his chin, with a margin). Down to
+        there the surface is ONE flat plane at his face's depth, parallel to the card: a head given a rounded
+        cross-section bows 8 cm between the middle and the sides of his face, and a close camera shows that as a
+        warped face (Fendi, 9 Dec 2026: "There shouldn't be any warping of my head"). A plane seen from any camera
+        is only perspective, as on the flat card. None leaves the head rounded.
+    head_blend : the height, as a fraction of his, over which the plane eases into his body below the chin.
     """
     out = clean_mask(outline)
     per = clean_mask(person) & out
@@ -198,7 +204,16 @@ def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.0
         z = np.where(rows[:, None] > bottom, z[bottom][None, :] * (1 - s), z)
     z[:top] = z[top][None, :]
     sig = max(1.0, smooth * hpx)
-    return cv2.GaussianBlur(z.astype(np.float32), (0, 0), sig)
+    z = cv2.GaussianBlur(z.astype(np.float32), (0, 0), sig)
+    if head_until is not None and head_until > 0:
+        until = float(np.clip(head_until, 0.02, 0.6))
+        face = (rows >= top) & (t >= 0.25 * until) & (t <= 0.85 * until)
+        plane = float(np.median(zf[face] if face.any() else zf[top:top + 1])) - setback_m
+        w = np.clip((t - until) / max(1e-6, float(head_blend)), 0, 1)
+        w = (w * w * (3 - 2 * w))[:, None]                 # eases in and out, so no crease at his chin or collar
+        # after the blur, so nothing below his chin leaks up into the plane
+        z = (plane * (1 - w) + z * w).astype(np.float32)
+    return z
 
 
 def warp_preview(rgb, z, focal_px, card_m, rise=0.0, push=0.0, side=0.0, tilt_deg=0.0, gain=1.0, hold=None):

@@ -128,6 +128,14 @@ crane; a keyframe may carry `depth`). Off unless the shot switches it on. Nothin
    the still camera, so frame 1 is the same picture as the flat card. The mesh is still named `him`, so the aim lock's
    ray hits his face where it really is. `--fg-relief-gain` 0 is the flat card.
 
+**His head is one flat plane.** The relief step finds where his head ends (the lowest face skin over the shot's
+frames, plus 3 % of his height) and holds everything above it at his face's own distance, parallel to the card. A plane
+seen from any camera is only perspective, as on the flat card. His body below keeps its measured depth, and the plane
+eases into it over 8 % of his height. The job's `subject3d` log line says where the head ended (`head_flat_to`), how far
+back it sits (`head_m`) and how much it bows (`head_bow_mm`, which is 0). Why: the first T1 preview gave his head the
+same rounded cross-section as his body, which put the sides of his face 8 cm behind the middle of it, and the close end
+of the crane showed that as a warped face (Fendi, 9 Dec 2026: "There shouldn't be any warping of my head").
+
 **What the first run on a shot showed** (T1, 9 Dec 2026). Depth 0 gives the flat card's picture on every frame. With the
 measured depth his face sits about 0.27 m behind the card's plane (his shins are the front of him, plus the 0.08 m
 setback), so a push that ends close to the card ends less tight on his face than the flat card did: the card had his
