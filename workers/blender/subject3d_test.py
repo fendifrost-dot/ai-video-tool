@@ -151,6 +151,18 @@ def test_the_head_ends_at_the_lowest_face_skin_and_never_at_his_hands():
     assert abs(R.head_until([cls, near], 20, 179) - got) < 1e-9
 
 
+def test_a_long_ease_under_a_low_head_still_ends_above_what_he_sits_on():
+    # the relief step caps the ease at 0.9 minus the head; at that cap the cushion edge still lands on the card
+    person = seated_front()
+    outline = person.copy()
+    top, bottom, left, right = S.rows_of(person)
+    outline[bottom:bottom + 20, int(np.nanmin(left)):int(np.nanmax(right))] = True
+    profile = S.side_profile(seated_side())
+    plain = S.relief(outline, person, profile, 0.9)
+    held = S.relief(outline, person, profile, 0.9, head_until=0.6, head_blend=0.3)
+    assert np.allclose(held[bottom + 1:], plain[bottom + 1:], atol=1e-6)
+
+
 def test_gain_zero_leaves_the_picture_alone():
     front = seated_front()
     z = S.relief(front, front, S.side_profile(seated_side()), 0.9)
