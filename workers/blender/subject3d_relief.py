@@ -140,7 +140,10 @@ def main(argv):
         head_end, head_from = HEAD_FALLBACK, "height"
         said = "his face was not found in the foreground, so the top quarter of his height is held flat as his head"
         note = f"{note}; {said}" if note else said
-    head_blend = num("--head-blend", HEAD_BLEND)
+    # what is applied is what is reported: a head is at least 2 % of him, and the ease has to finish above his lap
+    if head_end > 0:
+        head_end = float(np.clip(head_end, 0.02, 0.6))
+    head_blend = float(np.clip(num("--head-blend", HEAD_BLEND), 0.02, max(0.02, 0.9 - head_end)))
     z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012),
                  head_until=head_end if head_end > 0 else None, head_blend=head_blend)
     step = max(2.0, num("--step", 6))

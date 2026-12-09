@@ -77,6 +77,8 @@ export const CRANE_TOOLS = [
         subject3d_depth: { type: "number", description: "How deep he is. 0 is the flat card, 1 is as measured. Empty means 1. A keyframe may carry its own depth." },
         subject3d_smooth: { type: "number", description: "How much his depth is smoothed, as a share of his height, 0.002 to 0.08. Empty means 0.012. More is softer between his hands and his chest." },
         subject3d_setback: { type: "number", description: "How far his shins sit behind his card, metres. Empty means 0.08." },
+        subject3d_head: { type: "number", description: "Where his head ends, as a share of his height from the top, 0 to 0.6. Down to there his head is one flat plane, so a close camera shows perspective and never a bent face. Empty finds it from his face on this shot's frames. 0 leaves his head rounded like his body." },
+        subject3d_head_blend: { type: "number", description: "The height, as a share of his, over which the flat head eases into his chest, 0.02 to 0.5. Empty means 0.16. Shorter squeezes his collar when the camera is above him." },
         keyframes: { type: "array", items: { type: "object" }, description: "Each key: frame, rise, push, side, tilt, pan, optional zoom, ease, and optional depth (the 3D subject's depth at that key)." },
       },
       required: ["shot_id"],

@@ -154,6 +154,13 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.queueErrors(lib.parseCrane({ plate: "p", clean: "c", layers: "l", subject3d_on: true, subject3d_id: id }).move).join(" ")).toContain("needs his card folder");
       expect(lib.parseCrane({ subject3d_id: "../../etc" }).errors.join(" ")).toContain("not one AVT built");
       expect(lib.parseCrane({ subject3d_depth: 9 }).errors.join(" ")).toContain("How deep he is must be from 0 to 3");
+      // his head: nothing is sent unless this shot sets it, 0 (rounded) is a setting and is kept, and it is bounded
+      const headOf = (extra: Record<string, unknown>) => lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg", subject3d_on: true, subject3d_id: id, ...extra }).move).subject3d;
+      expect(headOf({})).toEqual({ id: id.toLowerCase(), depth: 1 });
+      expect(headOf({ subject3d_head: 0, subject3d_head_blend: 0.25 })).toEqual({ id: id.toLowerCase(), depth: 1, head: 0, headBlend: 0.25 });
+      expect(headOf({ subject3dHead: 0.3 })).toEqual({ id: id.toLowerCase(), depth: 1, head: 0.3 });
+      expect(lib.parseCrane({ subject3d_head: 0.9 }).errors.join(" ")).toContain("Where his head ends must be from 0 to 0.6");
+      expect(lib.parseCrane({ subject3d_head_blend: 0 }).errors.join(" ")).toContain("How far his head eases into his chest must be from 0.02 to 0.5");
     }
   });
   it("keeps the 3D subject's keyed depth when another shot's end speed is carried in", () => {

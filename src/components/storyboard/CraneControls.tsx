@@ -83,6 +83,8 @@ type Draft = {
   subject3dDepth: string;
   subject3dSmooth: string;
   subject3dSetback: string;
+  subject3dHead: string;
+  subject3dHeadBlend: string;
   keyframes: KeyDraft[];
 };
 
@@ -145,6 +147,8 @@ function blankDraft(): Draft {
     subject3dDepth: "",
     subject3dSmooth: "",
     subject3dSetback: "",
+    subject3dHead: "",
+    subject3dHeadBlend: "",
     keyframes: [],
   };
 }
@@ -208,6 +212,8 @@ function draftFrom(move: {
   subject3dDepth?: number | null;
   subject3dSmooth?: number | null;
   subject3dSetback?: number | null;
+  subject3dHead?: number | null;
+  subject3dHeadBlend?: number | null;
   keyframes: { frame: number; rise: number; push: number; side: number; tilt: number; pan: number; zoom: number | null; depth?: number | null; ease: string }[];
 }): Draft {
   const frames = text(move.frames);
@@ -264,6 +270,8 @@ function draftFrom(move: {
     subject3dDepth: text(move.subject3dDepth),
     subject3dSmooth: text(move.subject3dSmooth),
     subject3dSetback: text(move.subject3dSetback),
+    subject3dHead: text(move.subject3dHead),
+    subject3dHeadBlend: text(move.subject3dHeadBlend),
     keyframes: (move.keyframes ?? []).map((k) => ({
       frame: text(k.frame),
       rise: text(k.rise),
@@ -330,6 +338,8 @@ function rawFrom(draft: Draft) {
     subject3dDepth: num(draft.subject3dDepth),
     subject3dSmooth: num(draft.subject3dSmooth),
     subject3dSetback: num(draft.subject3dSetback),
+    subject3dHead: num(draft.subject3dHead),
+    subject3dHeadBlend: num(draft.subject3dHeadBlend),
     keyframes: draft.keyframes.map((k) => ({
       frame: num(k.frame),
       rise: num(k.rise),
@@ -685,6 +695,10 @@ export function CraneControls({
           <Field label="Depth" value={draft.subject3dDepth} onChange={(v) => set("subject3dDepth", v)} min={BOUNDS.relief_depth[0]} max={BOUNDS.relief_depth[1]} step={0.05} testId="crane-subject3d-depth" note="0 is the flat card. 1 is as measured. Empty means 1. A keyframe can carry its own." />
           <Field label="Smoothing" value={draft.subject3dSmooth} onChange={(v) => set("subject3dSmooth", v)} min={BOUNDS.relief_smooth[0]} max={BOUNDS.relief_smooth[1]} step={0.002} testId="crane-subject3d-smooth" note="A share of his height. More is softer between his hands and his chest. Empty means 0.012." />
           <Field label="Shins behind the card, metres" value={draft.subject3dSetback} onChange={(v) => set("subject3dSetback", v)} min={BOUNDS.relief_setback[0]} max={BOUNDS.relief_setback[1]} step={0.01} testId="crane-subject3d-setback" note="Empty means 0.08." />
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="His head is flat down to" value={draft.subject3dHead} onChange={(v) => set("subject3dHead", v)} min={BOUNDS.relief_head[0]} max={BOUNDS.relief_head[1]} step={0.01} testId="crane-subject3d-head" note="A share of his height from the top. His head is held as one flat plane so a close camera cannot bend his face. Empty finds his chin on this shot's frames. 0 leaves his head rounded." />
+          <Field label="Head eases into his chest over" value={draft.subject3dHeadBlend} onChange={(v) => set("subject3dHeadBlend", v)} min={BOUNDS.relief_head_blend[0]} max={BOUNDS.relief_head_blend[1]} step={0.01} testId="crane-subject3d-head-blend" note="A share of his height. Empty means 0.16. Shorter squeezes his collar when the camera is above him." />
         </div>
       </div>
       <div className="space-y-2 rounded-md border border-border/60 p-2">
