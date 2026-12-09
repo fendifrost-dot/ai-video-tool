@@ -596,8 +596,8 @@ export function CraneControls({ projectId, shotId }: { projectId: string; shotId
           <Field label="Follow, 0 to 100" value={draft.lockFollow} onChange={(v) => set("lockFollow", v)} min={0} max={100} step={1} testId="crane-lock-follow" />
           <Field label="Lock from frame" value={draft.lockFrom} onChange={(v) => set("lockFrom", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-from" />
           <Field label="Lock until frame" value={draft.lockTo} onChange={(v) => set("lockTo", v)} min={BOUNDS.frames[0]} max={BOUNDS.frames[1]} step={1} testId="crane-lock-to" />
-          <Field label="Blend in, frames" value={draft.lockBlendIn} onChange={(v) => set("lockBlendIn", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-in" note="Empty uses half the lock's own window. 0 snaps." />
-          <Field label="Blend out, frames" value={draft.lockBlendOut} onChange={(v) => set("lockBlendOut", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-out" note="Empty matches blend in. 0 snaps." />
+          <Field label="Blend in, frames" value={draft.lockBlendIn} onChange={(v) => set("lockBlendIn", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-in" note="Empty is 12 frames, a short smoothing from the aim this frame already has. 0 snaps." />
+          <Field label="Blend out, frames" value={draft.lockBlendOut} onChange={(v) => set("lockBlendOut", v)} min={0} max={BOUNDS.frames[1]} step={1} testId="crane-blend-out" note="Empty holds through the last lock frame. 0 snaps off." />
         </div>
         <Button type="button" size="sm" variant="ghost" onClick={() => set("lockKeys", [...draft.lockKeys, { frame: "", x: "", y: "", follow: "", ease: "linear" }])}>Add an aim key</Button>
         {draft.lockKeys.map((key, index) => (

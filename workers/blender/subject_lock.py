@@ -12,6 +12,9 @@ import math
 
 PLATE_W = 2160
 PLATE_H = 3840
+# Technical smoothing when blend_in is left empty. Not a framing choice.
+# An empty blend_out does not release: the lock holds through lock_to.
+DEFAULT_BLEND_IN = 12
 
 
 def ease(t, name="sine"):
@@ -72,13 +75,10 @@ def cam_for_display(display_ndc, zoom):
 
 
 def _lengths(span, blend_in, blend_out):
-    """Unset blend uses half the shot's own window. Explicit 0 is a snap."""
-    if blend_in is None and blend_out is None:
-        half = span / 2.0
-        return half, half
-    inn = span if blend_in is None else max(0.0, float(blend_in))
-    out = inn if blend_out is None else max(0.0, float(blend_out))
-    if inn + out > span and span > 0 and inn + out > 0:
+    """Empty blend_in is 12 frames of smoothing. Empty blend_out holds through the end. Explicit 0 snaps."""
+    inn = DEFAULT_BLEND_IN if blend_in is None else max(0.0, float(blend_in))
+    out = 0.0 if blend_out is None else max(0.0, float(blend_out))
+    if span > 0 and inn + out > span and inn + out > 0:
         scale = span / (inn + out)
         inn *= scale
         out *= scale
