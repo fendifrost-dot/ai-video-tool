@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { planCommands, studioPath } from "./allowlist.mjs";
+import { cameraMoveArgs, planCommands, studioPath } from "./allowlist.mjs";
 import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
@@ -387,6 +387,46 @@ describe("blender allowlist", () => {
     expect(joined).not.toContain("--zoom-row");
     expect(joined).not.toContain("--zoom-col");
     expect(joined).toContain("crane_launch.py");
+  });
+
+  it("uses the same camera on the env pass and the fg pass", () => {
+    const fg = "/studio/him/placed4k/static_fg";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio",
+      blender: "blender",
+      python: "python3",
+      outDir: "/tmp/out",
+      settings: {
+        ...craneSettings,
+        rise: 1.2,
+        push: 1.5,
+        tilt: -12,
+        zoom_start: 1,
+        zoom_end: 3,
+        frames: 192,
+        subject_lock: true,
+        lock: { x: 0.5, y: 0.35, follow: 100, from: 40, to: 192 },
+        lock_target_row: 2110,
+        lock_target_col: 995,
+        fg_dir: "him/placed4k/static_fg",
+        fg_distance: 2.2461,
+        preview: true,
+      },
+      exists: (path) => craneExists(path) || path === fg,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const env = plan.commands.find((argv) => argv.includes("--pass") && argv[argv.indexOf("--pass") + 1] === "env");
+    const card = plan.commands.find((argv) => argv.includes("--pass") && argv[argv.indexOf("--pass") + 1] === "fg");
+    expect(env).toBeTruthy();
+    expect(card).toBeTruthy();
+    expect(cameraMoveArgs(env)).toEqual(cameraMoveArgs(card));
+    expect(card.join(" ")).toContain("--fg-dir");
+    expect(env.join(" ")).not.toContain("--fg-dir");
+    expect(env.join(" ")).toContain("--subject-row 2110");
+    expect(card.join(" ")).toContain("--subject-row 2110");
+    expect(env.join(" ")).toContain("--lock-distance 2.2461");
+    expect(card.join(" ")).toContain("--lock-distance 2.2461");
   });
 
   it("aims the lock at the override point, not the saved subject point", () => {

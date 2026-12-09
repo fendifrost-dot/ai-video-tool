@@ -159,6 +159,25 @@ function fmt(n) {
   return String(n);
 }
 
+/** The flags that move the camera. The pass name and his card folder are not part of it. */
+export function cameraMoveArgs(argv) {
+  const dash = argv.indexOf("--");
+  const rest = dash >= 0 ? argv.slice(dash + 1) : argv.slice();
+  const tokens = rest.slice(4);
+  const skip = new Set(["--pass", "--fg-dir", "--fg-s"]);
+  const kept = [];
+  let i = 0;
+  while (i < tokens.length) {
+    if (skip.has(tokens[i])) {
+      i += 2;
+      continue;
+    }
+    kept.push(tokens[i]);
+    i += 1;
+  }
+  return kept;
+}
+
 /** Frame 1, then every Nth, and always the last frame. 192 and 4 → 1, 5, 9, …, 189, 192. */
 export function previewFrames(total, every) {
   const frames = [];

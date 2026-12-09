@@ -286,7 +286,7 @@ export function lockViewLines(text) {
   return String(text ?? "")
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.startsWith("LOCK_VIEW") || line.startsWith("LOCK_CARD"));
+    .filter((line) => line.startsWith("LOCK_VIEW") || line.startsWith("LOCK_POINT") || line.startsWith("LOCK_CHECK") || line.startsWith("LOCK_FAIL"));
 }
 
 export function hasAimPoint(settings) {
@@ -380,7 +380,10 @@ export async function pollOnce({
       await say("progress", { progress: i / total, detail: only ? `frame ${only}` : `pass ${i + 1}/${total}` });
       const ran = await spawnCommand(argv, { spawnImpl, cwd: plan.cwd });
       if (ran?.stderr) blenderErr = ran.stderr;
-      for (const line of lockViewLines(ran?.stdout)) await say("lock", { detail: line });
+      for (const line of lockViewLines(ran?.stdout)) {
+        if (line.startsWith("LOCK_FAIL")) throw new Error(line);
+        await say("lock", { detail: line });
+      }
       settleOnlyFrame(argv);
     }
     const hold = plan.frameStep > 1 ? plan.frameStep : 1;
