@@ -4242,6 +4242,16 @@ export type Database = {
       publish_effect_preset: { Args: { p_preset_id: string }; Returns: Json }
       publish_skill_version: { Args: { p_version_id: string }; Returns: Json }
       putback_job: { Args: { p_id: string }; Returns: Json }
+      queue_blender_job: {
+        Args: {
+          p_inputs: Json
+          p_method_id: string
+          p_preflight: Json
+          p_project_id: string
+          p_shot_id: string
+        }
+        Returns: string
+      }
       queue_putback_job: {
         Args: {
           p_original_asset_id: string
