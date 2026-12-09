@@ -35,6 +35,7 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 | [PLAYABLE-1](#playable-1--7201280-reconstructed-mp4-without-paid-generation) | First playable Architecture C reconstructed MP4 at 720×1280 | Medium | Confirmed | **In-remediation** | Products (AVT) / Lane H |
 | [DRESS-1](#dress-1--dress-this-shot-paid-swap-server-fetch-of-a-row-carried-url-retimed-files) | "Dress this shot": paid swap per click, server fetch of a row-carried URL, retimed files on the song clock | Medium | Confirmed (design) | Open (new, Class C review pending) | Products (AVT) |
 | [EDIT-1](#edit-1--cut-render-downloads-caller-signed-storage-urls) | Cut render downloads caller-signed storage URLs | Low | Confirmed | Open (mitigated; cost stays 0) | Products (AVT) |
+| [MCP-UPLOAD-3](#mcp-upload-3--a-resumable-uploads-hash-is-the-uploaders-own) | A tus upload's sha256 is the uploader's own; finalize compares, and reads back only small objects | Low | Confirmed | Open (mitigated in code, PR #608) | Platform (AVT) |
 | [STORE-5](#store-5--catalog-resumable-upload-and-locked-asset-delete) | Catalog, tus upload, locked-asset delete | Medium | Confirmed (design) | Open (in review; not deployed) | Platform (AVT) |
 | [MCP-LIST-1](#mcp-list-1--shot-list-save-leaves-a-file-when-the-row-insert-fails) | Shot-list save can leave `vN.json` when the row insert fails | Low | Confirmed | Open (code fixed; SQL and `avt-mcp` redeploy still required) | Platform (AVT) |
 | [STYLE-1](#style-1--style-learn-draft-is-not-a-finished-cut) | Style Learn draft is not a finished cut | Low | Confirmed (design) | Open (in review; not deployed) | Products (AVT) |
@@ -567,6 +568,15 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Mitigations:** no service role. The filing function is security invoker, so row level security still applies, and it refuses a `file_url` that does not start with `auth.uid()` or that contains `%`. Delete uses the same path and bucket checks as upload, then the owner's storage client. `record_mcp_upload` now rejects `%` anywhere in the path (the previous `like '%\%'` check matched a backslash, not a percent sign) and audits deletes as mode `delete`. Direct inserts into `mcp_upload_events` stay ungranted. `file_mcp_asset` is not in the generic `avt_rpc` allowlist.
 - **Residual:** a leaked owner token can still delete or file, which it could already do through Storage and PostgREST. A stored metadata hash that is wrong will make `finalize` reject `expected_sha256` until the caller omits it and the bytes are hashed.
 - **DoD:** Lovable SQL editor has applied `20261105180000_mcp_file_asset.sql`, `avt-mcp` 1.5.0 is redeployed, and `tools/list` shows `avt_file_asset` and `avt_delete_object`.
+
+## MCP-UPLOAD-3 — A resumable upload's hash is the uploader's own
+
+- **Severity:** Low · **Confidence:** Confirmed · **Status:** Open (mitigated in code, PR #608) · **Owner:** Platform (AVT) · **Opened:** 2026-12-09
+- **Class:** C (storage upload plan and the finalize read-back).
+- **Summary:** `mode: tus` pointed at the unsigned resumable route with the signed token as a bearer, which Storage refuses (403 on four takes of 490 to 784 MB). `finalize` downloaded the whole object before it looked at the size and ran out of time on a 490 MB take. The plan now names the signed route (`/upload/resumable/sign`, token in `x-signature`) and `finalize` decides from the object's info before any byte is read. Over 209715200 bytes nothing on the server rehashes the object: the hash travels with the upload as object metadata.
+- **Mitigations:** no wider access: the same signed token, the same owner-prefix and bucket checks, one header fewer in the plan. The result says where the hash came from (`sha256_source`, `bytes_read_back`). `expected_bytes` on finalize and `local_bytes` on verify compare the size Storage measured, so a truncated or different-length file does not pass. An unknown size is a refusal, so the read-back never starts blind.
+- **Residual:** a file hashed, then changed to another file of the same length before upload, passes `finalize` and `verify` with the wrong hash on record. That was already possible on `signed_url` (the PUT can carry its own metadata). It is closed where the file is used: the worker hashes what it downloads against the asset row before a job reads it (not built yet; DoD). The token lasts 7200 s, so a very large upload on a slow link can outlast it. The 200 MB read-back holds about twice that in memory.
+- **DoD:** `avt-mcp` redeployed from the merge commit; a tus round trip answers `sha256_source: metadata`; the Blender worker verifies sha256 on download.
 
 ## STORE-5 — Catalog, resumable upload, and locked-asset delete
 

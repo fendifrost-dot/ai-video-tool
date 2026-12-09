@@ -20,7 +20,9 @@ Input:
 | `upsert` | no | Default false. Only boolean `true` overwrites. |
 | `content_type` | no | base64 mode. Default `application/octet-stream`. |
 | `data_base64` | base64 only | Decoded size must be ≤ 52428800 bytes. Over that, the error says to use `signed_url`. The upload stores `sha256` on the object metadata. |
-| `expected_sha256` | no | finalize only. 64 lowercase hex characters. |
+| `expected_sha256` | no | finalize and tus. 64 lowercase hex characters. On tus it is stored with the object, and it is required when `upload_length` is over 209715200. |
+| `expected_bytes` | no | finalize only. Byte length of the local file. The stored size, which Storage measures itself, must equal it. |
+| `local_bytes` | no | verify only. Byte length of the local scratch file. A different stored size refuses the clearance. |
 
 Output:
 
@@ -28,11 +30,11 @@ Output:
 |---|---|
 | `signed_url` | `{ bucket, path, signed_url, token, expires_in, audit_id }` and `audit_error` only when the ledger write failed. `expires_in` is 7200 (Storage's signed-upload lifetime). PUT the bytes to `signed_url`, then call `finalize`. |
 | `base64` | `{ bucket, path, size_bytes, sha256, audit_id }` |
-| `finalize` | `{ bucket, path, size_bytes, sha256, sha256_source, audit_id }`. When `expected_sha256` equals `metadata.sha256` and the metadata includes a size, the bytes are not downloaded (`sha256_source` is `metadata`). Otherwise the object is read back (`sha256_source` is `bytes`, stop at 200 MB) and a provided `expected_sha256` must match the hash of those bytes. |
-| `tus` | `{ bucket, path, expires_in, tus, audit_id }`. `tus` is a tus 1.0.0 plan: endpoint, headers (the signed token is the bearer), metadata, and `chunk_bytes` (6291456). `upload_length` is required, up to 4 GB. PATCH the chunks, then `finalize`. |
-| `verify` | `{ bucket, path, match, clear_scratch, deleted: false, sha256, audit_id }`. Compares `local_sha256` to object metadata. `deleted` is always false. Clear local scratch only when `clear_scratch` is true. |
+| `finalize` | `{ bucket, path, size_bytes, sha256, sha256_source, bytes_read_back, audit_id }`. The size is read first, before any byte. When `expected_sha256` equals `metadata.sha256`, the bytes are not downloaded (`sha256_source` is `metadata`, `bytes_read_back` false): that stored hash came with the upload, and on `signed_url` and `tus` it is the uploader's own, so this says the two agree and is not a server rehash. `expected_bytes`, when given, must equal the stored size. Otherwise an object of at most 209715200 bytes is read back and hashed (`sha256_source` is `bytes`), and a provided `expected_sha256` must match. A larger object is never read back: the error says to pass `expected_sha256` when a hash is stored, or to upload again with one when none is. |
+| `tus` | `{ bucket, path, expires_in, tus, audit_id }`. `tus` is a tus 1.0.0 plan: `endpoint` (the signed route, `/storage/v1/upload/resumable/sign`), `headers` (the signed token in `x-signature`; no bearer), `metadata`, `chunk_bytes` (6291456) and `steps`. `upload_length` is required, up to 4 GB. `expected_sha256` goes into the plan's `metadata` as the object's own metadata. POST, PATCH the chunks inside `expires_in`, then `finalize` with the same hash and `expected_bytes`. |
+| `verify` | `{ bucket, path, match, clear_scratch, deleted: false, sha256, audit_id }`. Compares `local_sha256` to the hash stored with the object, and `local_bytes` (when given) to the stored size. `deleted` is always false. Clear local scratch only when `clear_scratch` is true. |
 
-`sha256` is computed on the server. The ledger row is `mcp_upload_events`, written only by `record_mcp_upload` (credential id, bucket, path, bytes, sha256, mode, tool `avt_upload_asset`). The table is readable through `avt_select` and not writable through `avt_insert`.
+`sha256` is computed on the server in `base64` mode and when `finalize` answers `sha256_source: bytes`. With `sha256_source: metadata` it is the hash that came with the upload. A file that must be proven byte for byte is hashed again where it is used (the worker, after download). The ledger row is `mcp_upload_events`, written only by `record_mcp_upload` (credential id, bucket, path, bytes, sha256, mode, tool `avt_upload_asset`). The table is readable through `avt_select` and not writable through `avt_insert`.
 
 Storage uses the owner's client. The existing insert policy is `auth.uid()` equals the first folder. No service role.
 

@@ -186,6 +186,11 @@ describe("catalog rules", () => {
     expect(scratchClearance(hash, hash)).toMatchObject({ match: true, clear_scratch: true, deleted: false });
     expect(scratchClearance(hash, "b".repeat(64))).toMatchObject({ match: false, clear_scratch: false, deleted: false });
     expect(scratchClearance(hash, null).reason).toMatch(/missing/);
+    // The stored hash can be the uploader's own claim. The stored size is the server's, so it can refuse.
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: 10 }).clear_scratch).toBe(true);
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: 9 })).toMatchObject({ match: false, clear_scratch: false, reason: "stored size does not match local_bytes" });
+    expect(scratchClearance(hash, hash, { localBytes: 10, remoteBytes: null }).clear_scratch).toBe(false);
+    expect(scratchClearance(hash, hash, { localBytes: null, remoteBytes: 9 }).clear_scratch).toBe(true);
   });
   it("rejects a skill draft without instructions and an effect schema that is not an object", () => {
     expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "  ", supported_tools: ["ffmpeg"] }).ok).toBe(false);

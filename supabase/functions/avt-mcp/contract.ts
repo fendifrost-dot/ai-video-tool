@@ -214,8 +214,8 @@ export type ParsedUpload =
   | { mode: "signed_url"; bucket: UploadBucket; path: string; upsert: boolean }
   | { mode: "tus"; bucket: UploadBucket; path: string; upsert: boolean; contentType: string; uploadLength: number; expectedSha256: string | null }
   | { mode: "base64"; bucket: UploadBucket; path: string; upsert: boolean; bytes: Uint8Array; contentType: string }
-  | { mode: "finalize"; bucket: UploadBucket; path: string; expectedSha256: string | null }
-  | { mode: "verify"; bucket: UploadBucket; path: string; localSha256: string };
+  | { mode: "finalize"; bucket: UploadBucket; path: string; expectedSha256: string | null; expectedBytes: number | null }
+  | { mode: "verify"; bucket: UploadBucket; path: string; localSha256: string; localBytes: number | null };
 
 /** TUS PATCH size. Six megabytes matches the Storage resumable client. */
 export const TUS_CHUNK_BYTES = 6 * 1024 * 1024;
@@ -328,13 +328,17 @@ export function parseUploadRequest(userId: string, args: Record<string, unknown>
   if (mode === "finalize") {
     const expected = parseExpectedSha256(args.expected_sha256);
     if (!expected.ok) return expected;
-    return { ok: true, request: { mode: "finalize", bucket: bucket.bucket, path: path.path, expectedSha256: expected.sha256 } };
+    const size = parseByteCount(args.expected_bytes, "expected_bytes");
+    if (!size.ok) return size;
+    return { ok: true, request: { mode: "finalize", bucket: bucket.bucket, path: path.path, expectedSha256: expected.sha256, expectedBytes: size.bytes } };
   }
   if (mode === "verify") {
     const local = parseExpectedSha256(args.local_sha256);
     if (!local.ok) return local;
     if (!local.sha256) return { ok: false, error: "local_sha256 must be 64 lowercase hex characters" };
-    return { ok: true, request: { mode: "verify", bucket: bucket.bucket, path: path.path, localSha256: local.sha256 } };
+    const size = parseByteCount(args.local_bytes, "local_bytes");
+    if (!size.ok) return size;
+    return { ok: true, request: { mode: "verify", bucket: bucket.bucket, path: path.path, localSha256: local.sha256, localBytes: size.bytes } };
   }
   const upsert = resolveUpsert(args.upsert);
   if (mode === "tus") {
@@ -409,8 +413,9 @@ export function tusUploadPlan(input: {
     steps: [
       "POST endpoint with headers and upload-metadata: each metadata pair as `key base64(value)`, joined by commas. 201 answers a Location.",
       "PATCH Location per chunk with x-signature, tus-resumable, upload-offset and content-type application/offset+octet-stream. 204 answers the new Upload-Offset.",
-      "After a failed PATCH, HEAD Location for Upload-Offset and resume from it.",
-      "Then mode finalize with the same expected_sha256.",
+      "After a failed PATCH, HEAD Location with x-signature and tus-resumable for Upload-Offset, and resume from it.",
+      "The token stops working after expires_in seconds. Finish inside that time.",
+      "Then mode finalize with the same expected_sha256 and expected_bytes = upload_length. The server compares the stored size; it does not rehash a hash that came with the upload.",
     ],
     expires_in: SIGNED_UPLOAD_EXPIRES_IN,
   };
@@ -430,18 +435,27 @@ export function storedObjectSize(info: unknown): number | null {
  * The caller may delete its own local scratch only when clear_scratch is true.
  * This result never deletes a remote object and never deletes the local file.
  */
-export function scratchClearance(localSha256: string, remoteSha256: string | null): {
+export function scratchClearance(
+  localSha256: string,
+  remoteSha256: string | null,
+  sizes?: { localBytes: number | null; remoteBytes: number | null },
+): {
   match: boolean;
   clear_scratch: boolean;
   deleted: false;
   reason: string | null;
 } {
-  const match = remoteSha256 !== null && localSha256 === remoteSha256 && /^[0-9a-f]{64}$/.test(localSha256);
+  const hashMatch = remoteSha256 !== null && localSha256 === remoteSha256 && /^[0-9a-f]{64}$/.test(localSha256);
+  // The stored hash may be the uploader's own claim (signed_url, tus). The stored size is the server's. When the
+  // caller names the local size, a different stored size refuses the clearance even though the hashes agree.
+  const sizeGiven = sizes !== undefined && sizes.localBytes !== null;
+  const sizeMatch = !sizeGiven || (sizes!.remoteBytes !== null && sizes!.remoteBytes === sizes!.localBytes);
+  const match = hashMatch && sizeMatch;
   return {
     match,
     clear_scratch: match,
     deleted: false,
-    reason: match ? null : remoteSha256 ? "sha256 does not match" : "remote sha256 is missing",
+    reason: match ? null : !remoteSha256 ? "remote sha256 is missing" : !hashMatch ? "sha256 does not match" : "stored size does not match local_bytes",
   };
 }
 
@@ -469,6 +483,12 @@ export const APPROVAL_STATUSES = ["pending", "approved", "rejected", "archived"]
 export const FOOTAGE_ROLES = ["performance", "b_roll", "reference"] as const;
 export const ASSIGNMENT_ROLES = ["performance", "b_roll", "generated_image", "generated_clip", "reference"] as const;
 
+function parseByteCount(raw: unknown, name: string): { ok: true; bytes: number | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, bytes: null };
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) return { ok: false, error: `${name} must be a positive integer` };
+  return { ok: true, bytes: raw };
+}
+
 export function parseExpectedSha256(raw: unknown): { ok: true; sha256: string | null } | { ok: false; error: string } {
   if (raw === undefined || raw === null || raw === "") return { ok: true, sha256: null };
   if (typeof raw !== "string" || !SHA256_RE.test(raw)) return { ok: false, error: "expected_sha256 must be 64 lowercase hex characters" };
@@ -490,19 +510,38 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * Decide what finalize does from the object's info alone, before any byte is read.
+ *
  * Skip the download only when the caller named the hash and object metadata already carries that hash plus a size.
- * A stored hash that differs is a reject. Anything else falls through to reading the bytes.
+ * That stored hash came with the upload (base64 writes it on the server; signed_url and tus carry the uploader's own),
+ * so a skip is "the uploader's hash agrees", not a server rehash. expected_bytes is compared with the stored size,
+ * which Storage measured itself. A stored hash that differs is a reject.
+ *
+ * Otherwise the bytes are read back, and only when the size is known and within maxReadBytes: a 490 MB take ran the
+ * function out of time (9 Dec 2026). An unknown size is a reject too, so the read-back never starts blind.
  */
-export function planFinalizeRead(input: { expectedSha256: string | null; info: unknown }): FinalizePlan {
-  if (!input.expectedSha256) return { action: "download" };
-  const root = asRecord(input.info);
-  const meta = asRecord(root?.metadata);
+export function planFinalizeRead(input: { expectedSha256: string | null; expectedBytes?: number | null; info: unknown; maxReadBytes?: number }): FinalizePlan {
+  const limit = input.maxReadBytes ?? FINALIZE_MAX_BYTES;
+  const meta = asRecord(asRecord(input.info)?.metadata);
   const storedRaw = meta?.sha256;
   const stored = typeof storedRaw === "string" && SHA256_RE.test(storedRaw) ? storedRaw : null;
-  const sizeRaw = root?.size ?? meta?.size;
-  const size = typeof sizeRaw === "number" && Number.isFinite(sizeRaw) ? sizeRaw : typeof sizeRaw === "string" && /^\d+$/.test(sizeRaw) ? Number(sizeRaw) : null;
-  if (stored && stored !== input.expectedSha256) return { action: "reject", error: "stored sha256 does not match expected_sha256" };
-  if (stored === input.expectedSha256 && size !== null && size > 0) return { action: "skip", sha256: stored, sizeBytes: size };
+  const size = storedObjectSize(input.info);
+  if (size === null || size <= 0) return { action: "reject", error: "object not found, or Storage did not report its size" };
+  if (input.expectedBytes != null && size !== input.expectedBytes) {
+    return { action: "reject", error: `stored object is ${size} bytes; expected_bytes is ${input.expectedBytes}` };
+  }
+  if (input.expectedSha256) {
+    if (stored && stored !== input.expectedSha256) return { action: "reject", error: "stored sha256 does not match expected_sha256" };
+    if (stored === input.expectedSha256) return { action: "skip", sha256: stored, sizeBytes: size };
+  }
+  if (size > limit) {
+    return {
+      action: "reject",
+      error: stored
+        ? `object is ${size} bytes and carries a stored sha256; pass expected_sha256 (the hash of your local file) and finalize compares the two without reading the object back`
+        : `object is ${size} bytes and has no stored sha256; finalize does not read back more than ${limit} bytes. Upload it again with mode tus and expected_sha256 so the hash is stored with the object`,
+    };
+  }
   return { action: "download" };
 }
 
@@ -763,7 +802,7 @@ export const TOOLS = [
   {
     name: "avt_upload_asset",
     description:
-      "Put a file into Storage as the credential's owner. Cost is $0: this never calls a paid provider. mode signed_url returns {bucket, path, signed_url, token, expires_in} from createSignedUploadUrl on the owner's client (row level security, no service role). PUT the bytes to signed_url, then call mode finalize, which reads the object back and returns {bucket, path, size_bytes, sha256, sha256_source}. mode finalize accepts expected_sha256. When object metadata.sha256 equals it and the metadata includes a size, the bytes are not downloaded (sha256_source metadata). Otherwise the object is read back (sha256_source bytes) and a provided expected_sha256 must match. mode tus returns a tus 1.0.0 plan (the signed resumable endpoint, headers, metadata, chunk_bytes, steps) for a file up to 4 GB; pass expected_sha256 (required over 209715200 bytes) so the hash is stored with the object, PATCH the chunks yourself, then finalize with the same hash. finalize never downloads an object over 209715200 bytes: without a stored hash it says so. mode verify compares local_sha256 to the stored object's sha256 and returns {match, clear_scratch, deleted: false}. It never deletes. Clear local scratch only when clear_scratch is true. mode base64 takes data_base64, capped at 52428800 decoded bytes, stores sha256 in object metadata, and returns {bucket, path, size_bytes, sha256}; over the cap the error says to use signed_url or tus. path must start with the owner's user id and a slash. Rejects another user's prefix, '..', percent signs, and absolute paths. bucket is project-exports, project-clips, project-references, or project-audio. upsert defaults to false and is honored only when boolean true. Each call writes one mcp_upload_events row (tool avt_upload_asset, credential id, bucket, path, bytes, sha256) through record_mcp_upload. The result includes audit_id. If that function is not deployed yet, the upload still returns, audit_id is null, and audit_error says why. " +
+      "Put a file into Storage as the credential's owner. Cost is $0: this never calls a paid provider. mode signed_url returns {bucket, path, signed_url, token, expires_in} from createSignedUploadUrl on the owner's client (row level security, no service role). PUT the bytes to signed_url, then call mode finalize, which reads the object back and returns {bucket, path, size_bytes, sha256, sha256_source}. mode finalize accepts expected_sha256. When object metadata.sha256 equals it and the metadata includes a size, the bytes are not downloaded (sha256_source metadata). Otherwise the object is read back (sha256_source bytes) and a provided expected_sha256 must match. mode tus returns a tus 1.0.0 plan (the signed resumable endpoint, headers, metadata, chunk_bytes, steps) for a file up to 4 GB; pass expected_sha256 (required over 209715200 bytes) so the hash is stored with the object, PATCH the chunks yourself, then finalize with the same hash. sha256_source says where the hash came from: bytes means the server read the object back and hashed it; metadata means the hash stored at upload equals expected_sha256 and the bytes were not rehashed (on signed_url and tus that stored hash is the uploader's own). Pass expected_bytes to have finalize compare the size Storage measured. finalize never reads back an object over 209715200 bytes: it says to pass expected_sha256 when a hash is stored, or to upload again with one when none is. mode verify compares local_sha256 to the hash stored with the object, and local_bytes (when given) to the stored size, and returns {match, clear_scratch, deleted: false}. It never deletes. Clear local scratch only when clear_scratch is true. mode base64 takes data_base64, capped at 52428800 decoded bytes, stores sha256 in object metadata, and returns {bucket, path, size_bytes, sha256}; over the cap the error says to use signed_url or tus. path must start with the owner's user id and a slash. Rejects another user's prefix, '..', percent signs, and absolute paths. bucket is project-exports, project-clips, project-references, or project-audio. upsert defaults to false and is honored only when boolean true. Each call writes one mcp_upload_events row (tool avt_upload_asset, credential id, bucket, path, bytes, sha256) through record_mcp_upload. The result includes audit_id. If that function is not deployed yet, the upload still returns, audit_id is null, and audit_error says why. " +
       FILE_ASSET_RECIPE,
     inputSchema: {
       type: "object",
@@ -776,6 +815,8 @@ export const TOOLS = [
         data_base64: { type: "string", description: "base64 mode only. Decoded size must be ≤ 52428800 bytes." },
         expected_sha256: { type: "string", description: "finalize and tus. 64 lowercase hex characters. On tus it is stored with the object. On finalize it skips the download when object metadata already has this hash and a size." },
         upload_length: { type: "integer", description: "tus only. Byte length of the file, up to 4 GB." },
+        expected_bytes: { type: "integer", description: "finalize only. Byte length of the local file. The stored size must equal it." },
+        local_bytes: { type: "integer", description: "verify only. Byte length of the local scratch file. A different stored size refuses the clearance." },
         local_sha256: { type: "string", description: "verify only. Hash of the local scratch file. The tool compares it to the stored object and deletes nothing." },
       },
       required: ["mode", "bucket", "path"],
