@@ -354,6 +354,66 @@ export type Database = {
         }
         Relationships: []
       }
+      built_sets: {
+        Row: {
+          blend_path: string | null
+          built_revision: number | null
+          created_at: string
+          error: string | null
+          id: string
+          last_job_id: string | null
+          name: string
+          plan: NonNullable<Json>
+          plan_revision: number
+          project_id: string
+          report: Json | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          blend_path?: string | null
+          built_revision?: number | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          last_job_id?: string | null
+          name: string
+          plan: NonNullable<Json>
+          plan_revision?: number
+          project_id: string
+          report?: Json | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          blend_path?: string | null
+          built_revision?: number | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          last_job_id?: string | null
+          name?: string
+          plan?: NonNullable<Json>
+          plan_revision?: number
+          project_id?: string
+          report?: Json | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "built_sets_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       character_features: {
         Row: {
           artist_id: string
@@ -4714,6 +4774,10 @@ export type Database = {
         }
         Returns: string
       }
+      queue_set_build: {
+        Args: { p_preview?: boolean; p_set_id: string }
+        Returns: string
+      }
       queue_subject_3d_build: {
         Args: {
           p_front_asset_id: string
@@ -4804,6 +4868,15 @@ export type Database = {
           p_reason: string
           p_shot_id: string
           p_skill_version_id: string
+        }
+        Returns: string
+      }
+      save_built_set_plan: {
+        Args: {
+          p_name: string
+          p_plan: Json
+          p_project_id: string
+          p_set_id: string
         }
         Returns: string
       }
