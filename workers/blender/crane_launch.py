@@ -428,6 +428,9 @@ def take_over_shift(data, first, last):
     found = shift_curves(data)
     if not found:
         return None
+    missing = [path for path in SHIFT_PATHS if path not in {curve.data_path for _, curve in found}]
+    if missing:
+        raise ValueError(f"the lens shift is keyed on one axis only ({', '.join(missing)} has no curve)")
     held = {"shift_x": float(data.shift_x), "shift_y": float(data.shift_y)}
     lo, hi = int(first), int(last)
     for _, curve in found:
@@ -479,8 +482,8 @@ def shift_at(table, frame):
 def hold_shift_by_hand(scene, state):
     """With a lock on, take the lens shift off its curves so a solved shift survives the render.
 
-    The move's own shift is put back on every frame change outside a render, as the curves
-    did, so anything the set script reads after frame_set sees the move, not the last lock.
+    The move's own shift is put back when the frame number changes outside a render, as the
+    curves did. The frame just rendered keeps the shift it was rendered with.
     Returns a line for the job log, or None when the shift was not keyed.
     """
     import bpy

@@ -400,14 +400,14 @@ class KeyedShiftTest(unittest.TestCase):
         self.assertAlmostEqual(table[131][0], 0.13)
         self.assertEqual([curve.data_path for curve in data.animation_data.action.fcurves], ["location", "lens"])
 
-    def test_one_keyed_axis_keeps_the_other_at_its_value(self):
+    def test_a_shift_keyed_on_one_axis_only_is_refused_and_nothing_is_removed(self):
         data = _CamData(_Action([_Curve("shift_x", (1, 0.0), (10, 0.09))]), shift_y=-0.02)
-        table = take_over_shift(data, 1, 10)
-        self.assertAlmostEqual(table[10][0], 0.09)
-        self.assertAlmostEqual(table[5][1], -0.02)
+        with self.assertRaises(ValueError):
+            take_over_shift(data, 1, 10)
+        self.assertEqual(len(shift_curves(data)), 1)
 
     def test_keys_outside_the_scene_range_are_covered_and_the_ends_hold(self):
-        data = _CamData(_Action([_Curve("shift_x", (1, 0.0), (192, 0.19))]))
+        data = _CamData(_Action([_Curve("shift_x", (1, 0.0), (192, 0.19)), _Curve("shift_y", (1, 0.0), (192, 0.0))]))
         table = take_over_shift(data, 20, 60)
         self.assertEqual((min(table), max(table)), (1, 192))
         self.assertEqual(shift_at(table, 0), table[1])

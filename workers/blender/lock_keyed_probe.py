@@ -51,6 +51,9 @@ def build(keyed):
             cd.shift_x, cd.shift_y, cd.lens = sx, -0.02, lens
             for path in ("shift_x", "shift_y", "lens"):
                 cd.keyframe_insert(path, frame=frame)
+            # The set script keys the camera object too; its curves must be left alone.
+            co.keyframe_insert("location", frame=frame)
+            co.keyframe_insert("rotation_euler", frame=frame)
     return sc, cd
 
 
