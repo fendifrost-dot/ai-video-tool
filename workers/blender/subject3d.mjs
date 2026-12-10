@@ -1,6 +1,6 @@
-// Build a 3D subject (method "subject-3d-build", SQL queue_subject_3d_build). $0. No Blender, no generation.
+// Build a front-view relief (method "subject-3d-build", SQL queue_subject_3d_build). $0. No Blender, no generation.
 //
-// A 3D subject is how far each height of the performer reaches forward and back, measured once from his own
+// A front-view relief is how far each height of the performer reaches forward and back, measured once from his own
 // takes. The claim hands one FRONT take and 1 to 6 other VIEW takes, each already lined up to the song. Every
 // file is downloaded into the input cache and held to the sha256 on its asset row (takeSync.mjs fetchInput,
 // unchanged). The measurement is workers/blender/subject3d_build.py, run with a job file this module writes:
@@ -39,8 +39,8 @@ export function subjectInputs(claim) {
   const inputs = Array.isArray(claim?.inputs) ? claim.inputs : [];
   const fronts = inputs.filter((i) => i?.role === "front");
   const views = inputs.filter((i) => i?.role === "view");
-  if (fronts.length !== 1) return { ok: false, error: `the job names ${fronts.length === 0 ? "no front take" : `${fronts.length} front takes`}: a 3D subject is built from exactly one. Build it again from Setup and pick the front take.` };
-  if (views.length < 1) return { ok: false, error: "the job names no other view of him: a 3D subject needs the front take and at least one take from another angle. Build it again from Setup with a second take ticked." };
+  if (fronts.length !== 1) return { ok: false, error: `the job names ${fronts.length === 0 ? "no front take" : `${fronts.length} front takes`}: a front-view relief is built from exactly one. Build it again from Setup and pick the front take.` };
+  if (views.length < 1) return { ok: false, error: "the job names no other view of him: a front-view relief needs the front take and at least one take from another angle. Build it again from Setup with a second take ticked." };
   if (views.length > MAX_VIEWS) return { ok: false, error: `the job names ${views.length} other views; ${MAX_VIEWS} is the most one build reads. Build it again from Setup with fewer takes ticked.` };
   const seen = new Set();
   const checked = [];
@@ -176,7 +176,7 @@ const numbers = (v, n) => Array.isArray(v) && v.length === n && v.every(finite);
 
 /** What the script wrote, read and checked. Returns { profile, views, report }. Throws with a plain sentence. */
 export function readSubjectRecord(file, { read = readFileSync, stat = statSync } = {}) {
-  if (stat(file).size > RECORD_MAX_BYTES) throw new Error("the build wrote a record far larger than a 3D subject is. Nothing was saved. Build it again from Setup.");
+  if (stat(file).size > RECORD_MAX_BYTES) throw new Error("the build wrote a record far larger than a front-view relief is. Nothing was saved. Build it again from Setup.");
   let record;
   try {
     record = JSON.parse(read(file, "utf8"));

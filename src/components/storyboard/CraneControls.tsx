@@ -570,7 +570,7 @@ export function CraneControls({
           .filter((row) => row.id !== shotId && row.crane_json)
           .map((row) => ({ id: row.id, shot_number: row.shot_number, crane_json: row.crane_json })),
       );
-      // The project's 3D subjects, built on Setup. The table is newer than the generated types.
+      // The project's front-view reliefs (table subjects_3d), built on Setup. The table is newer than the generated types.
       const built = await supabase.from("subjects_3d" as never).select("id, name, status, created_at").eq("project_id", projectId);
       if (generation.current !== mine || built.error) return;
       const rows = ((built.data ?? []) as unknown as (Subject3d & { created_at?: string })[]).filter((row) => row.status === "ready" && typeof row.name === "string");
@@ -874,11 +874,12 @@ export function CraneControls({
         </Button>
       </div>
       <div className="space-y-2 rounded-md border border-border/60 p-2" data-testid="crane-subject3d">
-        <p className="text-[11px] uppercase tracking-wide text-foreground/50">3D subject, optional</p>
-        <p className="text-[11px] text-foreground/55">Off unless you turn it on. It gives him the depth measured from his own takes, so a moving camera sees him as solid and not as a flat card. His pixels are not redrawn, and the first frame is the same picture. It does not frame him or move the camera.</p>
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Front-view relief, optional</p>
+        <p className="text-[11px] text-foreground/55">Off unless you turn it on. It lays his front take on the depth measured from his own takes, so a camera moving near the front view sees depth in him and not a flat card. His pixels are not redrawn, and the first frame is the same picture. It does not frame him or move the camera.</p>
+        <p className="text-[11px] text-foreground/55" data-testid="crane-subject3d-limit">His front take with depth. Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him. On Meditate B1 it held to about 12° of sideways travel and his robe smeared from about 17°.</p>
         <label className="flex items-center gap-2 text-[11px]">
           <input type="checkbox" checked={draft.subject3dOn} data-testid="crane-subject3d-on" onChange={(e) => set("subject3dOn", e.target.checked)} />
-          Use a 3D subject on this shot
+          Use a front-view relief on this shot
         </label>
         <label className="block space-y-1">
           <span className="text-[11px] text-foreground/60">Which one</span>
@@ -894,7 +895,7 @@ export function CraneControls({
               <option key={row.id} value={row.id}>{row.name}</option>
             ))}
           </select>
-          {subjects.length === 0 && <span className="block text-[11px] text-foreground/50">None is built yet. Build one on the Setup page, under 3D subject.</span>}
+          {subjects.length === 0 && <span className="block text-[11px] text-foreground/50">None is built yet. Build one on the Setup page, under Front-view relief.</span>}
         </label>
         <div className="grid grid-cols-3 gap-2">
           <Field label="Depth" value={draft.subject3dDepth} onChange={(v) => set("subject3dDepth", v)} min={BOUNDS.relief_depth[0]} max={BOUNDS.relief_depth[1]} step={0.05} testId="crane-subject3d-depth" note="0 is the flat card. 1 is as measured. Empty means 1. A keyframe can carry its own." />

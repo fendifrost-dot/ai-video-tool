@@ -4,6 +4,6 @@
 # is only a later fallback and is not required.
 opencv-python>=4.5.4
 
-# The 3D subject (subject3d_build.py, subject3d_relief.py) needs MediaPipe and two of its models, which are not in
+# The front-view relief (subject3d_build.py, subject3d_relief.py) needs MediaPipe and two of its models, which are not in
 # the repo: selfie_multiclass_256x256.tflite and face_landmarker.task, in the folder AVT_MODELS_DIR names.
 mediapipe>=0.10

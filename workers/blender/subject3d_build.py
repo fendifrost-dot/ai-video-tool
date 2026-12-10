@@ -1,4 +1,4 @@
-"""Build a 3D subject from his takes. $0, on the Studio, as the AVT job subject-3d-build.
+"""Build a front-view relief from his takes. $0, on the Studio, as the AVT job subject-3d-build.
 
 usage: python -I subject3d_build.py --job job.json --out DIR [--models DIR]
 
@@ -170,7 +170,7 @@ def main(argv):
     front = Take(job.get("front") or {}, "front")
     views = [Take(v, "view") for v in (job.get("views") or [])]
     if not views:
-        stop("a 3D subject needs the front take and at least one other view")
+        stop("a front-view relief needs the front take and at least one other view")
     takes = [front] + views
     lo = max([0.0] + [t.song_from for t in takes]) + MARGIN_SECONDS
     hi = min(t.song_to for t in takes) - MARGIN_SECONDS
@@ -325,7 +325,7 @@ def main(argv):
         "crossCheck": cross,
         "poseMismatch": pose,
         "mouth": mouth,
-        "back": {"seatedBackView": bool(behind), "note": "A view from behind him was given." if behind else "None of these views is from behind him. A camera that passes behind him has no real pixels to show there."},
+        "back": {"seatedBackView": bool(behind), "note": "A view from behind him was given. It measures his depth only: the relief shows his front take alone." if behind else "None of these views is from behind him. The relief shows his front take alone, so a camera cannot go behind him."},
         "notes": notes + [
             "The takes are separate performances. Only his shape is taken from the side view; his picture in a shot is always the front take's own pixels.",
             f"Centimetres here assume he measures {NOMINAL_HEIGHT_M:.2f} m seated. A shot uses the size its own placement gives.",

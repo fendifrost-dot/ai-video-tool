@@ -1,9 +1,11 @@
 /**
- * A 3D subject built by the Studio worker (SQL `queue_subject_3d_build`, method "subject-3d-build").
+ * A front-view relief built by the Studio worker (SQL `queue_subject_3d_build`, method "subject-3d-build").
+ * It was named a "3D subject" until 10 Dec 2026 and the identifiers keep that name.
  *
- * A 3D subject is how far each height of the performer reaches forward and back, measured once from his own
- * takes, so a camera that moves sees him as solid and not as a flat card. The build is a job on the Studio; it
- * leaves one `subjects_3d` row, a report, and one report sheet (a picture).
+ * A front-view relief is how far each height of the performer reaches forward and back, measured once from his own
+ * takes, so a camera that moves near the front view sees depth in him and not a flat card. It is not a full 3D
+ * model: it has nothing of his sides or back. The build is a job on the Studio; it leaves one `subjects_3d` row, a
+ * report, and one report sheet (a picture).
  *
  * This file only turns those rows into the words the Setup page shows. No network.
  */
@@ -191,8 +193,8 @@ export function subject3dReportLines(report: unknown, nameOf: TakeNameOf = () =>
     // the build's own sentence when it wrote one; the same thing in the page's words when it did not
     const note = text(back.note);
     if (note) lines.push(note);
-    else if (back.seatedBackView === false) lines.push("No seated view of his back: a camera that passes behind him has no real pixels to show");
-    else if (back.seatedBackView === true) lines.push("A take shows his back: a camera that passes behind him has his real pixels to show");
+    else if (back.seatedBackView === false) lines.push("No view from behind him was given. The relief shows his front take alone, so a camera cannot go behind him");
+    else if (back.seatedBackView === true) lines.push("A take shows his back. It is used to measure his depth only: the relief shows his front take alone, so a camera cannot go behind him");
   }
 
   for (const n of list(r.notes)) {

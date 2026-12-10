@@ -31,7 +31,11 @@ export const BOUNDS = {
   // The set's outline drawn soft, in pixels of the set's still. Empty or 0 is the hard cut.
   soft_edge: [0, 6],
   fg_distance: [0.1, 40],
-  // The 3D subject. depth scales his measured depth: 0 is the flat card, 1 is as measured.
+  // The front-view relief: his front take laid on his measured depth. The names here (relief_*, subject3d*, the
+  // table subjects_3d, the method subject-3d-build) are historical: it was called a "3D subject" until 10 Dec 2026
+  // and saved shots, job rows and the worker depend on them. It is not a full 3D model: it has nothing of his sides
+  // or back. See HARD_RULES, "Full 3D means full 3D".
+  // depth scales his measured depth: 0 is the flat card, 1 is as measured.
   relief_depth: [0, 3],
   relief_smooth: [0.002, 0.08],
   relief_setback: [0, 1],
@@ -180,7 +184,7 @@ export function blankCrane() {
     plate: null,
     clean: null,
     layers: null,
-    // The 3D subject: off unless this shot switches it on. Nothing here frames him.
+    // The front-view relief: off unless this shot switches it on. Nothing here frames him.
     subject3dOn: false,
     subject3dId: null,
     subject3dDepth: null,
@@ -445,7 +449,7 @@ export function parseCrane(raw) {
   move.layers = typeof src.layers === "string" ? src.layers.trim() : null;
   const subjectId = src.subject3dId ?? src.subject3d_id;
   move.subject3dId = typeof subjectId === "string" && SUBJECT_ID.test(subjectId.trim()) ? subjectId.trim().toLowerCase() : null;
-  if (typeof subjectId === "string" && subjectId.trim() !== "" && move.subject3dId === null) errors.push("The 3D subject is not one AVT built");
+  if (typeof subjectId === "string" && subjectId.trim() !== "" && move.subject3dId === null) errors.push("The front-view relief is not one AVT built");
   move.subject3dOn = src.subject3dOn === true || src.subject3d_on === true;
   move.subject3dDepth = readNumber(src.subject3dDepth ?? src.subject3d_depth, "relief_depth", "How deep he is", errors);
   move.subject3dSmooth = readNumber(src.subject3dSmooth ?? src.subject3d_smooth, "relief_smooth", "How much his depth is smoothed", errors);
@@ -488,7 +492,7 @@ function readKeyframe(raw, index, errors) {
   if (raw.ease != null && raw.ease !== "" && !normalizeEase(raw.ease)) {
     errors.push(`keyframe ${index + 1} easing is not one of ${EASES.join(", ")}`);
   }
-  // depth: how deep the 3D subject is at this key. Only kept when the key names one.
+  // depth: how deep the front-view relief is at this key. Only kept when the key names one.
   const depth = readNumber(raw.depth, "relief_depth", `keyframe ${index + 1} depth`, errors);
   if (frame === null || rise === null || push === null || side === null || tilt === null || pan === null) return null;
   return { frame, rise, push, side, tilt, pan, zoom, ease, ...(depth !== null ? { depth } : {}) };
@@ -500,8 +504,8 @@ export function queueErrors(move, { preview = false } = {}) {
   if (!move.clean) errors.push("Clean plate is not set");
   if (!move.layers) errors.push("Layers folder is not set");
   if (move.prow == null) errors.push(CAMERA_ROW_EMPTY);
-  if (move.subject3dOn === true && !move.subject3dId) errors.push("The 3D subject is on and none is picked. Pick one, or switch it off.");
-  if (move.subject3dOn === true && move.subject3dId && !move.fgDir) errors.push("The 3D subject needs his card folder. Set it, or switch the 3D subject off.");
+  if (move.subject3dOn === true && !move.subject3dId) errors.push("The front-view relief is on and none is picked. Pick one, or switch it off.");
+  if (move.subject3dOn === true && move.subject3dId && !move.fgDir) errors.push("The front-view relief needs his card folder. Set it, or switch the front-view relief off.");
   if (move.finishOn === true && !move.fgDir) errors.push("The finish needs his card folder. Set it, or switch the finish off.");
   if (move.finishOn === true && !preview && move.pct != null && move.pct !== 200) errors.push("The finish is measured on a 2160×3840 picture. Set the picture size to 200, or switch the finish off.");
   if (move.finishOn === true && !preview && finishNeedsPpm(move.cameraFocal, move.finishPpm)) errors.push(FINISH_NEEDS_PPM);
@@ -834,7 +838,7 @@ export function endVelocity(move) {
  * Asked for. Copies the other shot's end speed into the start of this one, then keeps this shot's end pose and zoom.
  * A label such as whip or fly-past is not read. The numbers come from the other move.
  */
-/** The 3D subject's depth at a frame, read off the keys that carry one. Null when no key does. */
+/** The front-view relief's depth at a frame, read off the keys that carry one. Null when no key does. */
 export function depthAt(keyframes, frame) {
   const keyed = (keyframes ?? []).filter((key) => key.depth != null).sort((a, b) => a.frame - b.frame);
   if (!keyed.length) return null;
@@ -855,7 +859,7 @@ export function withCarriedEntry(source, into) {
   const endFrame = into.frames ?? (into.keyframes?.length ? Math.max(...into.keyframes.map((key) => key.frame)) : 1);
   const at = Math.min(endFrame, 1 + span);
   const zoomStart = into.zoomStart;
-  // The entry rebuilds this shot's first keys. The 3D subject's keyed depth is not part of the camera's speed:
+  // The entry rebuilds this shot's first keys. The front-view relief's keyed depth is not part of the camera's speed:
   // it is read off the shot's own keys at each rebuilt frame, so it is the same curve as before.
   const kept = (frame) => {
     const depth = depthAt(into.keyframes, frame);
@@ -895,7 +899,7 @@ export function withCarriedEntry(source, into) {
 
 export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
   const keys = move.keyframes.length >= 2 ? [...move.keyframes].sort((a, b) => a.frame - b.frame) : [];
-  // The 3D subject goes to the job only when this shot switched it on, picked one, and has his card.
+  // The front-view relief goes to the job only when this shot switched it on, picked one, and has his card.
   const depthKeys = keys.filter((k) => k.depth != null).map((k) => ({ frame: k.frame, depth: k.depth }));
   const subject3d = move.subject3dOn === true && move.subject3dId && move.fgDir ? {
     id: move.subject3dId,

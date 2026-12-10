@@ -49,7 +49,7 @@ Recipe F (`broll-with-him`) applies when the shot type is performance and a sile
 | [B-roll with him](#broll-with-him) | 1 |
 | [B-roll without him](#broll-without-him) | 1 |
 | [New generation](#new-generation) | 3 |
-| [Camera moves](#camera-moves) | 2 |
+| [Camera moves](#camera-moves) | 2 (one is a front-view relief, not 3D) |
 | [Recut from raw renders](#recut) | 1 |
 | [Lens look](#lens-look) | 1 |
 | [Someone else's likeness](#allen) | 1 |
@@ -57,6 +57,7 @@ Recipe F (`broll-with-him`) applies when the shot type is performance and a sile
 | [Upscale](#upscale) | 1 (rejected) |
 | [Checks before a post](#checks) | 1 |
 | [End card](#end-card) | 1 |
+| [Approved direction](#approved-direction) | 3 (no result approved) |
 
 <a id="performance-wardrobe"></a>
 
@@ -226,19 +227,21 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 
 <a id="subject-3d-on-crane"></a>
 
-### Him as a 3D subject on a crane move
+### His front-view relief on a crane move (recorded on 9 Dec 2026 as a '3D subject')
+
+**Correction, 10 Dec 2026.** This record was written on 9 Dec 2026 under the heading "Him as a 3D subject on a crane move", and the tool was named a "3D subject". It is not 3D. It is his front take laid on a measured depth profile, with his head one flat plane. It has no pixels for his sides or back, so the camera cannot go around him. An arc test on Meditate shot B1 (AVT job `1399e6ea`, a $0 preview, 10 Dec 2026) measured the limit: clean to about 12° of sideways camera travel (0.30 m at 1.37 m); his robe smears from about 17° (0.40 m); the terrace set, which is one still on a depth mesh, ends at about 25° (grey from 0.55 to 0.60 m of side travel with the aim lock on). Fendi, the same hour: "If im a 3D model we should be able to go around my head completely without anything giving." Then, 10 Dec 2026, about 2:45 AM CT (the clock is approximate): "We need to stop taking the quick approach and do things right. We should be building out the entire 3D set for the entire palace and terrace and it probably didn't warn about the move leaving the set because the set should be complete. No more shortcuts or halfway renders. We need full 3D performance built. I never asked for just a front view with depth I asked for 3D and was told we had 3D. Whatever was recorded as 3D build inside AVT skill needs to be labeled something else and when we build out full 3D render that skill needs to be recorded and the standard workflow going forward. A director would not settle for front with depth for a movie shot and the regular practice for blender builds is building the entire set out in actual 3D with character and camera motion and then Generating what needs to be generated if anything." The tool is now named a front-view relief wherever a person or an agent reads its name. The identifiers keep the old name (the method `subject-3d-build`, the table `subjects_3d`, the `subject3d_*` fields, the tool `queue_subject_3d_build`, and this record's own id), because saved shots and job rows depend on them. His words of 9 Dec in the table below are kept exactly as he said them; where he says "the 3D card" he is speaking of this relief. The standard he set is the full 3D build: [`full-3d-set-and-performer`](#full-3d-set-and-performer) under Approved direction.
 
 | Field | Record |
 |---|---|
 | Method id | `subject-3d-on-crane` |
-| Status | verified, on one shot, on previews. The full-size file of the move he picked had not been judged when this was written. |
+| Status | verified on one shot on previews AS A RELIEF, for moves that stay near the front view. It is not the standard for performance shots: the standard is the full 3D build, see [Approved direction](#full-3d-set-and-performer). The full-size file of the move he picked had not been judged when this was written. |
 | When | 2026-12-09. 6:36 PM CT on the first full-size render: "The motion is good", with one fault (the floor behind his head). 7:29 PM CT on a corrected preview: "That crane close up looks amazing". 7:32 PM CT, asked which of two previews: "Small rise". 7:41 PM CT: the last sentence under His words. |
-| His words | "That crane close up looks amazing." Then, on the flat card against the 3D subject: "I don't think the 2D card did not look good. We had to do so much to get it to actually look halfway correct, but it still never looked fully right. And the only render that actually looked perfect like my actual footage was the 3D card." Earlier the same day, on the first 3D preview: "There shouldn't be any warping of my head." |
+| His words | "That crane close up looks amazing." Then, on the flat card against the relief (named the 3D subject at the time): "I don't think the 2D card did not look good. We had to do so much to get it to actually look halfway correct, but it still never looked fully right. And the only render that actually looked perfect like my actual footage was the 3D card." Earlier the same day, on the first preview of the relief: "There shouldn't be any warping of my head." |
 | Where | Chat with Claude, the session that built the tool. |
-| Assets | Meditate shot T1 `438c8d59` (song 24.9 to 32.9 s), in the archived video "The hall fight". 3D subject `8bfd443f`. Jobs on `edit_renders`: preview `e1da1358` (the small rise he picked), preview `71667656` (low start; "The other one was good too but it had pixelation above my head"), full-size `388dbfb6` (the first move, floor behind his head), full-size `077ea468` (the small rise, not judged). Each job row holds the move it rendered. |
-| Steps and settings | Build the subject once per performer per video (Setup page, "3D subject", or `queue_subject_3d_build`). On the shot's crane switch on "3D subject, optional" and name the subject. His head is one flat plane (`subject3d_head`, [PR #619](https://github.com/fendifrost-dot/ai-video-tool/pull/619) and [PR #620](https://github.com/fendifrost-dot/ai-video-tool/pull/620)). The move he picked on T1: push 1.3 m, lens zoom 1 to 2, rise peaking at 0.099 m at frame 94 and ending at −0.012 m, the aim lock was saved on at x 0.5, y 0.45 and did not act on this keyed move's renders (measured on job `b8a96ee0`, the same move: his face at 0.46 across, 0.55 down on frame 1 and 0.42, 0.64 on frame 100, while that job's log printed `LOCK_VIEW frame 100 x 0.5000 y 0.4500`; a keyed move discarded the lock until the fix of 10 Dec 2026, `WORKER-LOCK-1`). To get the picture he judged, render that move with the lock off. His picture stays the take's own pixels. Run: [`../../workers/blender/README.md`](../../workers/blender/README.md), "A 3D subject". |
-| Don'ts | Do not lift the camera far above the height his take was filmed from while it is close to him. On T1 the first move rose 0.66 m at about 1.85 m from him, and the paving sat behind his head ("the floor looks like it's right behind my head, and that shouldn't be the case"). Do not let his head bend with the depth. Do not read this as a pass of the finished shot: the files are silent crane drafts, not through relight, grade, lens or grain. The switch stays per shot and off by default in the tool; no framing rule is baked ([no baked crane rules](#no-baked-crane-rules)). |
-| Proof | This record, his words in chat on 9 Dec 2026, and the job rows named above. |
+| Assets | Meditate shot T1 `438c8d59` (song 24.9 to 32.9 s), in the archived video "The hall fight". Front-view relief `8bfd443f` (a row of `subjects_3d`). Jobs on `edit_renders`: preview `e1da1358` (the small rise he picked), preview `71667656` (low start; "The other one was good too but it had pixelation above my head"), full-size `388dbfb6` (the first move, floor behind his head), full-size `077ea468` (the small rise, not judged). Each job row holds the move it rendered. |
+| Steps and settings | Build the relief once per performer per video (Setup page, "Front-view relief", or `queue_subject_3d_build`; the section was labelled "3D subject" until 10 Dec 2026). On the shot's crane switch on "Front-view relief, optional" and name the one to use. His head is one flat plane (`subject3d_head`, [PR #619](https://github.com/fendifrost-dot/ai-video-tool/pull/619) and [PR #620](https://github.com/fendifrost-dot/ai-video-tool/pull/620)). The move he picked on T1: push 1.3 m, lens zoom 1 to 2, rise peaking at 0.099 m at frame 94 and ending at −0.012 m, the aim lock was saved on at x 0.5, y 0.45 and did not act on this keyed move's renders (measured on job `b8a96ee0`, the same move: his face at 0.46 across, 0.55 down on frame 1 and 0.42, 0.64 on frame 100, while that job's log printed `LOCK_VIEW frame 100 x 0.5000 y 0.4500`; a keyed move discarded the lock until the fix of 10 Dec 2026, `WORKER-LOCK-1`). To get the picture he judged, render that move with the lock off. His picture stays the take's own pixels. Run: [`../../workers/blender/README.md`](../../workers/blender/README.md), "A front-view relief". |
+| Don'ts | Do not lift the camera far above the height his take was filmed from while it is close to him. On T1 the first move rose 0.66 m at about 1.85 m from him, and the paving sat behind his head ("the floor looks like it's right behind my head, and that shouldn't be the case"). Do not let his head bend with the depth. Do not call this 3D, and do not plan a move that goes round him on it: on B1 it was clean to about 12° of sideways travel and his robe smeared from about 17° (job `1399e6ea`). Do not read this as a pass of the finished shot: the files are silent crane drafts, not through relight, grade, lens or grain. The switch stays per shot and off by default in the tool; no framing rule is baked ([no baked crane rules](#no-baked-crane-rules)). |
+| Proof | This record, his words in chat on 9 Dec 2026, and the job rows named above. The correction: his words in chat on 10 Dec 2026 and job `1399e6ea`. |
 
 <a id="recut"></a>
 
@@ -344,7 +347,7 @@ One change per pass. The symptom row's tool is used unchanged ([`../PROBLEM_INDE
 
 ## Approved direction
 
-He set the direction. No result has been approved. Do not file a grade, a LUT, or a master as passed.
+He set the direction. No result has been approved. Do not file a grade, a LUT, a master, or a 3D build as passed.
 
 <a id="no-baked-crane-rules"></a>
 
@@ -375,6 +378,22 @@ He set the direction. No result has been approved. Do not file a grade, a LUT, o
 | Steps and settings | Lower saturation and brightness, including black level and highlight roll-off. Match colour balance and hue to the fight clip. Softening the plate slightly is allowed. No sharpening, no local contrast, no clarity. Apply the grade to the plate layer before the comp, never after it lands on him. |
 | Don'ts | Do not touch his performance footage. No sharpen, no AI upscale, no relight, no re-grade of him in this pass. B-roll selection is his. No graded result has been approved. |
 | Proof | [`../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md`](../handoffs/HANDOFF_MEDITATE_PLATE_GRADE_TO_FIGHT_BROLL_2026-12-06.md). [PR #568](https://github.com/fendifrost-dot/ai-video-tool/pull/568). |
+
+<a id="full-3d-set-and-performer"></a>
+
+### Full 3D set and full 3D performer
+
+| Field | Record |
+|---|---|
+| Method id | `full-3d-set-and-performer` |
+| Status | approved-direction |
+| When | 2026-12-10, about 2:45 AM CT. The clock is the chat timestamp and is approximate. |
+| His words | "We need to stop taking the quick approach and do things right. We should be building out the entire 3D set for the entire palace and terrace and it probably didn't warn about the move leaving the set because the set should be complete. No more shortcuts or halfway renders. We need full 3D performance built. I never asked for just a front view with depth I asked for 3D and was told we had 3D. Whatever was recorded as 3D build inside AVT skill needs to be labeled something else and when we build out full 3D render that skill needs to be recorded and the standard workflow going forward. A director would not settle for front with depth for a movie shot and the regular practice for blender builds is building the entire set out in actual 3D with character and camera motion and then Generating what needs to be generated if anything." Earlier the same hour: "If im a 3D model we should be able to go around my head completely without anything giving." |
+| Where | Chat with Claude. |
+| Assets | None. The arc test on Meditate shot B1 (AVT job `1399e6ea`, a $0 preview) is the evidence of the limit of what exists today. It is not an approved result. |
+| Steps and settings | The whole set modelled as real geometry that is usable from any camera position. For Meditate that is the entire palace and terrace. The performer as a real 3D character. Camera motion and character motion in the scene. Generation only for what still needs it afterwards. No result has been approved and no method has been chosen. What the build needs from him (a scan, a shoot, a paid generation) is said up front, before he plans on it. |
+| Don'ts | Do not call a single view with depth "3D". Do not post a halfway render as progress. Do not treat the front-view relief ([`subject-3d-on-crane`](#subject-3d-on-crane)) or the still-on-depth set (`terrace_set2.py`) as this. |
+| Proof | This record and the PR that adds it. The rule: [`HARD_RULES.md`](HARD_RULES.md), "Full 3D means full 3D". The gap: [`../capability/GAPS.md`](../capability/GAPS.md), G8. |
 
 <a id="needs-confirmation"></a>
 

@@ -18,7 +18,8 @@
 //              The reaper uses that heartbeat, not the original claim time. A Blender worker sends
 //              claim, a heartbeat about every 30 seconds, and done.
 //   fail     → marks the row failed with a reason
-// A 3D SUBJECT build (method "subject-3d-build", SQL queue_subject_3d_build, _shared/subject3d.ts): the claim signs
+// A FRONT-VIEW RELIEF build (named a "3D subject" until 10 Dec 2026; not a full 3D model; method "subject-3d-build",
+// SQL queue_subject_3d_build, _shared/subject3d.ts): the claim signs
 // the front take and the other views named on the row, each with its place on the song (performance_syncs), plus an
 // upload URL for the report sheet; `complete` takes { subject } (the profile, range-checked), files the sheet as a
 // project asset and fills in the subjects_3d row. A failed build marks that row failed too.
@@ -118,7 +119,7 @@ serve(async (req) => {
     await db.from("edit_renders").update({ status: "failed", error: why.slice(0, 2000), finished_at: new Date().toISOString() }).eq("id", id);
   };
 
-  // A 3D subject build has a second row, the subject itself. When its job fails, the subject says so too, or it
+  // A front-view relief build has a second row, the subject itself. When its job fails, the subject says so too, or it
   // would read "building" for ever. Only the subject that names this job back is touched (a job row can be written
   // by a client; a subject row cannot), and a finished subject is never set back.
   const failSubject = async (jobRow: { id: string; user_id?: unknown; settings?: unknown }, why: string) => {
@@ -265,7 +266,7 @@ serve(async (req) => {
       return json(200, { ok: true, render: row, inputs, upload: null });
     }
 
-    // A 3D subject build (SQL queue_subject_3d_build) names a subject, one front take and 1 to 6 other views, and
+    // A front-view relief build (SQL queue_subject_3d_build) names a subject, one front take and 1 to 6 other views, and
     // nothing else. The takes are read again from their rows here, must be this account's in this project's folder,
     // and each must already sit on the song: the worker finds the same instant in every take from those numbers.
     // The files are signed for this one claim. The one upload is the report sheet.
@@ -369,12 +370,12 @@ serve(async (req) => {
       const { data } = await db.storage.from(bucket).createSignedUrls(paths, SIGN_TTL_SECONDS);
       return alignSigned(paths, data ?? null);
     });
-    // A shot that switches the 3D subject on names one by id. Its profile is read here from that account's own
+    // A shot that switches the front-view relief on names one by id. Its profile is read here from that account's own
     // row in this project, checked again, and handed to the worker with the claim. A path or a profile carried in
     // the job is never used. A subject that is gone or not built stops the job with the reason, so the shot is
     // never rendered flat without saying so.
     // A worker started before the finish existed would ignore it and upload the unfinished render, and the shot
-    // would then call that file finished. The same guard as the 3D subject below.
+    // would then call that file finished. The same guard as the front-view relief below.
     if (jobAsksFinish(row.settings) && !(Array.isArray(body.can) && body.can.includes("finish"))) {
       await failRow(row.id, "This shot has the finish on and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
       return json(200, { ok: true, render: null, skipped: row.id });
@@ -391,7 +392,7 @@ serve(async (req) => {
       // A worker started before this feature would ignore the subject and render him flat without a word.
       const can = Array.isArray(body.can) ? body.can : [];
       if (!can.includes("subject3d")) {
-        await failRow(row.id, "This shot uses a 3D subject and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
+        await failRow(row.id, "This shot uses a front-view relief and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
         return json(200, { ok: true, render: null, skipped: row.id });
       }
       if (!("id" in wanted)) {
@@ -405,7 +406,7 @@ serve(async (req) => {
         .eq("user_id", row.user_id)
         .eq("project_id", projectId)
         .maybeSingle();
-      const stored = subjectErr ? { ok: false as const, error: `The 3D subject could not be read (${subjectErr.message}). Queue the shot again.` } : storedProfile(subjectRow);
+      const stored = subjectErr ? { ok: false as const, error: `The front-view relief could not be read (${subjectErr.message}). Queue the shot again.` } : storedProfile(subjectRow);
       if (!stored.ok) {
         await failRow(row.id, stored.error);
         return json(200, { ok: true, render: null, skipped: row.id });
@@ -532,7 +533,7 @@ serve(async (req) => {
     return json(error ? 500 : 200, { ok: !error, syncId, stored: decision.write, note: decision.write ? null : decision.why });
   }
 
-  // A 3D subject build finishes with a profile and one file, the report sheet. The subject and its takes are the
+  // A front-view relief build finishes with a profile and one file, the report sheet. The subject and its takes are the
   // row's own; the worker's body supplies only the measurement, range-checked, and the sheet's hash and size. The
   // sheet is looked for in Storage at the path this API signed, and has to be the size the worker says it uploaded.
   if (body.action === "complete" && isSubject3dBuild(row)) {
@@ -595,7 +596,7 @@ serve(async (req) => {
       edit_render_id: row.id,
       cost_usd: 0,
     };
-    const sheetNote = `3D subject report sheet${bound.name ? `: ${bound.name}` : ""} ($0, measured from his takes on the Studio)`;
+    const sheetNote = `Front-view relief report sheet${bound.name ? `: ${bound.name}` : ""} ($0, measured from his takes on the Studio)`;
     // `complete` can be sent twice (an answer lost on the way back): the sheet filed the first time is used again
     const { data: filed, error: filedErr } = await db
       .from("project_assets")

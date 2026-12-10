@@ -405,7 +405,7 @@ describe("the 3D subject handed over with a crane claim", () => {
     expect(() => subject3dFileFor({}, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
     expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.slice(1), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
     expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.map(() => 99), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
-    expect(() => subject3dFileFor({ subject3d: { id: "1b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", profile } }, { subject3d: { id } }, "/nowhere", never)).toThrow("a different 3D subject");
+    expect(() => subject3dFileFor({ subject3d: { id: "1b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", profile } }, { subject3d: { id } }, "/nowhere", never)).toThrow("a different front-view relief");
   });
 });
 

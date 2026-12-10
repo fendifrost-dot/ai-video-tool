@@ -192,12 +192,12 @@ What had assumed camera 6547, and what each does now:
   a picture across a face evenly in space, and a tilted camera sees an upright card at an angle, so the picture was
   bent: 16 rows of 1920 at -0.681 degrees on 6550's lens, 168 at 13.9 degrees. On a camera that tilts each is now a
   grid of small faces with every point on its own ray (`upright_card.py`; under 0.002 px on 6550). A level camera
-  builds the same four corners as before. The 3D subject's relief was already a grid.
+  builds the same four corners as before. The front-view relief was already a grid.
 - **His distance in the finish's track** (`terrace_set2.py --track`). The point it is read at ignored the tilt. It is
   now on his card. On a level camera the number is the same.
 - **`--fg-fold`** asserts a level camera in the set. The crane tool never sends it (the planner has no fold), so there
   is nothing to refuse; a test pins that it is never in a command.
-- **The 3D subject.** The build reads no focal: the profile is 96 numbers forward and 96 back in fractions of his
+- **The front-view relief.** The build reads no focal: the profile is 96 numbers forward and 96 back in fractions of his
   height, so a built subject carries no camera. What did assume 6547 was the relief step, which turned his rows into
   metres with focal 1564.45: on take 6550 his height and so his depth would have been halved. It is now given the
   shot's `--focal`, and on a camera that tilts `--tilt-cam` and `--prow`, where his height is measured on his upright
@@ -373,11 +373,20 @@ Limits. The shot's start is read when the job is claimed, so a shot moved on the
 for a new copy. The audio ends at the shot's own length even where a quick check's last held frame runs a few
 frames longer. A shot with no start time on the song gets no copy.
 
-## A 3D subject (method `subject-3d-build`, and the per-shot switch on the crane)
+## A front-view relief (method `subject-3d-build`, and the per-shot switch on the crane)
+
+Named a "3D subject" until 10 Dec 2026. The method id, the table `subjects_3d`, the `subject3d_*` fields, the tool
+names and the file names keep that name, because saved shots, job rows and the worker depend on them.
+
+**What it is, and its limit.** His front take with depth. Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him. On Meditate B1 it held to about 12° of sideways travel and his robe smeared from about 17°.
+The measurement is the arc test on Meditate shot B1 (AVT job `1399e6ea`, a $0 preview, 10 Dec 2026): clean to about 12°
+of sideways camera travel (0.30 m at 1.37 m), his robe smears from about 17° (0.40 m), and the terrace set, which is
+one still on a depth mesh, ends at about 25° (grey from 0.55 to 0.60 m of side travel with the aim lock on). The
+standard he set is the full 3D build: [`HARD_RULES.md`](../../docs/_shared/HARD_RULES.md), "Full 3D means full 3D".
 
 Not a render and not a generation. $0. His picture in a shot is always the front take's own pixels.
 
-**Build it once per performer per video** (`queue_subject_3d_build`: the MCP tool, or "Build 3D subject" on the Setup
+**Build it once per performer per video** (`queue_subject_3d_build`: the MCP tool, or "Build front-view relief" on the Setup
 page). The job row names one front take and one to six other views by asset id, and nothing else. Every take has to be
 lined up to the song first.
 

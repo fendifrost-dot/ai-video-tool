@@ -1,5 +1,10 @@
 """A relief of the performer, measured from his own takes. No model of a body, no redraw.
 
+The file and its family (subject3d*, the table subjects_3d, the method subject-3d-build) keep a historical
+name: the tool was called a "3D subject" until 10 Dec 2026. What it builds is a front-view relief, his front
+take laid on a measured depth. It is not a full 3D model: it has nothing of his sides or back, so a camera
+cannot go around him. See docs/_shared/HARD_RULES.md, "Full 3D means full 3D".
+
 The front take gives his outline. A side take gives how far each height of him
 reaches forward and back. Each height becomes one rounded cross-section between
 those two outlines. The result is a depth for every pixel of the front picture,

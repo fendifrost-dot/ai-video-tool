@@ -88,7 +88,11 @@ describe("3D subject mcp tools", () => {
     expect(queue.description).toMatch(/lined up to the song \(queue_take_sync/);
     expect(queue.description).toMatch(/Studio worker/);
     expect(KNOWN_TABLES).toContain("subjects_3d");
-    expect(TABLE_NOTES.subjects_3d).toMatch(/3D subject/);
+    expect(TABLE_NOTES.subjects_3d).toMatch(/front-view relief/);
+    expect(TABLE_NOTES.subjects_3d).toMatch(/not a full 3D model/);
+    // the limit is said where the tool is offered (HARD_RULES, "Full 3D means full 3D")
+    expect(queue.description).toMatch(/front-view relief/);
+    expect(queue.description).toMatch(/Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him\./);
   });
 
   it("queues through the owner's door with a name and asset ids and nothing else, then reads the row back", async () => {
@@ -136,7 +140,7 @@ describe("3D subject mcp tools", () => {
     expect(user.selects[0].columns).not.toMatch(/profile/);
     expect(user.selects[0].limit).toBe(20);
     const empty = (await runSubject3dTool(fakeUser({}), "get_subject_3d", { project_id: PID })) as { subjects: Row[]; note: string };
-    expect(empty).toMatchObject({ subjects: [], note: expect.stringMatching(/no 3D subject yet/) });
+    expect(empty).toMatchObject({ subjects: [], note: expect.stringMatching(/no front-view relief yet/) });
   });
 
   it("reads one subject, with its profile only when asked, and refuses an id that is not a uuid or not in the project", async () => {

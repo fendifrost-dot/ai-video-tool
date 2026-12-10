@@ -1,4 +1,4 @@
-"""Turn a 3D subject into the relief one shot's card needs. $0, on the Studio, before Blender starts.
+"""Turn a stored front-view relief (his profile) into the depth one shot's card needs. $0, on the Studio, before Blender starts.
 
 usage: python -I subject3d_relief.py --subject subject.json --fg-dir DIR --out relief.npy
         [--frames 192] [--card-m 2.2461] [--focal 1564.45] [--tilt-cam 0] [--prow 960] [--head-until F] [--head-blend F]
@@ -117,7 +117,7 @@ def main(argv):
     alpha = np.stack([f[..., 3] > 127 for f in stack])
     most = alpha.mean(axis=0) >= 0.5                       # where he is on most of the shot: a gesture does not move it
     if most.sum() < 0.0005 * most.size:
-        raise SystemExit("he is not in most of this shot's foreground frames, so there is nothing to give depth to. Switch the 3D subject off on this shot, or check his card folder.")
+        raise SystemExit("he is not in most of this shot's foreground frames, so there is nothing to give depth to. Switch the front-view relief off on this shot, or check his card folder.")
     outline = S.clean_mask(most)
     mid = stack[len(stack) // 2]
     masker = S.load_segmenter(S.models_dir(opt.get("--models")))
@@ -183,4 +183,4 @@ if __name__ == "__main__":
     try:
         main(sys.argv[1:])
     except ValueError as e:
-        raise SystemExit(f"his depth could not be laid over this shot's frames ({e}). Switch the 3D subject off on this shot, or check his card folder.")
+        raise SystemExit(f"his depth could not be laid over this shot's frames ({e}). Switch the front-view relief off on this shot, or check his card folder.")

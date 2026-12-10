@@ -71,8 +71,8 @@ describe("a 3D subject's report, in plain words", () => {
     expect(subject3dReportLines({ seam: { stretchAt15deg: 1.3 } })).toEqual(["About 1.3× stretch at 15° off axis"]);
     // the build's own sentence about his back is used when there is one; the page has its own for when there is not
     expect(subject3dReportLines({ back: { seatedBackView: true, note: "A view from behind him was given." } })).toEqual(["A view from behind him was given."]);
-    expect(subject3dReportLines({ back: { seatedBackView: true } })).toEqual(["A take shows his back: a camera that passes behind him has his real pixels to show"]);
-    expect(subject3dReportLines({ back: { seatedBackView: false, note: " " } })).toEqual(["No seated view of his back: a camera that passes behind him has no real pixels to show"]);
+    expect(subject3dReportLines({ back: { seatedBackView: true } })).toEqual(["A take shows his back. It is used to measure his depth only: the relief shows his front take alone, so a camera cannot go behind him"]);
+    expect(subject3dReportLines({ back: { seatedBackView: false, note: " " } })).toEqual(["No view from behind him was given. The relief shows his front take alone, so a camera cannot go behind him"]);
     expect(subject3dReportLines({ back: {} })).toEqual([]);
     // the build keeps how far apart the hands are, not which way: neither sign is read as higher or lower
     expect(subject3dReportLines({ poseMismatch: [{ assetId: OTHER, handsHeightMedianDiff: 0.06 }] }, nameOf)).toEqual(["IMG_6549: hands sit 6% of his height away from where they are in the front take (pose differs)"]);
