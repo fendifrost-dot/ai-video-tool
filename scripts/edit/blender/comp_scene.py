@@ -1,7 +1,8 @@
 """Finish the Blender passes into the shot, $0: measured light on him, the island in front of him, focus, grain.
 usage: comp_scene.py <params.json> <passes_dir> <move> <plate_light.npy> <out.mp4> [--frames N] [--stills DIR]
 
-Inputs are build_scene.py's passes for one camera move (static or dolly) and scene_<move>.json (his depth per frame).
+Inputs are build_scene.py's passes for one camera move (static or dolly) and scene_<move>.json (his depth per frame,
+and optionally zoom_per_frame: the lens zoom on each frame, which scales the blur and his size on screen).
 His light, all from params.json:
   - white balance + exposure: the room's white (penguin belly) over the take's white (the door beside him), per channel,
     in linear light, so he takes the room's warm downlight without a guessed "darken";
@@ -87,6 +88,7 @@ def next_alpha(i):
 rows = np.arange(H, dtype=np.float32)[:, None]
 for i in frames:
     zf = S["performer_depth_per_frame"][i - 1]
+    zm = float(S["zoom_per_frame"][i - 1]) if S.get("zoom_per_frame") else 1.0   # a lens zoom is a crop of his phone's picture: the blur and his scale on screen grow with it (absent = 1, unchanged)
     env = read_rgba(os.path.join(A.passes, f"{A.move}_env", f"f_{i:04d}.png"))
     refl = read_rgba(os.path.join(A.passes, f"{A.move}_refl", f"f_{i:04d}.png"))
     fg = read_rgba(fg_path(i))
@@ -103,7 +105,7 @@ for i in frames:
     k = min(len(ref) - 1, int(round(t_plate * pl["fps"])))
     flash = np.exp(L["flash_follow"] * np.log(lin(ref[k]) / lin(ref_med)))
     gain = g_wb * 2 ** L["exposure_stops"] * flash
-    px_m = H / 36.0 * f_mm / zf                                      # px per metre at his depth
+    px_m = H / 36.0 * f_mm / zf * zm                                 # px per metre at his depth
     hor = S["check_horizon_px"][1]; rs = S.get("room_scale", 1.0); ch = pl["camera_height"] * rs   # this camera's horizon row
     y_head = hor - (src["eye_height"] + 0.12 - ch) * px_m
     y_counter = hor - (P.get("island", {}).get("top", L.get("top_light_low_m", 0.9)) * rs - ch) * px_m   # no island: light.top_light_low_m
@@ -128,11 +130,11 @@ for i in frames:
     # occlusion by the room in front of him (the island), blurred like the island itself
     near = Z < zf - 0.05
     occ = near.astype(np.float32)
-    if near.any(): occ = blur(occ, max(0.3, float(np.median(coc_px(Z[near], zf))) / 2.3))
+    if near.any(): occ = blur(occ, max(0.3, float(np.median(coc_px(Z[near], zf))) * zm / 2.3))
     a = fg[..., 3] * (1 - occ)
     # the room: his reflection (lit like him) added in linear light, then depth of field
     room = srgb(np.clip(lin(env) + lin(refl) * gain * 2 ** np.mean(L["top_light_stops"]), 0, 1)).astype(np.float32)
-    room = dof(room, coc_px(Z, zf))
+    room = dof(room, coc_px(Z, zf) * zm)
     # edge band + wrap (pixels.ts, at his scale on screen)
     s = px_m / ppm
     inner = blur(erode(a, max(1, round(4 * s))), max(0.6, 5 * s)); edge = blur(np.clip(a - inner, 0, 1), 0.6) * a
@@ -141,7 +143,7 @@ for i in frames:
     wrap = him * (1 - k) + (1 - (1 - him) * (1 - wide)) * k
     v = room * (1 - a[..., None]) + him * a[..., None]
     v = v * (1 - edge[..., None]) + wrap * edge[..., None]
-    v = v + (rng.random((H, W, 1)) - 0.5) * 7 / 255
+    v = v + (rng.random((H, W, 1)) - 0.5) * float(os.environ.get("AVT_COMP_GRAIN", "7")) / 255   # 7 unless the caller adds its own grain afterwards (crane_finish.py sets 0)
     out8 = (np.clip(v, 0, 1) * 255).round().astype(np.uint8)
     if A.stills:
         os.makedirs(A.stills, exist_ok=True); cv2.imwrite(os.path.join(A.stills, f"c_{i:04d}.png"), cv2.cvtColor(out8, cv2.COLOR_RGB2BGR))

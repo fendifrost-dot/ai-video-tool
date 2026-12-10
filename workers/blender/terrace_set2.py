@@ -257,7 +257,7 @@ if PASS == "fg":
     sc.render.film_transparent = True; sc.render.image_settings.color_mode = "RGBA"; sc.render.image_settings.color_depth = "16"; sc.render.filter_size = g("--filter", 1.0)   # --filter (5 Dec 2026): the pixel filter width; 1.0 blurs his card, ~0.3 keeps it. Default unchanged
     if opt.get("--track"):                                           # plate pixels (1080 frame) to follow on his card, for verify_scene.py: "x,y;x,y;..."
         from bpy_extras.object_utils import world_to_camera_view; from mathutils import Vector
-        pts = [tuple(float(v) for v in q.split(",")) for q in opt["--track"].split(";")]; track = {"points": pts, "per_frame": [], "his_depth_per_frame": []}
+        pts = [tuple(float(v) for v in q.split(",")) for q in opt["--track"].split(";")]; track = {"points": pts, "per_frame": [], "his_depth_per_frame": [], "zoom_per_frame": [], "focal_px": F, "camera_height_m": H, "tilt_deg": math.degrees(T), "centre_row": CY}   # the last five (9 Dec 2026) are for crane_finish.py: the lens the finish needs
 elif FG and PASS != "previz": him.hide_render = True          # --pass previz (5 Dec 2026): the set AND his card in one picture, for a camera-move previz only
 if PASS == "depth":
     # 30 Nov 2026: the DISTANCE of everything the moving camera sees (metres along its lens axis / 50, 16-bit grey, Raw),
@@ -348,7 +348,7 @@ for f in frames:
         row = []
         for (u, v) in track["points"]:
             xx_, yy_ = (u - CX) / F, (v - CY) / F; d_ = (fold_d(min(max(v, 0.0), 1920.0)) if FOLD else fs) / max(cT - yy_ * sT, 0.05); lp_ = Vector((xx_ * d_, -yy_ * d_, -d_)); lp_ = (Vector(FGS[1:4]) + FGS[0] * (lp_ - Vector(FGS[1:4]))) if (FG and FGS) else lp_; wp = cam0.matrix_world @ lp_; c_ = world_to_camera_view(sc, co, wp); row.append([c_.x * 1080.0, (1.0 - c_.y) * 1920.0])
-        track["per_frame"].append(row); dh_ = fold_d(1300.0) if FOLD else fs; lc_ = Vector((0.0, -((1300.0 - CY) / F) * dh_, -dh_)); lc_ = (Vector(FGS[1:4]) + FGS[0] * (lc_ - Vector(FGS[1:4]))) if (FG and FGS) else lc_; cw = cam0.matrix_world @ lc_; track["his_depth_per_frame"].append(float((co.matrix_world.inverted() @ cw).z * -1.0))
+        track["per_frame"].append(row); dh_ = fold_d(1300.0) if FOLD else fs; lc_ = Vector((0.0, -((1300.0 - CY) / F) * dh_, -dh_)); lc_ = (Vector(FGS[1:4]) + FGS[0] * (lc_ - Vector(FGS[1:4]))) if (FG and FGS) else lc_; cw = cam0.matrix_world @ lc_; track["his_depth_per_frame"].append(float((co.matrix_world.inverted() @ cw).z * -1.0)); track["zoom_per_frame"].append(float(cd.lens / LENS0))
 if track is not None:
     import json; json.dump(track, open(os.path.join(out, "track.json"), "w"))
 print("rendered", len(list(frames)), "frames")

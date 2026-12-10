@@ -294,6 +294,14 @@ export function softEdgeLines(text) {
     .filter((line) => line.startsWith("SOFT_EDGE"));
 }
 
+/** The finish's own lines (what it read, what it wrote), for the job log. */
+export function finishLines(text) {
+  return String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("FINISH "));
+}
+
 export function lockViewLines(text) {
   return String(text ?? "")
     .split(/\r?\n/)
@@ -325,7 +333,7 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 }
 
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
-export const WORKER_CAN = ["subject3d"];
+export const WORKER_CAN = ["subject3d", "finish"];
 
 /**
  * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the
@@ -458,6 +466,7 @@ export async function pollOnce({
       // the relief step says what it measured on this shot's frames: his height, and how far his depth reaches
       if (argv[2] === reliefScriptPath()) await say("subject3d", { detail: tailLines(ran?.stdout ?? "", 1).slice(0, 400) });
       for (const line of softEdgeLines(ran?.stdout)) await say("soft_edge", { detail: line.slice(0, 300) });
+      for (const line of finishLines(ran?.stdout)) await say("finish", { detail: line.replaceAll(workDir, "").slice(0, 300) });
       for (const line of lockViewLines(ran?.stdout)) {
         if (line.startsWith("LOCK_FAIL")) throw new Error(line);
         await say("lock", { detail: line });
@@ -476,7 +485,11 @@ export async function pollOnce({
     const envDir = plan.passDirs?.env;
     const review = join(workDir, "review.mp4");
     let reviewArgv;
-    if (plan.composite && fgDir && envDir && dirHasFrames(fgDir) && dirHasFrames(envDir)) {
+    if (plan.finishFile) {
+      // The finished file is the review: its pictures are copied as they are, never encoded again, and it has no sound.
+      if (!exists(plan.finishFile)) throw new Error(`Failed. The finish ran and wrote no file.\n${tailLines(blenderErr, 30)}`.trim());
+      reviewArgv = silentReviewArgv(ffmpeg, { kind: "mp4", file: plan.finishFile }, review, { fps, hold });
+    } else if (plan.composite && fgDir && envDir && dirHasFrames(fgDir) && dirHasFrames(envDir)) {
       reviewArgv = overlayReviewArgv(ffmpeg, envDir, fgDir, review, { fps, hold });
     } else {
       // When the plan names a review folder (crane: <scratch>/env), only that folder is the review.
@@ -504,6 +517,7 @@ export async function pollOnce({
         cost_usd: 0,
         review_draft: true,
         silent: true,
+        ...(plan.finishFile ? { finished: true, finish: plan.finish } : {}),
         commands: plan.commands.map((a) => a.join(" ")),
       },
     });

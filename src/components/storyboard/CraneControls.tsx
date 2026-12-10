@@ -6,6 +6,7 @@ import {
   BOUNDS,
   CLOSE_UP_NOTE,
   EASES,
+  FINISH_CHAIN,
   appliedMove,
   jobInputs,
   parseCrane,
@@ -87,6 +88,16 @@ type Draft = {
   subject3dSetback: string;
   subject3dHead: string;
   subject3dHeadBlend: string;
+  finishOn: boolean;
+  finishFStop: string;
+  finishWrap: string;
+  finishEdgeTween: string;
+  finishEdgeColour: string;
+  finishEdgeChoke: string;
+  finishGrain: string;
+  finishVignette: string;
+  finishPpm: string;
+  finishSceneGain: string;
   keyframes: KeyDraft[];
 };
 
@@ -152,6 +163,16 @@ function blankDraft(): Draft {
     subject3dSetback: "",
     subject3dHead: "",
     subject3dHeadBlend: "",
+    finishOn: false,
+    finishFStop: "",
+    finishWrap: "",
+    finishEdgeTween: "",
+    finishEdgeColour: "",
+    finishEdgeChoke: "",
+    finishGrain: "",
+    finishVignette: "",
+    finishPpm: "",
+    finishSceneGain: "",
     keyframes: [],
   };
 }
@@ -218,6 +239,16 @@ function draftFrom(move: {
   subject3dSetback?: number | null;
   subject3dHead?: number | null;
   subject3dHeadBlend?: number | null;
+  finishOn?: boolean;
+  finishFStop?: number | null;
+  finishWrap?: number | null;
+  finishEdgeTween?: number | null;
+  finishEdgeColour?: number | null;
+  finishEdgeChoke?: number | null;
+  finishGrain?: number | null;
+  finishVignette?: number | null;
+  finishPpm?: number | null;
+  finishSceneGain?: number[] | null;
   keyframes: { frame: number; rise: number; push: number; side: number; tilt: number; pan: number; zoom: number | null; depth?: number | null; ease: string }[];
 }): Draft {
   const frames = text(move.frames);
@@ -277,6 +308,16 @@ function draftFrom(move: {
     subject3dSetback: text(move.subject3dSetback),
     subject3dHead: text(move.subject3dHead),
     subject3dHeadBlend: text(move.subject3dHeadBlend),
+    finishOn: move.finishOn === true,
+    finishFStop: text(move.finishFStop),
+    finishWrap: text(move.finishWrap),
+    finishEdgeTween: text(move.finishEdgeTween),
+    finishEdgeColour: text(move.finishEdgeColour),
+    finishEdgeChoke: text(move.finishEdgeChoke),
+    finishGrain: text(move.finishGrain),
+    finishVignette: text(move.finishVignette),
+    finishPpm: text(move.finishPpm),
+    finishSceneGain: Array.isArray(move.finishSceneGain) ? move.finishSceneGain.join(", ") : "",
     keyframes: (move.keyframes ?? []).map((k) => ({
       frame: text(k.frame),
       rise: text(k.rise),
@@ -346,6 +387,16 @@ function rawFrom(draft: Draft) {
     subject3dSetback: num(draft.subject3dSetback),
     subject3dHead: num(draft.subject3dHead),
     subject3dHeadBlend: num(draft.subject3dHeadBlend),
+    finishOn: draft.finishOn,
+    finishFStop: num(draft.finishFStop),
+    finishWrap: num(draft.finishWrap),
+    finishEdgeTween: num(draft.finishEdgeTween),
+    finishEdgeColour: num(draft.finishEdgeColour),
+    finishEdgeChoke: num(draft.finishEdgeChoke),
+    finishGrain: num(draft.finishGrain),
+    finishVignette: num(draft.finishVignette),
+    finishPpm: num(draft.finishPpm),
+    finishSceneGain: draft.finishSceneGain,
     keyframes: draft.keyframes.map((k) => ({
       frame: num(k.frame),
       rise: num(k.rise),
@@ -790,6 +841,32 @@ export function CraneControls({
           <Field label="His head is flat down to" value={draft.subject3dHead} onChange={(v) => set("subject3dHead", v)} min={BOUNDS.relief_head[0]} max={BOUNDS.relief_head[1]} step={0.01} testId="crane-subject3d-head" note="A share of his height from the top. His head is held as one flat plane so a close camera cannot bend his face. Empty finds his chin on this shot's frames. 0 leaves his head rounded." />
           <Field label="Head eases into his chest over" value={draft.subject3dHeadBlend} onChange={(v) => set("subject3dHeadBlend", v)} min={BOUNDS.relief_head_blend[0]} max={BOUNDS.relief_head_blend[1]} step={0.01} testId="crane-subject3d-head-blend" note="A share of his height. Empty means 0.16. Shorter squeezes his collar when the camera is above him." />
         </div>
+      </div>
+      <div className="space-y-2 rounded-md border border-border/60 p-2" data-testid="crane-finish">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Finish, optional</p>
+        <p className="text-[11px] text-foreground/55">Off unless you turn it on. On a full render it brings the scene to his white, blurs the scene with the lens of the phone that shot him, cleans his outline, darkens the corners a little, and adds one film grain. His pixels are not redrawn and no gain is put on his colour; the corner darkening and the grain cover the whole picture, him included. A preview stays unfinished. The file is silent. This is the finish step only: it does not relight or grade him.</p>
+        <label className="flex items-center gap-2 text-[11px]">
+          <input type="checkbox" checked={draft.finishOn} data-testid="crane-finish-on" onChange={(e) => set("finishOn", e.target.checked)} />
+          Finish the full render of this shot
+        </label>
+        <details className="text-[11px]">
+          <summary className="cursor-pointer text-foreground/60">The finish's numbers (empty = as the Meditate chain ran it)</summary>
+          <div className="mt-2 grid grid-cols-4 gap-2">
+            <Field label="Lens f-stop" value={draft.finishFStop} onChange={(v) => set("finishFStop", v)} min={BOUNDS.finish_f_stop[0]} max={BOUNDS.finish_f_stop[1]} step={0.5} testId="crane-finish-f-stop" note={`Empty means ${FINISH_CHAIN.f_stop}. A lens zoom is counted by the tool: do not divide this by the zoom. The blur has a ceiling, so a close, zoomed frame gets less than the lens asks; the job log says on how many frames.`} />
+            <Field label="Film grain" value={draft.finishGrain} onChange={(v) => set("finishGrain", v)} min={BOUNDS.finish_grain[0]} max={BOUNDS.finish_grain[1]} step={0.1} testId="crane-finish-grain" note={`Empty means ${FINISH_CHAIN.grain}, his take's own reading. 0 is none.`} />
+            <Field label="Vignette" value={draft.finishVignette} onChange={(v) => set("finishVignette", v)} min={BOUNDS.finish_vignette[0]} max={BOUNDS.finish_vignette[1]} step={0.01} testId="crane-finish-vignette" note={`Empty means ${FINISH_CHAIN.vignette}. It darkens the corners of the whole picture, him included. 0 is none.`} />
+            <Field label="Light wrap on his outline" value={draft.finishWrap} onChange={(v) => set("finishWrap", v)} min={BOUNDS.finish_wrap[0]} max={BOUNDS.finish_wrap[1]} step={0.01} testId="crane-finish-wrap" note={`Empty means ${FINISH_CHAIN.wrap}. More than that gave a pale rim.`} />
+            <Field label="Outline blend, pixels" value={draft.finishEdgeTween} onChange={(v) => set("finishEdgeTween", v)} min={BOUNDS.finish_edge_tween[0]} max={BOUNDS.finish_edge_tween[1]} step={1} testId="crane-finish-edge-tween" note={`Empty means ${FINISH_CHAIN.edge_tween}.`} />
+            <Field label="Outline colour from inside, pixels" value={draft.finishEdgeColour} onChange={(v) => set("finishEdgeColour", v)} min={BOUNDS.finish_edge_colour[0]} max={BOUNDS.finish_edge_colour[1]} step={0.5} testId="crane-finish-edge-colour" note={`Empty means ${FINISH_CHAIN.edge_colour}.`} />
+            <Field label="Outline choke" value={draft.finishEdgeChoke} onChange={(v) => set("finishEdgeChoke", v)} min={BOUNDS.finish_edge_choke[0]} max={BOUNDS.finish_edge_choke[1]} step={0.01} testId="crane-finish-edge-choke" note={`Empty means ${FINISH_CHAIN.edge_choke}.`} />
+            <Field label="His take's pixels per metre" value={draft.finishPpm} onChange={(v) => set("finishPpm", v)} min={BOUNDS.finish_ppm[0]} max={BOUNDS.finish_ppm[1]} step={10} testId="crane-finish-ppm" note={`Empty means ${FINISH_CHAIN.ppm}, read at his face on camera 6547. Another camera needs its own.`} />
+          </div>
+          <label className="mt-2 block space-y-1">
+            <span className="text-[11px] text-foreground/60">Scene to his white: red, green, blue gains</span>
+            <input className="h-9 w-full rounded-md border border-border bg-background/60 px-2 text-sm" value={draft.finishSceneGain} placeholder={FINISH_CHAIN.scene_gain_rgb.join(", ")} data-testid="crane-finish-scene-gain" onChange={(e) => set("finishSceneGain", e.target.value)} />
+            <span className="block text-[11px] text-foreground/50">Empty means {FINISH_CHAIN.scene_gain_rgb.join(", ")}: the terrace's white brought to his white pillow.</span>
+          </label>
+        </details>
       </div>
       <div className="space-y-2 rounded-md border border-border/60 p-2">
         <p className="text-[11px] uppercase tracking-wide text-foreground/50">Aim lock, optional</p>

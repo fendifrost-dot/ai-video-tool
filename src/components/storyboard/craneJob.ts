@@ -5,6 +5,8 @@
 // finished preview was gone after a reload. The box now reads the shot's latest crane job when it opens, shows
 // its file when there is one, and keeps watching a job that is still going.
 
+import { jobAsksFinish } from "../../../supabase/functions/_shared/crane/move";
+
 export type CraneJobRow = {
   id: string;
   status: string;
@@ -27,6 +29,15 @@ export function isPreviewJob(row: Pick<CraneJobRow, "settings">): boolean {
   return settings?.preflight?.preview === true;
 }
 
+/**
+ * True when the job was a full render queued with the finish on (a preview is never finished). A finish job is only
+ * ever handed to a worker that says it can finish, and that worker fails the job if the finish writes no file, so a
+ * complete job that asked for the finish has it.
+ */
+export function isFinishedJob(row: Pick<CraneJobRow, "settings">): boolean {
+  return jobAsksFinish(row.settings);
+}
+
 const ENDED = new Set(["complete", "failed", "cancelled", "canceled"]);
 
 /**
@@ -42,7 +53,7 @@ export function craneJobView(row: CraneJobRow | null | undefined, found = false)
       kind: "ready",
       bucket: row.output_bucket,
       path: row.output_path,
-      note: `${which}${what} is ready. Silent review draft. Not the selected take.`,
+      note: `${which}${what} is ready${isFinishedJob(row) ? ", with the finish (scene to his white, lens, outline, vignette, grain; not relit or graded)" : ""}. Silent review draft. Not the selected take.`,
     };
   }
   if (row.status === "failed") {

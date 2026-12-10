@@ -20,6 +20,15 @@ describe("craneJobView", () => {
     expect(view.kind === "ready" && view.note).toMatch(/^Full render is ready/);
   });
 
+  it("says when the full render was made with the finish, and never says so of a preview", () => {
+    const full = craneJobView({ ...done, settings: { preflight: { preview: false }, inputs: { finish: {} } } });
+    expect(full.kind === "ready" && full.note).toBe("Full render is ready, with the finish (scene to his white, lens, outline, vignette, grain; not relit or graded). Silent review draft. Not the selected take.");
+    const plain = craneJobView({ ...done, settings: { preflight: { preview: false }, inputs: {} } });
+    expect(plain.kind === "ready" && plain.note).toBe("Full render is ready. Silent review draft. Not the selected take.");
+    const preview = craneJobView({ ...done, settings: { preflight: { preview: true }, inputs: { finish: { grain: 1 } } } });
+    expect(preview.kind === "ready" && preview.note).toBe("Preview is ready. Silent review draft. Not the selected take.");
+  });
+
   it("names the job when it was found on opening the shot", () => {
     const view = craneJobView({ ...done, settings: { preflight: { preview: true } } }, true);
     expect(view.kind === "ready" && view.note).toMatch(

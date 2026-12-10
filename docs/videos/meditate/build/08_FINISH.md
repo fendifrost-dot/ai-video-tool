@@ -31,6 +31,15 @@ him, clean edges, one grain pass, then the fight-clip grade.
    - A full 4K render only on his word; drafts are AVT previews plus 3-5 native 4K stills (memory
      `draft-in-avt-preview-not-full-renders`). The 4K comp still exists for every draft: him is never resampled up.
 
+## In AVT (9 Dec 2026)
+
+Step 1 runs as part of the crane job when the shot switches it on ("Finish, optional" in the crane box, `finish_on`
+on `set_shot_crane`): `workers/blender/crane_finish.py`, with the numbers above as its empty-field values and each
+one settable per shot. It leaves out `finish_rap.sh`'s song copy and face sheet. It scales the blur by the lens zoom
+itself, so the f-stop given is the lens's own (11), never one already divided by the crop zoom. How it runs and what it is not:
+[`workers/blender/README.md`](../../../../workers/blender/README.md), "The finish". HYPOTHESIS until its first
+render is looked at. Steps 4 and 5 (perfmatch, the 720 draft with the song) are not in AVT yet.
+
 ## Never
 
 - Grain twice (compositor plus film_grain), or grain before perfmatch.

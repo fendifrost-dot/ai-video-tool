@@ -1,12 +1,13 @@
 // Verified Blender methods the Mac Studio worker may run.
 // Argv is built here from the method and from relative paths. A job row cannot add a command.
-// Song audio is never an input. finish_rap.sh and perfmatch_rap.py are not in this list:
-// one muxes the song, the other grades his face and scalp.
+// Song audio is never an input. The Studio's finish_rap.sh and perfmatch_rap.py are not in this list:
+// one muxes the song, the other grades his face and scalp. The finish itself is crane_finish.py, which
+// ships with AVT, takes no audio and makes no face sheet; it runs only when a shot switches it on.
 
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOUNDS, keysArgument, normalizeEase } from "./craneMove.mjs";
+import { BOUNDS, FINISH_CHAIN, FINISH_FIELDS, keysArgument, normalizeEase, readSceneGain } from "./craneMove.mjs";
 
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
 
@@ -26,6 +27,18 @@ export function reliefScriptPath() {
     return join(process.cwd(), "workers/blender/subject3d_relief.py");
   }
 }
+
+/** The finish of a crane render (the chain's step 11). It ships with AVT, beside the set. */
+export function finishScriptPath() {
+  try {
+    return fileURLToPath(new URL("./crane_finish.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/crane_finish.py");
+  }
+}
+
+/** The plate point his pass follows so it writes track.json: his distance and the lens zoom on every frame. */
+export const FINISH_TRACK_POINT = "540,1300";
 
 /** The terrace set ships with AVT (Fendi, 9 Dec 2026: build through AVT). The Studio copies are fallbacks only. */
 export function repoTerracePath() {
@@ -182,7 +195,7 @@ export function cameraMoveArgs(argv) {
   const dash = argv.indexOf("--");
   const rest = dash >= 0 ? argv.slice(dash + 1) : argv.slice();
   const tokens = rest.slice(4);
-  const skip = new Set(["--pass", "--fg-dir", "--fg-s", "--fg-relief", "--fg-relief-gain", "--fg-relief-keys", "--soft-edge"]);
+  const skip = new Set(["--pass", "--fg-dir", "--fg-s", "--fg-relief", "--fg-relief-gain", "--fg-relief-keys", "--soft-edge", "--track"]);
   const kept = [];
   let i = 0;
   while (i < tokens.length) {
@@ -346,6 +359,28 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         relief = { file: `${out}/fg_relief.npy`, subject: subject3dFile, depth, smooth, setback, head, headBlend, keys: depthKeys.length >= 2 ? depthKeys : [] };
       }
     }
+    // The finish: optional, off unless the shot asks. It runs on the full-size render only, on the three passes.
+    const finishAsked = inputs.finish && typeof inputs.finish === "object" && !Array.isArray(inputs.finish) ? inputs.finish : null;
+    let finish = null;
+    if (finishAsked && preview) {
+      notes.push("The finish runs on the full render only. This preview is unfinished.");
+    } else if (finishAsked) {
+      if (!fg) missing.push("The finish is on and the shot has no card of him, so there is nothing to finish.");
+      // an older copy of the set writes no lens into his pass's track, and the finish cannot run without it
+      if (found.path && found.path !== repoSet) missing.push("The finish needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or switch the finish off on the shot.");
+      if (pct !== null && pct !== 200) missing.push("The finish is measured on a 2160×3840 picture. Set the picture size to 200, or switch the finish off.");
+      const numbers = {};
+      for (const [, key, bound, label] of FINISH_FIELDS) {
+        const n = readOptional(finishAsked[key], bound, label, missing);
+        if (n !== null) numbers[key] = n;
+      }
+      const gain = readSceneGain(finishAsked.scene_gain_rgb, missing);
+      finish = { ...FINISH_CHAIN, ...numbers, scene_gain_rgb: gain ?? [...FINISH_CHAIN.scene_gain_rgb], white_plate: [...FINISH_CHAIN.white_plate], white_source: [...FINISH_CHAIN.white_source] };
+      // These two are read off a plate and a camera, not chosen. Say so when the shot set neither. Not a gate.
+      const borrowed = [gain ? null : "the scene gain (the terrace to his white pillow)", numbers.ppm === undefined ? "his pixels per metre (camera 6547)" : null].filter(Boolean);
+      if (borrowed.length) notes.push(`The finish used the Meditate terrace's own measurement for ${borrowed.join(" and ")}. A shot on another plate or camera needs its own numbers.`);
+      for (const pass of ["env", "depth", "fg"]) if (!cleanPasses.includes(pass)) cleanPasses.push(pass);
+    }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
     // The racks card is added only when the shot names both the picture and how far it sits.
     let cards = null;
@@ -471,6 +506,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       if (pass === "fg" && fg) {
         argv.push("--fg-dir", fg);
         if (fgDistance != null) argv.push("--fg-s", fmt(fgDistance));
+        if (finish) argv.push("--track", FINISH_TRACK_POINT);
         if (relief) {
           argv.push("--fg-relief", relief.file, "--fg-relief-gain", fmt(relief.depth));
           if (relief.keys.length) argv.push("--fg-relief-keys", relief.keys.map((k) => `${fmt(k.frame)}:${fmt(k.depth)}`).join(","));
@@ -479,7 +515,17 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       commands.push(argv);
     }
     const reviewDir = passDirs.env ?? passDirs[cleanPasses[0]];
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, sampled, meshStep, composite: Boolean(fg), notes };
+    let finishFile = null;
+    if (finish) {
+      // After the three passes: the scene to his white, his phone's lens, clean edges, one grain. $0, silent.
+      commands.push([
+        python || "python3", "-I", finishScriptPath(),
+        "--env", passDirs.env, "--depth", passDirs.depth, "--fg", passDirs.fg, "--out", `${out}/finish`,
+        "--frames", fmt(frames), "--settings", JSON.stringify(finish),
+      ]);
+      finishFile = `${out}/finish/finished.mp4`;
+    }
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, sampled, meshStep, composite: Boolean(fg), notes, finishFile, finish };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);
