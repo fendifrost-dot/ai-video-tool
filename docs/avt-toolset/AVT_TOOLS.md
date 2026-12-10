@@ -69,7 +69,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 
 | Tool | What it does | Cost / provider | DR | Source |
 |---|---|---|---|---|
-| `avt_montage` / `montage-shot` | Performance or b-roll shot as a fast-cut montage in one Seedance 2.5 reference call, filed unselected; `continuous` single-take mode; waist-up or closer | Seedance 2.5 via Higgsfield through CC: about $2.22 / 4 s with him, $1.85 b-roll, $2.31 continuous 5 s | yes | MCP:731; EF:31 |
+| `avt_montage` / `montage-shot` | Performance or b-roll shot as a fast-cut montage in one Seedance 2.5 reference call, filed unselected; `continuous` single-take mode; waist-up or closer; `guide: { assetId }` with `continuous` = a shot he is not in, generated from the 3D scene's guide clip (untested, [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md)) | Seedance 2.5 via Higgsfield through CC: about $2.22 / 4 s with him, $1.85 b-roll, $2.31 continuous 5 s | yes | MCP:731; EF:31 |
 | `avt_alter_presets` | 36 alter presets (14 swap, 14 motion, 8 restyle) + AVT `action` | $0 | n/a | `_shared/alter/toolDefs.ts:3` |
 | `avt_alter_prompt` | ALTER prompt with the mouth rule on | $0 | n/a | :9 |
 | `avt_alter_plan` | Exact `avt_call` args for a 480p ALTER draft (seedance-2.5-edit); full res needs draft_check + face_approval | plan $0; send $0.14/s at 480p, $0.79/s at 1080p | it is the plan | :25 |
