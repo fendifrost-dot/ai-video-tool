@@ -76,9 +76,41 @@ def make_take(folder, count, width=270, height=480, start=1):
     return names
 
 
+def make_take_videos(folder, count, width=270, height=480, ffmpeg="ffmpeg", take_fps=24, matte_fps=24, matte_count=None, matte_size=None):
+    """The same synthetic take as two videos, the way a take and its matte are filed in a project: take.mp4
+    holds the frames' colours (frame 1 first) and matte.mp4 their mattes as a grey picture, white where the
+    figure is. The take is stored without loss; the matte is stored the way a matte comes back from a
+    provider, as ordinary 4:2:0 video in the narrow range. `matte_fps`, `matte_count` and `matte_size` let a
+    test file a matte at another rate, of another length or at another size. Returns the two paths."""
+    import subprocess
+
+    import cv2
+
+    os.makedirs(folder, exist_ok=True)
+    take, matte = os.path.join(folder, "take.mp4"), os.path.join(folder, "matte.mp4")
+    frames = [frame(index, width, height) for index in range(1, count + 1)]
+    quiet = [ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y"]
+    subprocess.run(quiet + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(take_fps), "-i", "-", "-an",
+                            "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", take],
+                   input=b"".join(f[..., :3].tobytes() for f in frames), check=True)
+    mw, mh = matte_size or (width, height)
+    greys = [f[..., 3] for f in frames][: matte_count or count]
+    if (mw, mh) != (width, height):
+        greys = [cv2.resize(g, (mw, mh), interpolation=cv2.INTER_AREA) for g in greys]
+    subprocess.run(quiet + ["-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{mw}x{mh}", "-r", str(matte_fps), "-i", "-", "-an",
+                            "-vf", "scale=out_range=tv,format=yuv420p", "-color_range", "tv", "-c:v", "libx264", "-crf", "8", matte],
+                   input=b"".join(g.tobytes() for g in greys), check=True)
+    return take, matte
+
+
 if __name__ == "__main__":
     import sys
 
-    out, n = sys.argv[1], int(sys.argv[2])
-    size = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (270, 480)
-    print(len(make_take(out, n, size[0], size[1])), "frames written")
+    if sys.argv[1] == "videos":
+        out, n = sys.argv[2], int(sys.argv[3])
+        size = (int(sys.argv[4]), int(sys.argv[5])) if len(sys.argv) > 5 else (270, 480)
+        print(" ".join(make_take_videos(out, n, size[0], size[1], ffmpeg=os.environ.get("AVT_FFMPEG") or "ffmpeg")))
+    else:
+        out, n = sys.argv[1], int(sys.argv[2])
+        size = (int(sys.argv[3]), int(sys.argv[4])) if len(sys.argv) > 4 else (270, 480)
+        print(len(make_take(out, n, size[0], size[1])), "frames written")

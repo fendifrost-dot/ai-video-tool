@@ -4,7 +4,7 @@ import { KNOWN_TABLES } from "./catalog.generated.ts";
 import { SHOT_GUIDE_TOOLS, SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
 import { acceptShotGuide } from "../_shared/shotGuideJob.ts";
 // the spec and the report a render of it would write, shared with the worker's own tests
-import { SET_ID, SHOT_ID, guideReport, guideSpec } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, SET_ID, SHOT_ID, TAKE_ID, guideReport, guideSpec, guideTakes } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 
 const PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
 const OTHER_PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc4";
@@ -68,7 +68,7 @@ const files = {
   stills: ["first", "middle", "last"].map((label, i) => ({ label, frame: [1, 6, 12][i], sha256: A, bytes: 9000 })),
 };
 // the report as the worker API keeps it, with where its files were filed
-const accepted = acceptShotGuide({ report: guideReport(spec), files }, spec);
+const accepted = acceptShotGuide({ report: guideReport(spec), files, takes: guideTakes(spec) }, spec);
 if (!accepted.ok) throw new Error(accepted.error);
 const report = {
   ...accepted.value.report,
@@ -99,7 +99,9 @@ const guideRow = {
 };
 const olderRow = { ...guideRow, id: OLDER, name: "first try", status: "rendering", spec_revision: 1, rendered_revision: null, clip_path: null, report: null, last_job_id: "00000000-0000-4000-8000-0000000000bb", shot_id: "00000000-0000-4000-8000-0000000000dd", created_at: "2026-12-10T09:00:00Z" };
 const jobRow = { id: JOB, status: "complete", progress: 1, error: null };
-const tables = () => ({ built_sets: [setRow], shots: [shotRow], shot_guides: [guideRow, olderRow], edit_renders: [jobRow] });
+const takeRow = { id: TAKE_ID, project_id: PID, asset_type: "reference_video" };
+const matteRow = { id: MATTE_ID, project_id: PID, asset_type: "generated_clip" };
+const tables = () => ({ built_sets: [setRow], shots: [shotRow], project_assets: [takeRow, matteRow], shot_guides: [guideRow, olderRow], edit_renders: [jobRow] });
 
 describe("shot guide mcp tools", () => {
   it("are on the server's list, say what a guide is and what it costs, and their table is known", () => {
@@ -123,6 +125,12 @@ describe("shot guide mcp tools", () => {
     expect(save.description).toMatch(/more than 20 degrees off it/);
     expect(save.description).toMatch(/under 96 pixels wide \(a mouth check on a redraw is not valid there\)/);
     expect(save.description).toMatch(/The card shows the take's own pixels unlit: no shading, relight, blur or grade/);
+    // a take reaches a guide as two assets of the project, and no other way
+    expect(save.description).toMatch(/take_asset_id and matte_asset_id \(two video assets of this project: the take, and its matte as a grey picture/);
+    expect(save.description).toMatch(/The two assets are the only way a take reaches a guide: his media is a project asset \(avt_upload_asset, avt_file_asset, or the app's upload\), and a guide names no folder, file, drive or link/);
+    expect(save.description).toMatch(/a take and a matte with different counts of frames stop the job, with the two numbers/);
+    expect(save.description).toMatch(/a side of at most 3840 pixels/);
+    expect(save.description).not.toMatch(/frames_dir|on the Studio, named|\/Volumes/);
     expect(save.description).toMatch(/Those are warnings and change nothing/);
     expect(get.inputSchema.required).toEqual(["project_id"]);
     expect(get.description).toMatch(/Read only/);
@@ -142,11 +150,17 @@ describe("shot guide mcp tools", () => {
     expect(user.calls).toEqual([{ fn: "save_shot_guide", args: { p_project_id: PID, p_guide_id: GUIDE, p_name: "B1 push in", p_spec: spec } }]);
     expect(out).toMatchObject({ guide_id: GUIDE, name: "B1 push in", status: "draft", spec_revision: 3, cost_usd: 0, set: { id: SET_ID, name: "Meditate terrace", plan_revision: 3 }, counts: { frames: 12, width: 720, height: 1280, keys: 2, people: 3, stand_ins: 2, take_cards: 1, moving: 1 } });
     expect((out as { next: string }).next).toMatch(/Nothing is rendered yet\. queue_shot_guide/);
-    // the set and the shot are looked for in this project before the door is asked
-    expect(user.selects.slice(0, 2).map((s) => [s.table, s.eq])).toEqual([
+    // the set, the shot and the card's two assets are looked for in this project before the door is asked
+    expect(user.selects.slice(0, 3).map((s) => [s.table, s.eq])).toEqual([
       ["built_sets", [["id", SET_ID], ["project_id", PID]]],
       ["shots", [["id", SHOT_ID], ["project_id", PID]]],
+      ["project_assets", [["project_id", PID]]],
     ]);
+    expect(user.selects[2].columns).toBe("id, asset_type");
+    // a guide with no take card reads no asset
+    const plain = fakeUser(tables());
+    await runShotGuideTool(plain, "shot_guide_save", { project_id: PID, name: "B3", guide: guideSpec({ people: [] }) });
+    expect(plain.selects.map((s) => s.table)).not.toContain("project_assets");
     // no guide_id makes a new guide
     const fresh = fakeUser(tables());
     await runShotGuideTool(fresh, "shot_guide_save", { project_id: PID, name: "B2", guide: spec });
@@ -181,7 +195,20 @@ describe("shot guide mcp tools", () => {
     await expect(runShotGuideTool(noShot, "shot_guide_save", base)).rejects.toThrow("The guide was not stored. Its shot (shot_id) was not found in this project.");
     const moved = fakeUser({ ...tables(), built_sets: [{ ...setRow, plan_revision: 4 }] });
     await expect(runShotGuideTool(moved, "shot_guide_save", base)).rejects.toThrow(/It says plan_revision 3 and the set's plan is at revision 4\. Read the plan as it is now \(set_plan_get\)/);
-    for (const user of [elsewhere, noShot, moved]) expect(user.calls).toEqual([]);
+    // a take card's take or matte that is not an asset of this project (another user's is not readable at all), or is not a video
+    const noTake = fakeUser({ ...tables(), project_assets: [matteRow] });
+    await expect(runShotGuideTool(noTake, "shot_guide_save", base)).rejects.toThrow(`The guide was not stored. him: its take (take_asset_id ${TAKE_ID}) was not found in this project. A take card's take and its matte are each a video asset of this project: add the file to the project (avt_upload_asset), then name its id.`);
+    const matteElsewhere = fakeUser({ ...tables(), project_assets: [takeRow, { ...matteRow, project_id: OTHER_PID }] });
+    await expect(runShotGuideTool(matteElsewhere, "shot_guide_save", base)).rejects.toThrow(`him: its matte (matte_asset_id ${MATTE_ID}) was not found in this project.`);
+    const still = fakeUser({ ...tables(), project_assets: [takeRow, { ...matteRow, asset_type: "reference_image" }] });
+    await expect(runShotGuideTool(still, "shot_guide_save", base)).rejects.toThrow(`The guide was not stored. him: its matte (matte_asset_id ${MATTE_ID}) is not a video asset (it is reference_image). A take card's take and its matte are each a video asset of this project.`);
+    const song = fakeUser({ ...tables(), project_assets: [{ ...takeRow, asset_type: "audio" }, matteRow] });
+    await expect(runShotGuideTool(song, "shot_guide_save", base)).rejects.toThrow(/him: its take \(take_asset_id [0-9a-f-]+\) is not a video asset \(it is audio\)/);
+    // an id in another case is the same asset
+    const upper = fakeUser(tables());
+    const shouting = guideSpec({ people: [{ ...(spec.people as Row[])[0], take_asset_id: TAKE_ID.toUpperCase() }] });
+    await expect(runShotGuideTool(upper, "shot_guide_save", { ...base, guide: shouting })).resolves.toMatchObject({ guide_id: GUIDE });
+    for (const user of [elsewhere, noShot, moved, noTake, matteElsewhere, still, song]) expect(user.calls).toEqual([]);
     // what the door itself refuses is passed on in its own words
     const door = fakeUser(tables(), { data: null, error: { message: "this guide is being rendered. Wait for the render to end, then save the guide." } });
     await expect(runShotGuideTool(door, "shot_guide_save", base)).rejects.toThrow(/this guide is being rendered/);
@@ -226,7 +253,7 @@ describe("shot guide mcp tools", () => {
     expect(Object.keys(card.angle)).not.toContain("degrees");
     expect(Object.keys(card.face)).not.toContain("px");
     expect(card.face).toMatchObject({ limit: 96, under_count: 4, under_frames: [[1, 4]], least: 80 });
-    expect(card.angle).toMatchObject({ warn_past: 20, warn_frames: [[9, 12]] });
+    expect(card.angle).toMatchObject({ warn_past: 20, warn_frames: [[10, 12]], differs_count: 0 });
     expect(Object.keys(first.render.people[2])).not.toContain("track");
     // a guide that has not rendered says so by having no render
     expect(older).toMatchObject({ status: "rendering", render: null, rendered_revision: null });

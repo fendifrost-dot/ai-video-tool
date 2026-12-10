@@ -283,6 +283,11 @@ export async function fileSongCopy(
     const stored = await deps.storedBytes(path);
     if (stored === null) return notFiled("the song copy is not in Storage");
     if (stored !== accepted.value.bytes) return notFiled(`the song copy in Storage is ${stored} bytes; the worker said ${accepted.value.bytes}`);
+    // `complete` can be sent twice (an answer lost on the way back). The copy's path belongs to this one job, so
+    // an asset that already names it is the copy filed the first time: it is used again and no second row is made.
+    const filed = await db.from("project_assets").select("id").eq("project_id", job.projectId).eq("user_id", job.userId).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+    if (filed.error) return notFiled(`the asset rows could not be read (${plainWhy(filed.error.message)})`);
+    if (Array.isArray(filed.data) && typeof filed.data[0]?.id === "string") return { assetId: filed.data[0].id as string, line: null };
     const shotId = craneShotId(job.settings);
     const methodId = typeof rec(job.settings).method_id === "string" ? (rec(job.settings).method_id as string) : null;
     const made = await db

@@ -52,9 +52,6 @@ export const GUIDE_LIMITS = {
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** A folder of take frames, named the way a crane job names his card (fg_dir): under the Studio root. */
-const FOLDER = /^[A-Za-z0-9_./+-]{1,240}$/;
-const T7 = "/Volumes/T7/";
 
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -63,12 +60,9 @@ export function strictGuideNumber(value) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-/** A take folder a guide may name: relative, or on the T7 (which the worker reads through its mirror), never "..". Pure. */
-export function takeFolderOk(path) {
-  if (typeof path !== "string" || !FOLDER.test(path)) return false;
-  if (path.split("/").includes("..")) return false;
-  if (path.startsWith("/")) return path.startsWith(T7) && path.length > T7.length;
-  return true;
+/** An asset's id, as a guide names a take or its matte: a uuid and nothing else. Pure. */
+export function takeAssetIdOk(id) {
+  return typeof id === "string" && UUID.test(id);
 }
 
 function makeReader(errors) {
@@ -157,7 +151,7 @@ function readCamera(camera, frames, r) {
 const PERSON_COMMON = ["name", "kind", "heading", "note"];
 const PERSON_FIELDS = {
   stand_in: ["at", "path", "pose", "height", "colour"],
-  take_card: ["at", "height", "frames_dir", "start", "count", "anchor", "face_width"],
+  take_card: ["at", "height", "take_asset_id", "matte_asset_id", "start_frame", "count", "anchor", "face_width"],
 };
 
 function readPerson(person, where, frames, r) {
@@ -189,10 +183,15 @@ function readPerson(person, where, frames, r) {
   }
   r.list(person.at, `${where}.at`, 3);
   r.number(person.height, `${where}.height`, { min: GUIDE_LIMITS.cardHeight[0], max: GUIDE_LIMITS.cardHeight[1] });
-  if (!takeFolderOk(person.frames_dir)) {
-    r.fail(`${where}.frames_dir`, person.frames_dir === undefined ? "is missing" : 'must be a folder of take frames under the Studio root, written the way a crane job names his card: letters, digits and . _ / + - only, no "..", and no leading slash unless it is on /Volumes/T7/');
+  // The take and its matte are assets of the project, named by id. A guide names no folder, file or link: the
+  // worker is handed each file by AVT when it claims the job, after AVT has checked whose it is.
+  for (const field of ["take_asset_id", "matte_asset_id"]) {
+    if (!takeAssetIdOk(person[field])) r.fail(`${where}.${field}`, person[field] === undefined ? "is missing" : "must be the id (a uuid) of a video asset of this project");
   }
-  r.number(person.start, `${where}.start`, { min: 1, max: GUIDE_LIMITS.takeFrame, integer: true });
+  if (takeAssetIdOk(person.take_asset_id) && takeAssetIdOk(person.matte_asset_id) && person.take_asset_id.toLowerCase() === person.matte_asset_id.toLowerCase()) {
+    r.fail(`${where}.matte_asset_id`, "is the take itself: the matte is a second video, the take's matte as a grey picture, frame for frame");
+  }
+  r.number(person.start_frame, `${where}.start_frame`, { min: 1, max: GUIDE_LIMITS.takeFrame, integer: true });
   r.number(person.count, `${where}.count`, { min: 1, max: GUIDE_LIMITS.takeFrame, integer: true });
   if (person.anchor !== undefined) r.list(person.anchor, `${where}.anchor`, 2, { min: 0, max: 1 });
   r.optional(person.face_width, `${where}.face_width`, { min: 0.005, max: 1 });
@@ -268,11 +267,20 @@ export function guideSize(guide) {
   return GUIDE_SIZES[Object.hasOwn(GUIDE_SIZES, guide?.size) ? guide.size : GUIDE_DEFAULT_SIZE];
 }
 
-/** The take frame a card shows on each guide frame: frame 1 shows `start`, and the take's last frame is held. */
+/** The take frame a card shows on each guide frame: frame 1 shows `start_frame`, and the take's last frame is held. */
 export function takeFramesOf(person, frames) {
   const out = [];
-  for (let n = 0; n < frames; n += 1) out.push(Math.min(person.start + n, person.start + person.count - 1));
+  for (let n = 0; n < frames; n += 1) out.push(Math.min(person.start_frame + n, person.start_frame + person.count - 1));
   return out;
+}
+
+/**
+ * The stretch of the take a card needs decoded: its first frame (counted from 1, as the take's own frames are) and
+ * how many, which is never more than the guide has frames. Pure.
+ */
+export function takeNeedOf(person, frames) {
+  const count = Math.min(person.count, frames);
+  return { first: person.start_frame, count, last: person.start_frame + count - 1 };
 }
 
 /** The take cards of a checked guide, in the guide's order. */
@@ -324,6 +332,10 @@ export function guideVerdict(report) {
     const behind = framesIn(person.angle?.behind_frames);
     if (side || behind) {
       lines.push(`${person.name}: the card is seen from more than ${person.angle.warn_past} degrees off its front on ${side + behind} of ${frames} frames${behind ? `, and from behind on ${behind}` : ""} (most ${Number(person.angle.most).toFixed(1)} degrees). A card is one flat view of the take.`);
+    }
+    // AVT works the angle out itself when it accepts a render, and keeps its own: this says the worker's was another
+    if (person.angle?.differs_count) {
+      lines.push(`${person.name}: the worker's own angle to the card was not the one AVT worked out on ${person.angle.differs_count} of ${frames} frames (${Number(person.angle.differs_most).toFixed(1)} degrees apart at most). AVT's is the one kept.`);
     }
     if (person.face?.under_count) lines.push(`${person.name}: the face is under ${person.face.limit} pixels wide on ${person.face.under_count} of ${frames} frames (least ${Math.round(Number(person.face.least))}). A mouth check on a redraw is not valid there.`);
     const held = framesIn(person.take?.held_frames);

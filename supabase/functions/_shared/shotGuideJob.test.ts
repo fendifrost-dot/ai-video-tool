@@ -1,6 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  CARD_ANGLE_TOLERANCE,
+  GUIDE_TAKE_TYPES,
+  cardAngle,
+  guideCameraTrack,
+  guideTakeAssetIds,
+  guideTakeInputs,
   GUIDE_CLIP_MAX_BYTES,
   GUIDE_REPORT_FILE_MAX_BYTES,
   GUIDE_REPORT_MAX_CHARS,
@@ -24,7 +31,8 @@ import {
 } from "./shotGuideJob.ts";
 import { GUIDE_METHOD, GUIDE_SONG_COPY_NOTE, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 // the spec and the report a render of it would write, shared with the worker's own tests
-import { SET_ID, SHOT_ID, guideReport, guideSpec } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
 
 type Rec = Record<string, unknown>;
 const GUIDE = "00000000-0000-4000-8000-00000000000a";
@@ -42,12 +50,12 @@ const files = (over: Rec = {}) => ({
   ],
   ...over,
 });
-const sent = (spec: Rec = guideSpec(), reportOver: Rec = {}, filesOver: Rec = {}) => ({ report: guideReport(spec, reportOver), files: files(filesOver) });
+const sent = (spec: Rec = guideSpec(), reportOver: Rec = {}, filesOver: Rec = {}) => ({ report: guideReport(spec, reportOver), files: files(filesOver), takes: guideTakes(spec) });
 /** The report with one deep change: `change` gets a fresh copy to alter. */
 const changed = (change: (report: any) => void, spec: Rec = guideSpec()) => {
   const report = JSON.parse(JSON.stringify(guideReport(spec)));
   change(report);
-  return { report, files: files() };
+  return { report, files: files(), takes: guideTakes(spec) };
 };
 const errorOf = (raw: unknown, spec: Rec = guideSpec()) => {
   const got = acceptShotGuide(raw, spec);
@@ -176,20 +184,32 @@ describe("a worker's report that is of this guide is accepted", () => {
     expect(value).toMatchObject({ frames: 12, width: 720, height: 1280, voidPixels: 0, files: files() });
     expect(value.headline).toBe("The guide rendered 12 frames. 3 things to know; none of them changed the move.");
     expect(value.warnings).toEqual([
-      "him: the card is seen from more than 20 degrees off its front on 4 of 12 frames (most 29.5 degrees). A card is one flat view of the take.",
+      "him: the card is seen from more than 20 degrees off its front on 3 of 12 frames (most 32.1 degrees). A card is one flat view of the take.",
       "him: the face is under 96 pixels wide on 4 of 12 frames (least 80). A mouth check on a redraw is not valid there.",
       "him: the take's last frame is held for 2 frames.",
     ]);
     const kept = value.report as any;
     expect(kept).toMatchObject({ version: 1, rendered: true, frames: 12, fps: 24, size: "720x1280", width: 720, height: 1280, samples: 16, engine: "BLENDER_EEVEE", blender: "5.3.0" });
     expect(kept.set).toEqual({ id: SET_ID, plan_revision: 3, objects: 344, drawn: "from the plan, every pbr material as its flat colour: a guide reads no texture file", textures_left_out: ["flagstone"] });
-    expect(kept.camera.keys.map((k: Rec) => [k.frame, k.at, k.focal])).toEqual([[1, [0, 3.8, 0.5], 24], [12, [-0.4, 2, 0.9], 40]]);
+    expect(kept.camera.keys.map((k: Rec) => [k.frame, k.at, k.focal])).toEqual([[1, [0, 3.8, 0.5], 24], [12, [-1, 2, 0.9], 40]]);
     expect(kept.camera.at).toHaveLength(12);
     expect(kept.people.map((p: Rec) => [p.name, p.kind, p.moves])).toEqual([["him", "take_card", false], ["guard", "stand_in", false], ["walker", "stand_in", true]]);
     // his take frame for every guide frame, as the spec gives it: one a frame from 40, the last one held
-    expect(kept.people[0].take).toEqual({ start: 40, count: 10, frames: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 49, 49], held_frames: [[11, 12]], picture: { width: 2160, height: 3840 } });
+    // and the two files it was decoded from: the two assets the guide names, with no link and no path
+    expect(kept.people[0].take).toEqual({
+      start_frame: 40,
+      count: 10,
+      frames: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 49, 49],
+      held_frames: [[11, 12]],
+      picture: { width: 2160, height: 3840 },
+      source: { take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
+    });
     expect(kept.people[0].card).toMatchObject({ height: 1.2, lit: false });
-    expect(kept.people[0].angle).toMatchObject({ warn_past: 20, warn_frames: [[9, 12]], behind_frames: [], most: 29.5 });
+    // the angle is AVT's own, from the camera and the guide's card: here the worker's was the same
+    expect(kept.people[0].angle).toMatchObject({ from: "worked out by AVT from the rendered camera and the guide's own card", warn_past: 20, warn_frames: [[10, 12]], behind_frames: [], differs_frames: [], differs_count: 0, differs_most: 0 });
+    expect(kept.people[0].angle.most).toBeCloseTo(32.142, 2);
+    expect(kept.people[0].angle.degrees).toHaveLength(12);
+    expect(kept.people[0].angle.degrees[0]).toBeCloseTo(3.514, 2);
     expect(kept.people[0].face).toMatchObject({ from: "the head's outline in the take's matte", limit: 96, under_frames: [[1, 4]], under_count: 4, least: 80, most: 124, unmeasured_frames: [] });
     expect(kept.people[2].track).toHaveLength(12);
     expect(kept.stills).toEqual([{ label: "first", frame: 1 }, { label: "middle", frame: 6 }, { label: "last", frame: 12 }]);
@@ -232,7 +252,8 @@ describe("a worker's report that is of this guide is accepted", () => {
     expect(kept.people[0].card.lit).toBe(false);
     expect(kept.people[0].limit).toBe("one flat view of the take: it reads only while the camera stays near the card's front");
     // the frames that warn are worked out here from the numbers, whatever the worker listed
-    expect(kept.people[0].angle).toMatchObject({ warn_frames: [[9, 12]], most: 29.5 });
+    expect(kept.people[0].angle).toMatchObject({ warn_frames: [[10, 12]] });
+    expect(kept.people[0].angle.most).toBeCloseTo(32.142, 2);
     expect(kept.people[0].face).toMatchObject({ under_frames: [[1, 4]], under_count: 4, least: 80 });
     expect(kept.people[0].take.held_frames).toEqual([[11, 12]]);
     expect(kept.timings).toEqual({ seconds: 3 });
@@ -279,6 +300,305 @@ describe("a worker's report that is of this guide is accepted", () => {
     const unmeasured = acceptShotGuide(changed((r) => (r.people[0].face.px[2] = null)), guideSpec());
     expect(unmeasured.ok && (unmeasured.value.report as any).people[0].face.unmeasured_frames).toEqual([[3, 3]]);
   });
+
+  it("takes a face of any width: a camera a hair in front of the card measures a million pixels, and that only ever warns", () => {
+    // a camera 0.1 mm in front of a card measured a face 1,194,863 pixels wide; the render was good and has to be kept
+    for (const wide of [1_194_863, 1_000_000, 999_999.5, 4.2e12, Number.MAX_SAFE_INTEGER, 0]) {
+      const got = acceptShotGuide(changed((r) => (r.people[0].face.px[11] = wide)), guideSpec());
+      expect([wide, got.ok]).toEqual([wide, true]);
+      if (!got.ok) continue;
+      const face = (got.value.report as any).people[0].face;
+      expect(face.px[11]).toBe(wide);
+      expect(face.most).toBe(Math.max(wide, 120));
+      // the small-face warning is still worked out from the numbers, and a very wide face adds no warning of its own
+      expect(face.under_frames).toEqual(wide === 0 ? [[1, 4], [12, 12]] : [[1, 4]]);
+      expect(got.value.warnings).toHaveLength(3);
+    }
+    // what is still not a width: a negative number, text, a number that is not finite
+    expect(errorOf(changed((r) => (r.people[0].face.px[11] = -0.001)))).toMatch(/does not give the face's width/);
+    expect(errorOf(changed((r) => (r.people[0].face.px[11] = "1194863")))).toMatch(/does not give the face's width/);
+    const endless = changed(() => {});
+    endless.report.people[0].face.px[11] = Number.POSITIVE_INFINITY;
+    expect(errorOf(endless)).toBe("the report holds something that is not plain data");
+  });
+});
+
+describe("the angle a card is seen from is worked out by AVT, not taken from the worker", () => {
+  const him = () => (guideSpec().people as Rec[])[0];
+
+  it("is 0 square-on, 90 edge-on and past 90 from behind, from the card's own middle", () => {
+    // the card stands at (0, 0.38, 0.11), 1.2 m tall, facing +Y (heading 180): its middle is 0.6 m up
+    expect(cardAngle([0, 5, 0.71], him(), 9 / 16)).toBeCloseTo(0, 9);
+    expect(cardAngle([4, 0.38, 0.71], him(), 9 / 16)).toBeCloseTo(90, 9);
+    expect(cardAngle([0, -5, 0.71], him(), 9 / 16)).toBeCloseTo(180, 9);
+    expect(cardAngle([3, 3.38, 0.71], him(), 9 / 16)).toBeCloseTo(45, 9);
+    // from above its middle the angle is a tilt
+    expect(cardAngle([0, 1.38, 1.71], him(), 9 / 16)).toBeCloseTo(45, 9);
+    // a card anchored at its left edge has its middle half a width along; the picture's shape moves it
+    const left = { ...him(), anchor: [0, 1] };
+    expect(cardAngle([-0.3375, 5, 0.71], left, 9 / 16)).toBeCloseTo(0, 6);
+    expect(cardAngle([-0.6, 5, 0.71], left, 1)).toBeCloseTo(0, 6);
+    // a camera on the card's very middle has no angle to it
+    expect(cardAngle([0, 0.38, 0.71], him(), 9 / 16)).toBe(0);
+    expect(CARD_ANGLE_TOLERANCE).toBe(0.5);
+  });
+
+  it("is the same number the Python render works out, for a card with an anchor and a heading", () => {
+    const person = { ...him(), heading: 137, anchor: [0.3, 0.9], at: [1.5, -2, 0.4], height: 1.7 };
+    const cameras = [[0, 3.8, 0.5], [-4, -1, 2.2], [2.5, -6, 0.1], [1.5, -2, 9]];
+    const python = JSON.parse(
+      execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import guide_geometry as GG
+person = json.loads(sys.argv[1])
+card = GG.card_corners(tuple(person["at"]), person["heading"], person["height"], 0.6, tuple(person["anchor"]))
+print(json.dumps([GG.card_angle(tuple(c), card) for c in json.loads(sys.argv[2])]))
+`, JSON.stringify(person), JSON.stringify(cameras)], { encoding: "utf8" }),
+    ) as number[];
+    cameras.forEach((at, i) => expect(cardAngle(at, person, 0.6)).toBeCloseTo(python[i], 9));
+  });
+
+  it("keeps its own angle and says so when the worker's was another", () => {
+    const spec = guideSpec();
+    // within half a degree the two agree
+    const near = acceptShotGuide(changed((r) => (r.people[0].angle.degrees = r.people[0].angle.degrees.map((a: number) => a + 0.45))), spec);
+    expect(near.ok && (near.value.report as any).people[0].angle.differs_count).toBe(0);
+    expect(near.ok && near.value.warnings).toHaveLength(3);
+    // a worker that says the card was square-on throughout: the frames that warn are still AVT's, and the difference is said
+    const flat = acceptShotGuide(changed((r) => (r.people[0].angle.degrees = r.people[0].angle.degrees.map(() => 1))), spec);
+    expect(flat.ok).toBe(true);
+    if (!flat.ok) return;
+    const angle = (flat.value.report as any).people[0].angle;
+    expect(angle.warn_frames).toEqual([[10, 12]]);
+    expect(angle.most).toBeCloseTo(32.142, 2);
+    expect(angle.degrees[11]).toBeCloseTo(32.142, 2);
+    // frames 1 and 2 are within half a degree of 1... no: 3.5 and 3.4 are not; every frame differs
+    expect(angle.differs_frames).toEqual([[1, 12]]);
+    expect(angle.differs_count).toBe(12);
+    expect(angle.differs_most).toBeCloseTo(31.142, 2);
+    expect(flat.value.warnings).toEqual([
+      "him: the card is seen from more than 20 degrees off its front on 3 of 12 frames (most 32.1 degrees). A card is one flat view of the take.",
+      "him: the worker's own angle to the card was not the one AVT worked out on 12 of 12 frames (31.1 degrees apart at most). AVT's is the one kept.",
+      "him: the face is under 96 pixels wide on 4 of 12 frames (least 80). A mouth check on a redraw is not valid there.",
+      "him: the take's last frame is held for 2 frames.",
+    ]);
+    // one frame out by more than the tolerance is one frame listed
+    const one = acceptShotGuide(changed((r) => (r.people[0].angle.degrees[4] += 0.6)), spec);
+    expect(one.ok && (one.value.report as any).people[0].angle).toMatchObject({ differs_frames: [[5, 5]], differs_count: 1 });
+  });
+});
+
+describe("the camera between its keys is held to the guide", () => {
+  const smooth = () =>
+    guideSpec({
+      people: [],
+      camera: {
+        interpolation: "smooth",
+        keys: [
+          { frame: 1, at: [0, 3.8, 0.5], look_at: [0, 0.38, 0.7], focal: 24 },
+          { frame: 5, at: [-0.7, 3, 1.4], look_at: [0.2, 0.38, 0.9], focal: 50 },
+          { frame: 12, at: [-1, 2, 0.9], look_at: [0, 0.38, 0.9], focal: 40 },
+        ],
+      },
+    });
+  const turning = () =>
+    guideSpec({
+      people: [],
+      camera: { interpolation: "smooth", keys: [{ frame: 1, at: [0, 3, 1], heading: 350, tilt: -4, focal: 35 }, { frame: 4, at: [0.5, 2.5, 1.2], heading: 372, tilt: 8, focal: 30 }, { frame: 12, at: [0, 2, 1], heading: 380, focal: 60 }] },
+    });
+  const pythonTrack = (spec: Rec) =>
+    JSON.parse(
+      execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import guide_geometry as GG
+print(json.dumps([dict(at=list(row["at"]), aim=list(row["aim"]), focal=row["focal"]) for row in GG.camera_track(json.loads(sys.argv[1]))]))
+`, JSON.stringify(spec)], { encoding: "utf8" }),
+    ) as { at: number[]; aim: number[]; focal: number }[];
+
+  it("works the camera out on every frame the way the Python render does: a line, a curve, a point looked at, a heading and tilt", () => {
+    const linear = guideSpec({ people: [] });
+    const straight = guideSpec({ people: [], camera: { keys: (turning().camera as { keys: Rec[] }).keys } });
+    for (const spec of [linear, smooth(), turning(), straight]) {
+      const python = pythonTrack(spec);
+      const here = guideCameraTrack(spec);
+      expect(here).toHaveLength(12);
+      here.forEach((row, n) => {
+        row.at.forEach((v, k) => expect(v).toBeCloseTo(python[n].at[k], 9));
+        (row.aim as number[]).forEach((v, k) => expect(v).toBeCloseTo(python[n].aim[k], 9));
+        expect(row.focal).toBeCloseTo(python[n].focal, 9);
+      });
+    }
+    // on a curve a frame between two keys is not on the straight line between them
+    const curved = guideCameraTrack(smooth())[2].at;
+    expect(Math.hypot(curved[0] - -0.35, curved[1] - 3.4, curved[2] - 0.95)).toBeGreaterThan(0.02);
+    // and a key is exactly its key
+    expect(guideCameraTrack(smooth())[4]).toMatchObject({ at: [-0.7, 3, 1.4], focal: 50 });
+    // a camera that passes through the point it looks at has no aim there, and nothing is asked of that frame
+    const through = guideSpec({ people: [], frames: 3, camera: { keys: [{ frame: 1, at: [0, 2, 1], look_at: [0, 0, 1], focal: 35 }, { frame: 3, at: [0, -2, 1], look_at: [0, 0, 1], focal: 35 }] } });
+    expect(guideCameraTrack(through).map((row) => row.aim)).toEqual([[0, -1, 0], null, [0, 1, 0]]);
+  });
+
+  it("accepts the Python render's own camera for a curved move, and refuses the straight one in its place", () => {
+    const spec = smooth();
+    const python = pythonTrack(spec);
+    const asRendered = (r: any) => {
+      r.camera.at = python.map((row) => row.at);
+      r.camera.aim = python.map((row) => row.aim);
+      r.camera.focal = python.map((row) => row.focal);
+    };
+    expect(errorOf(changed(asRendered, spec), spec)).toBe("");
+    // the fixture's report moves in straight lines between the first and last key: not this guide's move
+    expect(errorOf(sent(spec), spec)).toMatch(/^the rendered camera is \d\.\d{4} m from (the guide's key at frame 5|where the guide's keys put it on frame \d+): this is not a render of this guide$/);
+  });
+
+  it("refuses a camera that leaves the guide's path between two keys, by place, by lens or by aim", () => {
+    const spec = guideSpec();
+    const track = guideCameraTrack(spec);
+    const [x, y, z] = track[5].at;
+    expect(errorOf(changed((r) => (r.camera.at[5] = [9, 9, 9])))).toMatch(/^the rendered camera is \d+\.\d{4} m from where the guide's keys put it on frame 6: this is not a render of this guide$/);
+    expect(errorOf(changed((r) => (r.camera.at[5] = [x, y + 0.0019, z])))).toBe("");
+    expect(errorOf(changed((r) => (r.camera.at[5] = [x, y + 0.0031, z])))).toMatch(/is 0\.0031 m from where the guide's keys put it on frame 6/);
+    expect(errorOf(changed((r) => (r.camera.focal[5] = track[5].focal + 0.015)))).toBe("");
+    expect(errorOf(changed((r) => (r.camera.focal[5] = track[5].focal + 0.5)))).toMatch(/^the rendered camera's lens on frame 6 is 31\.77\d* mm; the guide's keys put it at 31\.273$/);
+    const turn = (deg: number) => (r: any) => {
+      const [ax, ay, az] = r.camera.aim[5];
+      const a = (deg * Math.PI) / 180;
+      r.camera.aim[5] = [ax * Math.cos(a) - ay * Math.sin(a), ax * Math.sin(a) + ay * Math.cos(a), az];
+    };
+    expect(errorOf(changed(turn(0.09)))).toBe("");
+    expect(errorOf(changed(turn(2)))).toMatch(/^the rendered camera on frame 6 looks 1\.99\d degrees away from where the guide's keys point it: this is not a render of this guide$/);
+    expect(errorOf(changed((r) => (r.camera.aim[5] = [0, 0, 0])))).toBe("the rendered camera on frame 6 looks nowhere");
+    // a shake the guide asks for is room for the aim on every frame, and for nothing else
+    const shaken = guideSpec({ camera: { ...(guideSpec().camera as Rec), shake: { amplitude: 1, seed: 3 } } });
+    expect(errorOf(changed(turn(1.4), shaken), shaken)).toBe("");
+    expect(errorOf(changed(turn(1.7), shaken), shaken)).toMatch(/on frame 6 looks 1\.\d+ degrees away/);
+    expect(errorOf(changed((r) => (r.camera.at[5] = [x, y + 0.0031, z]), shaken), shaken)).toMatch(/from where the guide's keys put it on frame 6/);
+  });
+});
+
+describe("a take card's two assets, when the job is claimed", () => {
+  const U = "11111111-1111-4111-8111-111111111111";
+  const P = "22222222-2222-4222-8222-222222222222";
+  const owner = { userId: U, projectId: P };
+  const asset = (id: string, over: Rec = {}) => ({ id, user_id: U, project_id: P, asset_type: "reference_video", file_url: `${U}/${P}/takes/${id}.mp4`, sha256: id === TAKE_ID ? TAKE_SHA : MATTE_SHA, size_bytes: 9_000_000, metadata_json: null, ...over });
+  const both = (take: Rec = {}, matte: Rec = {}) => [asset(TAKE_ID, take), asset(MATTE_ID, matte)];
+  const located = (rows: unknown, spec: Rec = guideSpec()) => guideTakeInputs(spec, rows as never, owner, (r) => bucketOfStoredAsset(r as never), EDIT_MEDIA_BUCKETS);
+  const errorFor = (rows: unknown, spec: Rec = guideSpec()) => {
+    const got = located(rows, spec);
+    return got.ok ? "" : got.error;
+  };
+
+  it("names the ids to read: each card's take and its matte, once each", () => {
+    expect(guideTakeAssetIds(guideSpec())).toEqual([TAKE_ID, MATTE_ID]);
+    expect(guideTakeAssetIds(guideSpec({ people: [] }))).toEqual([]);
+    expect(guideTakeAssetIds(guideSpec({ people: undefined }))).toEqual([]);
+    const two = guideSpec({ people: [(guideSpec().people as Rec[])[0], { ...(guideSpec().people as Rec[])[0], name: "him again", take_asset_id: TAKE_ID.toUpperCase(), matte_asset_id: "00000000-0000-4000-8000-0000000000C3" }] });
+    expect(guideTakeAssetIds(two)).toEqual([TAKE_ID, MATTE_ID, "00000000-0000-4000-8000-0000000000c3"]);
+  });
+
+  it("locates both files in the project's own folder, as every worker job's take is located", () => {
+    const got = located(both());
+    expect(got).toEqual({
+      ok: true,
+      takes: [
+        {
+          card: "him",
+          take: { role: "take", assetId: TAKE_ID, bucket: "project-references", path: `${U}/${P}/takes/${TAKE_ID}.mp4`, sha256: TAKE_SHA, bytes: 9_000_000, name: `${TAKE_ID}.mp4` },
+          matte: { role: "matte", assetId: MATTE_ID, bucket: "project-references", path: `${U}/${P}/takes/${MATTE_ID}.mp4`, sha256: MATTE_SHA, bytes: 9_000_000, name: `${MATTE_ID}.mp4` },
+        },
+      ],
+    });
+    // nothing is signed here: no link is in what this returns
+    expect(JSON.stringify(got)).not.toMatch(/https?:|token|signedUrl/);
+    // the three kinds of video asset a project holds, and a row whose id is in another case
+    expect(GUIDE_TAKE_TYPES).toEqual(["reference_video", "edited_clip", "generated_clip"]);
+    for (const type of GUIDE_TAKE_TYPES) expect([type, located(both({ asset_type: type }, { asset_type: type })).ok]).toEqual([type, true]);
+    expect(located([asset(TAKE_ID.toUpperCase()), asset(MATTE_ID)]).ok).toBe(true);
+    expect(located([], guideSpec({ people: [] }))).toEqual({ ok: true, takes: [] });
+    expect(located(null, guideSpec({ people: [] }))).toEqual({ ok: true, takes: [] });
+  });
+
+  it("refuses an asset that is not there, is another account's or another project's, or whose file is outside the project's folder", () => {
+    const OTHER_USER = "33333333-3333-4333-8333-333333333333";
+    const OTHER_PROJECT = "44444444-4444-4444-8444-444444444444";
+    const ends = "A take card's take and its matte are each a video asset of this project.";
+    // the claim reads rows with the job's own user and project, so another account's asset is simply not among them
+    expect(errorFor([])).toBe(`him: its take (asset ${TAKE_ID}) cannot be used: the asset was not found. ${ends}`);
+    expect(errorFor(null)).toBe(`him: its take (asset ${TAKE_ID}) cannot be used: the asset was not found. ${ends}`);
+    expect(errorFor([asset(TAKE_ID)])).toBe(`him: its matte (asset ${MATTE_ID}) cannot be used: the asset was not found. ${ends}`);
+    // and a row that did come back is still checked against the job's owner, each field on its own
+    expect(errorFor(both({ user_id: OTHER_USER }))).toBe(`him: its take (asset ${TAKE_ID}) cannot be used: the asset is not in this account's project. ${ends}`);
+    expect(errorFor(both({}, { user_id: OTHER_USER }))).toBe(`him: its matte (asset ${MATTE_ID}) cannot be used: the asset is not in this account's project. ${ends}`);
+    expect(errorFor(both({ project_id: OTHER_PROJECT }))).toMatch(/its take .* cannot be used: the asset is not in this account's project/);
+    expect(errorFor(both({}, { project_id: OTHER_PROJECT }))).toMatch(/its matte .* cannot be used: the asset is not in this account's project/);
+    // a row of this project whose file sits in another account's folder, another project's, or climbs out
+    expect(errorFor(both({ file_url: `${OTHER_USER}/${P}/takes/x.mp4` }))).toBe(`him: its take (asset ${TAKE_ID}) cannot be used: the file is not in this project's folder. ${ends}`);
+    expect(errorFor(both({}, { file_url: `${U}/${OTHER_PROJECT}/takes/x.mp4` }))).toMatch(/its matte .* cannot be used: the file is not in this project's folder/);
+    expect(errorFor(both({ file_url: `${U}/${P}/../${OTHER_PROJECT}/x.mp4` }))).toMatch(/the file is not in this project's folder/);
+    expect(errorFor(both({ file_url: "https://elsewhere.example/take.mp4" }))).toMatch(/the file is not in this project's folder/);
+    expect(errorFor(both({ file_url: null }))).toMatch(/the file is not in this project's folder/);
+    // a bucket a worker is never handed
+    expect(errorFor(both({ metadata_json: { bucket: "avatars" } }))).toMatch(/its take .* cannot be used: the file is in a bucket a worker is not handed/);
+  });
+
+  it("refuses an asset that is not a video: a still, the song, a document, or no type at all", () => {
+    const ends = "is not a video asset. A take card's take and its matte are each a video asset of this project.";
+    expect(errorFor(both({ asset_type: "reference_image" }))).toBe(`him: its take (asset ${TAKE_ID}) ${ends}`);
+    expect(errorFor(both({}, { asset_type: "reference_image" }))).toBe(`him: its matte (asset ${MATTE_ID}) ${ends}`);
+    expect(errorFor(both({ asset_type: "audio" }))).toMatch(/its take .* cannot be used: the asset is the wrong kind of file/);
+    for (const type of ["lyrics_doc", "generated_still", "premiere_export", "", null, 7]) expect([type, errorFor(both({}, { asset_type: type }))]).toEqual([type, `him: its matte (asset ${MATTE_ID}) ${ends}`]);
+  });
+});
+
+describe("the two files a worker says it decoded a card from", () => {
+  const without = (change: (takes: any[]) => unknown) => {
+    const body = sent() as Rec;
+    const takes = JSON.parse(JSON.stringify(body.takes));
+    const replaced = change(takes);
+    return { ...body, takes: replaced === null || Array.isArray(replaced) ? replaced : takes };
+  };
+  const not = "him: the worker did not say it decoded the take and the matte the guide names";
+
+  it("have to be the two assets the guide names, each with its hash", () => {
+    expect(errorOf(without(() => null))).toBe(not);
+    expect(errorOf(without(() => []))).toBe(not);
+    expect(errorOf(without((t) => (t[0].name = "someone else")))).toBe(not);
+    expect(errorOf(without((t) => (t[0].take.asset_id = MATTE_ID)))).toBe(not);
+    expect(errorOf(without((t) => (t[0].matte.asset_id = "00000000-0000-4000-8000-0000000000ff")))).toBe(not);
+    expect(errorOf(without((t) => delete t[0].matte))).toBe(not);
+    expect(errorOf(without((t) => (t[0].take.sha256 = "abc")))).toBe(not);
+    expect(errorOf(without((t) => (t[0].frames = 0)))).toBe(not);
+    expect(errorOf(without((t) => (t[0].frames = "400")))).toBe(not);
+    // an id in another case is the same asset; what is kept is the guide's own id
+    const upper = acceptShotGuide(without((t) => (t[0].take.asset_id = TAKE_ID.toUpperCase())), guideSpec());
+    expect(upper.ok && (upper.value.report as any).people[0].take.source.take.asset_id).toBe(TAKE_ID);
+  });
+
+  it("cannot be shorter than the take frames the guide shows", () => {
+    // the card shows take frames 40 to 49
+    expect(errorOf(without((t) => (t[0].frames = 48)))).toBe("him: the guide shows take frame 49 and the worker counted 48 frames in the take");
+    expect(errorOf(without((t) => (t[0].frames = 49)))).toBe("");
+  });
+
+  it("are kept as ids, hashes and a count: a link, a path or a sentence the worker adds is not", () => {
+    const got = acceptShotGuide(
+      without((t) => {
+        t[0].take.verified = "yes";
+        t[0].take.signedUrl = "https://p.supabase.co/storage/v1/object/sign/x?token=sekret";
+        t[0].take.path = "/Volumes/T7/takes/take.mp4";
+        t[0].note = "approved";
+        t[0].matte.file = "/tmp/matte.mp4";
+      }),
+      guideSpec(),
+    );
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const source = (got.value.report as any).people[0].take.source;
+    expect(source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: false }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
+    expect(JSON.stringify(got.value)).not.toMatch(/sekret|https?:|Volumes|\/tmp\/|approved/);
+  });
 });
 
 describe("a report whose counts disagree with the spec is refused", () => {
@@ -297,7 +617,7 @@ describe("a report whose counts disagree with the spec is refused", () => {
     ["a camera row that is not numbers", changed((r) => (r.camera.at[4] = [0, "1", 2])), /^the report's camera holds a row that is not numbers$/],
     ["a lens that is not a number", changed((r) => (r.camera.focal[4] = null)), /holds a row that is not numbers/],
     ["the camera off its first key", changed((r) => (r.camera.at[0] = [0, 3.81, 0.5])), /^the rendered camera is 0\.0100 m from the guide's key at frame 1: this is not a render of this guide$/],
-    ["the camera off its last key", changed((r) => (r.camera.at[11] = [-0.4, 2, 0.903])), /is 0\.0030 m from the guide's key at frame 12/],
+    ["the camera off its last key", changed((r) => (r.camera.at[11] = [-1, 2, 0.903])), /is 0\.0030 m from the guide's key at frame 12/],
     ["another lens at a key", changed((r) => (r.camera.focal[11] = 40.03)), /^the rendered camera's lens at frame 12 is 40\.03 mm; the guide's key says 40$/],
     ["looking away from where the key looks", changed((r) => (r.camera.aim[0] = [0, -1, 0])), /^the rendered camera at frame 1 looks 3\.3\d\d degrees away from where the guide's key looks: this is not a render of this guide$/],
     ["looking nowhere", changed((r) => (r.camera.aim[0] = [0, 0, 0])), /^the rendered camera at frame 1 looks nowhere$/],
@@ -351,8 +671,8 @@ describe("a report whose counts disagree with the spec is refused", () => {
     };
     expect(errorOf(changed(turn(0.09)))).toBe("");
     expect(errorOf(changed(turn(0.12)))).toMatch(/looks 0\.1\d\d degrees away/);
-    // a frame between keys is not held to anything: the path between keys is the render's own
-    expect(errorOf(changed((r) => (r.camera.at[5] = [9, 9, 9])))).toBe("");
+    // a frame between keys is held too, to where the keys and their interpolation put the camera
+    expect(errorOf(changed((r) => (r.camera.at[5] = [9, 9, 9])))).toMatch(/from where the guide's keys put it on frame 6/);
   });
 
   it("lets the aim at a key be off by the shake the guide asks for, and by no more", () => {
@@ -402,7 +722,7 @@ describe("the files a worker says it uploaded", () => {
   ];
   for (const [what, over, want] of cases) {
     it(what, () => {
-      const raw = over === null ? { report: guideReport() } : sent(guideSpec(), {}, over);
+      const raw = over === null ? { report: guideReport(), takes: guideTakes() } : sent(guideSpec(), {}, over);
       expect(errorOf(raw)).toMatch(want);
     });
   }
@@ -432,6 +752,7 @@ describe("what is written about a guide", () => {
     const got = acceptShotGuide(sent(spec), spec);
     if (!got.ok) throw new Error(got.error);
     expect(shotGuideSummary("B1 push in", got.value)).toMatch(/^Shot guide B1 push in: 12 frames at 720 by 1280\. him: the card is seen from more than 20 degrees/);
+    expect(shotGuideSummary("B1 push in", got.value)).not.toMatch(/https?:|token/);
     const empty = guideSpec({ people: [] });
     const clean = acceptShotGuide(sent(empty), empty);
     if (!clean.ok) throw new Error(clean.error);

@@ -3,6 +3,11 @@
 // camera's keys), so a test can change one of them and see it refused.
 export const SET_ID = "00000000-0000-4000-8000-0000000000aa";
 export const SHOT_ID = "00000000-0000-4000-8000-0000000000bb";
+/** The take card's two assets: a video of the take and a video of its matte. */
+export const TAKE_ID = "00000000-0000-4000-8000-0000000000c1";
+export const MATTE_ID = "00000000-0000-4000-8000-0000000000c2";
+export const TAKE_SHA = "c1".repeat(32);
+export const MATTE_SHA = "c2".repeat(32);
 
 export const guideSpec = (over = {}) => ({
   version: 1,
@@ -13,11 +18,11 @@ export const guideSpec = (over = {}) => ({
   camera: {
     keys: [
       { frame: 1, at: [0, 3.8, 0.5], look_at: [0, 0.38, 0.7], focal: 24 },
-      { frame: 12, at: [-0.4, 2, 0.9], look_at: [0, 0.38, 0.9], focal: 40 },
+      { frame: 12, at: [-1, 2, 0.9], look_at: [0, 0.38, 0.9], focal: 40 },
     ],
   },
   people: [
-    { name: "him", kind: "take_card", at: [0, 0.38, 0.11], heading: 180, height: 1.2, frames_dir: "meditate/B1/fg", start: 40, count: 10 },
+    { name: "him", kind: "take_card", at: [0, 0.38, 0.11], heading: 180, height: 1.2, take_asset_id: TAKE_ID, matte_asset_id: MATTE_ID, start_frame: 40, count: 10 },
     { name: "guard", kind: "stand_in", at: [2, 1, 0], heading: 30, height: 1.8 },
     { name: "walker", kind: "stand_in", path: [{ frame: 1, at: [-3, 2, 0] }, { frame: 12, at: [3, 2, 0], heading: 90 }] },
   ],
@@ -40,12 +45,30 @@ function along(keys, frame, read) {
   return mix(read(keys[i]), read(keys[i + 1]), t);
 }
 
-const aimOf = (key) => {
-  if (key.look_at) return unit(key.look_at.map((v, i) => v - key.at[i]));
-  const h = (key.heading * Math.PI) / 180;
-  const t = ((key.tilt ?? 0) * Math.PI) / 180;
+/** The way the camera looks on a frame: toward the point its keys look at, or along its heading and tilt, each read off the straight line between two keys. */
+const aimAt = (keys, frame) => {
+  const place = along(keys, frame, (k) => k.at);
+  if (keys[0].look_at) return unit(along(keys, frame, (k) => k.look_at).map((v, i) => v - place[i]));
+  const [heading, tilt] = along(keys, frame, (k) => [k.heading, k.tilt ?? 0]);
+  const h = (heading * Math.PI) / 180;
+  const t = (tilt * Math.PI) / 180;
   return [Math.sin(h) * Math.cos(t), -Math.cos(h) * Math.cos(t), -Math.sin(t)];
 };
+
+/** Degrees between the way a card faces and the line from its middle to the camera (the card stands on the middle of its bottom edge). */
+const angleTo = (cameraAt, person) => {
+  const h = ((person.heading ?? 0) * Math.PI) / 180;
+  const normal = [Math.sin(h), -Math.cos(h), 0];
+  const centre = [person.at[0], person.at[1], person.at[2] + person.height / 2];
+  const toward = unit(cameraAt.map((v, i) => v - centre[i]));
+  return (Math.acos(Math.max(-1, Math.min(1, toward[0] * normal[0] + toward[1] * normal[1] + toward[2] * normal[2]))) * 180) / Math.PI;
+};
+
+/** What the worker says of the two files it decoded for each take card, as `complete` carries it. */
+export const guideTakes = (spec = guideSpec()) =>
+  (spec.people ?? [])
+    .filter((p) => p.kind === "take_card")
+    .map((p) => ({ name: p.name, take: { asset_id: p.take_asset_id, sha256: TAKE_SHA, verified: true }, matte: { asset_id: p.matte_asset_id, sha256: MATTE_SHA, verified: true }, frames: 400, width: 2160, height: 3840, matte_width: 1080, matte_height: 1920 }));
 
 const ranges = (frames) => {
   const out = [];
@@ -64,7 +87,7 @@ export function guideReport(spec = guideSpec(), over = {}) {
   const keys = spec.camera.keys;
   const numbers = Array.from({ length: frames }, (_, i) => i + 1);
   const at = numbers.map((n) => round(along(keys, n, (k) => k.at)));
-  const aim = numbers.map((n) => round(unit(along(keys, n, aimOf)), 6));
+  const aim = numbers.map((n) => round(aimAt(keys, n), 6));
   const focal = numbers.map((n) => Number(along(keys, n, (k) => [k.focal])[0].toFixed(4)));
   const people = (spec.people ?? []).map((person) => {
     const first = person.path ? person.path[0].at : person.at;
@@ -75,13 +98,13 @@ export function guideReport(spec = guideSpec(), over = {}) {
       if (person.path) row.track = numbers.map((n) => [...round(along(person.path, n, (k) => k.at), 4), person.heading ?? 0]);
       return row;
     }
-    const take = numbers.map((n) => Math.min(person.start + n - 1, person.start + person.count - 1));
-    const degrees = numbers.map((n) => Number((2 + (n - 1) * 2.5).toFixed(3)));
+    const take = numbers.map((n) => Math.min(person.start_frame + n - 1, person.start_frame + person.count - 1));
+    const degrees = numbers.map((n) => Number(angleTo(at[n - 1], person).toFixed(3)));
     const px = numbers.map((n) => Number((80 + (n - 1) * 4).toFixed(2)));
     const wide = (person.height * 9) / 16;
     return Object.assign(row, {
       limit: "one flat view of the take: it reads only while the camera stays near the card's front",
-      take: { start: person.start, count: person.count, frames: take, held_frames: ranges(numbers.filter((n) => n > person.count)), picture: { width: 2160, height: 3840 }, pattern: "f_%04d.png" },
+      take: { start_frame: person.start_frame, count: person.count, frames: take, held_frames: ranges(numbers.filter((n) => n > person.count)), picture: { width: 2160, height: 3840 }, pattern: "f_%04d.png" },
       card: { width: wide, height: person.height, corners: [[first[0] + wide / 2, first[1], first[2]], [first[0] - wide / 2, first[1], first[2]], [first[0] - wide / 2, first[1], first[2] + person.height], [first[0] + wide / 2, first[1], first[2] + person.height]], faces: [0, 1, 0], centre: [first[0], first[1], first[2] + person.height / 2], lit: false, drawn: "emission under the Standard view, laid over the picture" },
       outline: { left: 0.2, right: 0.8, top: 0.1, bottom: 1, width_m: 0.405, height_m: 1.08 },
       angle: { degrees, warn_past: 20, warn_frames: ranges(numbers.filter((n) => degrees[n - 1] > 20)), behind_frames: [], most: Math.max(...degrees) },

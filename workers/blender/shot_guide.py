@@ -25,8 +25,10 @@ What it does, in order:
      the frames the camera stood inside something, and for a card the take frame shown on each guide
      frame, the angle the camera saw it from and the width of the face in pixels.
 
---cards is the record the worker wrote: a take_card's name to the folder of its frames on this disk
-(f_####.png, straight RGBA: the crane job's own card frames). --no-render builds and reports with no
+--cards is the record the worker wrote: a take_card's name to the folder of this job the worker decoded
+its frames into (f_####.png, straight RGBA, each named for its take frame). The worker makes them from
+two assets of the project, the take and its matte, which AVT hands it (shotGuideJob.mjs): this script is
+given no asset id and no link, and reads no folder but that one. --no-render builds and reports with no
 picture, for tests.
 
 Everything a frame number means is at 24 frames a second, counted from 1.
@@ -52,7 +54,7 @@ import set_geometry as G  # noqa: E402
 
 REPORT_VERSION = 1
 FRAME_PATTERN = "f_%04d.png"
-TAKE_PATTERN = "f_%04d.png"           # the crane job's card frames (terrace_set2.py --fg-dir)
+TAKE_PATTERN = "f_%04d.png"           # a decoded take frame, named for its take frame (allowlist.mjs takeDecodeCommand)
 STILLS = ("first", "middle", "last")
 STAND_IN_COLOUR = (0.55, 0.55, 0.55)
 OUTLINE_ROWS = 480                    # a take frame's matte is read at about this many rows for the head's outline
@@ -184,7 +186,7 @@ def build_card(person, track, folder, frames, collection):
     name = person["name"]
     if not folder:
         raise ValueError(f"{name}: no folder of take frames was handed to this render")
-    start, count = int(person["start"]), int(person["count"])
+    start, count = int(person["start_frame"]), int(person["count"])
     take_frames = [min(start + n, start + count - 1) for n in range(frames)]
     for number in sorted(set(take_frames)):
         if not os.path.isfile(take_file(folder, number)):
@@ -531,7 +533,7 @@ def run(args):
             outline = rows["outline"]
             row.update({
                 "limit": "one flat view of the take: it reads only while the camera stays near the card's front",
-                "take": {"start": person["start"], "count": person["count"], "frames": person["take_frames"], "held_frames": ranges_of(held_take),
+                "take": {"start_frame": person["start"], "count": person["count"], "frames": person["take_frames"], "held_frames": ranges_of(held_take),
                          "picture": {"width": person["picture"][0], "height": person["picture"][1]}, "pattern": TAKE_PATTERN},
                 "card": {"width": round(card["width"], 5), "height": round(card["height"], 5), "corners": [round_list(c) for c in corners], "faces": round_list(card["normal"], 6),
                          "centre": round_list(card["centre"]), "lit": False, "drawn": "emission under the Standard view, laid over the picture"},

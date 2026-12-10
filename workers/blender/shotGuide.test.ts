@@ -6,9 +6,11 @@ import * as edge from "../../supabase/functions/_shared/shotGuide.ts";
 
 const SET = "00000000-0000-4000-8000-0000000000aa";
 const SHOT = "00000000-0000-4000-8000-0000000000bb";
+const TAKE = "00000000-0000-4000-8000-0000000000c1";
+const MATTE = "00000000-0000-4000-8000-0000000000c2";
 type Rec = Record<string, unknown>;
 
-const card = (over: Rec = {}): Rec => ({ name: "him", kind: "take_card", at: [0, 0.38, 0.11], heading: 180, height: 1.2, frames_dir: "meditate/B1/fg", start: 1, count: 131, ...over });
+const card = (over: Rec = {}): Rec => ({ name: "him", kind: "take_card", at: [0, 0.38, 0.11], heading: 180, height: 1.2, take_asset_id: TAKE, matte_asset_id: MATTE, start_frame: 1, count: 131, ...over });
 const stand = (over: Rec = {}): Rec => ({ name: "guard", kind: "stand_in", at: [2, 1, 0], heading: 30, pose: "standing", height: 1.8, colour: [0.2, 0.5, 0.3], ...over });
 const guide = (over: Rec = {}): Rec => ({
   version: 1,
@@ -66,7 +68,7 @@ print(json.dumps(dict(version=GG.VERSION, fps=GG.FPS, frames=GG.MAX_FRAMES, keys
   });
 
   it("a guide that passes here is one the Python render takes, and it gives a card the same take frames", () => {
-    const g = guide({ frames: 12, people: [card({ start: 5, count: 4 })], camera: { keys: [key(), key({ frame: 12, at: [1, 2, 1] })] } });
+    const g = guide({ frames: 12, people: [card({ start_frame: 5, count: 4 })], camera: { keys: [key(), key({ frame: 12, at: [1, 2, 1] })] } });
     expect(worker.validateGuide(g).ok).toBe(true);
     const python = JSON.parse(
       execFileSync("python3", ["-c", `
@@ -78,7 +80,7 @@ frames, people = GG.check_guide(g)
 track = GG.camera_track(g)
 p = g["people"][0]
 print(json.dumps(dict(frames=frames, people=people, size=list(GG.size_of(g)), rows=len(track), first=list(track[0]["at"]), last=list(track[-1]["at"]),
-  take=[min(p["start"] + n, p["start"] + p["count"] - 1) for n in range(frames)])))
+  take=[min(p["start_frame"] + n, p["start_frame"] + p["count"] - 1) for n in range(frames)])))
 `], { encoding: "utf8", input: JSON.stringify(g) }),
     );
     expect(python).toMatchObject({ frames: 12, people: 1, size: worker.guideSize(g), rows: 12, first: [0, 3, 1], last: [1, 2, 1] });
@@ -119,8 +121,11 @@ describe("a guide that passes", () => {
     ]);
     expect(worker.guideStills(1).map((s: { frame: number }) => s.frame)).toEqual([1, 1, 1]);
     expect(worker.guideStills(4).map((s: { frame: number }) => s.frame)).toEqual([1, 2, 4]);
-    expect(worker.takeFramesOf({ start: 40, count: 3 }, 5)).toEqual([40, 41, 42, 42, 42]);
-    expect(worker.takeFramesOf({ start: 1, count: 900 }, 3)).toEqual([1, 2, 3]);
+    expect(worker.takeFramesOf({ start_frame: 40, count: 3 }, 5)).toEqual([40, 41, 42, 42, 42]);
+    expect(worker.takeFramesOf({ start_frame: 1, count: 900 }, 3)).toEqual([1, 2, 3]);
+    // what the worker decodes for a card: from its first frame, no more frames than the guide can show
+    expect(worker.takeNeedOf({ start_frame: 40, count: 3 }, 5)).toEqual({ first: 40, count: 3, last: 42 });
+    expect(worker.takeNeedOf({ start_frame: 7, count: 900 }, 3)).toEqual({ first: 7, count: 3, last: 9 });
     expect(worker.takeCardsOf(guide()).map((p: { name: string }) => p.name)).toEqual(["him"]);
     expect(worker.takeCardsOf(null)).toEqual([]);
   });
@@ -179,12 +184,15 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["a path key with no place", guide({ people: [{ name: "w", kind: "stand_in", path: [{ frame: 1 }, { frame: 2, at: [1, 0, 0] }] }] }), /^people\[0\]\.path\[0\]\.at is missing$/],
     ["a card on a path", guide({ people: [card({ path: [] })] }), /^people\[0\]\.path is not a field of the guide here/],
     ["a card with no height", guide({ people: [card({ height: undefined })] }), /^people\[0\]\.height is missing$/],
-    ["a card with no folder", guide({ people: [card({ frames_dir: undefined })] }), /^people\[0\]\.frames_dir is missing$/],
-    ["a folder that climbs out", guide({ people: [card({ frames_dir: "meditate/../../etc" })] }), /^people\[0\]\.frames_dir must be a folder of take frames under the Studio root/],
-    ["a folder anywhere on the disk", guide({ people: [card({ frames_dir: "/Users/someone/Desktop" })] }), /^people\[0\]\.frames_dir must be a folder/],
-    ["a folder with a space", guide({ people: [card({ frames_dir: "my take" })] }), /^people\[0\]\.frames_dir must be a folder/],
-    ["a card with no first frame", guide({ people: [card({ start: undefined })] }), /^people\[0\]\.start is missing$/],
-    ["a card that starts at 0", guide({ people: [card({ start: 0 })] }), /^people\[0\]\.start must be between 1 and 99999$/],
+    ["a card with no take", guide({ people: [card({ take_asset_id: undefined })] }), /^people\[0\]\.take_asset_id is missing$/],
+    ["a card with no matte", guide({ people: [card({ matte_asset_id: undefined })] }), /^people\[0\]\.matte_asset_id is missing$/],
+    ["a take that is a path, not an id", guide({ people: [card({ take_asset_id: "meditate/B1/take.mp4" })] }), /^people\[0\]\.take_asset_id must be the id \(a uuid\) of a video asset of this project$/],
+    ["a matte that is a link", guide({ people: [card({ matte_asset_id: "https://example.test/matte.mp4" })] }), /^people\[0\]\.matte_asset_id must be the id \(a uuid\) of a video asset of this project$/],
+    ["a matte that is the take", guide({ people: [card({ matte_asset_id: TAKE.toUpperCase() })] }), /^people\[0\]\.matte_asset_id is the take itself: the matte is a second video, the take's matte as a grey picture, frame for frame$/],
+    ["a folder of frames on a drive", guide({ people: [card({ frames_dir: "meditate/B1/fg" })] }), /^people\[0\]\.frames_dir is not a field of the guide here\. The fields are: name, kind, heading, note, at, height, take_asset_id, matte_asset_id, start_frame, count, anchor, face_width$/],
+    ["the old name of the first frame", guide({ people: [card({ start: 5 })] }), /^people\[0\]\.start is not a field of the guide here/],
+    ["a card with no first frame", guide({ people: [card({ start_frame: undefined })] }), /^people\[0\]\.start_frame is missing$/],
+    ["a card that starts at 0", guide({ people: [card({ start_frame: 0 })] }), /^people\[0\]\.start_frame must be between 1 and 99999$/],
     ["a card with no frames", guide({ people: [card({ count: 0 })] }), /^people\[0\]\.count must be between 1 and 99999$/],
     ["an anchor outside the picture", guide({ people: [card({ anchor: [0.5, 1.2] })] }), /^people\[0\]\.anchor\[1\] must be between 0 and 1$/],
     ["a face wider than the card", guide({ people: [card({ face_width: 1.5 })] }), /^people\[0\]\.face_width must be between 0\.005 and 1$/],
@@ -206,7 +214,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
     expect(errorsOf(guide(camera([key()], { depth_of_field: true })))).toMatch(/^camera\.depth_of_field is not a field/);
     expect(errorsOf(guide(camera([key({ roll: 3 })])))).toMatch(/^camera\.keys\[0\]\.roll is not a field/);
     expect(errorsOf(guide(camera([key()], { shake: { amplitude: 1, speed: 2 } })))).toMatch(/^camera\.shake\.speed is not a field/);
-    expect(errorsOf(guide({ people: [stand({ frames_dir: "x" })] }))).toMatch(/^people\[0\]\.frames_dir is not a field of the guide here\. The fields are: name, kind, heading, note, at, path, pose, height, colour$/);
+    expect(errorsOf(guide({ people: [stand({ take_asset_id: TAKE })] }))).toMatch(/^people\[0\]\.take_asset_id is not a field of the guide here\. The fields are: name, kind, heading, note, at, path, pose, height, colour$/);
     expect(errorsOf(guide({ people: [card({ pose: "standing" })] }))).toMatch(/^people\[0\]\.pose is not a field/);
     expect(errorsOf(guide({ people: [card({ relight: true })] }))).toMatch(/^people\[0\]\.relight is not a field/);
     const moving = { name: "w", kind: "stand_in", path: [{ frame: 1, at: [0, 0, 0], pose: "x" }, { frame: 2, at: [1, 0, 0] }] };
@@ -234,9 +242,11 @@ describe("a guide that does not pass is refused in plain sentences that name the
     expect(worker.validateGuide(loop).errors).toEqual(["The guide cannot be written as JSON."]);
   });
 
-  it("takes a take folder only where the crane job reads his card: under the Studio root, or on the T7", () => {
-    for (const ok of ["meditate/B1/fg", "cards/6547_fg", "a", "/Volumes/T7/AVT/meditate/fg", "takes/IMG_6547+matte.v2"]) expect([ok, worker.takeFolderOk(ok)]).toEqual([ok, true]);
-    for (const bad of ["", "..", "a/../b", "/etc", "/Volumes/T7/", "/Volumes/T7", "/Volumes/STUDIO T7/x", "~/x", "a b", "a\\b", "a;b", "a$b", "a\nb", 7, null, "x".repeat(241)]) expect([bad, worker.takeFolderOk(bad)]).toEqual([bad, false]);
+  it("takes a take and a matte only as an asset's id: never a folder, a file or a link", () => {
+    for (const ok of [TAKE, MATTE, TAKE.toUpperCase(), "3f2b9c1e-7a4d-4e0b-9c55-0a1b2c3d4e5f"]) expect([ok, worker.takeAssetIdOk(ok)]).toEqual([ok, true]);
+    for (const bad of ["", "meditate/B1/fg", "/Volumes/T7/AVT/meditate/fg", "take.mp4", "https://example.test/a.mp4", `${TAKE} `, `${TAKE}/x`, TAKE.slice(1), 7, null, undefined, {}]) expect([bad, worker.takeAssetIdOk(bad)]).toEqual([bad, false]);
+    // the validator has no folder rule left to pass
+    expect((worker as Rec).takeFolderOk).toBeUndefined();
   });
 });
 
@@ -341,7 +351,7 @@ describe("a guide is held at the edge of each limit, not only far past it", () =
   it("refuses half a frame, half a take frame and half a revision", () => {
     refused(guide(camera([key({ frame: 2.5 })])), /^camera\.keys\[0\]\.frame must be a whole number$/);
     refused(guide({ people: [walker([{ frame: 1.5, at: [0, 0, 0] }, { frame: 3, at: [1, 0, 0] }])] }), /^people\[0\]\.path\[0\]\.frame must be a whole number$/);
-    refused(guide({ people: [card({ start: 1.5 })] }), /^people\[0\]\.start must be a whole number$/);
+    refused(guide({ people: [card({ start_frame: 1.5 })] }), /^people\[0\]\.start_frame must be a whole number$/);
     refused(guide({ people: [card({ count: 2.5 })] }), /^people\[0\]\.count must be a whole number$/);
     refused(guide({ set: { id: SET, plan_revision: 1.5 } }), /^set\.plan_revision must be a whole number$/);
   });

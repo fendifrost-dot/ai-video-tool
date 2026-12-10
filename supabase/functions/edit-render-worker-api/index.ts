@@ -56,6 +56,9 @@ import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts"
 import {
   SHOT_GUIDE_CAN,
   SHOT_GUIDE_METHOD,
+  type GuideTakeFile,
+  guideTakeAssetIds,
+  guideTakeInputs,
   acceptShotGuide,
   guideAlreadyFiled,
   guideMatchesJob,
@@ -530,11 +533,16 @@ serve(async (req) => {
       });
     }
 
-    // A SHOT GUIDE has no input file from Storage but the song. Its spec is read from the guide's own row and
-    // the plan from the set's own row, both of which only the SQL doors write, and each is checked again before
-    // it leaves. The set is read with the job's own user and project, so a guide cannot be rendered through
-    // another account's set, and the plan has to be at the revision the guide was written for. The worker gets
-    // the spec, the plan and one upload URL per file it will make, all under one folder that belongs to this job.
+    // A SHOT GUIDE's spec is read from the guide's own row and the plan from the set's own row, both of which only
+    // the SQL doors write, and each is checked again before it leaves. The set is read with the job's own user and
+    // project, so a guide cannot be rendered through another account's set, and the plan has to be at the revision
+    // the guide was written for. The worker gets the spec, the plan and one upload URL per file it will make, all
+    // under one folder that belongs to this job.
+    // Its input files from Storage are the song and, for each TAKE CARD, two assets the guide names by id: the
+    // take and its matte. Each is read with the job's own user and project, checked the way every worker job's
+    // take is (guideTakeInputs: syncInputOf, and a video asset), and signed for this one claim. Another account's
+    // asset, another project's, or one that is not a video stops the job. A signed link is handed to the worker
+    // and written nowhere: not to a row, not to the log.
     if (isShotGuide(row)) {
       const jobProject = (row.project_id as string) || "";
       const stop = async (why: string) => {
@@ -567,6 +575,29 @@ serve(async (req) => {
       if (setErr) return await stop(`the guide's built set could not be read (${setErr.message}). Queue the guide again.`);
       const from = setForGuide(set, bound.spec);
       if (!from.ok) return await stop(from.error);
+      const takeIds = guideTakeAssetIds(bound.spec);
+      const takes: { card: string; take: GuideTakeFile & { signedUrl: string }; matte: GuideTakeFile & { signedUrl: string } }[] = [];
+      if (takeIds.length > 0) {
+        const { data: takeAssets, error: takeAssetsErr } = await db
+          .from("project_assets")
+          .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+          .in("id", takeIds)
+          .eq("user_id", row.user_id)
+          .eq("project_id", jobProject);
+        if (takeAssetsErr) return await stop(`the guide's takes could not be read (${takeAssetsErr.message}). Queue the guide again.`);
+        const located = guideTakeInputs(bound.spec, takeAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!located.ok) return await stop(located.error);
+        for (const card of located.takes) {
+          const signedFor = async (file: GuideTakeFile) => {
+            const { data: one } = await db.storage.from(file.bucket).createSignedUrl(file.path, SIGN_TTL_SECONDS);
+            return one?.signedUrl ? { ...file, signedUrl: one.signedUrl as string } : null;
+          };
+          const take = await signedFor(card.take);
+          const matte = await signedFor(card.matte);
+          if (!take || !matte) return await stop(`${card.card}: its ${take ? "matte" : "take"} (asset ${(take ? card.matte : card.take).assetId}) could not be signed: the file may not be in Storage`);
+          takes.push({ card: card.card, take, matte });
+        }
+      }
       const paths = shotGuidePaths(row.user_id, jobProject, named.guideId, row.id, bound.spec.frames as number);
       const sign = async (path: string) => {
         const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
@@ -613,6 +644,7 @@ serve(async (req) => {
         guide: { id: named.guideId, name: bound.name, spec: bound.spec, specRevision: named.specRevision, shotId: bound.shotId },
         set: { id: bound.setId, name: from.name, plan: from.plan, planRevision: from.planRevision },
         uploads: { clip: clipUp, report: reportUp, stills: stillUps },
+        takes,
         ...song,
       });
     }

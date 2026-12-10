@@ -9,12 +9,21 @@
 // and fills in the shot_guides row.
 //
 // Everything the API trusts comes from the job row's ids or from the database. The worker's report is held to
-// the spec: the frame count and size, the camera standing on each key at that key's frame with that key's lens
-// and aim, every person by name, kind and place, a card's take frame on every guide frame. What the report means
-// (which frames warn) is worked out here from its numbers (shotGuide.ts guideVerdict), and none of the worker's
-// sentences is kept. No network. Used by edit-render-worker-api and tested in shotGuideJob.test.ts.
+// the spec: the frame count and size, the camera on EVERY frame where the keys and their interpolation put it
+// (worked out here, guideCameraTrack), every person by name, kind and place, a card's take frame on every guide
+// frame. The angle a card is seen from is worked out here too, from the camera and the guide's own card, and it
+// is this number that is kept. What the report means (which frames warn) is worked out here from its numbers
+// (shotGuide.ts guideVerdict), and none of the worker's sentences is kept.
+//
+// A TAKE CARD names two assets of the project: the take and its matte. When the job is claimed, each is checked
+// the way every worker job's take is (takeSync.ts syncInputOf: the job's own user, the job's own project, a path
+// inside that project's folder, a bucket a worker is handed) and has to be a video; guideTakeInputs does that and
+// the API signs a read link for each. A guide names no folder, file or link.
+// No network. Used by edit-render-worker-api and tested in shotGuideJob.test.ts.
 import { validatePlan } from "./setPlan.ts";
-import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, takeFramesOf, validateGuide } from "./shotGuide.ts";
+import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, takeCardsOf, takeFramesOf, validateGuide } from "./shotGuide.ts";
+import { SUBJECT_3D_TAKE_TYPES } from "./subject3d.ts";
+import { type SyncInput, type SyncInputRow, syncInputOf } from "./takeSync.ts";
 
 export const SHOT_GUIDE_METHOD = "shot-guide";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
@@ -30,6 +39,10 @@ export const KEY_FOCAL_TOLERANCE = 0.02;
 export const KEY_AIM_TOLERANCE = 0.1;
 /** A shake turns pan and tilt by up to its amplitude each: together at most this many times it. */
 const SHAKE_REACH = Math.SQRT2;
+/** Past this many degrees between the worker's angle to a card and the one worked out here, the frame is counted as differing. */
+export const CARD_ANGLE_TOLERANCE = 0.5;
+/** The asset types a take card's take and matte may be: the project's video assets, as a front-view relief's takes are. */
+export const GUIDE_TAKE_TYPES: readonly string[] = SUBJECT_3D_TAKE_TYPES;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -130,6 +143,53 @@ export function setForGuide(set: { id?: unknown; name?: unknown; plan?: unknown;
   return { ok: true, name: typeof set.name === "string" ? set.name : "", plan, planRevision: set.plan_revision };
 }
 
+export type GuideTakeFile = SyncInput & { role: "take" | "matte" };
+export type GuideTake = { card: string; take: GuideTakeFile; matte: GuideTakeFile };
+
+/** The asset ids a guide's take cards name, each once, lower case: what the claim reads from project_assets. */
+export function guideTakeAssetIds(spec: Rec): string[] {
+  const ids = new Set<string>();
+  for (const person of takeCardsOf(spec) as Rec[]) {
+    ids.add(lower(person.take_asset_id as string));
+    ids.add(lower(person.matte_asset_id as string));
+  }
+  return [...ids];
+}
+
+/**
+ * The take and the matte of every take card of a checked guide, located in Storage. `rows` are the project_assets
+ * rows the caller read for guideTakeAssetIds, with the job's own user and project as filters; each is checked
+ * again here the way every worker job's take is (syncInputOf: the row's user and project, a path inside
+ * <user>/<project>/, never audio, a bucket a worker is handed) and has to be one of the project's video assets.
+ * One that is missing, another account's, another project's or not a video stops the job, and the card and the
+ * asset are named. Nothing is signed here. Returns the cards in the guide's order.
+ */
+export function guideTakeInputs(
+  spec: Rec,
+  rows: SyncInputRow[] | null | undefined,
+  owner: { userId: string; projectId: string },
+  bucketOf: (row: { asset_type: string | null; metadata_json: unknown }) => string,
+  allowedBuckets: readonly string[],
+): { ok: true; takes: GuideTake[] } | Fail {
+  const rowOf = (id: string) => (rows ?? []).find((r) => typeof r?.id === "string" && lower(r.id) === lower(id)) ?? null;
+  const takes: GuideTake[] = [];
+  for (const person of takeCardsOf(spec) as Rec[]) {
+    const files: Partial<Record<"take" | "matte", GuideTakeFile>> = {};
+    for (const role of ["take", "matte"] as const) {
+      const id = person[`${role}_asset_id`] as string;
+      const row = rowOf(id);
+      const found = syncInputOf("take", row, owner, bucketOf, allowedBuckets);
+      const what = `${String(person.name)}: its ${role} (asset ${id})`;
+      // syncInputOf speaks of "the take asset": here the sentence names the card and which of its two files
+      if (!found.ok) return no(`${what} cannot be used: ${found.error.replace(/^the take (asset|file)/, "the $1")}. A take card's take and its matte are each a video asset of this project.`);
+      if (!GUIDE_TAKE_TYPES.includes(String(row?.asset_type ?? ""))) return no(`${what} is not a video asset. A take card's take and its matte are each a video asset of this project.`);
+      files[role] = { ...found.input, role };
+    }
+    takes.push({ card: person.name as string, take: files.take as GuideTakeFile, matte: files.matte as GuideTakeFile });
+  }
+  return { ok: true, takes };
+}
+
 export type ShotGuidePaths = { folder: string; clip: string; report: string; stills: { label: string; frame: number; path: string }[] };
 
 /** Where one render's files live in the output bucket. One folder per job, so a later render never writes over a file an asset row points at. */
@@ -197,6 +257,93 @@ export function keyAim(key: Rec): [number, number, number] | null {
   return [Math.sin(h) * Math.cos(t), -Math.cos(h) * Math.cos(t), -Math.sin(t)];
 }
 
+/** The slope at each key, a frame: 0 at both ends, and between them the two neighbouring slopes weighed by the other side's length (guide_geometry.py _slopes). */
+function slopesOf(frames: number[], values: number[][]): number[][] {
+  const width = values[0].length;
+  const out: number[][] = [new Array(width).fill(0)];
+  for (let i = 1; i < frames.length - 1; i++) {
+    const before = frames[i] - frames[i - 1];
+    const after = frames[i + 1] - frames[i];
+    out.push(values[i].map((_v, k) => (((values[i][k] - values[i - 1][k]) / before) * after + ((values[i + 1][k] - values[i][k]) / after) * before) / (before + after)));
+  }
+  out.push(new Array(width).fill(0));
+  return out;
+}
+
+/** The value at `frame` of a list of keys: held before the first and after the last, a straight line or a curve between (guide_geometry.py along). */
+function alongKeys(frames: number[], values: number[][], frame: number, smooth: boolean): number[] {
+  if (frame <= frames[0]) return [...values[0]];
+  if (frame >= frames[frames.length - 1]) return [...values[values.length - 1]];
+  let i = 0;
+  for (let k = 0; k < frames.length; k++) if (frames[k] <= frame) i = k;
+  if (frames[i] === frame) return [...values[i]];
+  const span = frames[i + 1] - frames[i];
+  const t = (frame - frames[i]) / span;
+  const a = values[i];
+  const b = values[i + 1];
+  if (!smooth) return a.map((v, k) => v + (b[k] - v) * t);
+  const slopes = slopesOf(frames, values);
+  const h00 = 2 * t ** 3 - 3 * t ** 2 + 1;
+  const h10 = t ** 3 - 2 * t ** 2 + t;
+  const h01 = -2 * t ** 3 + 3 * t ** 2;
+  const h11 = t ** 3 - t ** 2;
+  return a.map((v, k) => h00 * v + h10 * span * slopes[i][k] + h01 * b[k] + h11 * span * slopes[i + 1][k]);
+}
+
+export type GuideCameraRow = { at: number[]; aim: number[] | null; focal: number };
+
+/**
+ * Where a checked guide's keys put the camera on every frame, frame 1 first: its place, the way it looks before
+ * any shake, and its lens. The same rule the worker's script follows (guide_geometry.py camera_track): held before
+ * the first key and after the last, and between two keys a straight line or, for "smooth", a curve with no corner
+ * at a key. `aim` is null on a frame where the camera stands on the very point it looks at.
+ */
+export function guideCameraTrack(spec: Rec): GuideCameraRow[] {
+  const camera = spec.camera as Rec;
+  const keys = camera.keys as Rec[];
+  const smooth = camera.interpolation === "smooth";
+  const at = keys.map((k) => k.frame as number);
+  const places = keys.map((k) => k.at as number[]);
+  const focals = keys.map((k) => [k.focal as number]);
+  const looks = keys.every((k) => k.look_at !== undefined);
+  const targets = looks ? keys.map((k) => k.look_at as number[]) : [];
+  const turns = looks ? [] : keys.map((k) => [k.heading as number, finite(k.tilt) ? k.tilt : 0]);
+  const out: GuideCameraRow[] = [];
+  for (let frame = 1; frame <= (spec.frames as number); frame++) {
+    const place = alongKeys(at, places, frame, smooth);
+    let aim: number[] | null;
+    if (looks) {
+      const target = alongKeys(at, targets, frame, smooth);
+      const toward = [target[0] - place[0], target[1] - place[1], target[2] - place[2]];
+      aim = Math.hypot(toward[0], toward[1], toward[2]) >= 1e-6 ? unit(toward) : null;
+    } else {
+      const [heading, tilt] = alongKeys(at, turns, frame, smooth);
+      aim = keyAim({ at: place, heading, tilt: Math.max(-90, Math.min(90, tilt)) });
+    }
+    out.push({ at: place, aim, focal: alongKeys(at, focals, frame, smooth)[0] });
+  }
+  return out;
+}
+
+/**
+ * The angle a camera sees a guide's take card from, in degrees: between the way the card faces and the line from
+ * its middle to the camera. 0 is square-on, 90 edge-on, and past 90 the camera is behind it. Worked out from the
+ * guide's own card (its place, heading, height and anchor) and the take frame's shape (guide_geometry.py
+ * card_corners and card_angle).
+ */
+export function cardAngle(cameraAt: number[], person: Rec, aspect: number): number {
+  const h = ((finite(person.heading) ? person.heading : 0) * Math.PI) / 180;
+  const normal = [Math.sin(h), -Math.cos(h), 0];
+  const across = [Math.cos(h), Math.sin(h), 0];
+  const place = person.at as number[];
+  const anchor = Array.isArray(person.anchor) ? (person.anchor as number[]) : [0.5, 1];
+  const tall = person.height as number;
+  const side = (0.5 - anchor[0]) * tall * aspect;
+  const centre = [place[0] + across[0] * side, place[1] + across[1] * side, place[2] + (anchor[1] - 0.5) * tall];
+  const toward = unit([cameraAt[0] - centre[0], cameraAt[1] - centre[1], cameraAt[2] - centre[2]]);
+  return toward ? degreesBetween(toward, normal) : 0;
+}
+
 /** Frame numbers as the stretches they make: [3, 4, 5, 9] is [[3, 5], [9, 9]]. */
 export function rangesOf(frames: number[]): [number, number][] {
   const out: [number, number][] = [];
@@ -211,12 +358,17 @@ export function rangesOf(frames: number[]): [number, number][] {
 /**
  * The worker's result, checked against the guide's own spec. Anything it does not check is not kept.
  *
- * The report has to be of this guide: its frame count and size; a camera row for every frame, standing on each
- * key at that key's frame with that key's lens and looking the way that key looks (within the shake the guide
- * asks for); every person the guide names, by name and kind and in the guide's order, where the guide puts them;
- * for a card, the take frame the spec gives for every guide frame. The lists of frames that warn (void, the
- * camera inside an object, a card seen from the side, a small face) are worked out here from the report's
- * numbers. The report that is kept is built here from checked values: none of the worker's sentences is in it.
+ * The report has to be of this guide: its frame count and size; a camera row for every frame, standing where the
+ * guide's keys and their interpolation put it on that frame (guideCameraTrack), with that lens, looking that way
+ * (within the shake the guide asks for); every person the guide names, by name and kind and in the guide's order,
+ * where the guide puts them; for a card, the take frame the spec gives for every guide frame and the two files the
+ * worker decoded, which have to be the two assets the guide names. The angle a card is seen from is worked out
+ * here and kept; the worker's own is only compared with it. The lists of frames that warn (void, the camera
+ * inside an object, a card seen from the side, a small face) are worked out here from the report's numbers. The
+ * report that is kept is built here from checked values: none of the worker's sentences is in it.
+ *
+ * A face's width is any number that is not negative: a camera a hair in front of a card measures a face a million
+ * pixels wide, and a number that only ever warns must not lose a render.
  */
 export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: ShotGuideResult } | Fail {
   const rec = recordOf(raw);
@@ -259,9 +411,24 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
     if (turned > reach) return no(`the rendered camera at frame ${n} looks ${turned.toFixed(3)} degrees away from where the guide's key looks: this is not a render of this guide`);
     keyRows.push({ frame: n, at, aim, focal, at_error: moved, aim_error: turned, focal_error: Math.abs(focal - (key.focal as number)) });
   }
+  // and between the keys: every frame, against where the keys and their interpolation put the camera
+  const wantedTrack = guideCameraTrack(spec);
+  for (let n = 1; n <= frames; n++) {
+    const want = wantedTrack[n - 1];
+    const moved = far(ats[n - 1] as number[], want.at);
+    if (moved > KEY_AT_TOLERANCE) return no(`the rendered camera is ${moved.toFixed(4)} m from where the guide's keys put it on frame ${n}: this is not a render of this guide`);
+    if (Math.abs((focals[n - 1] as number) - want.focal) > KEY_FOCAL_TOLERANCE) return no(`the rendered camera's lens on frame ${n} is ${String(focals[n - 1])} mm; the guide's keys put it at ${want.focal.toFixed(3)}`);
+    const aim = unit(aims[n - 1] as number[]);
+    if (!aim) return no(`the rendered camera on frame ${n} looks nowhere`);
+    if (want.aim) {
+      const turned = degreesBetween(aim, want.aim);
+      if (turned > reach) return no(`the rendered camera on frame ${n} looks ${turned.toFixed(3)} degrees away from where the guide's keys point it: this is not a render of this guide`);
+    }
+  }
 
   // ---- the people, held to the spec
   const wantedPeople = (Array.isArray(spec.people) ? spec.people : []) as Rec[];
+  const decoded = Array.isArray(rec.takes) ? rec.takes.map(recordOf) : [];
   const gotPeople = Array.isArray(report.people) ? report.people.map(recordOf) : [];
   if (gotPeople.length !== wantedPeople.length) return no(`the report has ${gotPeople.length} people; the guide names ${wantedPeople.length}`);
   const people: Rec[] = [];
@@ -294,17 +461,33 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
       const take = recordOf(got.take);
       const shown = Array.isArray(take?.frames) ? take.frames : [];
       const wantedTake = takeFramesOf(want, frames) as number[];
-      if (shown.length !== frames || shown.some((v, n) => v !== wantedTake[n])) return no(`${name}: the report does not show the take frame the guide gives for every guide frame (frame 1 is take frame ${String(want.start)})`);
+      if (shown.length !== frames || shown.some((v, n) => v !== wantedTake[n])) return no(`${name}: the report does not show the take frame the guide gives for every guide frame (frame 1 is take frame ${String(want.start_frame)})`);
       const angle = recordOf(got.angle);
-      const degrees = Array.isArray(angle?.degrees) ? angle.degrees : [];
-      if (degrees.length !== frames || !degrees.every((v) => finite(v) && v >= 0 && v <= 180)) return no(`${name}: the report does not give the angle the camera saw the card from on every frame`);
+      const said = Array.isArray(angle?.degrees) ? angle.degrees : [];
+      if (said.length !== frames || !said.every((v) => finite(v) && v >= 0 && v <= 180)) return no(`${name}: the report does not give the angle the camera saw the card from on every frame`);
       const face = recordOf(got.face);
       const px = Array.isArray(face?.px) ? face.px : [];
-      if (px.length !== frames || !px.every((v) => v === null || (finite(v) && v >= 0 && v < 1_000_000))) return no(`${name}: the report does not give the face's width on every frame`);
+      // any width that is not negative: a camera a hair in front of the card measures a very wide face, and that only ever warns
+      if (px.length !== frames || !px.every((v) => v === null || (finite(v) && v >= 0))) return no(`${name}: the report does not give the face's width on every frame`);
       const card = recordOf(got.card);
       if (!card || !finite(card.width) || !finite(card.height) || card.width <= 0 || Math.abs(card.height - (want.height as number)) > 1e-3) return no(`${name}: the card is not the height the guide gives`);
       const picture = recordOf(take?.picture);
       if (!picture || !whole(picture.width, 2, 16384) || !whole(picture.height, 2, 16384)) return no(`${name}: the report does not give the take frames' size`);
+      // the two files the worker decoded: the two assets the guide names, and nothing about where they were
+      const source = decoded.find((t) => t?.name === name);
+      const fileSaid = (raw: unknown, id: string) => {
+        const f = recordOf(raw);
+        return f && typeof f.asset_id === "string" && lower(f.asset_id) === lower(id) && typeof f.sha256 === "string" && SHA256.test(f.sha256) ? { asset_id: lower(id), sha256: f.sha256, verified: f.verified === true } : null;
+      };
+      const takeSaid = fileSaid(source?.take, want.take_asset_id as string);
+      const matteSaid = fileSaid(source?.matte, want.matte_asset_id as string);
+      if (!source || !takeSaid || !matteSaid || !whole(source.frames, 1, 10_000_000)) return no(`${name}: the worker did not say it decoded the take and the matte the guide names`);
+      if ((wantedTake[wantedTake.length - 1] as number) > (source.frames as number)) return no(`${name}: the guide shows take frame ${wantedTake[wantedTake.length - 1]} and the worker counted ${String(source.frames)} frames in the take`);
+      // the angle is worked out here, from the camera row that was just held to the guide and the guide's own card
+      const aspect = picture.width / picture.height;
+      const degrees = (ats as number[][]).map((at) => cardAngle(at, want, aspect));
+      const differs = degrees.map((a, n) => (Math.abs(a - (said[n] as number)) > CARD_ANGLE_TOLERANCE ? n + 1 : 0)).filter((n) => n > 0);
+      const mostApart = degrees.reduce((most, a, n) => Math.max(most, Math.abs(a - (said[n] as number))), 0);
       const numbered = (degrees as number[]).map((a, n) => ({ a, n: n + 1 }));
       const side = numbered.filter((v) => v.a > GUIDE_LIMITS.cardWarnDegrees && v.a <= 90).map((v) => v.n);
       const behind = numbered.filter((v) => v.a > 90).map((v) => v.n);
@@ -317,10 +500,28 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
       const outline = recordOf(got.outline);
       Object.assign(row, {
         limit: "one flat view of the take: it reads only while the camera stays near the card's front",
-        take: { start: want.start, count: want.count, frames: wantedTake, held_frames: rangesOf(held), picture: { width: picture.width, height: picture.height } },
+        take: {
+          start_frame: want.start_frame,
+          count: want.count,
+          frames: wantedTake,
+          held_frames: rangesOf(held),
+          picture: { width: picture.width, height: picture.height },
+          source: { take: takeSaid, matte: matteSaid, frames: source.frames, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
+        },
         card: { width: card.width, height: card.height, corners: corners.length === 4 && corners.every((c) => !!c) ? corners : null, lit: false },
         outline: outline && ["left", "right", "top", "bottom", "width_m", "height_m"].every((k) => finite(outline[k])) ? { left: outline.left, right: outline.right, top: outline.top, bottom: outline.bottom, width_m: outline.width_m, height_m: outline.height_m } : null,
-        angle: { degrees, warn_past: GUIDE_LIMITS.cardWarnDegrees, warn_frames: rangesOf(side), behind_frames: rangesOf(behind), most: Math.max(...(degrees as number[])) },
+        angle: {
+          degrees,
+          from: "worked out by AVT from the rendered camera and the guide's own card",
+          warn_past: GUIDE_LIMITS.cardWarnDegrees,
+          warn_frames: rangesOf(side),
+          behind_frames: rangesOf(behind),
+          most: Math.max(...(degrees as number[])),
+          // where the worker's own angle was not this one: kept as a count, and said as a warning
+          differs_frames: rangesOf(differs),
+          differs_count: differs.length,
+          differs_most: differs.length ? mostApart : 0,
+        },
         face: {
           px,
           // which of the two ways the width was worked out, not the worker's own words for it

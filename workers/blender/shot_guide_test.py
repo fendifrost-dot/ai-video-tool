@@ -27,6 +27,9 @@ from set_build_test import BLENDER, FIXTURE  # noqa: E402
 SCRIPT = os.path.join(HERE, "shot_guide.py")
 SET = "00000000-0000-4000-8000-0000000000aa"
 SHOT = "00000000-0000-4000-8000-0000000000bb"
+# the take card's two assets: a guide names ids, never a folder
+TAKE_ID = "00000000-0000-4000-8000-0000000000c1"
+MATTE_ID = "00000000-0000-4000-8000-0000000000c2"
 WIDTH, HEIGHT = 720, 1280
 TAKE = (270, 480)
 MEASURES = {}
@@ -58,7 +61,7 @@ def base_guide(**over):
     guide = {"version": 1, "name": "test", "set": {"id": SET, "plan_revision": 1}, "shot_id": SHOT, "frames": 4,
              "camera": {"keys": [{"frame": 1, "at": [0, -3, 0.9], "look_at": [0, 0, 0.9], "focal": 35}, {"frame": 4, "at": [0, -2.4, 0.85], "look_at": [0, 0, 0.85], "focal": 40}]},
              "people": [
-                 {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "frames_dir": "take", "start": 3, "count": 3},
+                 {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 3, "count": 3},
                  {"name": "guard", "kind": "stand_in", "pose": "standing", "height": 1.8, "at": [0.75, 1.0, 0], "heading": 30, "colour": [0.1, 0.7, 0.1]},
                  {"name": "monk", "kind": "stand_in", "pose": "seated_cross_legged", "height": 1.7, "at": [-0.8, 1.0, 0.25], "heading": -20},
                  {"name": "walker", "kind": "stand_in", "height": 1.6, "heading": 90, "colour": [0.8, 0.8, 0.05], "path": [{"frame": 1, "at": [-1.6, 3, 0]}, {"frame": 4, "at": [-0.4, 3, 0], "heading": 120}]},
@@ -67,7 +70,7 @@ def base_guide(**over):
     return guide
 
 
-def run_guide(folder, plan, guide, cards=None, extra=(), timeout=900):
+def run_guide(folder, plan, guide, cards=None, extra=(), timeout=900, script=None):
     os.makedirs(folder, exist_ok=True)
     files = {}
     for name, value in (("plan", plan), ("guide", guide), ("cards", cards)):
@@ -77,7 +80,7 @@ def run_guide(folder, plan, guide, cards=None, extra=(), timeout=900):
         with open(files[name], "w") as fh:
             json.dump(value, fh)
     out = os.path.join(folder, "out")
-    args = ["-P", SCRIPT, "--", "--plan", files["plan"], "--guide", files["guide"], "--out", out, "--samples", "1", *extra]
+    args = ["-P", script or SCRIPT, "--", "--plan", files["plan"], "--guide", files["guide"], "--out", out, "--samples", "1", *extra]
     if cards is not None:
         args += ["--cards", files["cards"]]
     ran = subprocess.run([BLENDER, "--python-exit-code", "1", "-b", "--factory-startup", *args], capture_output=True, text=True, timeout=timeout)
@@ -250,7 +253,7 @@ class RendersAGuide(unittest.TestCase):
         him = next(p for p in self.report["people"] if p["name"] == "him")
         self.assertEqual(him["take"]["frames"], [3, 4, 5, 5])
         self.assertEqual(him["take"]["held_frames"], [[4, 4]])
-        self.assertEqual((him["take"]["start"], him["take"]["count"]), (3, 3))
+        self.assertEqual((him["take"]["start_frame"], him["take"]["count"]), (3, 3))
         worst = 0
         for n, take_frame in enumerate(him["take"]["frames"], start=1):
             image = picture(self.out, n)
@@ -459,7 +462,7 @@ class RefusesABadGuide(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, "report.json")))
 
     def test_each_bad_guide_stops_with_one_sentence_and_writes_no_report(self):
-        card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "frames_dir": "take", "start": 1, "count": 2}
+        card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 1, "count": 2}
         keys = base_guide()["camera"]["keys"]
         self.refused("version", base_guide(version=2, people=[]), "guide version 1")
         self.refused("size", base_guide(size="1920x1080", people=[]), "size is not one of")
@@ -479,8 +482,215 @@ class RefusesABadGuide(unittest.TestCase):
         os.makedirs(folder, exist_ok=True)
         for n in (1, 2):
             cv2.imwrite(os.path.join(folder, "f_%04d.png" % n), np.full((96, 64, 3), 90, np.uint8))
-        card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "frames_dir": "flat", "start": 1, "count": 2}
+        card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 1, "count": 2}
         self.refused("no_matte", base_guide(people=[card]), "a card needs RGBA", cards={"him": folder})
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the guide test is skipped")
+class HidesAndShowsTheCard(unittest.TestCase):
+    """What is in front of a card hides it, a person as much as the set; and a card seen from behind is still there."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-card-")
+        cls.take = os.path.join(cls.folder, "take")
+        F.make_take(cls.take, 2, TAKE[0], TAKE[1], start=1)
+        cls.card_spec = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 1, "count": 2}
+        cls.card = GG.card_corners((0.0, 0.0, 0.0), 0.0, 1.6, TAKE[0] / TAKE[1])
+        # a green figure a metre tall stands between the camera and the card's body
+        cls.front = base_guide(frames=2, camera={"keys": [{"frame": 1, "at": [0, -3, 0.9], "look_at": [0, 0, 0.9], "focal": 35}]},
+                               people=[cls.card_spec, {"name": "guard", "kind": "stand_in", "height": 1.0, "at": [-0.12, -0.6, 0], "heading": 0, "colour": [0.1, 0.7, 0.1]}])
+        # under a look that is not the Standard view, so a set or a person drawn by the card's pass would show as a change
+        looked = tiny_plan(look={"exposure": 1.0, "contrast": "high"})
+        cls.front_run = run_guide(os.path.join(cls.folder, "front"), looked, cls.front, {"him": cls.take})
+        cls.plain = base_guide(frames=2, camera=cls.front["camera"], people=[cls.front["people"][1]])
+        cls.plain_run = run_guide(os.path.join(cls.folder, "plain"), looked, cls.plain)
+        # the camera stands behind the card (the card faces -Y) and looks back at it
+        cls.behind = base_guide(frames=2, camera={"keys": [{"frame": 1, "at": [0, 3, 0.9], "look_at": [0, 0, 0.9], "focal": 35}]}, people=[cls.card_spec])
+        cls.behind_run = run_guide(os.path.join(cls.folder, "behind"), tiny_plan(), cls.behind, {"him": cls.take})
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_a_person_standing_in_front_of_the_card_hides_it(self):
+        ran, out, report = self.front_run
+        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        for n in (1, 2):
+            image = picture(out, n)
+            # the middle of the figure's chest: behind it, on the same line from the camera, is the card's body
+            chest = patch(image, where(self.front, n, (-0.12, -0.6, 0.62)), 1)
+            self.assertTrue(all(is_green(p) for p in chest), f"frame {n}: the card is drawn over the figure in front of it: {chest[0]}")
+            self.assertGreater(int(abs(chest - F.BODY_COLOUR).max(axis=1).min()), 30)
+            # beside the figure the card is still the card
+            beside = patch(image, where(self.front, n, self.card["point"](0.68, 0.5)), 1)
+            self.assertLessEqual(int(abs(beside - F.BODY_COLOUR).max()), 1)
+        MEASURES["card_hidden_by_a_person_in_front"] = True
+
+    def test_the_cards_pass_draws_the_card_and_nothing_else(self):
+        """The same guide with and without its card: the two pictures differ only where the card shows. The figure
+        and the post in front of the card, the floor and the sky are the set's own picture, under the set's look,
+        to the level: the card's pass holds them out and does not draw them a second time under its own view."""
+        import numpy as np
+
+        ran, out, _report = self.front_run
+        plain_ran, plain_out, _plain = self.plain_run
+        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        self.assertEqual(plain_ran.returncode, 0, plain_ran.stderr[-3000:])
+        changed_outside = 0
+        for n in (1, 2):
+            a, b = picture(out, n), picture(plain_out, n)
+            changed = np.abs(a - b).max(axis=2) > 1
+            corners = [where(self.front, n, c) for c in self.card["corners"]]
+            top, bottom = min(r for r, _c in corners) - 2, max(r for r, _c in corners) + 2
+            left, right = min(c for _r, c in corners) - 2, max(c for _r, c in corners) + 2
+            self.assertGreater(int(changed[top:bottom, left:right].sum()), 1000, "the card does not show at all")
+            outside = changed.copy()
+            outside[top:bottom, left:right] = False
+            changed_outside += int(outside.sum())
+            # inside the card's rectangle, the figure's chest and the post are in front of the card: no change there
+            for point in ((-0.12, -0.6, 0.62), (0.15, -0.55, 0.3)):
+                r, c = where(self.front, n, point)
+                self.assertEqual(int(changed[r - 1:r + 2, c - 1:c + 2].sum()), 0, f"frame {n}: what stands in front of the card is drawn by the card's pass at {point}")
+        self.assertEqual(changed_outside, 0)
+        MEASURES["card_pass_changes_outside_the_card"] = changed_outside
+
+    def test_a_card_seen_from_behind_is_still_drawn_and_the_report_says_it_is_seen_from_behind(self):
+        ran, out, report = self.behind_run
+        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        him = report["people"][0]
+        self.assertTrue(all(a > 170.0 for a in him["angle"]["degrees"]), him["angle"]["degrees"])
+        self.assertEqual(him["angle"]["behind_frames"], [[1, 2]])
+        for n, take_frame in ((1, 1), (2, 2)):
+            image = picture(out, n)
+            head = patch(image, where(self.behind, n, self.card["point"](0.5, 0.15)))
+            body = patch(image, where(self.behind, n, self.card["point"](0.35, 0.5)))
+            self.assertLessEqual(int(abs(head - F.head_colour(take_frame)).max()), 1, f"frame {n}: the card is not drawn from behind")
+            self.assertLessEqual(int(abs(body - F.BODY_COLOUR).max()), 1)
+        MEASURES["card_drawn_from_behind"] = {"degrees": him["angle"]["degrees"]}
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the guide test is skipped")
+class ReportsTheCameraTheSceneHeld(unittest.TestCase):
+    """The report's camera is read back from the scene, not copied from the guide. Here the step that places the
+    camera is made to place it half a metre to the side, and the report has to say where it really stood."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-held-")
+        cls.driver = os.path.join(cls.folder, "driver.py")
+        with open(cls.driver, "w") as fh:
+            fh.write(
+                "import sys\n"
+                f"sys.path.insert(0, {HERE!r})\n"
+                "import shot_guide\n"
+                "real = shot_guide.set_camera\n"
+                "def aside(obj, row):\n"
+                "    real(obj, dict(row, at=(row['at'][0] + 0.5, row['at'][1], row['at'][2]), focal=row['focal'] + 3.0))\n"
+                "shot_guide.set_camera = aside\n"
+                "shot_guide.main()\n"
+            )
+        cls.guide = base_guide(people=[])
+        cls.ran, cls.out, cls.report = run_guide(os.path.join(cls.folder, "a"), tiny_plan(), cls.guide, extra=["--no-render"], script=cls.driver)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_a_camera_the_scene_did_not_hold_where_asked_is_reported_where_it_stood(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-3000:])
+        track = GG.camera_track(self.guide)
+        camera = self.report["camera"]
+        for n, (at, focal, asked) in enumerate(zip(camera["at"], camera["focal"], track), start=1):
+            self.assertAlmostEqual(at[0] - asked["at"][0], 0.5, places=4, msg=f"frame {n}: the report copies the guide's camera")
+            self.assertAlmostEqual(focal - asked["focal"], 3.0, places=3)
+        for key in camera["keys"]:
+            self.assertAlmostEqual(key["at_error"], 0.5, places=4)
+            self.assertAlmostEqual(key["focal_error"], 3.0, places=3)
+        self.assertAlmostEqual(camera["worst_key_error"]["at"], 0.5, places=4)
+
+
+def node_json(expression):
+    """What an expression on the worker's allowlist module comes to, as JSON: the worker's own command, not a copy of it."""
+    source = f"import({json.dumps(os.path.join(HERE, 'allowlist.mjs'))}).then((m) => console.log(JSON.stringify({expression})))"
+    return json.loads(subprocess.run(["node", "-e", source], capture_output=True, text=True, check=True).stdout)
+
+
+FFMPEG, FFPROBE = shutil.which(os.environ.get("AVT_FFMPEG") or "ffmpeg"), shutil.which(os.environ.get("AVT_FFPROBE") or "ffprobe")
+
+
+def probe_video(path):
+    argv = node_json(f"m.takeProbeCommand({{ ffprobe: {json.dumps(FFPROBE)}, file: {json.dumps(path)} }})")
+    printed = subprocess.run(argv, capture_output=True, text=True, check=True).stdout
+    return node_json(f"m.readTakeProbe({json.dumps(printed)})")
+
+
+@unittest.skipUnless(BLENDER and FFMPEG and FFPROBE and shutil.which("node"), "Blender, ffmpeg, ffprobe or node is not on this machine: the take decode test is skipped")
+class ATakeFromItsTwoVideos(unittest.TestCase):
+    """A synthetic take and its matte, each a video as a project holds them, through the worker's own two
+    commands (ffprobe and ffmpeg, both real) and then through Blender: the guide shows the take's own frames."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-video-")
+        # the matte is filed at another frame rate and at about half the size: it is still paired by frame number
+        cls.matte_size = (TAKE[0] // 2 + 1, TAKE[1] // 2)
+        cls.take, cls.matte = F.make_take_videos(os.path.join(cls.folder, "src"), 12, TAKE[0], TAKE[1], ffmpeg=FFMPEG, take_fps=24, matte_fps=30, matte_size=cls.matte_size)
+        cls.take_is, cls.matte_is = probe_video(cls.take), probe_video(cls.matte)
+        cls.frames = os.path.join(cls.folder, "frames")
+        os.makedirs(cls.frames)
+        args = {"ffmpeg": FFMPEG, "takeFile": cls.take, "matteFile": cls.matte, "outDir": cls.frames, "first": 7, "count": 3, "width": cls.take_is["width"], "height": cls.take_is["height"]}
+        cls.decode = node_json(f"m.takeDecodeCommand({json.dumps(args)})")
+        cls.decoded = subprocess.run(cls.decode, capture_output=True, text=True)
+        card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 7, "count": 3}
+        cls.guide = base_guide(people=[card])
+        cls.ran, cls.out, cls.report = run_guide(os.path.join(cls.folder, "a"), tiny_plan(), cls.guide, {"him": cls.frames})
+        cls.card = GG.card_corners((0.0, 0.0, 0.0), 0.0, 1.6, TAKE[0] / TAKE[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_the_two_videos_are_counted_and_only_the_frames_the_card_shows_are_decoded(self):
+        self.assertEqual(self.take_is, {"frames": 12, "width": TAKE[0], "height": TAKE[1]})
+        self.assertEqual(self.matte_is, {"frames": 12, "width": self.matte_size[0], "height": self.matte_size[1]})
+        self.assertEqual(self.decoded.returncode, 0, self.decoded.stderr[-2000:])
+        self.assertEqual(sorted(os.listdir(self.frames)), ["f_0007.png", "f_0008.png", "f_0009.png"])
+
+    def test_each_decoded_frame_is_its_own_take_frame_at_the_takes_size_with_the_matte_as_its_alpha(self):
+        import cv2
+
+        worst_colour, worst_solid, worst_clear = 0, 255, 0
+        for index in (7, 8, 9):
+            got = cv2.cvtColor(cv2.imread(os.path.join(self.frames, "f_%04d.png" % index), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGRA2RGBA).astype(int)
+            want = F.frame(index, TAKE[0], TAKE[1]).astype(int)
+            self.assertEqual(got.shape, want.shape)
+            solid, clear = want[..., 3] == 255, want[..., 3] == 0
+            worst_colour = max(worst_colour, int(abs(got[..., :3] - want[..., :3])[solid].max()))
+            # well inside him the alpha is whole, well outside it is none: the matte's narrow range was opened out
+            inside = cv2.erode(solid.astype("uint8"), None, iterations=6).astype(bool)
+            outside = cv2.erode(clear.astype("uint8"), None, iterations=6).astype(bool)
+            worst_solid, worst_clear = min(worst_solid, int(got[..., 3][inside].min())), max(worst_clear, int(got[..., 3][outside].max()))
+            head = got[int(0.2 * TAKE[1]), TAKE[0] // 2, :3]
+            self.assertLessEqual(int(abs(head - F.head_colour(index)).max()), 2, f"f_{index:04d}.png is not take frame {index}")
+        self.assertLessEqual(worst_colour, 3)
+        self.assertGreaterEqual(worst_solid, 250)
+        self.assertLessEqual(worst_clear, 6)
+        MEASURES["take_decode"] = {"ffmpeg": "real", "worst_colour_error_of_255": worst_colour, "least_alpha_inside": worst_solid, "most_alpha_outside": worst_clear}
+
+    def test_the_guide_rendered_from_them_shows_each_take_frame(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-3000:])
+        him = self.report["people"][0]
+        self.assertEqual(him["take"]["frames"], [7, 8, 9, 9])
+        self.assertEqual((him["take"]["picture"]["width"], him["take"]["picture"]["height"]), TAKE)
+        for n, take_frame in enumerate(him["take"]["frames"], start=1):
+            image = picture(self.out, n)
+            head = patch(image, where(self.guide, n, self.card["point"](0.5, 0.15)))
+            self.assertLessEqual(int(abs(head - F.head_colour(take_frame)).max()), 3, f"guide frame {n} does not show take frame {take_frame}")
+            for other in (take_frame - 1, take_frame + 1):
+                self.assertGreater(int(abs(head - F.head_colour(other)).max()), 4)
+            magenta = int(((image[..., 0] > 170) & (image[..., 2] > 170) & (image[..., 1] < 110)).sum())
+            self.assertEqual(magenta, 0, f"frame {n} shows {magenta} pixels of the take's clear colour")
 
 
 def is_red(p):

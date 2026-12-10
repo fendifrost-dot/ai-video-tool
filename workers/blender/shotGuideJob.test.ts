@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFil
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { SHOT_GUIDE_SAMPLES, shotGuideCommand, shotGuideScriptPath } from "./allowlist.mjs";
+import { SHOT_GUIDE_SAMPLES, readTakeProbe, shotGuideCommand, shotGuideScriptPath, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
 import { GUIDE_FPS } from "./shotGuide.mjs";
-import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_METHOD, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, guideReason, readGuideReport, runShotGuide, shotGuideInputs } from "./shotGuideJob.mjs";
+import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_METHOD, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, decodeTakeCard, guideReason, readGuideReport, runShotGuide, shotGuideInputs, takeCardInputs } from "./shotGuideJob.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
-import { SET_ID, guideReport, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
 import * as edge from "../../supabase/functions/_shared/shotGuideJob.ts";
 
 type Rec = Record<string, unknown>;
@@ -34,10 +34,21 @@ function png(width: number, height: number, colour = 6, depth = 8) {
   return head;
 }
 
-const claimOf = (spec: Rec = guideSpec(), over: Rec = {}, uploads: Rec = {}) => ({
+/** A read link as the claim signs one. The token is the part that must never be written anywhere. */
+const TOKEN = "sekret-token-9f3";
+const signed = (path: string) => `https://${HOST}/storage/v1/object/sign/project-references/${path}?token=${TOKEN}`;
+const handedFile = (role: string, assetId: string, sha256: string, name: string) => ({ role, assetId, bucket: "project-references", path: `u/p/${name}`, sha256, bytes: 4000, name, signedUrl: signed(`u/p/${name}`) });
+/** What a claim hands for each take card of `spec`: its take and its matte, each signed. */
+const takesOf = (spec: Rec) =>
+  ((spec.people ?? []) as Rec[])
+    .filter((person) => person.kind === "take_card")
+    .map((person) => ({ card: person.name, take: handedFile("take", person.take_asset_id as string, TAKE_SHA, "take.mp4"), matte: handedFile("matte", person.matte_asset_id as string, MATTE_SHA, "take_matte.mp4") }));
+
+const claimOf = (spec: Rec = guideSpec(), over: Rec = {}, uploads: Rec = {}, takes: unknown = takesOf(spec)) => ({
   render: { id: "j1", settings: { method_id: SHOT_GUIDE_METHOD } },
   guide: { id: "g1", name: "B1 push in", spec, specRevision: 2, shotId: spec.shot_id },
   set: { id: SET_ID, name: "Meditate terrace", plan, planRevision: 3, ...over },
+  takes,
   uploads: {
     clip: { path: "u/p/guides/g1/j1/guide.mp4", signedUrl: up("guide.mp4"), token: "y" },
     report: { path: "u/p/guides/g1/j1/report.json", signedUrl: up("report.json"), token: "y" },
@@ -84,18 +95,27 @@ function blender(script: Script = {}, seen: Seen = {}) {
   };
 }
 
-/** A Studio root with the take's frames in it: 40 to 49, RGBA, 540 by 960. */
-function studio(frames: number[] = [40, 41, 42, 43, 44, 45, 46, 47, 48, 49], make: (n: number) => Buffer = () => png(540, 960)) {
-  const root = mkdtempSync(join(tmpdir(), "avt-guide-root-"));
-  const folder = join(root, "meditate", "B1", "fg");
-  mkdirSync(folder, { recursive: true });
+/** A folder of decoded take frames: 40 to 49, RGBA, 540 by 960. */
+function decoded(frames: number[] = [40, 41, 42, 43, 44, 45, 46, 47, 48, 49], make: (n: number) => Buffer = () => png(540, 960)) {
+  const folder = mkdtempSync(join(tmpdir(), "avt-guide-takes-"));
   for (const n of frames) writeFileSync(join(folder, TAKE_PATTERN(n)), make(n));
-  return { root, folder };
+  return folder;
 }
 
-function setup() {
+/** What ffprobe prints for a video of `frames` pictures, as takeProbeCommand asks for it. */
+const probed = (frames: number, width = 540, height = 960, rotation?: number) =>
+  JSON.stringify({ programs: [], streams: [{ codec_type: "video", width, height, nb_read_packets: String(frames), ...(rotation === undefined ? {} : { side_data_list: [{ rotation }] }) }] });
+
+type Media = { take?: string | null; matte?: string | null; decode?: (outDir: string, first: number, count: number) => void; fetchFails?: string };
+
+/**
+ * The three things outside the worker, faked: the fetch of a signed file (it writes nothing and names a file in
+ * the cache), ffprobe (it prints what `media` says each file is) and ffmpeg (a take decode writes one RGBA PNG
+ * head per frame it was asked for; the clip's encode writes a stand-in clip). Each command is kept as it was run.
+ */
+function setup(media: Media = {}) {
   const workDir = mkdtempSync(join(tmpdir(), "avt-guide-job-"));
-  const { root, folder } = studio();
+  const cache = mkdtempSync(join(tmpdir(), "avt-guide-cache-"));
   const said: { event: string; detail?: string; progress?: number }[] = [];
   const say = vi.fn(async (event: string, extra: { detail?: string; progress?: number } = {}) => {
     said.push({ event, ...extra });
@@ -106,15 +126,42 @@ function setup() {
     const data = readFileSync(file);
     return { sha256: sha(data), bytes: data.length, durationSeconds: null };
   });
+  const fetched: { role: string; assetId: string; signedUrl: string; dir: string; storageHost: string }[] = [];
+  const fetchOne = vi.fn(async (input: Rec, opts: { dir: string; storageHost: string }) => {
+    fetched.push({ role: String(input.role), assetId: String(input.assetId), signedUrl: String(input.signedUrl), ...opts });
+    if (media.fetchFails) throw new Error(media.fetchFails);
+    return { path: join(cache, `${String(input.sha256)}.mp4`), sha256: String(input.sha256), verified: true, cached: false };
+  });
+  const probes: string[][] = [];
+  const decodes: string[][] = [];
   const encodes: string[][] = [];
   const runCommand = vi.fn(async (argv: string[]) => {
+    if (argv.includes("-count_packets")) {
+      probes.push(argv);
+      const isTake = argv[argv.length - 1].includes(TAKE_SHA);
+      const out = isTake ? media.take : media.matte;
+      if (out === null) throw new Error("ffprobe: Invalid data found when processing input");
+      return { stdout: out ?? probed(400), stderr: "" };
+    }
+    if (argv.includes("-filter_complex")) {
+      decodes.push(argv);
+      const outDir = argv[argv.length - 1].replace(/\/f_%04d\.png$/, "");
+      const first = Number(argv[argv.indexOf("-start_number") + 1]);
+      const count = Number(argv[argv.indexOf("-frames:v") + 1]);
+      if (media.decode) media.decode(outDir, first, count);
+      else for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960));
+      return { stdout: "", stderr: "" };
+    }
     encodes.push(argv);
     writeFileSync(argv[argv.length - 1], "not a real clip");
     return { stdout: "", stderr: "" };
   });
-  const base = { workDir, root, say, uploadFile, runCommand, reviewArgv: silentReviewArgv, storageHost: HOST, blender: "/Applications/Blender 5.3.app/Contents/MacOS/Blender", ffmpeg: "/opt/homebrew/bin/ffmpeg", progressEveryMs: 0 };
-  return { workDir, root, folder, said, sent, encodes, uploadFile, runCommand, base };
+  const base = { workDir, dir: cache, fetchOne, say, uploadFile, runCommand, reviewArgv: silentReviewArgv, storageHost: HOST, blender: "/Applications/Blender 5.3.app/Contents/MacOS/Blender", ffmpeg: "/opt/homebrew/bin/ffmpeg", ffprobe: "/opt/homebrew/bin/ffprobe", progressEveryMs: 0 };
+  return { workDir, cache, said, sent, fetched, fetchOne, probes, decodes, encodes, uploadFile, runCommand, base };
 }
+
+/** What `complete` is told of the two files a card was decoded from: ids, hashes and counts, and no link or path. */
+const sourceOf = (over: Rec = {}) => ({ name: "him", take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, width: 540, height: 960, matte_width: 540, matte_height: 960, ...over });
 
 describe("what a claim hands a shot guide", () => {
   it("is a spec and a plan that each pass their check, for the same set and revision, and a signed place for five files", () => {
@@ -126,6 +173,34 @@ describe("what a claim hands a shot guide", () => {
     expect(shotGuideInputs({ ...claimOf(), set: null }, HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/handed no plan for this guide's set/) });
     expect(shotGuideInputs(claimOf(guideSpec({ frames: 0 })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide does not pass its check: frames must be between 1 and 480.*Change the guide, save it and queue it again\.$/) });
     expect(shotGuideInputs(claimOf(guideSpec(), { plan: { ...plan, version: 2 } }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the set's plan does not pass its check: version/) });
+  });
+
+  it("is the take and the matte of every take card, each the asset the guide names and each signed from this project's Storage", () => {
+    const spec = guideSpec();
+    const ok = shotGuideInputs(claimOf(spec), HOST);
+    expect(ok.takes).toHaveLength(1);
+    expect(ok.takes[0]).toMatchObject({ person: { name: "him" }, take: { role: "take", assetId: TAKE_ID, sha256: TAKE_SHA }, matte: { role: "matte", assetId: MATTE_ID, sha256: MATTE_SHA } });
+    // an id in another case is the same asset
+    const [one] = takesOf(spec);
+    expect(takeCardInputs({ takes: [{ ...one, take: { ...one.take, assetId: TAKE_ID.toUpperCase() } }] }, spec, HOST)).toMatchObject({ ok: true });
+    const not = /^the claim did not hand him's take and its matte, each the asset the guide names and each signed from this project's Storage\. Queue the guide again\.$/;
+    const refused = (takes: unknown) => expect(shotGuideInputs(claimOf(spec, {}, {}, takes), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(not) });
+    refused(null);
+    refused([]);
+    refused("takes");
+    refused([{ ...one, card: "someone else" }]);
+    refused([{ ...one, matte: undefined }]);
+    refused([{ ...one, take: undefined }]);
+    // a file that is not the asset the guide names, whichever of the two
+    refused([{ ...one, take: { ...one.take, assetId: MATTE_ID } }]);
+    refused([{ ...one, matte: { ...one.matte, assetId: "00000000-0000-4000-8000-0000000000ff" } }]);
+    // a link that is not https, not this project's Storage, or not a signed read
+    refused([{ ...one, take: { ...one.take, signedUrl: "https://elsewhere.example/storage/v1/object/sign/x?token=1" } }]);
+    refused([{ ...one, matte: { ...one.matte, signedUrl: `http://${HOST}/storage/v1/object/sign/x?token=1` } }]);
+    refused([{ ...one, matte: { ...one.matte, signedUrl: `https://${HOST}/storage/v1/object/public/x` } }]);
+    refused([{ ...one, take: { ...one.take, signedUrl: undefined } }]);
+    // a guide with no take card needs none
+    expect(shotGuideInputs(claimOf(guideSpec({ people: [] }), {}, {}, undefined), HOST)).toMatchObject({ ok: true, takes: [] });
   });
 
   it("is refused when the set or the plan revision is not the one the guide names", () => {
@@ -176,31 +251,143 @@ describe("the shot guide command", () => {
   });
 });
 
-describe("a take card's frames, checked before Blender starts", () => {
-  const person = { name: "him", frames_dir: "meditate/B1/fg", start: 40, count: 10 };
+describe("the two commands a take card runs", () => {
+  it("count a video's frames with ffprobe, without decoding it", () => {
+    expect(takeProbeCommand({ ffprobe: "/opt/homebrew/bin/ffprobe", file: "/cache/take.mp4" })).toEqual([
+      "/opt/homebrew/bin/ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,nb_read_packets:stream_side_data=rotation", "-of", "json", "/cache/take.mp4",
+    ]);
+    expect(() => takeProbeCommand({ ffprobe: "", file: "/cache/take.mp4" })).toThrow(/needs ffprobe/);
+    expect(() => takeProbeCommand({ ffprobe: "ffprobe", file: "take.mp4" })).toThrow(/absolute file path/);
+    expect(() => takeProbeCommand({ ffprobe: "ffprobe", file: "/cache/a\0b" })).toThrow(/absolute file path/);
+    expect(readTakeProbe(probed(400, 2160, 3840))).toEqual({ frames: 400, width: 2160, height: 3840 });
+    // a phone's take stored on its side: the size is the one a player shows
+    expect(readTakeProbe(probed(400, 3840, 2160, -90))).toEqual({ frames: 400, width: 2160, height: 3840 });
+    expect(readTakeProbe(probed(400, 3840, 2160, 90))).toEqual({ frames: 400, width: 2160, height: 3840 });
+    expect(readTakeProbe(probed(400, 3840, 2160, 180))).toEqual({ frames: 400, width: 3840, height: 2160 });
+    for (const bad of ["", "not json", "{}", JSON.stringify({ streams: [] }), JSON.stringify({ streams: [{ codec_type: "audio", width: 2, height: 2, nb_read_packets: "9" }] }), probed(0), probed(1.5 as number), probed(10, 1, 960), probed(10, 540, 70000)]) expect([bad, readTakeProbe(bad)]).toEqual([bad, null]);
+  });
+
+  it("decode only the frames the card shows with ffmpeg, the take at its own size and the matte as its alpha, paired by frame number", () => {
+    const argv = takeDecodeCommand({ ffmpeg: "/opt/homebrew/bin/ffmpeg", takeFile: "/cache/take.mp4", matteFile: "/cache/matte.mp4", outDir: "/job/takes/01", first: 40, count: 10, width: 2160, height: 3840 });
+    expect(argv).toEqual([
+      "/opt/homebrew/bin/ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-y",
+      "-i", "/cache/take.mp4",
+      "-i", "/cache/matte.mp4",
+      "-filter_complex",
+      "sws_flags=accurate_rnd+full_chroma_int+bicubic;[0:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,format=rgba[take];[1:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,scale=2160:3840:in_range=auto:out_range=full,format=gray[matte];[take][matte]alphamerge[card]",
+      "-map", "[card]", "-an", "-sn", "-dn", "-fps_mode", "passthrough", "-frames:v", "10", "-start_number", "40", "-pix_fmt", "rgba", "/job/takes/01/f_%04d.png",
+    ]);
+    // the take is never resized, and nothing reads the clock: no -r, no -ss, no -t, no fps filter
+    expect(argv.join(" ")).not.toMatch(/ -r | -ss | -t |fps=|\[0:v:0\][^;]*scale/);
+    const ok = { ffmpeg: "ffmpeg", takeFile: "/c/t.mp4", matteFile: "/c/m.mp4", outDir: "/j/takes/01", first: 1, count: 1, width: 2, height: 2 };
+    expect(() => takeDecodeCommand(ok)).not.toThrow();
+    expect(() => takeDecodeCommand({ ...ok, width: TAKE_SIDE_MAX, height: TAKE_SIDE_MAX, first: 99_999, count: 1 })).not.toThrow();
+    expect(() => takeDecodeCommand({ ...ok, count: 480 })).not.toThrow();
+    expect(() => takeDecodeCommand({ ...ok, ffmpeg: "" })).toThrow(/needs ffmpeg/);
+    expect(() => takeDecodeCommand({ ...ok, takeFile: "t.mp4" })).toThrow(/absolute take file path/);
+    expect(() => takeDecodeCommand({ ...ok, matteFile: "m.mp4" })).toThrow(/absolute matte file path/);
+    expect(() => takeDecodeCommand({ ...ok, outDir: "takes/01" })).toThrow(/absolute output folder path/);
+    expect(() => takeDecodeCommand({ ...ok, outDir: "/j/ta%04dkes" })).toThrow(/has a % in its path/);
+    for (const bad of [{ first: 0 }, { first: 1.5 }, { first: 100_000 }, { count: 0 }, { count: 481 }, { first: 99_999, count: 2 }]) expect(() => takeDecodeCommand({ ...ok, ...bad })).toThrow(/a first frame and a count of frames inside a take/);
+    for (const bad of [{ width: 1 }, { height: 1 }, { width: TAKE_SIDE_MAX + 1 }, { height: TAKE_SIDE_MAX + 1 }, { width: 540.5 }]) expect(() => takeDecodeCommand({ ...ok, ...bad })).toThrow(/each side from 2 to 3840/);
+    // his takes are 2160 by 3840, and that is the most a side may be
+    expect(TAKE_SIDE_MAX).toBe(3840);
+  });
+});
+
+describe("a take card's two videos, fetched from AVT and decoded", () => {
+  const person = guideSpec().people[0] as Rec;
+  const entry = () => ({ person, take: takesOf(guideSpec())[0].take, matte: takesOf(guideSpec())[0].matte });
+  const run = (media: Media, over: Rec = {}) => {
+    const s = setup(media);
+    const folder = join(s.workDir, "takes", "01");
+    return { ...s, folder, done: decodeTakeCard(entry(), { frames: 12, folder, ffmpeg: s.base.ffmpeg, ffprobe: s.base.ffprobe, dir: s.cache, storageHost: HOST, fetchOne: s.fetchOne as never, runCommand: s.runCommand as never, ...over }) };
+  };
+
+  it("fetches both the way every job fetches a take, counts both, and decodes the frames the card shows", async () => {
+    const s = run({ take: probed(400, 2160, 3840), matte: probed(400, 1080, 1920), decode: (outDir, first, count) => {
+      for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(2160, 3840));
+    } });
+    const made = await s.done;
+    expect(s.fetched.map((f) => [f.role, f.assetId, f.dir, f.storageHost])).toEqual([["take", TAKE_ID, s.cache, HOST], ["matte", MATTE_ID, s.cache, HOST]]);
+    expect(s.probes).toEqual([
+      takeProbeCommand({ ffprobe: s.base.ffprobe, file: join(s.cache, `${TAKE_SHA}.mp4`) }),
+      takeProbeCommand({ ffprobe: s.base.ffprobe, file: join(s.cache, `${MATTE_SHA}.mp4`) }),
+    ]);
+    // ten frames from take frame 40, at the take's own size: the matte is the one brought to it
+    expect(s.decodes).toEqual([takeDecodeCommand({ ffmpeg: s.base.ffmpeg, takeFile: join(s.cache, `${TAKE_SHA}.mp4`), matteFile: join(s.cache, `${MATTE_SHA}.mp4`), outDir: s.folder, first: 40, count: 10, width: 2160, height: 3840 })]);
+    expect(made).toEqual({ folder: s.folder, source: sourceOf({ width: 2160, height: 3840, matte_width: 1080, matte_height: 1920 }) });
+    // what is told of the two files holds no link, no token and no path
+    expect(JSON.stringify(made.source)).not.toMatch(/https?:|token|sekret|\/storage\/|u\/p\/|\.mp4/);
+  });
+
+  it("stops with the two numbers when the take and its matte do not have the same count of frames", async () => {
+    const s = run({ take: probed(400), matte: probed(399) });
+    await expect(s.done).rejects.toThrow(/^him: the take has 400 frames and its matte has 399\. A matte is paired to its take frame by frame, so the two must be the same cut: make the matte from this very take file, add it to the project and name it in the guide\. Change the guide, save it and queue it again\.$/);
+    expect(s.decodes).toEqual([]);
+    const longer = run({ take: probed(400), matte: probed(480) });
+    await expect(longer.done).rejects.toThrow(/the take has 400 frames and its matte has 480/);
+    expect(longer.decodes).toEqual([]);
+  });
+
+  it("stops when the take is shorter than the frames the guide shows, is too large, or is not a video", async () => {
+    // the card shows take frames 40 to 49
+    await expect(run({ take: probed(48), matte: probed(48) }).done).rejects.toThrow(/^him: the guide shows take frames 40 to 49, and the take has 48 frames\./);
+    const just = run({ take: probed(49), matte: probed(49) });
+    await expect(just.done).resolves.toMatchObject({ source: { frames: 49 } });
+    const large = run({ take: probed(400, 4320, 7680), matte: probed(400, 4320, 7680) });
+    await expect(large.done).rejects.toThrow(/^him: the take is 4320 by 7680; 3840 pixels is the most a side may be\./);
+    expect(large.decodes).toEqual([]);
+    await expect(run({ take: null }).done).rejects.toThrow(/^him: the take asset is not a video whose frames could be counted\. A take card's take and its matte are each a video asset of the project\./);
+    await expect(run({ matte: "{}" }).done).rejects.toThrow(/^him: the matte asset is not a video whose frames could be counted/);
+    await expect(run({ matte: JSON.stringify({ streams: [{ codec_type: "audio", nb_read_packets: "400" }] }) }).done).rejects.toThrow(/the matte asset is not a video/);
+  });
+
+  it("says why a file could not be fetched or decoded, and never the link", async () => {
+    const s = run({ fetchFails: `the take file answered 403 from ${signed("u/p/take.mp4")}` });
+    const why = await s.done.catch((e: Error) => e.message);
+    expect(why).toBe("him: the take file answered 403 from [link]");
+    expect(why).not.toMatch(/sekret|token|https/);
+    const boom = vi.fn(async (argv: string[]) => {
+      if (argv.includes("-count_packets")) return { stdout: probed(400), stderr: "" };
+      throw new Error(`ffmpeg exit 1: ${signed("u/p/take.mp4")}: Invalid data`);
+    });
+    const d = run({}, { runCommand: boom });
+    const said = await d.done.catch((e: Error) => e.message);
+    expect(said).toBe("him: the take's frames could not be decoded (ffmpeg exit 1: [link] Invalid data). Check AVT_FFMPEG on the Studio worker, then queue the guide again.");
+    // a decode that wrote too few frames, or a frame with no matte, is caught before Blender starts
+    await expect(run({ decode: (outDir) => writeFileSync(join(outDir, TAKE_PATTERN(40)), png(540, 960)) }).done).rejects.toThrow(/^him: take frame 41 was not decoded from the take \(f_0041\.png\)/);
+    await expect(run({ decode: (outDir, first, count) => {
+      for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960, n === 44 ? 2 : 6));
+    } }).done).rejects.toThrow(/take frame f_0044\.png has no matte/);
+  });
+});
+
+describe("a take card's frames, checked after the decode and before Blender starts", () => {
+  const person = { name: "him", take_asset_id: TAKE_ID, matte_asset_id: MATTE_ID, start_frame: 40, count: 10 };
 
   it("are every frame the card will show, each a PNG with a matte, all one size", () => {
-    const { folder } = studio();
+    const folder = decoded();
     expect(checkTakeFrames(person, folder, 12)).toEqual({ ok: true, folder, width: 540, height: 960, frames: 10 });
     // a guide shorter than the take reads only what it shows
     expect(checkTakeFrames(person, folder, 3)).toMatchObject({ ok: true, frames: 3 });
-    expect(checkTakeFrames(person, studio([], () => png(1, 1)).folder, 12)).toMatchObject({ ok: false, error: expect.stringMatching(/^him: take frame 40 is not in its folder \(f_0040\.png in meditate\/B1\/fg\)/) });
-    expect(checkTakeFrames(person, studio([40, 41, 42]).folder, 12)).toMatchObject({ ok: false, error: expect.stringMatching(/take frame 43 is not in its folder/) });
+    expect(checkTakeFrames(person, decoded([]), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/^him: take frame 40 was not decoded from the take \(f_0040\.png\)\. The guide shows take frames 40 and on; check the take has them\./) });
+    expect(checkTakeFrames(person, decoded([40, 41, 42]), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/take frame 43 was not decoded from the take/) });
   });
 
   it("refuse a frame that is not a PNG, has no matte, is too large or changes size", () => {
     const all = [40, 41, 42, 43, 44, 45, 46, 47, 48, 49];
-    const with41 = (data: Buffer) => studio(all, (n) => (n === 41 ? data : png(540, 960))).folder;
+    const with41 = (data: Buffer) => decoded(all, (n) => (n === 41 ? data : png(540, 960)));
     expect(checkTakeFrames(person, with41(Buffer.from("not a picture at all, just words")), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/take frame f_0041\.png is not a PNG picture/) });
     expect(checkTakeFrames(person, with41(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16])), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is not a PNG picture/) });
     expect(checkTakeFrames(person, with41(png(540, 960, 2)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/take frame f_0041\.png has no matte: a card's frames are RGBA/) });
     expect(checkTakeFrames(person, with41(png(540, 960, 4)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/has no matte/) });
     expect(checkTakeFrames(person, with41(png(540, 960, 6, 4)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/has no matte/) });
     expect(checkTakeFrames(person, with41(png(540, 960, 6, 16)), 12)).toMatchObject({ ok: true });
-    expect(checkTakeFrames(person, with41(png(TAKE_SIDE_MAX + 1, 960)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is 8193 by 960; 8192 pixels is the most a side may be/) });
-    expect(checkTakeFrames(person, with41(png(960, TAKE_SIDE_MAX)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is 960 by 8192 and the first one is 540 by 960/) });
+    expect(checkTakeFrames(person, with41(png(TAKE_SIDE_MAX + 1, 960)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is 3841 by 960; 3840 pixels is the most a side may be/) });
+    expect(checkTakeFrames(person, with41(png(960, TAKE_SIDE_MAX)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is 960 by 3840 and the first one is 540 by 960/) });
     expect(checkTakeFrames(person, with41(png(1, 960)), 12)).toMatchObject({ ok: false, error: expect.stringMatching(/is not a PNG picture/) });
-    const unread = checkTakeFrames(person, studio().folder, 12, {
+    const unread = checkTakeFrames(person, decoded(), 12, {
       head: () => {
         throw new Error("EACCES");
       },
@@ -239,8 +426,8 @@ describe("the report the script wrote", () => {
 });
 
 describe("a shot guide on the worker", () => {
-  it("writes the plan and the guide, finds the take, runs Blender once, makes a silent clip and uploads five files", async () => {
-    const { base, workDir, folder, said, sent, encodes } = setup();
+  it("writes the plan and the guide, fetches and decodes the take, runs Blender once, makes a silent clip and uploads five files", async () => {
+    const { base, workDir, cache, said, sent, encodes, fetched, probes, decodes } = setup();
     const seen: Seen = {};
     const spec = guideSpec();
     const body = await runShotGuide(claimOf(spec), { ...base, spawnImpl: blender({}, seen) as never, env: { PATH: "/usr/bin", AVT_WORKER_SECRET: "hush" } });
@@ -250,7 +437,11 @@ describe("a shot guide on the worker", () => {
     expect(seen.argv).toEqual(shotGuideCommand({ blender: base.blender, planFile: join(job, "plan.json"), guideFile: join(job, "guide.json"), outDir: job, cardsFile: join(job, "cards.json") }));
     expect(seen.plan).toEqual(plan);
     expect(seen.guide).toEqual(spec);
-    expect(seen.cards).toEqual({ him: folder });
+    // the take and its matte came from AVT into the worker's cache, and the card's frames were decoded into the job's own folder
+    expect(fetched.map((f) => [f.role, f.assetId, f.dir])).toEqual([["take", TAKE_ID, cache], ["matte", MATTE_ID, cache]]);
+    expect(probes).toHaveLength(2);
+    expect(decodes).toEqual([takeDecodeCommand({ ffmpeg: base.ffmpeg, takeFile: join(cache, `${TAKE_SHA}.mp4`), matteFile: join(cache, `${MATTE_SHA}.mp4`), outDir: join(job, "takes", "01"), first: 40, count: 10, width: 540, height: 960 })]);
+    expect(seen.cards).toEqual({ him: join(job, "takes", "01") });
     // Blender is not handed the worker's secret, and its temp files stay in the job's folder
     expect(seen.env!.AVT_WORKER_SECRET).toBeUndefined();
     expect(seen.env!.TMPDIR).toBe(join(job, "tmp"));
@@ -279,33 +470,49 @@ describe("a shot guide on the worker", () => {
           report: { sha256: sha(JSON.stringify(guideReport(spec))), bytes: JSON.stringify(guideReport(spec)).length },
           stills: STILLS.map((s) => ({ ...s, sha256: sha(png(720, 1280)), bytes: 33 })),
         },
+        takes: [sourceOf()],
       },
     });
     expect(workDir).toBeTruthy();
+    // no signed link, and no token, in anything `complete` is told, in any line that was said, or in a file Blender was handed
+    const told = JSON.stringify(body) + JSON.stringify(said) + JSON.stringify(seen.cards) + JSON.stringify(seen.guide) + seen.argv!.join(" ");
+    expect(told).not.toMatch(/sekret|token=|https?:\/\//);
 
     // the lines a person reads while it runs, and what there is to know at the end
-    expect(said[0]).toEqual({ event: "progress", detail: "rendering B1 push in: 12 frames at 720 by 1280, 2 camera keys, 2 stand-ins, 1 take card", progress: 0.02 });
+    expect(said[0]).toEqual({ event: "progress", detail: "him: fetching the take and its matte from AVT, and decoding 10 frames", progress: 0.01 });
+    expect(said[1]).toEqual({ event: "progress", detail: "rendering B1 push in: 12 frames at 720 by 1280, 2 camera keys, 2 stand-ins, 1 take card", progress: 0.02 });
     expect(said.filter((s) => s.event === "progress").map((s) => s.detail)).toEqual(expect.arrayContaining(["building the set", "frame 7 of 12", "making the guide's clip", "sending the clip, the report and the stills to AVT"]));
     const during = said.find((s) => s.detail === "frame 7 of 12")!;
     expect(during.progress).toBeCloseTo(0.02 + 0.8 * 0.6, 6);
     const lines = said.filter((s) => s.event === "guide").map((s) => s.detail);
     expect(lines).toEqual([
-      "him: the card is seen from more than 20 degrees off its front on 4 of 12 frames (most 29.5 degrees). A card is one flat view of the take.",
+      "him: the card is seen from more than 20 degrees off its front on 3 of 12 frames (most 32.1 degrees). A card is one flat view of the take.",
       "him: the face is under 96 pixels wide on 4 of 12 frames (least 80). A mouth check on a redraw is not valid there.",
       "him: the take's last frame is held for 2 frames.",
     ]);
   });
 
-  it("hands Blender no cards file when the guide has no take card, and reads no take", async () => {
-    const { base, sent } = setup();
+  it("fetches a take into the job's own folder when the worker has no cache folder set", async () => {
+    const { base, fetched } = setup();
+    const seen: Seen = {};
+    await runShotGuide(claimOf(), { ...base, dir: "", spawnImpl: blender({}, seen) as never });
+    const job = seen.argv![seen.argv!.indexOf("--out") + 1];
+    expect(fetched.map((f) => f.dir)).toEqual([join(job, "inputs"), join(job, "inputs")]);
+  });
+
+  it("hands Blender no cards file when the guide has no take card, and fetches no take", async () => {
+    const { base, sent, fetchOne, probes, decodes } = setup();
     const seen: Seen = {};
     const spec = guideSpec({ people: [{ name: "guard", kind: "stand_in", at: [2, 1, 0] }] });
     const exists = vi.fn(() => false);
-    const body = await runShotGuide(claimOf(spec), { ...base, root: "", exists: exists as never, spawnImpl: blender({}, seen) as never });
+    const body = await runShotGuide(claimOf(spec), { ...base, exists: exists as never, spawnImpl: blender({}, seen) as never });
     expect(seen.argv).not.toContain("--cards");
     expect(exists).not.toHaveBeenCalled();
+    expect(fetchOne).not.toHaveBeenCalled();
+    expect(probes.concat(decodes)).toEqual([]);
     expect(sent).toHaveLength(5);
     expect((body.guide.report as Rec).people).toHaveLength(1);
+    expect("takes" in body.guide).toBe(false);
   });
 
   it("makes the song review copy from the finished clip, after the uploads, and passes on what it answers", async () => {
@@ -336,10 +543,19 @@ describe("a shot guide on the worker", () => {
     await expect(run(claimOf(), { runCommand: null })).rejects.toThrow(/no step that makes a guide's clip/);
     await expect(run(claimOf(), { blender: "" })).rejects.toThrow(/does not know where Blender is/);
     await expect(run(claimOf(), { workDir: "" })).rejects.toThrow(/no folder to work in/);
-    // the take: a folder that is not there, a frame that is missing, a frame with no matte
-    await expect(run(claimOf(), { root: studio([]).root.replace(/[^/]+$/, "nowhere") })).rejects.toThrow(/him's take frames \(meditate\/B1\/fg\) is not under the Studio root.*the way a crane job names his card/);
-    await expect(run(claimOf(), { root: studio([40, 41]).root })).rejects.toThrow(/him: take frame 42 is not in its folder/);
-    await expect(run(claimOf(), { root: studio([40, 41, 42, 43, 44, 45, 46, 47, 48, 49], (n) => png(540, 960, n === 44 ? 2 : 6)).root })).rejects.toThrow(/take frame f_0044\.png has no matte/);
+    // the take: not handed, a matte of another cut, a take too short, a frame that was not decoded, a frame with no matte
+    await expect(run(claimOf(guideSpec(), {}, {}, []))).rejects.toThrow(/the claim did not hand him's take and its matte/);
+    const through = (media: Media) => {
+      const s = setup(media);
+      return runShotGuide(claimOf() as never, { ...s.base, spawnImpl: spawnImpl as never });
+    };
+    await expect(through({ take: probed(400), matte: probed(398) })).rejects.toThrow(/^him: the take has 400 frames and its matte has 398\./);
+    await expect(through({ take: probed(45), matte: probed(45) })).rejects.toThrow(/the guide shows take frames 40 to 49, and the take has 45 frames/);
+    await expect(through({ decode: (outDir) => [40, 41].forEach((n) => writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960))) })).rejects.toThrow(/him: take frame 42 was not decoded from the take/);
+    await expect(through({ decode: (outDir, first, count) => {
+      for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960, n === 44 ? 2 : 6));
+    } })).rejects.toThrow(/take frame f_0044\.png has no matte/);
+    await expect(through({ fetchFails: "the take file answered 404" })).rejects.toThrow(/^him: the take file answered 404$/);
     expect(spawnImpl).not.toHaveBeenCalled();
   });
 
@@ -370,17 +586,19 @@ describe("a shot guide on the worker", () => {
   });
 
   it("saves nothing when the clip cannot be made, is not written, would carry sound, or an upload is refused", async () => {
+    // the take's own commands run as they do; only the clip's encode is changed
+    const forClip = (s: ReturnType<typeof setup>, encode: (argv: string[]) => Promise<unknown>) => (argv: string[]) => (argv.includes("-count_packets") || argv.includes("-filter_complex") ? s.runCommand(argv) : encode(argv));
     const one = setup();
     const noClip = vi.fn(async () => {
       throw new Error("ffmpeg: not found");
     });
-    await expect(runShotGuide(claimOf(), { ...one.base, runCommand: noClip as never, spawnImpl: blender() as never })).rejects.toThrow(/the guide's clip could not be made \(ffmpeg: not found\).*AVT_FFMPEG/);
+    await expect(runShotGuide(claimOf(), { ...one.base, runCommand: forClip(one, noClip) as never, spawnImpl: blender() as never })).rejects.toThrow(/the guide's clip could not be made \(ffmpeg: not found\).*AVT_FFMPEG/);
     const two = setup();
-    await expect(runShotGuide(claimOf(), { ...two.base, runCommand: (async () => ({ stdout: "", stderr: "" })) as never, spawnImpl: blender() as never })).rejects.toThrow(/the guide's clip was not written/);
+    await expect(runShotGuide(claimOf(), { ...two.base, runCommand: forClip(two, async () => ({ stdout: "", stderr: "" })) as never, spawnImpl: blender() as never })).rejects.toThrow(/the guide's clip was not written/);
     const three = setup();
     const loud = (...args: Parameters<typeof silentReviewArgv>) => silentReviewArgv(...args).filter((a: string) => a !== "-an");
     await expect(runShotGuide(claimOf(), { ...three.base, reviewArgv: loud as never, spawnImpl: blender() as never })).rejects.toThrow(/the guide's clip must be silent: the song goes on its review copy/);
-    expect(three.runCommand).not.toHaveBeenCalled();
+    expect(three.encodes).toEqual([]);
     for (const s of [one, two, three]) expect(s.uploadFile).not.toHaveBeenCalled();
     const four = setup();
     const refused = vi.fn(async () => {
@@ -411,7 +629,12 @@ describe("the worker and AVT name a shot guide the same way", () => {
     const spec = guideSpec();
     const body = await runShotGuide(claimOf(spec), { ...base, spawnImpl: blender() as never });
     const accepted = edge.acceptShotGuide(body.guide, spec);
-    expect(accepted.ok).toBe(true);
+    expect(accepted).toMatchObject({ ok: true });
+    // and what AVT keeps of the two files is their ids, their hashes and the take's frame count
+    const kept = (accepted as { value: { report: { people: Rec[] } } }).value.report.people[0].take as Rec;
+    expect(kept.source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
+    // a body with the worker's record of the two files left off is not accepted
+    expect(edge.acceptShotGuide({ ...body.guide, takes: undefined }, spec)).toMatchObject({ ok: false, error: "him: the worker did not say it decoded the take and the matte the guide names" });
   });
 });
 
@@ -428,11 +651,13 @@ describe("the worker loop", () => {
     const calls: Rec[] = [];
     const body = { guide: { report: guideReport(), files: {} } };
     let workDir = "";
-    const shotGuide = vi.fn(async (_claim: unknown, opts: { workDir: string; blender: string; root: string; uploadFile: (url: string, file: string, type: string) => Promise<unknown>; reviewArgv: unknown; runCommand: unknown; songCopy: unknown }) => {
+    const shotGuide = vi.fn(async (_claim: unknown, opts: { workDir: string; blender: string; ffprobe: string; uploadFile: (url: string, file: string, type: string) => Promise<unknown>; reviewArgv: unknown; runCommand: unknown; songCopy: unknown }) => {
       workDir = opts.workDir;
       expect(existsSync(workDir)).toBe(true);
       expect(opts.blender).toBe("/b");
-      expect(opts.root).toBe("/root");
+      expect(opts.ffprobe).toBe("/p/ffprobe");
+      // the guide reads no folder on the Studio: the worker's media root is not handed to it
+      expect("root" in opts).toBe(false);
       expect(opts.reviewArgv).toBe(silentReviewArgv);
       expect(typeof opts.runCommand).toBe("function");
       expect(typeof opts.songCopy).toBe("function");
@@ -440,7 +665,7 @@ describe("the worker loop", () => {
       return body;
     });
     const uploadFile = vi.fn(async () => ({ sha256: sha("x"), bytes: 1 }));
-    const result = await pollOnce({ api: apiOf(calls) as never, workerId: "w", root: "/root", blender: "/b", shotGuide: shotGuide as never, uploadFile: uploadFile as never });
+    const result = await pollOnce({ api: apiOf(calls) as never, workerId: "w", root: "/root", blender: "/b", ffprobe: "/p/ffprobe", shotGuide: shotGuide as never, uploadFile: uploadFile as never });
     expect(result).toEqual({ id: "j1", ok: true });
     expect(calls[0]).toMatchObject({ action: "claim", can: expect.arrayContaining([SHOT_GUIDE_CAN]) });
     expect(uploadFile).toHaveBeenCalledExactlyOnceWith(up("guide.mp4"), "/w/guide.mp4", undefined, undefined, "video/mp4");
@@ -457,11 +682,11 @@ describe("the worker loop", () => {
     let workDir = "";
     const shotGuide = vi.fn(async (_claim: unknown, opts: { workDir: string }) => {
       workDir = opts.workDir;
-      throw new Error("him: take frame 42 is not in its folder (f_0042.png in meditate/B1/fg). Change the guide, save it and queue it again.");
+      throw new Error("him: the take has 400 frames and its matte has 398. Change the guide, save it and queue it again.");
     });
     const result = await pollOnce({ api: apiOf(calls) as never, workerId: "w", root: "/root", blender: "/b", shotGuide: shotGuide as never, uploadFile: vi.fn() as never });
     expect(result).toEqual({ id: "j1", ok: false });
-    expect(calls.find((c) => c.action === "fail")).toMatchObject({ error: expect.stringMatching(/^Failed\. him: take frame 42 is not in its folder/) });
+    expect(calls.find((c) => c.action === "fail")).toMatchObject({ error: expect.stringMatching(/^Failed\. him: the take has 400 frames and its matte has 398/) });
     expect(calls.some((c) => c.action === "complete")).toBe(false);
     expect(existsSync(workDir)).toBe(false);
   });

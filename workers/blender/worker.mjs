@@ -571,7 +571,7 @@ export async function pollOnce({
           spawnImpl,
           blender: blenderBin,
           ffmpeg,
-          root,
+          ffprobe,
           workDir,
           exists,
           uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : null,

@@ -235,6 +235,26 @@ describe("filing the copy", () => {
     expect(db.calls.filter((c) => c.table === "shot_asset_assignments")).toEqual([]);
   });
 
+  it("files no second row when `complete` is sent again: the copy filed the first time is the one named", async () => {
+    // the copy's path belongs to this one job, so an asset that already names it is the copy itself
+    const db = fakeDb({ project_assets: { select: { data: [{ id: "filed-before" }] }, insert: { data: { id: "second-row" } } } });
+    expect(await fileSongCopy(db, job, sent, SILENT, { bucket: "project-exports", storedBytes: async () => 4321 })).toEqual({ assetId: "filed-before", line: null });
+    expect(db.calls.filter((c) => c.op === "insert")).toEqual([]);
+    // it was looked up as this user's, in this project, by the copy's own path
+    const read = db.calls.find((c) => c.table === "project_assets" && c.op === "select")!;
+    expect(read.filters).toEqual([["project_id", PID], ["user_id", UID], ["file_url", songCopyPath(UID, PID, JOB)]]);
+    // a copy whose size in Storage is not the worker's is still not filed, whatever was filed before
+    expect(await fileSongCopy(db, job, sent, SILENT, { bucket: "project-exports", storedBytes: async () => 4000 })).toMatchObject({ assetId: null });
+    // rows that cannot be read: nothing is written, since a second row could be
+    const unread = fakeDb({ project_assets: { select: { error: { message: "connection reset" } }, insert: { data: { id: "second-row" } } } });
+    expect(await fileSongCopy(unread, job, sent, SILENT, { bucket: "project-exports", storedBytes: async () => 4321 })).toEqual({ assetId: null, line: "SONG_COPY not filed: the asset rows could not be read (connection reset)" });
+    expect(unread.calls.filter((c) => c.op === "insert")).toEqual([]);
+    // no row names the path: the copy is filed, once
+    const none = fakeDb({ project_assets: { select: { data: [] }, insert: { data: { id: "copy-asset" } } } });
+    expect(await fileSongCopy(none, job, sent, SILENT, { bucket: "project-exports", storedBytes: async () => 4321 })).toEqual({ assetId: "copy-asset", line: null });
+    expect(none.calls.filter((c) => c.op === "insert")).toHaveLength(1);
+  });
+
   it("files nothing and says why when the record or the upload does not hold, and never throws", async () => {
     const tables = () => ({ project_assets: { insert: { data: { id: "copy-asset" } } }, shot_asset_assignments: { select: { data: [] }, insert: {} } });
     const file = (db: ReturnType<typeof fakeDb>, raw: unknown, stored: number | null, j = job) => fileSongCopy(db, j, raw, SILENT, { bucket: "project-exports", storedBytes: async () => stored });
