@@ -59,21 +59,17 @@
  },
  "materials": {
   "flagstone": {
-   "kind": "stone_flags",
-   "colour": [
-    0.72,
-    0.68,
-    0.6
-   ],
-   "colour2": [
-    0.58,
-    0.54,
-    0.47
-   ],
-   "roughness": 0.92,
-   "scale": 0.4,
-   "seed": 3,
-   "variation": 0.5
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_normal_4k.jpg",
+   "scale": 2.0,
+   "bump": 1.0,
+   "tint": [
+    1.0,
+    0.98,
+    0.94
+   ]
   },
   "joint_sand": {
    "kind": "plain",
@@ -85,57 +81,51 @@
    "roughness": 0.95
   },
   "whitewash": {
-   "kind": "whitewash",
-   "colour": [
-    0.9,
-    0.88,
-    0.83
-   ],
-   "roughness": 0.9,
-   "scale": 1.5,
-   "seed": 5,
-   "stain": 0.35
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/white_rough_plaster_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/white_rough_plaster_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/white_rough_plaster_normal_4k.jpg",
+   "scale": 2.5,
+   "bump": 1.0
   },
   "red_band": {
-   "kind": "painted_wood",
-   "colour": [
-    0.33,
-    0.09,
-    0.08
-   ],
-   "colour2": [
-    0.22,
-    0.12,
-    0.09
-   ],
-   "roughness": 0.8,
-   "scale": 0.3,
-   "seed": 2,
-   "wear": 0.25
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/red_plaster_weathered_colour_2k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/red_plaster_weathered_rough_2k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/red_plaster_weathered_normal_2k.jpg",
+   "scale": 2.0,
+   "bump": 1.0,
+   "tint": [
+    0.8,
+    0.62,
+    0.6
+   ]
   },
   "timber": {
-   "kind": "aged_wood",
-   "colour": [
-    0.3,
-    0.2,
-    0.13
-   ],
-   "roughness": 0.75,
-   "scale": 0.25,
-   "seed": 4,
-   "grain": 0.6
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_normal_4k.jpg",
+   "scale": 1.2,
+   "bump": 1.0,
+   "tint": [
+    0.7,
+    0.62,
+    0.55
+   ]
   },
   "railing_wood": {
-   "kind": "aged_wood",
-   "colour": [
-    0.6,
-    0.5,
-    0.38
-   ],
-   "roughness": 0.85,
-   "scale": 0.2,
-   "seed": 8,
-   "grain": 0.7
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_normal_4k.jpg",
+   "scale": 0.9,
+   "bump": 1.0,
+   "tint": [
+    1.0,
+    0.9,
+    0.78
+   ]
   },
   "door_wood": {
    "kind": "painted_wood",
@@ -200,16 +190,17 @@
    "metallic": 1
   },
   "crimson_silk": {
-   "kind": "cloth",
-   "colour": [
-    0.55,
-    0.05,
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/velour_velvet_colour_2k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/velour_velvet_rough_2k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/velour_velvet_normal_2k.jpg",
+   "scale": 0.5,
+   "bump": 1.0,
+   "tint": [
+    0.62,
+    0.07,
     0.08
-   ],
-   "roughness": 0.9,
-   "scale": 0.004,
-   "seed": 1,
-   "sheen": 0.05
+   ]
   },
   "gold_piping": {
    "kind": "cloth",
@@ -361,21 +352,17 @@
    "emission": 0.6
   },
   "court_flag": {
-   "kind": "stone_flags",
-   "colour": [
-    0.6,
-    0.57,
-    0.52
-   ],
-   "colour2": [
-    0.44,
-    0.42,
-    0.39
-   ],
-   "roughness": 0.85,
-   "scale": 0.6,
-   "seed": 21,
-   "variation": 0.55
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rock_boulder_dry_normal_4k.jpg",
+   "scale": 2.6,
+   "bump": 1.0,
+   "tint": [
+    0.9,
+    0.88,
+    0.84
+   ]
   },
   "hall_slab": {
    "kind": "stone_flags",
@@ -560,25 +547,25 @@
    "sheen": 0.1
   },
   "dais_wood": {
-   "kind": "aged_wood",
-   "colour": [
-    0.33,
-    0.24,
-    0.17
-   ],
-   "roughness": 0.8,
-   "scale": 0.3,
-   "seed": 31,
-   "grain": 0.8
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_normal_4k.jpg",
+   "scale": 1.6,
+   "bump": 1.0
   },
   "joint_earth": {
-   "kind": "plain",
-   "colour": [
-    0.3,
-    0.26,
-    0.21
-   ],
-   "roughness": 0.97
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/dry_ground_rocks_colour_2k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/dry_ground_rocks_rough_2k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/dry_ground_rocks_normal_2k.jpg",
+   "scale": 1.5,
+   "bump": 1.0,
+   "tint": [
+    0.75,
+    0.7,
+    0.64
+   ]
   },
   "iron": {
    "kind": "plain",
@@ -591,16 +578,17 @@
    "metallic": 0.5
   },
   "rack_wood": {
-   "kind": "aged_wood",
-   "colour": [
-    0.55,
-    0.46,
-    0.36
-   ],
-   "roughness": 0.85,
-   "scale": 0.22,
-   "seed": 12,
-   "grain": 0.8
+   "kind": "pbr",
+   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_colour_4k.jpg",
+   "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_rough_4k.jpg",
+   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/rough_wood_normal_4k.jpg",
+   "scale": 0.7,
+   "bump": 1.0,
+   "tint": [
+    0.82,
+    0.74,
+    0.64
+   ]
   },
   "cushion_white": {
    "kind": "cloth",
