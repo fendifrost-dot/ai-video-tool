@@ -1,0 +1,9949 @@
+{
+ "version": 1,
+ "name": "Meditate palace",
+ "notes": {
+  "space": "Metres. Z is up and the top of the terrace floor is Z 0. Camera 6547 looks toward -Y, so +X is frame-left. He sits at about (0, 0.38) and faces +Y, toward the steps and the courtyard. The valley is on +X and behind him (-Y).",
+  "angles": "A heading is degrees about Z: 0 looks toward -Y and a positive heading turns toward +X. A tilt is positive looking down. The sun's azimuth and a terrain's arc are map angles: 0 is +X, 90 is +Y.",
+  "layout": "The fight travels: the rock under the east wall and the mountain stair (Y 41 to 65) -> the gatehouse and lane (Y 24 to 38) -> the courtyard (Y 4 to 24, Z -2.4) -> the guards' hall on its east side (X 6.5 to 15.8, Y 5 to 21.5), whose far side is a gallery over the cliff -> the steps (Y 4 to 8.9) -> the terrace. Decided by the agent on Fendi's word of 10 Dec 2026 (docs/videos/meditate/CONTEXT.md).",
+  "measured": "The terrace: left railing X 1.08, back railing Y -5.34, the monastery wall from (-2.23, -5.34) along its measured line, the door, the stupas, the racks, the cushion, cameras 6547 and 6548.",
+  "decided": [
+   "The measured wall line ran through camera 6548's own position. The first block now ends at Y -0.6 and the second block's face stands back at X -1.75, clear of every camera.",
+   "The terrace floor ends at Y 4.0, at the top of the steps. Nothing past Y 3 was in any record.",
+   "Views 6549 and 6550: their positions are in no record; each is placed 1.2 m from him back along its own heading. Views 6548 and 6549 use camera 6547's lens.",
+   "The sun: the records put it 40 to 51 degrees up; 45 is used, behind him and slightly to frame right."
+  ],
+  "kept_clips": "The guards' hall is drawn from the kept clips: H crane ceb2051f, pickup 8264e7db, invasion 9f577ca5, the fight 134e82e8. Red columns on stone bases, banded slab floor, painted beams, red paper lanterns, the drum, lattice doors over gold under a whitewashed wall, a rack at the lattice, a low rail on the cliff side, a wooden dais with a white cushion.",
+  "monks": {
+   "say": "Seated monks are not modelled. Their places on the terrace, for later:",
+   "row": [
+    [
+     0.19,
+     -4.26
+    ],
+    [
+     -0.43,
+     -4.26
+    ],
+    [
+     -1.04,
+     -4.26
+    ]
+   ],
+   "single": [
+    [
+     0.92,
+     -1.55
+    ]
+   ],
+   "pair": [
+    [
+     -1.25,
+     -1.32
+    ],
+    [
+     -1.35,
+     -1.05
+    ]
+   ]
+  },
+  "not_in_the_set": [
+   "The performer.",
+   "Monks, guards and the men in black.",
+   "Trees.",
+   "Ropes and grapples on the east wall."
+  ]
+ },
+ "materials": {
+  "flagstone": {
+   "kind": "stone_flags",
+   "colour": [
+    0.52,
+    0.5,
+    0.47
+   ],
+   "colour2": [
+    0.38,
+    0.37,
+    0.35
+   ],
+   "roughness": 0.85,
+   "scale": 0.4,
+   "seed": 3,
+   "variation": 0.5
+  },
+  "joint_sand": {
+   "kind": "plain",
+   "colour": [
+    0.62,
+    0.55,
+    0.42
+   ],
+   "roughness": 0.95
+  },
+  "whitewash": {
+   "kind": "whitewash",
+   "colour": [
+    0.9,
+    0.88,
+    0.83
+   ],
+   "roughness": 0.9,
+   "scale": 1.5,
+   "seed": 5,
+   "stain": 0.35
+  },
+  "red_band": {
+   "kind": "painted_wood",
+   "colour": [
+    0.33,
+    0.09,
+    0.08
+   ],
+   "colour2": [
+    0.22,
+    0.12,
+    0.09
+   ],
+   "roughness": 0.8,
+   "scale": 0.3,
+   "seed": 2,
+   "wear": 0.25
+  },
+  "timber": {
+   "kind": "aged_wood",
+   "colour": [
+    0.3,
+    0.2,
+    0.13
+   ],
+   "roughness": 0.75,
+   "scale": 0.25,
+   "seed": 4,
+   "grain": 0.6
+  },
+  "railing_wood": {
+   "kind": "aged_wood",
+   "colour": [
+    0.36,
+    0.22,
+    0.13
+   ],
+   "roughness": 0.7,
+   "scale": 0.2,
+   "seed": 8,
+   "grain": 0.7
+  },
+  "door_wood": {
+   "kind": "painted_wood",
+   "colour": [
+    0.45,
+    0.12,
+    0.09
+   ],
+   "colour2": [
+    0.3,
+    0.2,
+    0.13
+   ],
+   "roughness": 0.65,
+   "scale": 0.3,
+   "seed": 6,
+   "wear": 0.4
+  },
+  "window_dark": {
+   "kind": "plain",
+   "colour": [
+    0.03,
+    0.03,
+    0.035
+   ],
+   "roughness": 0.4
+  },
+  "shaft_wood": {
+   "kind": "aged_wood",
+   "colour": [
+    0.42,
+    0.28,
+    0.16
+   ],
+   "roughness": 0.6,
+   "scale": 0.15,
+   "seed": 9,
+   "grain": 0.5
+  },
+  "steel": {
+   "kind": "metal",
+   "colour": [
+    0.62,
+    0.63,
+    0.65
+   ],
+   "roughness": 0.35,
+   "scale": 0.1,
+   "seed": 1,
+   "metallic": 1
+  },
+  "stupa_gold": {
+   "kind": "metal",
+   "colour": [
+    0.83,
+    0.66,
+    0.22
+   ],
+   "roughness": 0.3,
+   "scale": 0.1,
+   "seed": 1,
+   "metallic": 1
+  },
+  "crimson_silk": {
+   "kind": "cloth",
+   "colour": [
+    0.55,
+    0.05,
+    0.08
+   ],
+   "roughness": 0.45,
+   "scale": 0.004,
+   "seed": 1,
+   "sheen": 0.8
+  },
+  "gold_piping": {
+   "kind": "cloth",
+   "colour": [
+    0.8,
+    0.62,
+    0.2
+   ],
+   "roughness": 0.4,
+   "scale": 0.003,
+   "seed": 1,
+   "sheen": 0.6
+  },
+  "flag_blue": {
+   "kind": "cloth",
+   "colour": [
+    0.1,
+    0.25,
+    0.7
+   ],
+   "roughness": 0.8,
+   "scale": 0.004,
+   "seed": 1,
+   "sheen": 0.2
+  },
+  "flag_white": {
+   "kind": "cloth",
+   "colour": [
+    0.92,
+    0.92,
+    0.9
+   ],
+   "roughness": 0.8,
+   "scale": 0.004,
+   "seed": 2,
+   "sheen": 0.2
+  },
+  "flag_red": {
+   "kind": "cloth",
+   "colour": [
+    0.75,
+    0.1,
+    0.1
+   ],
+   "roughness": 0.8,
+   "scale": 0.004,
+   "seed": 3,
+   "sheen": 0.2
+  },
+  "flag_green": {
+   "kind": "cloth",
+   "colour": [
+    0.1,
+    0.5,
+    0.22
+   ],
+   "roughness": 0.8,
+   "scale": 0.004,
+   "seed": 4,
+   "sheen": 0.2
+  },
+  "flag_yellow": {
+   "kind": "cloth",
+   "colour": [
+    0.92,
+    0.78,
+    0.12
+   ],
+   "roughness": 0.8,
+   "scale": 0.004,
+   "seed": 5,
+   "sheen": 0.2
+  },
+  "flag_line": {
+   "kind": "cloth",
+   "colour": [
+    0.75,
+    0.72,
+    0.65
+   ],
+   "roughness": 0.9,
+   "scale": 0.002,
+   "seed": 1
+  },
+  "rock_and_snow": {
+   "kind": "rock_snow",
+   "colour": [
+    0.36,
+    0.33,
+    0.3
+   ],
+   "snow_colour": [
+    0.93,
+    0.94,
+    0.96
+   ],
+   "roughness": 0.9,
+   "scale": 300,
+   "seed": 7,
+   "snow_line": 700,
+   "snow_blend": 260,
+   "snow_slope": 0.55
+  },
+  "hillside": {
+   "kind": "rock_snow",
+   "colour": [
+    0.42,
+    0.38,
+    0.31
+   ],
+   "snow_colour": [
+    0.93,
+    0.94,
+    0.96
+   ],
+   "roughness": 0.95,
+   "scale": 40,
+   "seed": 12,
+   "snow_line": 5000,
+   "snow_blend": 200,
+   "snow_slope": 0.5
+  },
+  "valley_floor": {
+   "kind": "plain",
+   "colour": [
+    0.47,
+    0.44,
+    0.36
+   ],
+   "roughness": 0.95
+  },
+  "river": {
+   "kind": "plain",
+   "colour": [
+    0.36,
+    0.46,
+    0.5
+   ],
+   "roughness": 0.12
+  },
+  "haze": {
+   "kind": "plain",
+   "colour": [
+    0.74,
+    0.8,
+    0.88
+   ],
+   "roughness": 1,
+   "emission": 0.6
+  },
+  "court_flag": {
+   "kind": "stone_flags",
+   "colour": [
+    0.6,
+    0.57,
+    0.52
+   ],
+   "colour2": [
+    0.44,
+    0.42,
+    0.39
+   ],
+   "roughness": 0.85,
+   "scale": 0.6,
+   "seed": 21,
+   "variation": 0.55
+  },
+  "hall_slab": {
+   "kind": "stone_flags",
+   "colour": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "colour2": [
+    0.68,
+    0.66,
+    0.62
+   ],
+   "roughness": 0.7,
+   "scale": 0.8,
+   "seed": 22,
+   "variation": 0.8
+  },
+  "step_stone": {
+   "kind": "stone_flags",
+   "colour": [
+    0.5,
+    0.46,
+    0.4
+   ],
+   "colour2": [
+    0.36,
+    0.33,
+    0.29
+   ],
+   "roughness": 0.9,
+   "scale": 0.5,
+   "seed": 23,
+   "variation": 0.6
+  },
+  "rampart": {
+   "kind": "stone_flags",
+   "colour": [
+    0.62,
+    0.58,
+    0.5
+   ],
+   "colour2": [
+    0.45,
+    0.41,
+    0.35
+   ],
+   "roughness": 0.92,
+   "scale": 0.9,
+   "seed": 24,
+   "variation": 0.6
+  },
+  "mud_wall": {
+   "kind": "whitewash",
+   "colour": [
+    0.66,
+    0.57,
+    0.44
+   ],
+   "roughness": 0.95,
+   "scale": 1.2,
+   "seed": 25,
+   "stain": 0.5
+  },
+  "rock_near": {
+   "kind": "rock_snow",
+   "colour": [
+    0.4,
+    0.36,
+    0.3
+   ],
+   "snow_colour": [
+    0.93,
+    0.94,
+    0.96
+   ],
+   "roughness": 0.95,
+   "scale": 6,
+   "seed": 26,
+   "snow_line": 5000,
+   "snow_blend": 200,
+   "snow_slope": 0.5
+  },
+  "red_lacquer": {
+   "kind": "painted_wood",
+   "colour": [
+    0.5,
+    0.07,
+    0.05
+   ],
+   "colour2": [
+    0.3,
+    0.16,
+    0.1
+   ],
+   "roughness": 0.45,
+   "scale": 0.4,
+   "seed": 27,
+   "wear": 0.2
+  },
+  "lattice_red": {
+   "kind": "painted_wood",
+   "colour": [
+    0.4,
+    0.1,
+    0.07
+   ],
+   "colour2": [
+    0.27,
+    0.16,
+    0.1
+   ],
+   "roughness": 0.55,
+   "scale": 0.2,
+   "seed": 28,
+   "wear": 0.3
+  },
+  "gold_backing": {
+   "kind": "plain",
+   "colour": [
+    0.78,
+    0.6,
+    0.24
+   ],
+   "roughness": 0.5,
+   "metallic": 0.4
+  },
+  "beam_paint": {
+   "kind": "painted_wood",
+   "colour": [
+    0.1,
+    0.16,
+    0.17
+   ],
+   "colour2": [
+    0.2,
+    0.13,
+    0.08
+   ],
+   "roughness": 0.7,
+   "scale": 0.3,
+   "seed": 29,
+   "wear": 0.45
+  },
+  "roof_tile": {
+   "kind": "stone_flags",
+   "colour": [
+    0.2,
+    0.2,
+    0.21
+   ],
+   "colour2": [
+    0.13,
+    0.13,
+    0.14
+   ],
+   "roughness": 0.8,
+   "scale": 0.25,
+   "seed": 30,
+   "variation": 0.4
+  },
+  "lantern_paper": {
+   "kind": "plain",
+   "colour": [
+    0.8,
+    0.08,
+    0.05
+   ],
+   "roughness": 0.6,
+   "emission": 0.35
+  },
+  "drum_skin": {
+   "kind": "cloth",
+   "colour": [
+    0.82,
+    0.76,
+    0.62
+   ],
+   "roughness": 0.6,
+   "scale": 0.01,
+   "seed": 3,
+   "sheen": 0.1
+  },
+  "dais_wood": {
+   "kind": "aged_wood",
+   "colour": [
+    0.33,
+    0.24,
+    0.17
+   ],
+   "roughness": 0.8,
+   "scale": 0.3,
+   "seed": 31,
+   "grain": 0.8
+  },
+  "cushion_white": {
+   "kind": "cloth",
+   "colour": [
+    0.88,
+    0.87,
+    0.84
+   ],
+   "roughness": 0.7,
+   "scale": 0.004,
+   "seed": 6,
+   "sheen": 0.2
+  },
+  "aged_stand": {
+   "kind": "aged_wood",
+   "colour": [
+    0.24,
+    0.14,
+    0.09
+   ],
+   "roughness": 0.6,
+   "scale": 0.2,
+   "seed": 33,
+   "grain": 0.6
+  }
+ },
+ "objects": [
+  {
+   "name": "door",
+   "kind": "group",
+   "at": [
+    -1.5504,
+    -2.0085,
+    0.0
+   ],
+   "rotate": [
+    0,
+    0,
+    78.9765
+   ],
+   "note": "A double door 1.1 m wide and 2.0 m tall. Its middle is 3.4 m along the wall from the back corner.",
+   "children": [
+    {
+     "name": "door_leaf_a",
+     "kind": "box",
+     "at": [
+      -0.275,
+      0,
+      0
+     ],
+     "size": [
+      0.54,
+      0.06,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "door_leaf_b",
+     "kind": "box",
+     "at": [
+      0.275,
+      0,
+      0
+     ],
+     "size": [
+      0.54,
+      0.06,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "door_jamb_a",
+     "kind": "box",
+     "at": [
+      -0.62,
+      0,
+      0
+     ],
+     "size": [
+      0.14,
+      0.12,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "door_jamb_b",
+     "kind": "box",
+     "at": [
+      0.62,
+      0,
+      0
+     ],
+     "size": [
+      0.14,
+      0.12,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "door_lintel",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      2.0
+     ],
+     "size": [
+      1.38,
+      0.14,
+      0.18
+     ],
+     "material": "timber"
+    }
+   ]
+  },
+  {
+   "name": "rail_back_posts",
+   "kind": "repeat",
+   "from": [
+    1.08,
+    -5.34,
+    0.0
+   ],
+   "to": [
+    -2.23,
+    -5.34,
+    0.0
+   ],
+   "count": 6,
+   "note": "The back railing along Y -5.34. The corner post is the left railing's own.",
+   "child": {
+    "name": "rail_back_post",
+    "kind": "group",
+    "children": [
+     {
+      "name": "rail_back_post_shaft",
+      "kind": "box",
+      "size": [
+       0.12,
+       0.12,
+       0.95
+      ],
+      "material": "railing_wood"
+     },
+     {
+      "name": "rail_back_post_finial",
+      "kind": "sphere",
+      "at": [
+       0,
+       0,
+       1.02
+      ],
+      "radius": 0.085,
+      "segments": 16,
+      "material": "railing_wood"
+     }
+    ]
+   },
+   "ends": "end"
+  },
+  {
+   "name": "rail_back_balusters",
+   "kind": "repeat",
+   "from": [
+    1.08,
+    -5.34,
+    0.08
+   ],
+   "to": [
+    -2.23,
+    -5.34,
+    0.08
+   ],
+   "count": 25,
+   "note": "Turned balusters. Every fourth one stands inside a post.",
+   "child": {
+    "name": "rail_back_baluster",
+    "kind": "lathe",
+    "profile": [
+     [
+      0.022,
+      0
+     ],
+     [
+      0.022,
+      0.05
+     ],
+     [
+      0.034,
+      0.16
+     ],
+     [
+      0.02,
+      0.3
+     ],
+     [
+      0.03,
+      0.405
+     ],
+     [
+      0.02,
+      0.51
+     ],
+     [
+      0.034,
+      0.65
+     ],
+     [
+      0.022,
+      0.76
+     ],
+     [
+      0.022,
+      0.81
+     ]
+    ],
+    "segments": 10,
+    "material": "railing_wood"
+   }
+  },
+  {
+   "name": "rail_back_top",
+   "kind": "box",
+   "at": [
+    -0.575,
+    -5.34,
+    0.89
+   ],
+   "rotate": [
+    0,
+    0,
+    180.0
+   ],
+   "size": [
+    3.31,
+    0.07,
+    0.06
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "rail_back_mid",
+   "kind": "box",
+   "at": [
+    -0.575,
+    -5.34,
+    0.475
+   ],
+   "rotate": [
+    0,
+    0,
+    180.0
+   ],
+   "size": [
+    3.31,
+    0.05,
+    0.05
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "rail_back_foot",
+   "kind": "box",
+   "at": [
+    -0.575,
+    -5.34,
+    0.0
+   ],
+   "rotate": [
+    0,
+    0,
+    180.0
+   ],
+   "size": [
+    3.31,
+    0.08,
+    0.08
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "stupas",
+   "kind": "repeat",
+   "from": [
+    0.9,
+    -5.0,
+    0
+   ],
+   "to": [
+    -1.89,
+    -5.0,
+    0
+   ],
+   "count": 2,
+   "note": "Two whitewashed stupas, tiered, 1.65 m tall with a spire. Their width is not measured: 0.28 m clears the railing.",
+   "child": {
+    "name": "stupa",
+    "kind": "group",
+    "children": [
+     {
+      "name": "stupa_tier_1",
+      "kind": "box",
+      "size": [
+       0.28,
+       0.28,
+       0.2
+      ],
+      "material": "whitewash"
+     },
+     {
+      "name": "stupa_tier_2",
+      "kind": "box",
+      "at": [
+       0,
+       0,
+       0.2
+      ],
+      "size": [
+       0.23,
+       0.23,
+       0.14
+      ],
+      "material": "whitewash"
+     },
+     {
+      "name": "stupa_tier_3",
+      "kind": "box",
+      "at": [
+       0,
+       0,
+       0.34
+      ],
+      "size": [
+       0.18,
+       0.18,
+       0.1
+      ],
+      "material": "whitewash"
+     },
+     {
+      "name": "stupa_dome",
+      "kind": "lathe",
+      "at": [
+       0,
+       0,
+       0.44
+      ],
+      "profile": [
+       [
+        0.085,
+        0
+       ],
+       [
+        0.11,
+        0.07
+       ],
+       [
+        0.12,
+        0.18
+       ],
+       [
+        0.105,
+        0.3
+       ],
+       [
+        0.06,
+        0.39
+       ],
+       [
+        0.045,
+        0.42
+       ]
+      ],
+      "segments": 20,
+      "material": "whitewash"
+     },
+     {
+      "name": "stupa_harmika",
+      "kind": "box",
+      "at": [
+       0,
+       0,
+       0.86
+      ],
+      "size": [
+       0.09,
+       0.09,
+       0.09
+      ],
+      "material": "whitewash"
+     },
+     {
+      "name": "stupa_spire",
+      "kind": "lathe",
+      "at": [
+       0,
+       0,
+       0.95
+      ],
+      "profile": [
+       [
+        0.04,
+        0
+       ],
+       [
+        0.03,
+        0.22
+       ],
+       [
+        0.02,
+        0.45
+       ],
+       [
+        0.01,
+        0.6
+       ],
+       [
+        0.022,
+        0.63
+       ],
+       [
+        0,
+        0.7
+       ]
+      ],
+      "segments": 14,
+      "material": "stupa_gold"
+     }
+    ]
+   }
+  },
+  {
+   "name": "rack_L",
+   "kind": "group",
+   "at": [
+    0.8,
+    -3.4,
+    0
+   ],
+   "rotate": [
+    0,
+    0,
+    90
+   ],
+   "children": [
+    {
+     "name": "rack_L_upright_a",
+     "kind": "box",
+     "at": [
+      -0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.06,
+      0.06,
+      1.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_upright_b",
+     "kind": "box",
+     "at": [
+      0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.06,
+      0.06,
+      1.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_foot_a",
+     "kind": "box",
+     "at": [
+      -0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.08,
+      0.4,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_foot_b",
+     "kind": "box",
+     "at": [
+      0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.08,
+      0.4,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_rail_low",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      0.35
+     ],
+     "size": [
+      0.9,
+      0.05,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_rail_high",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      0.9
+     ],
+     "size": [
+      0.9,
+      0.05,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_L_staff_shaft",
+     "kind": "cylinder",
+     "at": [
+      -0.3,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.85,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_L_spear_shaft",
+     "kind": "cylinder",
+     "at": [
+      -0.15,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.72,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_L_spear_head",
+     "kind": "lathe",
+     "at": [
+      -0.15,
+      0,
+      1.72
+     ],
+     "profile": [
+      [
+       0.012,
+       0
+      ],
+      [
+       0.03,
+       0.06
+      ],
+      [
+       0.018,
+       0.16
+      ],
+      [
+       0,
+       0.28
+      ]
+     ],
+     "segments": 8,
+     "material": "steel"
+    },
+    {
+     "name": "rack_L_halberd_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.0,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.75,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_L_halberd_blade",
+     "kind": "box",
+     "at": [
+      0.06,
+      0,
+      1.5
+     ],
+     "size": [
+      0.16,
+      0.012,
+      0.22
+     ],
+     "material": "steel"
+    },
+    {
+     "name": "rack_L_halberd_spike",
+     "kind": "lathe",
+     "at": [
+      0,
+      0,
+      1.75
+     ],
+     "profile": [
+      [
+       0.012,
+       0
+      ],
+      [
+       0,
+       0.3
+      ]
+     ],
+     "segments": 8,
+     "material": "steel"
+    },
+    {
+     "name": "rack_L_trident_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.15,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.62,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_L_trident_bar",
+     "kind": "box",
+     "at": [
+      0.15,
+      0,
+      1.6
+     ],
+     "size": [
+      0.18,
+      0.02,
+      0.025
+     ],
+     "material": "steel"
+    },
+    {
+     "name": "rack_L_trident_prongs",
+     "kind": "repeat",
+     "from": [
+      0.07,
+      0,
+      1.62
+     ],
+     "to": [
+      0.23,
+      0,
+      1.62
+     ],
+     "count": 3,
+     "child": {
+      "name": "rack_L_trident_prong",
+      "kind": "lathe",
+      "profile": [
+       [
+        0.009,
+        0
+       ],
+       [
+        0.009,
+        0.26
+       ],
+       [
+        0,
+        0.33
+       ]
+      ],
+      "segments": 6,
+      "material": "steel"
+     }
+    },
+    {
+     "name": "rack_L_sabre_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.3,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.35,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_L_sabre_blade",
+     "kind": "box",
+     "at": [
+      0.3,
+      0,
+      1.35
+     ],
+     "size": [
+      0.09,
+      0.01,
+      0.5
+     ],
+     "material": "steel"
+    }
+   ],
+   "note": "Stands against the valley railing: its feet end at the posts' inner face (X 1.02)."
+  },
+  {
+   "name": "rack_R",
+   "kind": "group",
+   "at": [
+    -1.15,
+    -3.4,
+    0
+   ],
+   "rotate": [
+    0,
+    0,
+    90
+   ],
+   "children": [
+    {
+     "name": "rack_R_upright_a",
+     "kind": "box",
+     "at": [
+      -0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.06,
+      0.06,
+      1.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_upright_b",
+     "kind": "box",
+     "at": [
+      0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.06,
+      0.06,
+      1.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_foot_a",
+     "kind": "box",
+     "at": [
+      -0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.08,
+      0.4,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_foot_b",
+     "kind": "box",
+     "at": [
+      0.42,
+      0,
+      0
+     ],
+     "size": [
+      0.08,
+      0.4,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_rail_low",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      0.35
+     ],
+     "size": [
+      0.9,
+      0.05,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_rail_high",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      0.9
+     ],
+     "size": [
+      0.9,
+      0.05,
+      0.05
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "rack_R_staff_shaft",
+     "kind": "cylinder",
+     "at": [
+      -0.3,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.85,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_R_spear_shaft",
+     "kind": "cylinder",
+     "at": [
+      -0.15,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.72,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_R_spear_head",
+     "kind": "lathe",
+     "at": [
+      -0.15,
+      0,
+      1.72
+     ],
+     "profile": [
+      [
+       0.012,
+       0
+      ],
+      [
+       0.03,
+       0.06
+      ],
+      [
+       0.018,
+       0.16
+      ],
+      [
+       0,
+       0.28
+      ]
+     ],
+     "segments": 8,
+     "material": "steel"
+    },
+    {
+     "name": "rack_R_halberd_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.0,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.75,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_R_halberd_blade",
+     "kind": "box",
+     "at": [
+      0.06,
+      0,
+      1.5
+     ],
+     "size": [
+      0.16,
+      0.012,
+      0.22
+     ],
+     "material": "steel"
+    },
+    {
+     "name": "rack_R_halberd_spike",
+     "kind": "lathe",
+     "at": [
+      0,
+      0,
+      1.75
+     ],
+     "profile": [
+      [
+       0.012,
+       0
+      ],
+      [
+       0,
+       0.3
+      ]
+     ],
+     "segments": 8,
+     "material": "steel"
+    },
+    {
+     "name": "rack_R_trident_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.15,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.62,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_R_trident_bar",
+     "kind": "box",
+     "at": [
+      0.15,
+      0,
+      1.6
+     ],
+     "size": [
+      0.18,
+      0.02,
+      0.025
+     ],
+     "material": "steel"
+    },
+    {
+     "name": "rack_R_trident_prongs",
+     "kind": "repeat",
+     "from": [
+      0.07,
+      0,
+      1.62
+     ],
+     "to": [
+      0.23,
+      0,
+      1.62
+     ],
+     "count": 3,
+     "child": {
+      "name": "rack_R_trident_prong",
+      "kind": "lathe",
+      "profile": [
+       [
+        0.009,
+        0
+       ],
+       [
+        0.009,
+        0.26
+       ],
+       [
+        0,
+        0.33
+       ]
+      ],
+      "segments": 6,
+      "material": "steel"
+     }
+    },
+    {
+     "name": "rack_R_sabre_shaft",
+     "kind": "cylinder",
+     "at": [
+      0.3,
+      0,
+      0
+     ],
+     "radius": 0.017,
+     "height": 1.35,
+     "segments": 10,
+     "material": "shaft_wood"
+    },
+    {
+     "name": "rack_R_sabre_blade",
+     "kind": "box",
+     "at": [
+      0.3,
+      0,
+      1.35
+     ],
+     "size": [
+      0.09,
+      0.01,
+      0.5
+     ],
+     "material": "steel"
+    }
+   ],
+   "note": "0.9 m wide, frame 1.0 m tall, two rails, five upright weapons 1.85 to 2.05 m long. Which way it faces is not in the record: it runs along Y."
+  },
+  {
+   "name": "cushion",
+   "kind": "group",
+   "at": [
+    0.02,
+    0.1,
+    0
+   ],
+   "note": "His cushion: 0.66 m square, 0.11 m thick, crimson silk with gold piping.",
+   "children": [
+    {
+     "name": "cushion_body",
+     "kind": "box",
+     "size": [
+      0.66,
+      0.66,
+      0.11
+     ],
+     "bevel": 0.03,
+     "material": "crimson_silk"
+    },
+    {
+     "name": "cushion_piping",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      0.049
+     ],
+     "size": [
+      0.668,
+      0.668,
+      0.012
+     ],
+     "bevel": 0.005,
+     "material": "gold_piping"
+    }
+   ]
+  },
+  {
+   "name": "flag_pole_corner",
+   "kind": "cylinder",
+   "at": [
+    1.08,
+    -5.34,
+    0
+   ],
+   "radius": 0.025,
+   "height": 2.4,
+   "segments": 10,
+   "material": "timber"
+  },
+  {
+   "name": "flag_pole_mid",
+   "kind": "cylinder",
+   "at": [
+    1.08,
+    0.58,
+    0
+   ],
+   "radius": 0.025,
+   "height": 2.4,
+   "segments": 10,
+   "material": "timber"
+  },
+  {
+   "name": "flag_pole_wall",
+   "kind": "cylinder",
+   "at": [
+    -2.23,
+    -5.34,
+    0
+   ],
+   "radius": 0.025,
+   "height": 2.4,
+   "segments": 10,
+   "material": "timber"
+  },
+  {
+   "name": "flags_left_a",
+   "kind": "flagline",
+   "from": [
+    1.08,
+    -5.34,
+    2.35
+   ],
+   "to": [
+    1.08,
+    0.58,
+    2.35
+   ],
+   "sag": 0.35,
+   "pennants": 24,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004
+  },
+  {
+   "name": "flags_back",
+   "kind": "flagline",
+   "from": [
+    1.08,
+    -5.34,
+    2.35
+   ],
+   "to": [
+    -2.23,
+    -5.34,
+    2.35
+   ],
+   "sag": 0.2,
+   "pennants": 14,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004
+  },
+  {
+   "name": "flags_to_wall",
+   "kind": "flagline",
+   "from": [
+    1.08,
+    -5.34,
+    2.35
+   ],
+   "to": [
+    -1.4506,
+    -1.4957,
+    4.6
+   ],
+   "sag": 0.5,
+   "pennants": 20,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004
+  },
+  {
+   "name": "lower_building_2",
+   "kind": "group",
+   "at": [
+    6.0,
+    -34.0,
+    -30.5
+   ],
+   "rotate": [
+    0,
+    0,
+    -8
+   ],
+   "note": "A lower monastery building down the slope past the back railing. Placed by eye; not measured.",
+   "children": [
+    {
+     "name": "lower_building_2_body",
+     "kind": "box",
+     "size": [
+      9.0,
+      6.0,
+      7.0
+     ],
+     "material": "whitewash"
+    },
+    {
+     "name": "lower_building_2_band",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      6.1
+     ],
+     "size": [
+      9.06,
+      6.06,
+      0.6
+     ],
+     "material": "red_band"
+    },
+    {
+     "name": "lower_building_2_roof",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      7.0
+     ],
+     "size": [
+      9.5,
+      6.5,
+      0.25
+     ],
+     "material": "timber"
+    }
+   ]
+  },
+  {
+   "name": "lower_building_3",
+   "kind": "group",
+   "at": [
+    -14.0,
+    -40.0,
+    -30.5
+   ],
+   "rotate": [
+    0,
+    0,
+    20
+   ],
+   "note": "A lower monastery building down the slope past the back railing. Placed by eye; not measured.",
+   "children": [
+    {
+     "name": "lower_building_3_body",
+     "kind": "box",
+     "size": [
+      6.0,
+      6.0,
+      5.0
+     ],
+     "material": "whitewash"
+    },
+    {
+     "name": "lower_building_3_band",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      4.1
+     ],
+     "size": [
+      6.06,
+      6.06,
+      0.6
+     ],
+     "material": "red_band"
+    },
+    {
+     "name": "lower_building_3_roof",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      5.0
+     ],
+     "size": [
+      6.5,
+      6.5,
+      0.25
+     ],
+     "material": "timber"
+    }
+   ]
+  },
+  {
+   "name": "river_channel_1",
+   "kind": "extrude",
+   "at": [
+    0,
+    0,
+    -420
+   ],
+   "material": "river",
+   "footprint": [
+    [
+     675.0184,
+     -5200
+    ],
+    [
+     734.9833,
+     -4400
+    ],
+    [
+     701.2169,
+     -3600
+    ],
+    [
+     641.9842,
+     -2800
+    ],
+    [
+     621.1279,
+     -2000
+    ],
+    [
+     658.3098,
+     -1200
+    ],
+    [
+     754.4517,
+     -400
+    ],
+    [
+     881.2692,
+     400
+    ],
+    [
+     962.7777,
+     1200
+    ],
+    [
+     943.5659,
+     2000
+    ],
+    [
+     868.4721,
+     2800
+    ],
+    [
+     835.0821,
+     3600
+    ],
+    [
+     883.7044,
+     4400
+    ],
+    [
+     984.1223,
+     5200
+    ],
+    [
+     1027.0052,
+     5200
+    ],
+    [
+     912.8023,
+     4400
+    ],
+    [
+     891.3614,
+     3600
+    ],
+    [
+     936.9491,
+     2800
+    ],
+    [
+     984.1491,
+     2000
+    ],
+    [
+     992.7922,
+     1200
+    ],
+    [
+     939.7947,
+     400
+    ],
+    [
+     821.8809,
+     -400
+    ],
+    [
+     696.708,
+     -1200
+    ],
+    [
+     652.3178,
+     -2000
+    ],
+    [
+     702.6261,
+     -2800
+    ],
+    [
+     767.3471,
+     -3600
+    ],
+    [
+     771.3411,
+     -4400
+    ],
+    [
+     707.6265,
+     -5200
+    ]
+   ],
+   "height": 0.4
+  },
+  {
+   "name": "river_channel_2",
+   "kind": "extrude",
+   "at": [
+    0,
+    0,
+    -420
+   ],
+   "material": "river",
+   "footprint": [
+    [
+     924.3188,
+     -5200
+    ],
+    [
+     831.4483,
+     -4400
+    ],
+    [
+     765.6587,
+     -3600
+    ],
+    [
+     796.9336,
+     -2800
+    ],
+    [
+     913.3232,
+     -2000
+    ],
+    [
+     1055.4815,
+     -1200
+    ],
+    [
+     1154.2596,
+     -400
+    ],
+    [
+     1156.5038,
+     400
+    ],
+    [
+     1072.1297,
+     1200
+    ],
+    [
+     991.6708,
+     2000
+    ],
+    [
+     1010.1103,
+     2800
+    ],
+    [
+     1132.3044,
+     3600
+    ],
+    [
+     1280.0354,
+     4400
+    ],
+    [
+     1373.5703,
+     5200
+    ],
+    [
+     1418.0942,
+     5200
+    ],
+    [
+     1307.603,
+     4400
+    ],
+    [
+     1151.0101,
+     3600
+    ],
+    [
+     1046.2899,
+     2800
+    ],
+    [
+     1035.6918,
+     2000
+    ],
+    [
+     1098.2189,
+     1200
+    ],
+    [
+     1175.7988,
+     400
+    ],
+    [
+     1191.8832,
+     -400
+    ],
+    [
+     1098.8289,
+     -1200
+    ],
+    [
+     938.0078,
+     -2000
+    ],
+    [
+     816.9843,
+     -2800
+    ],
+    [
+     804.6427,
+     -3600
+    ],
+    [
+     873.9606,
+     -4400
+    ],
+    [
+     947.6916,
+     -5200
+    ]
+   ],
+   "height": 0.4
+  },
+  {
+   "name": "river_channel_3",
+   "kind": "extrude",
+   "at": [
+    0,
+    0,
+    -420
+   ],
+   "material": "river",
+   "footprint": [
+    [
+     985.0467,
+     -5200
+    ],
+    [
+     987.623,
+     -4400
+    ],
+    [
+     1075.6545,
+     -3600
+    ],
+    [
+     1190.7852,
+     -2800
+    ],
+    [
+     1273.9477,
+     -2000
+    ],
+    [
+     1304.0928,
+     -1200
+    ],
+    [
+     1279.2086,
+     -400
+    ],
+    [
+     1224.7727,
+     400
+    ],
+    [
+     1209.0523,
+     1200
+    ],
+    [
+     1283.6653,
+     2000
+    ],
+    [
+     1411.7959,
+     2800
+    ],
+    [
+     1506.3389,
+     3600
+    ],
+    [
+     1527.2882,
+     4400
+    ],
+    [
+     1498.4723,
+     5200
+    ],
+    [
+     1546.427,
+     5200
+    ],
+    [
+     1586.0936,
+     4400
+    ],
+    [
+     1541.4028,
+     3600
+    ],
+    [
+     1437.3956,
+     2800
+    ],
+    [
+     1333.5592,
+     2000
+    ],
+    [
+     1266.9916,
+     1200
+    ],
+    [
+     1257.948,
+     400
+    ],
+    [
+     1305.7846,
+     -400
+    ],
+    [
+     1355.8182,
+     -1200
+    ],
+    [
+     1330.8037,
+     -2000
+    ],
+    [
+     1222.1922,
+     -2800
+    ],
+    [
+     1103.417,
+     -3600
+    ],
+    [
+     1041.0475,
+     -4400
+    ],
+    [
+     1040.617,
+     -5200
+    ]
+   ],
+   "height": 0.4
+  },
+  {
+   "name": "river_channel_4",
+   "kind": "extrude",
+   "at": [
+    0,
+    0,
+    -420
+   ],
+   "material": "river",
+   "footprint": [
+    [
+     1222.2141,
+     -5200
+    ],
+    [
+     1359.2085,
+     -4400
+    ],
+    [
+     1477.8161,
+     -3600
+    ],
+    [
+     1515.397,
+     -2800
+    ],
+    [
+     1477.6145,
+     -2000
+    ],
+    [
+     1414.0954,
+     -1200
+    ],
+    [
+     1385.7967,
+     -400
+    ],
+    [
+     1439.8448,
+     400
+    ],
+    [
+     1569.4629,
+     1200
+    ],
+    [
+     1699.3722,
+     2000
+    ],
+    [
+     1747.8279,
+     2800
+    ],
+    [
+     1706.3026,
+     3600
+    ],
+    [
+     1638.2979,
+     4400
+    ],
+    [
+     1613.5879,
+     5200
+    ],
+    [
+     1628.0819,
+     5200
+    ],
+    [
+     1666.2714,
+     4400
+    ],
+    [
+     1740.6058,
+     3600
+    ],
+    [
+     1768.2818,
+     2800
+    ],
+    [
+     1714.3053,
+     2000
+    ],
+    [
+     1598.5676,
+     1200
+    ],
+    [
+     1473.6427,
+     400
+    ],
+    [
+     1405.1489,
+     -400
+    ],
+    [
+     1429.5981,
+     -1200
+    ],
+    [
+     1507.7876,
+     -2000
+    ],
+    [
+     1548.5631,
+     -2800
+    ],
+    [
+     1496.1369,
+     -3600
+    ],
+    [
+     1375.4033,
+     -4400
+    ],
+    [
+     1253.3784,
+     -5200
+    ]
+   ],
+   "height": 0.4
+  },
+  {
+   "name": "lower_building_1",
+   "kind": "group",
+   "at": [
+    -4.0,
+    -22.0,
+    -22
+   ],
+   "rotate": [
+    0,
+    0,
+    12
+   ],
+   "note": "A lower monastery building down the slope past the back railing. Placed by eye; not measured.",
+   "children": [
+    {
+     "name": "lower_building_1_body",
+     "kind": "box",
+     "size": [
+      7.0,
+      5.0,
+      6.0
+     ],
+     "material": "whitewash"
+    },
+    {
+     "name": "lower_building_1_band",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      5.1
+     ],
+     "size": [
+      7.06,
+      5.06,
+      0.6
+     ],
+     "material": "red_band"
+    },
+    {
+     "name": "lower_building_1_roof",
+     "kind": "box",
+     "at": [
+      0,
+      0,
+      6.0
+     ],
+     "size": [
+      7.5,
+      5.5,
+      0.25
+     ],
+     "material": "timber"
+    }
+   ]
+  },
+  {
+   "name": "mountains",
+   "kind": "terrain",
+   "material": "rock_and_snow",
+   "distance": [
+    2500,
+    9500
+   ],
+   "height": [
+    -420,
+    2600
+   ],
+   "arc": [
+    0,
+    360
+   ],
+   "seed": 7,
+   "ridge": 2200,
+   "segments": [
+    120,
+    28
+   ],
+   "note": "Snow mountains all round: a camera behind him looks toward +Y too."
+  },
+  {
+   "name": "terrace_floor_back",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -0.06
+   ],
+   "region": [
+    [
+     1.08,
+     -5.34
+    ],
+    [
+     1.08,
+     -0.6
+    ],
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -2.23,
+     -5.34
+    ]
+   ],
+   "flag": [
+    0.35,
+    0.75
+   ],
+   "joint": 0.012,
+   "thickness": 0.06,
+   "material": "flagstone",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 11,
+   "angle": 0
+  },
+  {
+   "name": "terrace_floor_front",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -0.06
+   ],
+   "region": [
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     1.08,
+     -0.6
+    ],
+    [
+     1.08,
+     4.0
+    ],
+    [
+     -1.75,
+     4.0
+    ]
+   ],
+   "flag": [
+    0.35,
+    0.75
+   ],
+   "joint": 0.012,
+   "thickness": 0.06,
+   "material": "flagstone",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 12,
+   "angle": 0
+  },
+  {
+   "name": "rail_left_posts",
+   "kind": "repeat",
+   "from": [
+    1.08,
+    -5.34,
+    0.0
+   ],
+   "to": [
+    1.08,
+    4.0,
+    0.0
+   ],
+   "spacing": 0.6,
+   "note": "The valley-side railing along X +1.08. Posts 0.12 m square and 0.95 m tall with ball finials, no more than 0.6 m apart.",
+   "child": {
+    "name": "rail_left_post",
+    "kind": "group",
+    "children": [
+     {
+      "name": "rail_left_post_shaft",
+      "kind": "box",
+      "size": [
+       0.12,
+       0.12,
+       0.95
+      ],
+      "material": "railing_wood"
+     },
+     {
+      "name": "rail_left_post_finial",
+      "kind": "sphere",
+      "at": [
+       0,
+       0,
+       1.02
+      ],
+      "radius": 0.085,
+      "segments": 16,
+      "material": "railing_wood"
+     }
+    ]
+   }
+  },
+  {
+   "name": "rail_left_balusters",
+   "kind": "repeat",
+   "from": [
+    1.08,
+    -5.34,
+    0.08
+   ],
+   "to": [
+    1.08,
+    4.0,
+    0.08
+   ],
+   "count": 64,
+   "note": "Turned balusters. Every fourth one stands inside a post.",
+   "child": {
+    "name": "rail_left_baluster",
+    "kind": "lathe",
+    "profile": [
+     [
+      0.022,
+      0
+     ],
+     [
+      0.022,
+      0.05
+     ],
+     [
+      0.034,
+      0.16
+     ],
+     [
+      0.02,
+      0.3
+     ],
+     [
+      0.03,
+      0.405
+     ],
+     [
+      0.02,
+      0.51
+     ],
+     [
+      0.034,
+      0.65
+     ],
+     [
+      0.022,
+      0.76
+     ],
+     [
+      0.022,
+      0.81
+     ]
+    ],
+    "segments": 10,
+    "material": "railing_wood"
+   }
+  },
+  {
+   "name": "rail_left_top",
+   "kind": "box",
+   "at": [
+    1.08,
+    -0.67,
+    0.89
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    90.0
+   ],
+   "size": [
+    9.34,
+    0.07,
+    0.06
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "rail_left_mid",
+   "kind": "box",
+   "at": [
+    1.08,
+    -0.67,
+    0.475
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    90.0
+   ],
+   "size": [
+    9.34,
+    0.05,
+    0.05
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "rail_left_foot",
+   "kind": "box",
+   "at": [
+    1.08,
+    -0.67,
+    0.0
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    90.0
+   ],
+   "size": [
+    9.34,
+    0.08,
+    0.08
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "flag_pole_steps",
+   "kind": "cylinder",
+   "at": [
+    1.08,
+    4.0,
+    0.0
+   ],
+   "radius": 0.025,
+   "height": 2.4,
+   "material": "railing_wood",
+   "segments": 16
+  },
+  {
+   "name": "flags_left_b",
+   "kind": "flagline",
+   "sag": 0.3,
+   "pennants": 14,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    1.08,
+    0.58,
+    2.35
+   ],
+   "to": [
+    1.08,
+    4.0,
+    2.35
+   ]
+  },
+  {
+   "name": "monastery_a",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.23,
+     -5.34
+    ],
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -12.0,
+     -0.6
+    ],
+    [
+     -12.0,
+     -5.34
+    ]
+   ],
+   "height": 9.4,
+   "material": "whitewash"
+  },
+  {
+   "name": "monastery_a_f1_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "footprint": [
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -2.23,
+     -5.34
+    ],
+    [
+     -2.1809,
+     -5.3496
+    ],
+    [
+     -1.2575,
+     -0.6096
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "monastery_a_f1_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.7
+   ],
+   "footprint": [
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -2.23,
+     -5.34
+    ],
+    [
+     -1.6901,
+     -5.4452
+    ],
+    [
+     -0.7668,
+     -0.7052
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "monastery_a_f1_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_a_f1_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -101.0235
+    ],
+    "children": [
+     {
+      "name": "monastery_a_f1_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_a_f1_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_a_f1_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 2,
+   "ends": "none",
+   "from": [
+    -1.3066,
+    -0.6,
+    4.2
+   ],
+   "to": [
+    -2.23,
+    -5.34,
+    4.2
+   ]
+  },
+  {
+   "name": "monastery_a_f2_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "footprint": [
+    [
+     -2.23,
+     -5.34
+    ],
+    [
+     -12.0,
+     -5.34
+    ],
+    [
+     -12.0,
+     -5.39
+    ],
+    [
+     -2.23,
+     -5.39
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "monastery_a_f2_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.7
+   ],
+   "footprint": [
+    [
+     -2.23,
+     -5.34
+    ],
+    [
+     -12.0,
+     -5.34
+    ],
+    [
+     -12.0,
+     -5.89
+    ],
+    [
+     -2.23,
+     -5.89
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "monastery_a_f2_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_a_f2_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     180.0
+    ],
+    "children": [
+     {
+      "name": "monastery_a_f2_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_a_f2_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_a_f2_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 4,
+   "ends": "none",
+   "from": [
+    -2.23,
+    -5.34,
+    1.0
+   ],
+   "to": [
+    -12.0,
+    -5.34,
+    1.0
+   ]
+  },
+  {
+   "name": "monastery_a_f2_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_a_f2_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     180.0
+    ],
+    "children": [
+     {
+      "name": "monastery_a_f2_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_a_f2_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_a_f2_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 4,
+   "ends": "none",
+   "from": [
+    -2.23,
+    -5.34,
+    4.2
+   ],
+   "to": [
+    -12.0,
+    -5.34,
+    4.2
+   ]
+  },
+  {
+   "name": "monastery_a_f3_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "footprint": [
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -1.3066,
+     -0.55
+    ],
+    [
+     -1.75,
+     -0.55
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "monastery_a_f3_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.7
+   ],
+   "footprint": [
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     -1.3066,
+     -0.6
+    ],
+    [
+     -1.3066,
+     -0.05
+    ],
+    [
+     -1.75,
+     -0.05
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "monastery_b",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     -12.0,
+     4.0
+    ],
+    [
+     -12.0,
+     -0.6
+    ]
+   ],
+   "height": 9.4,
+   "material": "whitewash"
+  },
+  {
+   "name": "monastery_b_f1_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "footprint": [
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     -1.7,
+     -0.6
+    ],
+    [
+     -1.7,
+     4.0
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "monastery_b_f1_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.7
+   ],
+   "footprint": [
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     -1.75,
+     -0.6
+    ],
+    [
+     -1.2,
+     -0.6
+    ],
+    [
+     -1.2,
+     4.0
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "monastery_b_f1_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_b_f1_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "monastery_b_f1_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_b_f1_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_b_f1_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 2,
+   "ends": "none",
+   "from": [
+    -1.75,
+    4.0,
+    4.2
+   ],
+   "to": [
+    -1.75,
+    -0.6,
+    4.2
+   ]
+  },
+  {
+   "name": "monastery_b_f2_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.0
+   ],
+   "footprint": [
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     -1.75,
+     4.05
+    ],
+    [
+     -7.0,
+     4.05
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "monastery_b_f2_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    6.7
+   ],
+   "footprint": [
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     -1.75,
+     4.55
+    ],
+    [
+     -7.0,
+     4.55
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "monastery_b_f2_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_b_f2_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "children": [
+     {
+      "name": "monastery_b_f2_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_b_f2_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_b_f2_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    -7.0,
+    4.0,
+    0.3
+   ],
+   "to": [
+    -1.75,
+    4.0,
+    0.3
+   ]
+  },
+  {
+   "name": "monastery_b_f2_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "monastery_b_f2_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "children": [
+     {
+      "name": "monastery_b_f2_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "monastery_b_f2_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "monastery_b_f2_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    -7.0,
+    4.0,
+    3.6
+   ],
+   "to": [
+    -1.75,
+    4.0,
+    3.6
+   ]
+  },
+  {
+   "name": "monastery_b_f2_door",
+   "kind": "group",
+   "at": [
+    -4.375,
+    4.0,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "children": [
+    {
+     "name": "monastery_b_f2_door_leaf",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.08,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "monastery_b_f2_door_jamb_a",
+     "kind": "box",
+     "at": [
+      -0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "monastery_b_f2_door_jamb_b",
+     "kind": "box",
+     "at": [
+      0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "monastery_b_f2_door_lintel",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      2.0
+     ],
+     "size": [
+      1.4,
+      0.18,
+      0.18
+     ],
+     "material": "red_band"
+    }
+   ]
+  },
+  {
+   "name": "west_range",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -12.0,
+     4.0
+    ],
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     -7.0,
+     24.0
+    ],
+    [
+     -12.0,
+     24.0
+    ]
+   ],
+   "height": 8.6,
+   "material": "whitewash"
+  },
+  {
+   "name": "west_range_f1_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.2
+   ],
+   "footprint": [
+    [
+     -7.0,
+     24.0
+    ],
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     -6.95,
+     4.0
+    ],
+    [
+     -6.95,
+     24.0
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "west_range_f1_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.9
+   ],
+   "footprint": [
+    [
+     -7.0,
+     24.0
+    ],
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     -6.45,
+     4.0
+    ],
+    [
+     -6.45,
+     24.0
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "west_range_f1_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "west_range_f1_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "west_range_f1_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_range_f1_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_range_f1_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 6,
+   "ends": "none",
+   "from": [
+    -7.0,
+    24.0,
+    -0.9
+   ],
+   "to": [
+    -7.0,
+    4.0,
+    -0.9
+   ]
+  },
+  {
+   "name": "west_range_f1_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "west_range_f1_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "west_range_f1_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_range_f1_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_range_f1_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 6,
+   "ends": "none",
+   "from": [
+    -7.0,
+    24.0,
+    2.6
+   ],
+   "to": [
+    -7.0,
+    4.0,
+    2.6
+   ]
+  },
+  {
+   "name": "west_range_f1_door",
+   "kind": "group",
+   "at": [
+    -7.0,
+    14.0,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    -90.0
+   ],
+   "children": [
+    {
+     "name": "west_range_f1_door_leaf",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.08,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "west_range_f1_door_jamb_a",
+     "kind": "box",
+     "at": [
+      -0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "west_range_f1_door_jamb_b",
+     "kind": "box",
+     "at": [
+      0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "west_range_f1_door_lintel",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      2.0
+     ],
+     "size": [
+      1.4,
+      0.18,
+      0.18
+     ],
+     "material": "red_band"
+    }
+   ]
+  },
+  {
+   "name": "west_gate_block",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -12.0,
+     24.0
+    ],
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -12.0,
+     34.0
+    ]
+   ],
+   "height": 7.2,
+   "material": "whitewash"
+  },
+  {
+   "name": "west_gate_block_f1_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    3.8
+   ],
+   "footprint": [
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     -3.15,
+     24.0
+    ],
+    [
+     -3.15,
+     34.0
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "west_gate_block_f1_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.5
+   ],
+   "footprint": [
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     -2.65,
+     24.0
+    ],
+    [
+     -2.65,
+     34.0
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "west_gate_block_f1_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "west_gate_block_f1_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "west_gate_block_f1_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_gate_block_f1_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_gate_block_f1_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    -3.2,
+    34.0,
+    -0.9
+   ],
+   "to": [
+    -3.2,
+    24.0,
+    -0.9
+   ]
+  },
+  {
+   "name": "west_gate_block_f1_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "west_gate_block_f1_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "west_gate_block_f1_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_gate_block_f1_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_gate_block_f1_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    -3.2,
+    34.0,
+    1.9
+   ],
+   "to": [
+    -3.2,
+    24.0,
+    1.9
+   ]
+  },
+  {
+   "name": "west_gate_block_f2_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    3.8
+   ],
+   "footprint": [
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     -7.0,
+     24.0
+    ],
+    [
+     -7.0,
+     23.95
+    ],
+    [
+     -3.2,
+     23.95
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "west_gate_block_f2_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.5
+   ],
+   "footprint": [
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     -7.0,
+     24.0
+    ],
+    [
+     -7.0,
+     23.45
+    ],
+    [
+     -3.2,
+     23.45
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "west_gate_block_f2_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "west_gate_block_f2_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     180.0
+    ],
+    "children": [
+     {
+      "name": "west_gate_block_f2_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_gate_block_f2_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_gate_block_f2_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 1,
+   "ends": "none",
+   "from": [
+    -3.2,
+    24.0,
+    -0.9
+   ],
+   "to": [
+    -7.0,
+    24.0,
+    -0.9
+   ]
+  },
+  {
+   "name": "west_gate_block_f2_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "west_gate_block_f2_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     180.0
+    ],
+    "children": [
+     {
+      "name": "west_gate_block_f2_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_gate_block_f2_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_gate_block_f2_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 1,
+   "ends": "none",
+   "from": [
+    -3.2,
+    24.0,
+    1.9
+   ],
+   "to": [
+    -7.0,
+    24.0,
+    1.9
+   ]
+  },
+  {
+   "name": "west_gate_block_f2_door",
+   "kind": "group",
+   "at": [
+    -5.1,
+    24.0,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    180.0
+   ],
+   "children": [
+    {
+     "name": "west_gate_block_f2_door_leaf",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.08,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "west_gate_block_f2_door_jamb_a",
+     "kind": "box",
+     "at": [
+      -0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "west_gate_block_f2_door_jamb_b",
+     "kind": "box",
+     "at": [
+      0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "west_gate_block_f2_door_lintel",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      2.0
+     ],
+     "size": [
+      1.4,
+      0.18,
+      0.18
+     ],
+     "material": "red_band"
+    }
+   ]
+  },
+  {
+   "name": "west_gate_block_f3_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    3.8
+   ],
+   "footprint": [
+    [
+     -12.0,
+     34.0
+    ],
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -3.2,
+     34.05
+    ],
+    [
+     -12.0,
+     34.05
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "west_gate_block_f3_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.5
+   ],
+   "footprint": [
+    [
+     -12.0,
+     34.0
+    ],
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -3.2,
+     34.55
+    ],
+    [
+     -12.0,
+     34.55
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "west_gate_block_f3_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "west_gate_block_f3_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "children": [
+     {
+      "name": "west_gate_block_f3_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "west_gate_block_f3_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "west_gate_block_f3_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    -12.0,
+    34.0,
+    1.9
+   ],
+   "to": [
+    -3.2,
+    34.0,
+    1.9
+   ]
+  },
+  {
+   "name": "east_gate_block",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     3.2,
+     24.0
+    ],
+    [
+     15.8,
+     24.0
+    ],
+    [
+     15.8,
+     34.0
+    ],
+    [
+     3.2,
+     34.0
+    ]
+   ],
+   "height": 7.8,
+   "material": "whitewash"
+  },
+  {
+   "name": "east_gate_block_f1_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.4
+   ],
+   "footprint": [
+    [
+     3.2,
+     24.0
+    ],
+    [
+     3.2,
+     34.0
+    ],
+    [
+     3.15,
+     34.0
+    ],
+    [
+     3.15,
+     24.0
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "east_gate_block_f1_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.1
+   ],
+   "footprint": [
+    [
+     3.2,
+     24.0
+    ],
+    [
+     3.2,
+     34.0
+    ],
+    [
+     2.65,
+     34.0
+    ],
+    [
+     2.65,
+     24.0
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "east_gate_block_f1_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "east_gate_block_f1_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     90.0
+    ],
+    "children": [
+     {
+      "name": "east_gate_block_f1_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "east_gate_block_f1_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "east_gate_block_f1_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    3.2,
+    24.0,
+    -0.9
+   ],
+   "to": [
+    3.2,
+    34.0,
+    -0.9
+   ]
+  },
+  {
+   "name": "east_gate_block_f1_row2",
+   "kind": "repeat",
+   "child": {
+    "name": "east_gate_block_f1_w2",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     90.0
+    ],
+    "children": [
+     {
+      "name": "east_gate_block_f1_w2_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "east_gate_block_f1_w2_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "east_gate_block_f1_w2_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    3.2,
+    24.0,
+    2.2
+   ],
+   "to": [
+    3.2,
+    34.0,
+    2.2
+   ]
+  },
+  {
+   "name": "east_gate_block_f2_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.4
+   ],
+   "footprint": [
+    [
+     15.8,
+     24.0
+    ],
+    [
+     3.2,
+     24.0
+    ],
+    [
+     3.2,
+     23.95
+    ],
+    [
+     15.8,
+     23.95
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "east_gate_block_f2_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.1
+   ],
+   "footprint": [
+    [
+     15.8,
+     24.0
+    ],
+    [
+     3.2,
+     24.0
+    ],
+    [
+     3.2,
+     23.45
+    ],
+    [
+     15.8,
+     23.45
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "east_gate_block_f2_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "east_gate_block_f2_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     180.0
+    ],
+    "children": [
+     {
+      "name": "east_gate_block_f2_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "east_gate_block_f2_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "east_gate_block_f2_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 4,
+   "ends": "none",
+   "from": [
+    15.8,
+    24.0,
+    2.2
+   ],
+   "to": [
+    3.2,
+    24.0,
+    2.2
+   ]
+  },
+  {
+   "name": "east_gate_block_f2_door",
+   "kind": "group",
+   "at": [
+    9.5,
+    24.0,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    180.0
+   ],
+   "children": [
+    {
+     "name": "east_gate_block_f2_door_leaf",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.08,
+      2.0
+     ],
+     "material": "door_wood"
+    },
+    {
+     "name": "east_gate_block_f2_door_jamb_a",
+     "kind": "box",
+     "at": [
+      -0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "east_gate_block_f2_door_jamb_b",
+     "kind": "box",
+     "at": [
+      0.62,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.14,
+      0.14,
+      2.0
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "east_gate_block_f2_door_lintel",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      2.0
+     ],
+     "size": [
+      1.4,
+      0.18,
+      0.18
+     ],
+     "material": "red_band"
+    }
+   ]
+  },
+  {
+   "name": "east_gate_block_f3_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.4
+   ],
+   "footprint": [
+    [
+     3.2,
+     34.0
+    ],
+    [
+     15.8,
+     34.0
+    ],
+    [
+     15.8,
+     34.05
+    ],
+    [
+     3.2,
+     34.05
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "east_gate_block_f3_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.1
+   ],
+   "footprint": [
+    [
+     3.2,
+     34.0
+    ],
+    [
+     15.8,
+     34.0
+    ],
+    [
+     15.8,
+     34.55
+    ],
+    [
+     3.2,
+     34.55
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "east_gate_block_f3_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "east_gate_block_f3_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "children": [
+     {
+      "name": "east_gate_block_f3_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "east_gate_block_f3_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "east_gate_block_f3_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 4,
+   "ends": "none",
+   "from": [
+    3.2,
+    34.0,
+    2.2
+   ],
+   "to": [
+    15.8,
+    34.0,
+    2.2
+   ]
+  },
+  {
+   "name": "east_gate_block_f4_band",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    4.4
+   ],
+   "footprint": [
+    [
+     15.8,
+     34.0
+    ],
+    [
+     15.8,
+     24.0
+    ],
+    [
+     15.85,
+     24.0
+    ],
+    [
+     15.85,
+     34.0
+    ]
+   ],
+   "height": 0.7,
+   "material": "red_band"
+  },
+  {
+   "name": "east_gate_block_f4_eaves",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    5.1
+   ],
+   "footprint": [
+    [
+     15.8,
+     34.0
+    ],
+    [
+     15.8,
+     24.0
+    ],
+    [
+     16.35,
+     24.0
+    ],
+    [
+     16.35,
+     34.0
+    ]
+   ],
+   "height": 0.3,
+   "material": "timber"
+  },
+  {
+   "name": "east_gate_block_f4_row1",
+   "kind": "repeat",
+   "child": {
+    "name": "east_gate_block_f4_w1",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     -90.0
+    ],
+    "children": [
+     {
+      "name": "east_gate_block_f4_w1_frame",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.8,
+       0.12,
+       1.1
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "east_gate_block_f4_w1_pane",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.12
+      ],
+      "size": [
+       0.56,
+       0.13,
+       0.86
+      ],
+      "material": "window_dark"
+     },
+     {
+      "name": "east_gate_block_f4_w1_lintel",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.1
+      ],
+      "size": [
+       1.04,
+       0.2,
+       0.14
+      ],
+      "material": "red_band"
+     }
+    ]
+   },
+   "count": 3,
+   "ends": "none",
+   "from": [
+    15.8,
+    34.0,
+    2.2
+   ],
+   "to": [
+    15.8,
+    24.0,
+    2.2
+   ]
+  },
+  {
+   "name": "base_terrace",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -30.0
+   ],
+   "footprint": [
+    [
+     -12.2,
+     -5.46
+    ],
+    [
+     1.2,
+     -5.46
+    ],
+    [
+     1.2,
+     4.0
+    ],
+    [
+     -12.2,
+     4.0
+    ]
+   ],
+   "height": 29.94,
+   "material": "rampart"
+  },
+  {
+   "name": "base_palace",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -30.0
+   ],
+   "footprint": [
+    [
+     -12.2,
+     4.0
+    ],
+    [
+     15.8,
+     4.0
+    ],
+    [
+     15.8,
+     38.0
+    ],
+    [
+     -12.2,
+     38.0
+    ]
+   ],
+   "height": 27.54,
+   "material": "rampart"
+  },
+  {
+   "name": "hill",
+   "kind": "lathe",
+   "at": [
+    -14.0,
+    16.0,
+    0.0
+   ],
+   "profile": [
+    [
+     640.0,
+     -420.0
+    ],
+    [
+     250.0,
+     -170.0
+    ],
+    [
+     90.0,
+     -52.0
+    ],
+    [
+     30.0,
+     -20.0
+    ],
+    [
+     22.0,
+     -3.2
+    ],
+    [
+     0.0,
+     -3.2
+    ]
+   ],
+   "material": "rock_near",
+   "segments": 64,
+   "scale": [
+    1,
+    1.25,
+    1
+   ]
+  },
+  {
+   "name": "stair_ridge",
+   "kind": "lathe",
+   "at": [
+    0.0,
+    41.0,
+    0.0
+   ],
+   "profile": [
+    [
+     640.0,
+     -420.0
+    ],
+    [
+     220.0,
+     -165.0
+    ],
+    [
+     62.0,
+     -42.0
+    ],
+    [
+     34.0,
+     -13.9
+    ],
+    [
+     24.5,
+     -13.65
+    ],
+    [
+     0.0,
+     -2.75
+    ]
+   ],
+   "material": "rock_near",
+   "segments": 64,
+   "scale": [
+    0.5,
+    1,
+    1
+   ]
+  },
+  {
+   "name": "terrace_step_01",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -1.75,
+     4.0
+    ],
+    [
+     1.08,
+     4.0
+    ],
+    [
+     1.1814,
+     4.35
+    ],
+    [
+     -1.8536,
+     4.35
+    ]
+   ],
+   "height": 2.24,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_02",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -1.8536,
+     4.35
+    ],
+    [
+     1.1814,
+     4.35
+    ],
+    [
+     1.2829,
+     4.7
+    ],
+    [
+     -1.9571,
+     4.7
+    ]
+   ],
+   "height": 2.08,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_03",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -1.9571,
+     4.7
+    ],
+    [
+     1.2829,
+     4.7
+    ],
+    [
+     1.3843,
+     5.05
+    ],
+    [
+     -2.0607,
+     5.05
+    ]
+   ],
+   "height": 1.92,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_04",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.0607,
+     5.05
+    ],
+    [
+     1.3843,
+     5.05
+    ],
+    [
+     1.4857,
+     5.4
+    ],
+    [
+     -2.1643,
+     5.4
+    ]
+   ],
+   "height": 1.76,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_05",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.1643,
+     5.4
+    ],
+    [
+     1.4857,
+     5.4
+    ],
+    [
+     1.5871,
+     5.75
+    ],
+    [
+     -2.2679,
+     5.75
+    ]
+   ],
+   "height": 1.6,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_06",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.2679,
+     5.75
+    ],
+    [
+     1.5871,
+     5.75
+    ],
+    [
+     1.6886,
+     6.1
+    ],
+    [
+     -2.3714,
+     6.1
+    ]
+   ],
+   "height": 1.44,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_07",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.3714,
+     6.1
+    ],
+    [
+     1.6886,
+     6.1
+    ],
+    [
+     1.79,
+     6.45
+    ],
+    [
+     -2.475,
+     6.45
+    ]
+   ],
+   "height": 1.28,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_08",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.475,
+     6.45
+    ],
+    [
+     1.79,
+     6.45
+    ],
+    [
+     1.8914,
+     6.8
+    ],
+    [
+     -2.5786,
+     6.8
+    ]
+   ],
+   "height": 1.12,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_09",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.5786,
+     6.8
+    ],
+    [
+     1.8914,
+     6.8
+    ],
+    [
+     1.9929,
+     7.15
+    ],
+    [
+     -2.6821,
+     7.15
+    ]
+   ],
+   "height": 0.96,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_10",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.6821,
+     7.15
+    ],
+    [
+     1.9929,
+     7.15
+    ],
+    [
+     2.0943,
+     7.5
+    ],
+    [
+     -2.7857,
+     7.5
+    ]
+   ],
+   "height": 0.8,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_11",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.7857,
+     7.5
+    ],
+    [
+     2.0943,
+     7.5
+    ],
+    [
+     2.1957,
+     7.85
+    ],
+    [
+     -2.8893,
+     7.85
+    ]
+   ],
+   "height": 0.64,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_12",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.8893,
+     7.85
+    ],
+    [
+     2.1957,
+     7.85
+    ],
+    [
+     2.2971,
+     8.2
+    ],
+    [
+     -2.9929,
+     8.2
+    ]
+   ],
+   "height": 0.48,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_13",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -2.9929,
+     8.2
+    ],
+    [
+     2.2971,
+     8.2
+    ],
+    [
+     2.3986,
+     8.55
+    ],
+    [
+     -3.0964,
+     8.55
+    ]
+   ],
+   "height": 0.32,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_14",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -3.0964,
+     8.55
+    ],
+    [
+     2.3986,
+     8.55
+    ],
+    [
+     2.5,
+     8.9
+    ],
+    [
+     -3.2,
+     8.9
+    ]
+   ],
+   "height": 0.16,
+   "material": "step_stone"
+  },
+  {
+   "name": "terrace_step_cheek_a",
+   "kind": "box",
+   "at": [
+    -2.475,
+    6.45,
+    -1.4
+   ],
+   "rotate": [
+    -25.1577,
+    0.0,
+    16.4845
+   ],
+   "size": [
+    0.32,
+    5.6456,
+    0.5
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "terrace_step_cheek_b",
+   "kind": "box",
+   "at": [
+    1.79,
+    6.45,
+    -1.4
+   ],
+   "rotate": [
+    -25.1577,
+    0.0,
+    -16.1614
+   ],
+   "size": [
+    0.32,
+    5.6379,
+    0.5
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "court_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.46
+   ],
+   "region": [
+    [
+     -7.0,
+     4.0
+    ],
+    [
+     6.5,
+     4.0
+    ],
+    [
+     6.5,
+     24.0
+    ],
+    [
+     -7.0,
+     24.0
+    ]
+   ],
+   "flag": [
+    0.5,
+    1.1
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "court_flag",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 31,
+   "angle": 0
+  },
+  {
+   "name": "lane_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.46
+   ],
+   "region": [
+    [
+     -3.2,
+     24.0
+    ],
+    [
+     3.2,
+     24.0
+    ],
+    [
+     3.2,
+     34.0
+    ],
+    [
+     -3.2,
+     34.0
+    ]
+   ],
+   "flag": [
+    0.5,
+    1.1
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "court_flag",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 32,
+   "angle": 0
+  },
+  {
+   "name": "gate_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.46
+   ],
+   "region": [
+    [
+     -1.2,
+     34.0
+    ],
+    [
+     1.2,
+     34.0
+    ],
+    [
+     1.2,
+     38.0
+    ],
+    [
+     -1.2,
+     38.0
+    ]
+   ],
+   "flag": [
+    0.45,
+    0.9
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "court_flag",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 33,
+   "angle": 0
+  },
+  {
+   "name": "court_parapet",
+   "kind": "box",
+   "at": [
+    6.4,
+    4.175,
+    -2.4
+   ],
+   "size": [
+    10.4,
+    0.35,
+    0.9
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "court_flags_a",
+   "kind": "flagline",
+   "sag": 0.9,
+   "pennants": 60,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -7.0,
+    8.0,
+    6.0
+   ],
+   "to": [
+    6.6,
+    9.0,
+    2.6
+   ]
+  },
+  {
+   "name": "court_flags_b",
+   "kind": "flagline",
+   "sag": 0.9,
+   "pennants": 60,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -7.0,
+    17.0,
+    6.0
+   ],
+   "to": [
+    6.6,
+    16.0,
+    2.6
+   ]
+  },
+  {
+   "name": "court_flags_c",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 28,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -3.2,
+    27.0,
+    4.6
+   ],
+   "to": [
+    3.2,
+    30.0,
+    5.2
+   ]
+  },
+  {
+   "name": "hall_podium",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.46
+   ],
+   "footprint": [
+    [
+     6.5,
+     4.0
+    ],
+    [
+     15.8,
+     4.0
+    ],
+    [
+     15.8,
+     21.5
+    ],
+    [
+     6.5,
+     21.5
+    ]
+   ],
+   "height": 0.3,
+   "material": "rampart"
+  },
+  {
+   "name": "hall_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.16
+   ],
+   "region": [
+    [
+     6.5,
+     5.0
+    ],
+    [
+     11.6,
+     5.0
+    ],
+    [
+     11.6,
+     21.5
+    ],
+    [
+     6.5,
+     21.5
+    ]
+   ],
+   "flag": [
+    0.6,
+    1.5
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "hall_slab",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.002,
+   "bevel": 0.004,
+   "seed": 41,
+   "angle": 90
+  },
+  {
+   "name": "gallery_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.16
+   ],
+   "region": [
+    [
+     11.6,
+     4.0
+    ],
+    [
+     15.8,
+     4.0
+    ],
+    [
+     15.8,
+     21.5
+    ],
+    [
+     11.6,
+     21.5
+    ]
+   ],
+   "flag": [
+    0.6,
+    1.5
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "hall_slab",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.002,
+   "bevel": 0.004,
+   "seed": 42,
+   "angle": 90
+  },
+  {
+   "name": "hall_step_low",
+   "kind": "box",
+   "at": [
+    6.15,
+    13.25,
+    -2.4
+   ],
+   "size": [
+    0.7,
+    16.5,
+    0.15
+   ],
+   "material": "step_stone"
+  },
+  {
+   "name": "hall_step_high",
+   "kind": "box",
+   "at": [
+    6.325,
+    13.25,
+    -2.4
+   ],
+   "size": [
+    0.35,
+    16.5,
+    0.3
+   ],
+   "material": "step_stone"
+  },
+  {
+   "name": "hall_front_cols",
+   "kind": "repeat",
+   "child": {
+    "name": "hall_front_col",
+    "kind": "group",
+    "children": [
+     {
+      "name": "hall_front_col_base",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "profile": [
+       [
+        0.34,
+        0.0
+       ],
+       [
+        0.34,
+        0.08
+       ],
+       [
+        0.27,
+        0.2
+       ],
+       [
+        0.24,
+        0.26
+       ]
+      ],
+      "material": "step_stone",
+      "segments": 20
+     },
+     {
+      "name": "hall_front_col_shaft",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.26
+      ],
+      "radius": 0.2,
+      "height": 4.140000000000001,
+      "material": "red_lacquer",
+      "segments": 24
+     },
+     {
+      "name": "hall_front_col_cap",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       4.24
+      ],
+      "size": [
+       0.5,
+       0.5,
+       0.16
+      ],
+      "material": "beam_paint"
+     }
+    ]
+   },
+   "count": 6,
+   "from": [
+    6.9,
+    5.3,
+    -2.1
+   ],
+   "to": [
+    6.9,
+    21.2,
+    -2.1
+   ]
+  },
+  {
+   "name": "hall_front_beam",
+   "kind": "box",
+   "at": [
+    6.9,
+    13.25,
+    2.3
+   ],
+   "size": [
+    0.3,
+    17.1,
+    0.36
+   ],
+   "material": "beam_paint"
+  },
+  {
+   "name": "hall_mid_cols",
+   "kind": "repeat",
+   "child": {
+    "name": "hall_mid_col",
+    "kind": "group",
+    "children": [
+     {
+      "name": "hall_mid_col_base",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "profile": [
+       [
+        0.34,
+        0.0
+       ],
+       [
+        0.34,
+        0.08
+       ],
+       [
+        0.27,
+        0.2
+       ],
+       [
+        0.24,
+        0.26
+       ]
+      ],
+      "material": "step_stone",
+      "segments": 20
+     },
+     {
+      "name": "hall_mid_col_shaft",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.26
+      ],
+      "radius": 0.2,
+      "height": 4.140000000000001,
+      "material": "red_lacquer",
+      "segments": 24
+     },
+     {
+      "name": "hall_mid_col_cap",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       4.24
+      ],
+      "size": [
+       0.5,
+       0.5,
+       0.16
+      ],
+      "material": "beam_paint"
+     }
+    ]
+   },
+   "count": 6,
+   "from": [
+    9.2,
+    5.3,
+    -2.1
+   ],
+   "to": [
+    9.2,
+    21.2,
+    -2.1
+   ]
+  },
+  {
+   "name": "hall_mid_beam",
+   "kind": "box",
+   "at": [
+    9.2,
+    13.25,
+    2.3
+   ],
+   "size": [
+    0.3,
+    17.1,
+    0.36
+   ],
+   "material": "beam_paint"
+  },
+  {
+   "name": "gallery_edge_cols",
+   "kind": "repeat",
+   "child": {
+    "name": "gallery_edge_col",
+    "kind": "group",
+    "children": [
+     {
+      "name": "gallery_edge_col_base",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "profile": [
+       [
+        0.34,
+        0.0
+       ],
+       [
+        0.34,
+        0.08
+       ],
+       [
+        0.27,
+        0.2
+       ],
+       [
+        0.24,
+        0.26
+       ]
+      ],
+      "material": "step_stone",
+      "segments": 20
+     },
+     {
+      "name": "gallery_edge_col_shaft",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.26
+      ],
+      "radius": 0.2,
+      "height": 4.140000000000001,
+      "material": "red_lacquer",
+      "segments": 24
+     },
+     {
+      "name": "gallery_edge_col_cap",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       4.24
+      ],
+      "size": [
+       0.5,
+       0.5,
+       0.16
+      ],
+      "material": "beam_paint"
+     }
+    ]
+   },
+   "count": 6,
+   "from": [
+    15.4,
+    5.3,
+    -2.1
+   ],
+   "to": [
+    15.4,
+    21.2,
+    -2.1
+   ]
+  },
+  {
+   "name": "gallery_edge_beam",
+   "kind": "box",
+   "at": [
+    15.4,
+    13.25,
+    2.3
+   ],
+   "size": [
+    0.3,
+    17.1,
+    0.36
+   ],
+   "material": "beam_paint"
+  },
+  {
+   "name": "hall_cross_beams",
+   "kind": "repeat",
+   "child": {
+    "name": "hall_cross_beam",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     9.3,
+     0.26,
+     0.3
+    ],
+    "material": "beam_paint"
+   },
+   "count": 6,
+   "from": [
+    11.15,
+    5.3,
+    2.66
+   ],
+   "to": [
+    11.15,
+    21.2,
+    2.66
+   ]
+  },
+  {
+   "name": "hall_joists",
+   "kind": "repeat",
+   "child": {
+    "name": "hall_joist",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     9.3,
+     0.1,
+     0.14
+    ],
+    "material": "beam_paint"
+   },
+   "spacing": 0.55,
+   "from": [
+    11.15,
+    5.0,
+    2.96
+   ],
+   "to": [
+    11.15,
+    21.5,
+    2.96
+   ]
+  },
+  {
+   "name": "hall_ceiling",
+   "kind": "box",
+   "at": [
+    11.15,
+    13.25,
+    3.1
+   ],
+   "size": [
+    9.7,
+    16.9,
+    0.08
+   ],
+   "material": "dais_wood"
+  },
+  {
+   "name": "hall_roof_court",
+   "kind": "box",
+   "at": [
+    8.325,
+    13.25,
+    4.33
+   ],
+   "rotate": [
+    0.0,
+    -22.1502,
+    0.0
+   ],
+   "size": [
+    6.1002,
+    18.5,
+    0.16
+   ],
+   "material": "roof_tile"
+  },
+  {
+   "name": "hall_roof_valley",
+   "kind": "box",
+   "at": [
+    13.975,
+    13.25,
+    4.33
+   ],
+   "rotate": [
+    0.0,
+    22.1502,
+    0.0
+   ],
+   "size": [
+    6.1002,
+    18.5,
+    0.16
+   ],
+   "material": "roof_tile"
+  },
+  {
+   "name": "hall_roof_ridge",
+   "kind": "box",
+   "at": [
+    11.15,
+    13.25,
+    5.48
+   ],
+   "size": [
+    0.3,
+    18.5,
+    0.26
+   ],
+   "material": "roof_tile"
+  },
+  {
+   "name": "hall_gable_south",
+   "kind": "extrude",
+   "at": [
+    11.15,
+    4.95,
+    3.18
+   ],
+   "rotate": [
+    90.0,
+    0.0,
+    0.0
+   ],
+   "footprint": [
+    [
+     -4.65,
+     0.0
+    ],
+    [
+     4.65,
+     0.0
+    ],
+    [
+     0.0,
+     1.8929
+    ]
+   ],
+   "height": 0.15,
+   "material": "whitewash"
+  },
+  {
+   "name": "hall_gable_north",
+   "kind": "extrude",
+   "at": [
+    11.15,
+    21.7,
+    3.18
+   ],
+   "rotate": [
+    90.0,
+    0.0,
+    0.0
+   ],
+   "footprint": [
+    [
+     -4.65,
+     0.0
+    ],
+    [
+     4.65,
+     0.0
+    ],
+    [
+     0.0,
+     1.8929
+    ]
+   ],
+   "height": 0.15,
+   "material": "whitewash"
+  },
+  {
+   "name": "lattice_a",
+   "kind": "repeat",
+   "child": {
+    "name": "lattice_a_door",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     90.0
+    ],
+    "children": [
+     {
+      "name": "lattice_a_back",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.05
+      ],
+      "size": [
+       1.0,
+       0.02,
+       2.5
+      ],
+      "material": "gold_backing"
+     },
+     {
+      "name": "lattice_a_stile_a",
+      "kind": "box",
+      "at": [
+       0.035,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_stile_b",
+      "kind": "box",
+      "at": [
+       1.065,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_rail_foot",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.0
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_rail_mid",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.92
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_rail_head",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       2.52
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_kick",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.08
+      ],
+      "size": [
+       0.96,
+       0.05,
+       0.84
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_a_uprights",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_a_upright",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.025,
+        0.04,
+        1.52
+       ],
+       "material": "lattice_red"
+      },
+      "count": 6,
+      "ends": "none",
+      "from": [
+       0.07,
+       0.0,
+       1.0
+      ],
+      "to": [
+       1.03,
+       0.0,
+       1.0
+      ]
+     },
+     {
+      "name": "lattice_a_bars",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_a_bar",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.96,
+        0.04,
+        0.025
+       ],
+       "material": "lattice_red"
+      },
+      "count": 8,
+      "ends": "none",
+      "from": [
+       0.55,
+       0.0,
+       1.0
+      ],
+      "to": [
+       0.55,
+       0.0,
+       2.52
+      ]
+     }
+    ]
+   },
+   "count": 4,
+   "from": [
+    11.6,
+    5.0,
+    -2.1
+   ],
+   "to": [
+    11.6,
+    8.3,
+    -2.1
+   ]
+  },
+  {
+   "name": "lattice_b",
+   "kind": "repeat",
+   "child": {
+    "name": "lattice_b_door",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     90.0
+    ],
+    "children": [
+     {
+      "name": "lattice_b_back",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.05
+      ],
+      "size": [
+       1.0,
+       0.02,
+       2.5
+      ],
+      "material": "gold_backing"
+     },
+     {
+      "name": "lattice_b_stile_a",
+      "kind": "box",
+      "at": [
+       0.035,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_stile_b",
+      "kind": "box",
+      "at": [
+       1.065,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_rail_foot",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.0
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_rail_mid",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.92
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_rail_head",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       2.52
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_kick",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.08
+      ],
+      "size": [
+       0.96,
+       0.05,
+       0.84
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_b_uprights",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_b_upright",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.025,
+        0.04,
+        1.52
+       ],
+       "material": "lattice_red"
+      },
+      "count": 6,
+      "ends": "none",
+      "from": [
+       0.07,
+       0.0,
+       1.0
+      ],
+      "to": [
+       1.03,
+       0.0,
+       1.0
+      ]
+     },
+     {
+      "name": "lattice_b_bars",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_b_bar",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.96,
+        0.04,
+        0.025
+       ],
+       "material": "lattice_red"
+      },
+      "count": 8,
+      "ends": "none",
+      "from": [
+       0.55,
+       0.0,
+       1.0
+      ],
+      "to": [
+       0.55,
+       0.0,
+       2.52
+      ]
+     }
+    ]
+   },
+   "count": 4,
+   "from": [
+    11.6,
+    11.6,
+    -2.1
+   ],
+   "to": [
+    11.6,
+    14.9,
+    -2.1
+   ]
+  },
+  {
+   "name": "lattice_c",
+   "kind": "repeat",
+   "child": {
+    "name": "lattice_c_door",
+    "kind": "group",
+    "rotate": [
+     0.0,
+     0.0,
+     90.0
+    ],
+    "children": [
+     {
+      "name": "lattice_c_back",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.05
+      ],
+      "size": [
+       1.0,
+       0.02,
+       2.5
+      ],
+      "material": "gold_backing"
+     },
+     {
+      "name": "lattice_c_stile_a",
+      "kind": "box",
+      "at": [
+       0.035,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_stile_b",
+      "kind": "box",
+      "at": [
+       1.065,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.07,
+       0.07,
+       2.6
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_rail_foot",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.0
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_rail_mid",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.92
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_rail_head",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       2.52
+      ],
+      "size": [
+       1.1,
+       0.07,
+       0.08
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_kick",
+      "kind": "box",
+      "at": [
+       0.55,
+       0.0,
+       0.08
+      ],
+      "size": [
+       0.96,
+       0.05,
+       0.84
+      ],
+      "material": "lattice_red"
+     },
+     {
+      "name": "lattice_c_uprights",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_c_upright",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.025,
+        0.04,
+        1.52
+       ],
+       "material": "lattice_red"
+      },
+      "count": 6,
+      "ends": "none",
+      "from": [
+       0.07,
+       0.0,
+       1.0
+      ],
+      "to": [
+       1.03,
+       0.0,
+       1.0
+      ]
+     },
+     {
+      "name": "lattice_c_bars",
+      "kind": "repeat",
+      "child": {
+       "name": "lattice_c_bar",
+       "kind": "box",
+       "at": [
+        0.0,
+        0.0,
+        0.0
+       ],
+       "size": [
+        0.96,
+        0.04,
+        0.025
+       ],
+       "material": "lattice_red"
+      },
+      "count": 8,
+      "ends": "none",
+      "from": [
+       0.55,
+       0.0,
+       1.0
+      ],
+      "to": [
+       0.55,
+       0.0,
+       2.52
+      ]
+     }
+    ]
+   },
+   "count": 3,
+   "from": [
+    11.6,
+    18.2,
+    -2.1
+   ],
+   "to": [
+    11.6,
+    20.4,
+    -2.1
+   ]
+  },
+  {
+   "name": "lattice_open_1_a",
+   "kind": "group",
+   "at": [
+    11.6,
+    9.4,
+    -2.1
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    12.0
+   ],
+   "children": [
+    {
+     "name": "lattice_open_1_a_back",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.05
+     ],
+     "size": [
+      1.0,
+      0.02,
+      2.5
+     ],
+     "material": "gold_backing"
+    },
+    {
+     "name": "lattice_open_1_a_stile_a",
+     "kind": "box",
+     "at": [
+      0.035,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_stile_b",
+     "kind": "box",
+     "at": [
+      1.065,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_rail_foot",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_rail_mid",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.92
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_rail_head",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      2.52
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_kick",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.08
+     ],
+     "size": [
+      0.96,
+      0.05,
+      0.84
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_a_uprights",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_1_a_upright",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.025,
+       0.04,
+       1.52
+      ],
+      "material": "lattice_red"
+     },
+     "count": 6,
+     "ends": "none",
+     "from": [
+      0.07,
+      0.0,
+      1.0
+     ],
+     "to": [
+      1.03,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "name": "lattice_open_1_a_bars",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_1_a_bar",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.96,
+       0.04,
+       0.025
+      ],
+      "material": "lattice_red"
+     },
+     "count": 8,
+     "ends": "none",
+     "from": [
+      0.55,
+      0.0,
+      1.0
+     ],
+     "to": [
+      0.55,
+      0.0,
+      2.52
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lattice_open_1_b",
+   "kind": "group",
+   "at": [
+    11.6,
+    11.6,
+    -2.1
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    -12.0
+   ],
+   "children": [
+    {
+     "name": "lattice_open_1_b_back",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.05
+     ],
+     "size": [
+      1.0,
+      0.02,
+      2.5
+     ],
+     "material": "gold_backing"
+    },
+    {
+     "name": "lattice_open_1_b_stile_a",
+     "kind": "box",
+     "at": [
+      0.035,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_stile_b",
+     "kind": "box",
+     "at": [
+      1.065,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_rail_foot",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_rail_mid",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.92
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_rail_head",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      2.52
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_kick",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.08
+     ],
+     "size": [
+      0.96,
+      0.05,
+      0.84
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_1_b_uprights",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_1_b_upright",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.025,
+       0.04,
+       1.52
+      ],
+      "material": "lattice_red"
+     },
+     "count": 6,
+     "ends": "none",
+     "from": [
+      0.07,
+      0.0,
+      1.0
+     ],
+     "to": [
+      1.03,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "name": "lattice_open_1_b_bars",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_1_b_bar",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.96,
+       0.04,
+       0.025
+      ],
+      "material": "lattice_red"
+     },
+     "count": 8,
+     "ends": "none",
+     "from": [
+      0.55,
+      0.0,
+      1.0
+     ],
+     "to": [
+      0.55,
+      0.0,
+      2.52
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lattice_open_2_a",
+   "kind": "group",
+   "at": [
+    11.6,
+    16.0,
+    -2.1
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    12.0
+   ],
+   "children": [
+    {
+     "name": "lattice_open_2_a_back",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.05
+     ],
+     "size": [
+      1.0,
+      0.02,
+      2.5
+     ],
+     "material": "gold_backing"
+    },
+    {
+     "name": "lattice_open_2_a_stile_a",
+     "kind": "box",
+     "at": [
+      0.035,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_stile_b",
+     "kind": "box",
+     "at": [
+      1.065,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_rail_foot",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_rail_mid",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.92
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_rail_head",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      2.52
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_kick",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.08
+     ],
+     "size": [
+      0.96,
+      0.05,
+      0.84
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_a_uprights",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_2_a_upright",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.025,
+       0.04,
+       1.52
+      ],
+      "material": "lattice_red"
+     },
+     "count": 6,
+     "ends": "none",
+     "from": [
+      0.07,
+      0.0,
+      1.0
+     ],
+     "to": [
+      1.03,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "name": "lattice_open_2_a_bars",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_2_a_bar",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.96,
+       0.04,
+       0.025
+      ],
+      "material": "lattice_red"
+     },
+     "count": 8,
+     "ends": "none",
+     "from": [
+      0.55,
+      0.0,
+      1.0
+     ],
+     "to": [
+      0.55,
+      0.0,
+      2.52
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lattice_open_2_b",
+   "kind": "group",
+   "at": [
+    11.6,
+    18.2,
+    -2.1
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    -12.0
+   ],
+   "children": [
+    {
+     "name": "lattice_open_2_b_back",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.05
+     ],
+     "size": [
+      1.0,
+      0.02,
+      2.5
+     ],
+     "material": "gold_backing"
+    },
+    {
+     "name": "lattice_open_2_b_stile_a",
+     "kind": "box",
+     "at": [
+      0.035,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_stile_b",
+     "kind": "box",
+     "at": [
+      1.065,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      2.6
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_rail_foot",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.0
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_rail_mid",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.92
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_rail_head",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      2.52
+     ],
+     "size": [
+      1.1,
+      0.07,
+      0.08
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_kick",
+     "kind": "box",
+     "at": [
+      0.55,
+      0.0,
+      0.08
+     ],
+     "size": [
+      0.96,
+      0.05,
+      0.84
+     ],
+     "material": "lattice_red"
+    },
+    {
+     "name": "lattice_open_2_b_uprights",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_2_b_upright",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.025,
+       0.04,
+       1.52
+      ],
+      "material": "lattice_red"
+     },
+     "count": 6,
+     "ends": "none",
+     "from": [
+      0.07,
+      0.0,
+      1.0
+     ],
+     "to": [
+      1.03,
+      0.0,
+      1.0
+     ]
+    },
+    {
+     "name": "lattice_open_2_b_bars",
+     "kind": "repeat",
+     "child": {
+      "name": "lattice_open_2_b_bar",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.96,
+       0.04,
+       0.025
+      ],
+      "material": "lattice_red"
+     },
+     "count": 8,
+     "ends": "none",
+     "from": [
+      0.55,
+      0.0,
+      1.0
+     ],
+     "to": [
+      0.55,
+      0.0,
+      2.52
+     ]
+    }
+   ]
+  },
+  {
+   "name": "lattice_posts",
+   "kind": "repeat",
+   "child": {
+    "name": "lattice_post",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.16,
+     0.16,
+     4.4
+    ],
+    "material": "red_lacquer"
+   },
+   "count": 8,
+   "from": [
+    11.6,
+    5.0,
+    -2.1
+   ],
+   "to": [
+    11.6,
+    20.4,
+    -2.1
+   ]
+  },
+  {
+   "name": "lattice_post_end",
+   "kind": "box",
+   "at": [
+    11.6,
+    21.5,
+    -2.1
+   ],
+   "size": [
+    0.16,
+    0.16,
+    4.4
+   ],
+   "material": "red_lacquer"
+  },
+  {
+   "name": "lattice_wall_over",
+   "kind": "box",
+   "at": [
+    11.6,
+    13.25,
+    0.5
+   ],
+   "size": [
+    0.14,
+    16.5,
+    1.8
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "hall_wall_north",
+   "kind": "box",
+   "at": [
+    9.05,
+    21.65,
+    -2.1
+   ],
+   "size": [
+    5.1,
+    0.3,
+    4.4
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "gallery_wall_north",
+   "kind": "box",
+   "at": [
+    13.7,
+    21.65,
+    -2.1
+   ],
+   "size": [
+    4.2,
+    0.3,
+    4.4
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "hall_lanterns",
+   "kind": "repeat",
+   "child": {
+    "name": "hall_lantern",
+    "kind": "group",
+    "children": [
+     {
+      "name": "hall_cord",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.5
+      ],
+      "radius": 0.006,
+      "height": 0.55,
+      "material": "flag_line",
+      "segments": 6
+     },
+     {
+      "name": "hall_cap_top",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.46
+      ],
+      "radius": 0.07,
+      "height": 0.04,
+      "material": "stupa_gold",
+      "segments": 12
+     },
+     {
+      "name": "hall_body",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "profile": [
+       [
+        0.07,
+        0.0
+       ],
+       [
+        0.16,
+        0.06
+       ],
+       [
+        0.21,
+        0.18
+       ],
+       [
+        0.21,
+        0.28
+       ],
+       [
+        0.16,
+        0.4
+       ],
+       [
+        0.07,
+        0.46
+       ]
+      ],
+      "material": "lantern_paper",
+      "segments": 16
+     },
+     {
+      "name": "hall_cap_foot",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       -0.04
+      ],
+      "radius": 0.07,
+      "height": 0.04,
+      "material": "stupa_gold",
+      "segments": 12
+     },
+     {
+      "name": "hall_tassel",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       -0.34
+      ],
+      "radius": 0.02,
+      "height": 0.3,
+      "material": "flag_red",
+      "segments": 8
+     }
+    ]
+   },
+   "count": 5,
+   "from": [
+    7.45,
+    6.9,
+    1.25
+   ],
+   "to": [
+    7.45,
+    19.6,
+    1.25
+   ]
+  },
+  {
+   "name": "gallery_lanterns",
+   "kind": "repeat",
+   "child": {
+    "name": "gallery_lantern",
+    "kind": "group",
+    "children": [
+     {
+      "name": "gallery_cord",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.5
+      ],
+      "radius": 0.006,
+      "height": 0.55,
+      "material": "flag_line",
+      "segments": 6
+     },
+     {
+      "name": "gallery_cap_top",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.46
+      ],
+      "radius": 0.07,
+      "height": 0.04,
+      "material": "stupa_gold",
+      "segments": 12
+     },
+     {
+      "name": "gallery_body",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "profile": [
+       [
+        0.07,
+        0.0
+       ],
+       [
+        0.16,
+        0.06
+       ],
+       [
+        0.21,
+        0.18
+       ],
+       [
+        0.21,
+        0.28
+       ],
+       [
+        0.16,
+        0.4
+       ],
+       [
+        0.07,
+        0.46
+       ]
+      ],
+      "material": "lantern_paper",
+      "segments": 16
+     },
+     {
+      "name": "gallery_cap_foot",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       -0.04
+      ],
+      "radius": 0.07,
+      "height": 0.04,
+      "material": "stupa_gold",
+      "segments": 12
+     },
+     {
+      "name": "gallery_tassel",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       -0.34
+      ],
+      "radius": 0.02,
+      "height": 0.3,
+      "material": "flag_red",
+      "segments": 8
+     }
+    ]
+   },
+   "count": 5,
+   "from": [
+    14.85,
+    6.9,
+    1.25
+   ],
+   "to": [
+    14.85,
+    19.6,
+    1.25
+   ]
+  },
+  {
+   "name": "drum",
+   "kind": "group",
+   "at": [
+    8.3,
+    19.3,
+    -2.1
+   ],
+   "children": [
+    {
+     "name": "drum_barrel",
+     "kind": "lathe",
+     "at": [
+      -0.45,
+      0.0,
+      1.55
+     ],
+     "rotate": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "profile": [
+      [
+       0.52,
+       0.0
+      ],
+      [
+       0.63,
+       0.2
+      ],
+      [
+       0.67,
+       0.45
+      ],
+      [
+       0.63,
+       0.7
+      ],
+      [
+       0.52,
+       0.9
+      ]
+     ],
+     "material": "red_lacquer",
+     "segments": 28
+    },
+    {
+     "name": "drum_skin_a",
+     "kind": "cylinder",
+     "at": [
+      -0.47,
+      0.0,
+      1.55
+     ],
+     "rotate": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "radius": 0.52,
+     "height": 0.02,
+     "material": "drum_skin",
+     "segments": 28
+    },
+    {
+     "name": "drum_skin_b",
+     "kind": "cylinder",
+     "at": [
+      0.45,
+      0.0,
+      1.55
+     ],
+     "rotate": [
+      0.0,
+      90.0,
+      0.0
+     ],
+     "radius": 0.52,
+     "height": 0.02,
+     "material": "drum_skin",
+     "segments": 28
+    },
+    {
+     "name": "drum_leg_aa",
+     "kind": "box",
+     "at": [
+      -0.4,
+      -0.62,
+      0.0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      1.5
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_leg_ab",
+     "kind": "box",
+     "at": [
+      -0.4,
+      0.62,
+      0.0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      1.5
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_stretcher_a",
+     "kind": "box",
+     "at": [
+      -0.4,
+      0.0,
+      0.25
+     ],
+     "size": [
+      0.08,
+      1.34,
+      0.08
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_leg_ba",
+     "kind": "box",
+     "at": [
+      0.4,
+      -0.62,
+      0.0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      1.5
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_leg_bb",
+     "kind": "box",
+     "at": [
+      0.4,
+      0.62,
+      0.0
+     ],
+     "size": [
+      0.1,
+      0.1,
+      1.5
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_stretcher_b",
+     "kind": "box",
+     "at": [
+      0.4,
+      0.0,
+      0.25
+     ],
+     "size": [
+      0.08,
+      1.34,
+      0.08
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_cradle_a",
+     "kind": "box",
+     "at": [
+      0.0,
+      -0.62,
+      0.82
+     ],
+     "size": [
+      0.9,
+      0.08,
+      0.1
+     ],
+     "material": "aged_stand"
+    },
+    {
+     "name": "drum_cradle_b",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.62,
+      0.82
+     ],
+     "size": [
+      0.9,
+      0.08,
+      0.1
+     ],
+     "material": "aged_stand"
+    }
+   ]
+  },
+  {
+   "name": "hall_rack",
+   "kind": "group",
+   "at": [
+    11.2,
+    12.2,
+    -2.1
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    90.0
+   ],
+   "children": [
+    {
+     "name": "hall_rack_upright_a",
+     "kind": "box",
+     "at": [
+      -0.75,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      1.15
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_upright_b",
+     "kind": "box",
+     "at": [
+      0.75,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.07,
+      0.07,
+      1.15
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_foot_a",
+     "kind": "box",
+     "at": [
+      -0.75,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.09,
+      0.45,
+      0.06
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_foot_b",
+     "kind": "box",
+     "at": [
+      0.75,
+      0.0,
+      0.0
+     ],
+     "size": [
+      0.09,
+      0.45,
+      0.06
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_rail_low",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      0.35
+     ],
+     "size": [
+      1.57,
+      0.06,
+      0.06
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_rail_high",
+     "kind": "box",
+     "at": [
+      0.0,
+      0.0,
+      1.05
+     ],
+     "size": [
+      1.57,
+      0.06,
+      0.06
+     ],
+     "material": "timber"
+    },
+    {
+     "name": "hall_rack_staffs",
+     "kind": "repeat",
+     "child": {
+      "name": "hall_rack_staff",
+      "kind": "cylinder",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "rotate": [
+       4.0,
+       0.0,
+       0.0
+      ],
+      "radius": 0.017,
+      "height": 1.9,
+      "material": "shaft_wood",
+      "segments": 10
+     },
+     "count": 8,
+     "from": [
+      -0.62,
+      0.05,
+      0.02
+     ],
+     "to": [
+      0.62,
+      0.05,
+      0.02
+     ]
+    }
+   ]
+  },
+  {
+   "name": "gallery_rail_posts",
+   "kind": "repeat",
+   "child": {
+    "name": "gallery_rail_post",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.1,
+     0.1,
+     0.85
+    ],
+    "material": "railing_wood"
+   },
+   "spacing": 1.65,
+   "from": [
+    15.68,
+    4.0,
+    -2.1
+   ],
+   "to": [
+    15.68,
+    21.5,
+    -2.1
+   ]
+  },
+  {
+   "name": "gallery_rail_top",
+   "kind": "box",
+   "at": [
+    15.68,
+    12.75,
+    -1.32
+   ],
+   "size": [
+    0.07,
+    17.5,
+    0.07
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "gallery_rail_mid",
+   "kind": "box",
+   "at": [
+    15.68,
+    12.75,
+    -1.7
+   ],
+   "size": [
+    0.07,
+    17.5,
+    0.07
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "gallery_end_posts",
+   "kind": "repeat",
+   "child": {
+    "name": "gallery_end_post",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.1,
+     0.1,
+     0.85
+    ],
+    "material": "railing_wood"
+   },
+   "count": 4,
+   "from": [
+    11.9,
+    4.1,
+    -2.1
+   ],
+   "to": [
+    15.68,
+    4.1,
+    -2.1
+   ]
+  },
+  {
+   "name": "gallery_end_rail",
+   "kind": "box",
+   "at": [
+    13.7,
+    4.1,
+    -1.32
+   ],
+   "size": [
+    3.8,
+    0.07,
+    0.07
+   ],
+   "material": "railing_wood"
+  },
+  {
+   "name": "dais",
+   "kind": "box",
+   "at": [
+    13.7,
+    20.0,
+    -2.1
+   ],
+   "size": [
+    3.2,
+    2.6,
+    0.32
+   ],
+   "material": "dais_wood",
+   "bevel": 0.01
+  },
+  {
+   "name": "dais_planks",
+   "kind": "repeat",
+   "child": {
+    "name": "dais_plank_gap",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.012,
+     2.6,
+     0.004
+    ],
+    "material": "window_dark"
+   },
+   "count": 9,
+   "from": [
+    12.3,
+    20.0,
+    -1.78
+   ],
+   "to": [
+    15.1,
+    20.0,
+    -1.78
+   ]
+  },
+  {
+   "name": "dais_cushion",
+   "kind": "box",
+   "at": [
+    13.7,
+    19.6,
+    -1.78
+   ],
+   "size": [
+    0.75,
+    0.6,
+    0.1
+   ],
+   "material": "cushion_white",
+   "bevel": 0.03
+  },
+  {
+   "name": "lookout_floor",
+   "kind": "paving",
+   "at": [
+    0.0,
+    0.0,
+    -2.46
+   ],
+   "region": [
+    [
+     6.5,
+     21.8
+    ],
+    [
+     15.8,
+     21.8
+    ],
+    [
+     15.8,
+     24.0
+    ],
+    [
+     6.5,
+     24.0
+    ]
+   ],
+   "flag": [
+    0.5,
+    1.0
+   ],
+   "joint": 0.014,
+   "thickness": 0.06,
+   "material": "court_flag",
+   "joint_material": "joint_sand",
+   "height_jitter": 0.006,
+   "bevel": 0.006,
+   "seed": 43,
+   "angle": 0
+  },
+  {
+   "name": "lookout_parapet",
+   "kind": "box",
+   "at": [
+    15.6,
+    22.9,
+    -2.4
+   ],
+   "size": [
+    0.4,
+    2.2,
+    1.0
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "gate_pier_west",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     -3.2,
+     34.0
+    ],
+    [
+     -1.2,
+     34.0
+    ],
+    [
+     -1.2,
+     38.0
+    ],
+    [
+     -3.2,
+     38.0
+    ]
+   ],
+   "height": 6.8,
+   "material": "whitewash"
+  },
+  {
+   "name": "gate_pier_east",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -2.4
+   ],
+   "footprint": [
+    [
+     1.2,
+     34.0
+    ],
+    [
+     3.2,
+     34.0
+    ],
+    [
+     3.2,
+     38.0
+    ],
+    [
+     1.2,
+     38.0
+    ]
+   ],
+   "height": 6.8,
+   "material": "whitewash"
+  },
+  {
+   "name": "gate_over",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    0.6
+   ],
+   "footprint": [
+    [
+     -1.2,
+     34.0
+    ],
+    [
+     1.2,
+     34.0
+    ],
+    [
+     1.2,
+     38.0
+    ],
+    [
+     -1.2,
+     38.0
+    ]
+   ],
+   "height": 3.8,
+   "material": "whitewash"
+  },
+  {
+   "name": "gate_lintel_in",
+   "kind": "box",
+   "at": [
+    0.0,
+    33.94,
+    0.6
+   ],
+   "size": [
+    3.4,
+    0.14,
+    0.5
+   ],
+   "material": "red_band"
+  },
+  {
+   "name": "gate_band_in",
+   "kind": "box",
+   "at": [
+    0.0,
+    33.94,
+    3.4
+   ],
+   "size": [
+    6.5,
+    0.1,
+    0.7
+   ],
+   "material": "red_band"
+  },
+  {
+   "name": "gate_jambs_in",
+   "kind": "repeat",
+   "child": {
+    "name": "gate_jamb_in",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.22,
+     0.2,
+     3.0
+    ],
+    "material": "timber"
+   },
+   "count": 2,
+   "from": [
+    -1.2,
+    33.94,
+    -2.4
+   ],
+   "to": [
+    1.2,
+    33.94,
+    -2.4
+   ]
+  },
+  {
+   "name": "gate_lintel_out",
+   "kind": "box",
+   "at": [
+    0.0,
+    38.06,
+    0.6
+   ],
+   "size": [
+    3.4,
+    0.14,
+    0.5
+   ],
+   "material": "red_band"
+  },
+  {
+   "name": "gate_band_out",
+   "kind": "box",
+   "at": [
+    0.0,
+    38.06,
+    3.4
+   ],
+   "size": [
+    6.5,
+    0.1,
+    0.7
+   ],
+   "material": "red_band"
+  },
+  {
+   "name": "gate_jambs_out",
+   "kind": "repeat",
+   "child": {
+    "name": "gate_jamb_out",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "size": [
+     0.22,
+     0.2,
+     3.0
+    ],
+    "material": "timber"
+   },
+   "count": 2,
+   "from": [
+    -1.2,
+    38.06,
+    -2.4
+   ],
+   "to": [
+    1.2,
+    38.06,
+    -2.4
+   ]
+  },
+  {
+   "name": "gate_leaf_west",
+   "kind": "box",
+   "at": [
+    -1.14,
+    37.2,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    -80.0
+   ],
+   "size": [
+    1.2,
+    0.09,
+    2.9
+   ],
+   "material": "door_wood"
+  },
+  {
+   "name": "gate_leaf_east",
+   "kind": "box",
+   "at": [
+    1.14,
+    37.2,
+    -2.4
+   ],
+   "rotate": [
+    0.0,
+    0.0,
+    80.0
+   ],
+   "size": [
+    1.2,
+    0.09,
+    2.9
+   ],
+   "material": "door_wood"
+  },
+  {
+   "name": "gate_roof_eaves",
+   "kind": "box",
+   "at": [
+    0.0,
+    36.0,
+    4.1
+   ],
+   "size": [
+    7.4,
+    5.0,
+    0.25
+   ],
+   "material": "timber"
+  },
+  {
+   "name": "watch_parapet_out",
+   "kind": "box",
+   "at": [
+    0.0,
+    37.8,
+    4.4
+   ],
+   "size": [
+    6.4,
+    0.35,
+    0.9
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "watch_parapet_west",
+   "kind": "box",
+   "at": [
+    -3.0,
+    36.0,
+    4.4
+   ],
+   "size": [
+    0.35,
+    3.6,
+    0.9
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "watch_parapet_east",
+   "kind": "box",
+   "at": [
+    3.0,
+    36.0,
+    4.4
+   ],
+   "size": [
+    0.35,
+    3.6,
+    0.9
+   ],
+   "material": "whitewash"
+  },
+  {
+   "name": "watch_posts",
+   "kind": "repeat",
+   "child": {
+    "name": "watch_post",
+    "kind": "group",
+    "children": [
+     {
+      "name": "watch_post_body",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "size": [
+       0.9,
+       0.9,
+       2.1
+      ],
+      "material": "whitewash"
+     },
+     {
+      "name": "watch_post_band",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       1.75
+      ],
+      "size": [
+       0.96,
+       0.96,
+       0.3
+      ],
+      "material": "red_band"
+     },
+     {
+      "name": "watch_post_roof",
+      "kind": "box",
+      "at": [
+       0.0,
+       0.0,
+       2.1
+      ],
+      "size": [
+       1.3,
+       1.3,
+       0.14
+      ],
+      "material": "timber"
+     },
+     {
+      "name": "watch_post_finial",
+      "kind": "lathe",
+      "at": [
+       0.0,
+       0.0,
+       2.24
+      ],
+      "profile": [
+       [
+        0.07,
+        0.0
+       ],
+       [
+        0.09,
+        0.12
+       ],
+       [
+        0.05,
+        0.3
+       ],
+       [
+        0.0,
+        0.42
+       ]
+      ],
+      "material": "stupa_gold",
+      "segments": 12
+     }
+    ]
+   },
+   "count": 2,
+   "from": [
+    -2.55,
+    37.35,
+    4.4
+   ],
+   "to": [
+    2.55,
+    37.35,
+    4.4
+   ]
+  },
+  {
+   "name": "gate_landing",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -9.0
+   ],
+   "footprint": [
+    [
+     -3.4,
+     38.0
+    ],
+    [
+     3.4,
+     38.0
+    ],
+    [
+     3.4,
+     41.0
+    ],
+    [
+     -3.4,
+     41.0
+    ]
+   ],
+   "height": 6.6,
+   "material": "step_stone"
+  },
+  {
+   "name": "stair_steps",
+   "kind": "repeat",
+   "child": {
+    "name": "stair_step",
+    "kind": "box",
+    "at": [
+     0.0,
+     0.0,
+     -3.0
+    ],
+    "size": [
+     3.2,
+     0.42,
+     3.0
+    ],
+    "material": "step_stone",
+    "bevel": 0.015
+   },
+   "count": 64,
+   "from": [
+    0.0,
+    41.19,
+    -2.57
+   ],
+   "to": [
+    0.0,
+    65.13,
+    -13.28
+   ]
+  },
+  {
+   "name": "stair_wall_west",
+   "kind": "box",
+   "at": [
+    -1.85,
+    53.16,
+    -9.49
+   ],
+   "rotate": [
+    -24.1022,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.5,
+    26.6428,
+    2.2
+   ],
+   "material": "mud_wall"
+  },
+  {
+   "name": "landing_wall_west",
+   "kind": "box",
+   "at": [
+    -3.145,
+    39.5,
+    -2.4
+   ],
+   "size": [
+    0.5,
+    3.0,
+    0.9
+   ],
+   "material": "mud_wall"
+  },
+  {
+   "name": "stair_poles_west",
+   "kind": "repeat",
+   "child": {
+    "name": "stair_pole_west",
+    "kind": "cylinder",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "radius": 0.03,
+    "height": 2.6,
+    "material": "railing_wood",
+    "segments": 8
+   },
+   "count": 4,
+   "from": [
+    -2.4975,
+    41.5,
+    -2.8
+   ],
+   "to": [
+    -2.4975,
+    64.82,
+    -13.68
+   ]
+  },
+  {
+   "name": "stair_flags_west_1",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -2.4975,
+    41.5,
+    -0.3
+   ],
+   "to": [
+    -2.4975,
+    49.2733,
+    -3.9267
+   ]
+  },
+  {
+   "name": "stair_flags_west_2",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -2.4975,
+    49.2733,
+    -3.9267
+   ],
+   "to": [
+    -2.4975,
+    57.0467,
+    -7.5533
+   ]
+  },
+  {
+   "name": "stair_flags_west_3",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    -2.4975,
+    57.0467,
+    -7.5533
+   ],
+   "to": [
+    -2.4975,
+    64.82,
+    -11.18
+   ]
+  },
+  {
+   "name": "stair_wall_east",
+   "kind": "box",
+   "at": [
+    1.85,
+    53.16,
+    -9.49
+   ],
+   "rotate": [
+    -24.1022,
+    0.0,
+    0.0
+   ],
+   "size": [
+    0.5,
+    26.6428,
+    2.2
+   ],
+   "material": "mud_wall"
+  },
+  {
+   "name": "landing_wall_east",
+   "kind": "box",
+   "at": [
+    3.145,
+    39.5,
+    -2.4
+   ],
+   "size": [
+    0.5,
+    3.0,
+    0.9
+   ],
+   "material": "mud_wall"
+  },
+  {
+   "name": "stair_poles_east",
+   "kind": "repeat",
+   "child": {
+    "name": "stair_pole_east",
+    "kind": "cylinder",
+    "at": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "radius": 0.03,
+    "height": 2.6,
+    "material": "railing_wood",
+    "segments": 8
+   },
+   "count": 4,
+   "from": [
+    2.4975,
+    41.5,
+    -2.8
+   ],
+   "to": [
+    2.4975,
+    64.82,
+    -13.68
+   ]
+  },
+  {
+   "name": "stair_flags_east_1",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    2.4975,
+    41.5,
+    -0.3
+   ],
+   "to": [
+    2.4975,
+    49.2733,
+    -3.9267
+   ]
+  },
+  {
+   "name": "stair_flags_east_2",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    2.4975,
+    49.2733,
+    -3.9267
+   ],
+   "to": [
+    2.4975,
+    57.0467,
+    -7.5533
+   ]
+  },
+  {
+   "name": "stair_flags_east_3",
+   "kind": "flagline",
+   "sag": 0.5,
+   "pennants": 44,
+   "pennant": [
+    0.16,
+    0.2
+   ],
+   "colours": [
+    "flag_blue",
+    "flag_white",
+    "flag_red",
+    "flag_green",
+    "flag_yellow"
+   ],
+   "line_material": "flag_line",
+   "line_radius": 0.004,
+   "from": [
+    2.4975,
+    57.0467,
+    -7.5533
+   ],
+   "to": [
+    2.4975,
+    64.82,
+    -11.18
+   ]
+  },
+  {
+   "name": "stair_foot",
+   "kind": "extrude",
+   "at": [
+    0.0,
+    0.0,
+    -16.28
+   ],
+   "footprint": [
+    [
+     -4.0,
+     65.32
+    ],
+    [
+     4.0,
+     65.32
+    ],
+    [
+     4.0,
+     71.32
+    ],
+    [
+     -4.0,
+     71.32
+    ]
+   ],
+   "height": 3.0,
+   "material": "step_stone"
+  }
+ ],
+ "sky": {
+  "kind": "physical",
+  "sun": {
+   "elevation": 45,
+   "azimuth": 258,
+   "strength": 14,
+   "angle": 1.5,
+   "colour": [
+    1.0,
+    0.95,
+    0.86
+   ]
+  },
+  "strength": 0.16,
+  "air": 1.0,
+  "dust": 1.2,
+  "ozone": 1.0,
+  "altitude": 3600
+ },
+ "views": [
+  {
+   "name": "6547",
+   "at": [
+    -0.056,
+    2.63,
+    1.0
+   ],
+   "heading": 0,
+   "tilt": 0,
+   "focal": 1564.45,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ],
+   "horizon_row": 926
+  },
+  {
+   "name": "6548",
+   "at": [
+    -1.054,
+    1.034,
+    0.222
+   ],
+   "heading": 40.53,
+   "tilt": 1.689,
+   "focal": 1564.45,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "6549",
+   "at": [
+    -1.1787,
+    0.6049,
+    0.682
+   ],
+   "heading": 79.2,
+   "tilt": 13.905,
+   "focal": 1564.45,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ],
+   "note": "Position approximate."
+  },
+  {
+   "name": "6550",
+   "at": [
+    0.5904,
+    1.4247,
+    0.271
+   ],
+   "heading": -29.47,
+   "tilt": -0.681,
+   "focal": 782.225,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ],
+   "note": "Position approximate."
+  },
+  {
+   "name": "over_his_shoulder",
+   "at": [
+    0.5,
+    -1.3,
+    1.45
+   ],
+   "look_at": [
+    0.0,
+    14.0,
+    -2.2
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "court_to_terrace",
+   "at": [
+    0.5,
+    21.0,
+    -0.8
+   ],
+   "look_at": [
+    0.0,
+    0.4,
+    0.5
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "court_to_gate",
+   "at": [
+    -1.5,
+    11.0,
+    -0.9
+   ],
+   "look_at": [
+    0.0,
+    34.0,
+    -0.6
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "hall_from_court",
+   "at": [
+    3.6,
+    10.0,
+    -0.8
+   ],
+   "look_at": [
+    10.5,
+    17.0,
+    -0.6
+   ],
+   "focal": 800,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "gallery_from_dais",
+   "at": [
+    13.7,
+    20.9,
+    -0.75
+   ],
+   "look_at": [
+    13.5,
+    6.0,
+    -1.3
+   ],
+   "focal": 800,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "stair_to_gate",
+   "at": [
+    0.4,
+    62.0,
+    -10.4
+   ],
+   "look_at": [
+    0.0,
+    38.0,
+    0.5
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "cliff_and_gallery",
+   "at": [
+    44.0,
+    2.0,
+    -7.0
+   ],
+   "look_at": [
+    15.8,
+    13.0,
+    -8.0
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "whole_palace",
+   "at": [
+    58.0,
+    -26.0,
+    44.0
+   ],
+   "look_at": [
+    2.0,
+    18.0,
+    -2.0
+   ],
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  }
+ ],
+ "orbits": [
+  {
+   "name": "seat",
+   "centre": [
+    0.0,
+    0.38
+   ],
+   "radius": 0.85,
+   "height": 1.15,
+   "look_at_height": 0.8,
+   "frames": 96,
+   "focal": 782.225,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "courtyard",
+   "centre": [
+    0.0,
+    15.0
+   ],
+   "radius": 5.5,
+   "height": -0.8,
+   "look_at_height": -1.0,
+   "frames": 96,
+   "focal": 782.225,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  },
+  {
+   "name": "palace",
+   "centre": [
+    2.0,
+    18.0
+   ],
+   "radius": 62,
+   "height": 34,
+   "look_at_height": -2,
+   "frames": 120,
+   "focal": 900,
+   "focal_width": 1080,
+   "frame": [
+    1080,
+    1920
+   ]
+  }
+ ],
+ "ground": {
+  "level": -420,
+  "radius": 12000,
+  "material": "valley_floor",
+  "horizon_material": "haze",
+  "horizon_top": 15,
+  "note": "The valley floor, out to 12 km, and a band of haze at its edge that rises above every camera."
+ },
+ "look": {
+  "film": "agx",
+  "contrast": "high",
+  "exposure": 0.0,
+  "bounce": true
+ }
+}
