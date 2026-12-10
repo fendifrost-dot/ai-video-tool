@@ -26,6 +26,7 @@ Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT
 | Disk, machines, media | [`docs/_shared/DISK_RULES.md`](docs/_shared/DISK_RULES.md) |
 | Grok lanes (billing and surfaces) | [`docs/_shared/GROK_LANES.md`](docs/_shared/GROK_LANES.md) |
 | What may ship, his likeness, wardrobe | [`docs/_shared/HARD_RULES.md`](docs/_shared/HARD_RULES.md) |
+| One of his standing rules, on one page (lip sync, ...) | [`docs/rules/README.md`](docs/rules/README.md). The same rules are stored in AVT: the project's Approved methods page, `avt_project_rules_get`. |
 
 <!-- LOVABLE:BEGIN -->
 - Google sign-in uses the generated Lovable managed-auth helper with a public same-origin callback to support preview session delivery.

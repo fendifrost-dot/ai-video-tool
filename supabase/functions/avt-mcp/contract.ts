@@ -1286,7 +1286,7 @@ export const TOOLS = [
   },
   {
     name: "avt_project_rules_save",
-    description: "Validate an avt.project_rules document. Face, mouth, and likeness are fixed. Preview must be 1080x1920 SAR 1:1. Stored as a versioned asset. $0. Audited.",
+    description: "Validate an avt.project_rules document. face is real_pixels_only. mouth is no_alteration (the first wording) or failed_lip_sync_tool_out (the owner, 10 Dec 2026: only the lip-sync tool that failed is out). likeness is no_generated_likeness or his_sources_judged_by_him. standing_rules is an optional list of rules in the owner's own words, shown on the Approved methods page: each has id (lower-case words joined by hyphens), title, rule, out (what is not used), in_use (what is), his_words (exact), said_on (YYYY-MM-DD) and an optional page (a .md path under docs/). A broken standing rule fails the save. Send the whole document: a save replaces it. Preview must be 1080x1920 SAR 1:1. Stored as a versioned asset. $0. Audited.",
     inputSchema: {
       type: "object",
       properties: { project_id: { type: "string" }, document: { type: "object" } },

@@ -291,6 +291,8 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 
 ### The lip-sync tool that failed is not a method
 
+The rule on one page: [`../rules/LIP_SYNC.md`](../rules/LIP_SYNC.md).
+
 | | |
 |---|---|
 | Status | Rejected: `lipsync-shot` (`fal-ai/sync-lipsync/v2`, a mouth repainted from the song's audio). Fendi, 17 Oct 2026: "a lot of the lip sync footage alters my face and looks crazy" (all 21 clips marked unusable). Amended 25 Nov 2026: a redraw is judged by the result. **Scoped by Fendi, 10 Dec 2026, about 7:30 AM CT, chat with Claude:** "My lip rule should be specifically to lip sync tool that doesn't work not a vague rule. We use scenario lip sync which works and face put back on generated performance shots already". So the rejection is of that tool, not of every lip sync: [Scenario Alter Swap](#scenario-alter-swap) and the face put-back on a generated performance shot are in use. |

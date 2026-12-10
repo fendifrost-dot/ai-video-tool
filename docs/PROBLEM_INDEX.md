@@ -54,6 +54,7 @@ Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost 
 | Allen's likeness | his photo: clothes-only Gemini edit + `still_face_putback.py`; in a scene: whole head, `AVT_FACE_EXACT` | `34bd95ac`, `077a3515` | the default face mode |
 | Generated clip: wrong trousers/shoes | animate a full-figure still; crop after | storm s04 `ca645fd0` | a knees-up still as source |
 | He raps while an action is added to his take (a block) | `seedance-2.5-edit`, draft conformed: `recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md` | IMG_6550, 480p, 4 s ("definitely a pass") | edit wording on `seedance-2.5-reference`; his face laid back on the redraw (warps) |
+| Is lip sync allowed? | Scenario's lip sync; face put-back on a generated performance shot: `rules/LIP_SYNC.md` | his words, 10 Dec | `lipsync-shot` (the one tool that failed) |
 | Which model for a shot (Grok, Gemini, Seedance, Wan, Kling, Veo) | picked with Fendi per shot while the video is mapped, by the look (Grok for fantasy/VR/surreal; Gemini and Seedance for realism); sends follow the approved map | 8 Dec | a model not on the approved map; a hard-coded gate in the tool |
 
 ## The build
