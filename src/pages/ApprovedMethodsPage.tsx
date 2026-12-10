@@ -4,6 +4,7 @@ import { SkillAuditPanel } from "@/components/skills/SkillAuditPanel";
 import { Button } from "@/components/ui/button";
 import { buildSkillAuditViews } from "@/lib/skills/skillAuditView";
 import { supabase } from "@/lib/supabase";
+import { StandingRulesList } from "@/components/skills/StandingRulesList";
 
 type Pin = { skill_id: string; skill_version_id: string; pinned_at: string };
 type Skill = { id: string; slug: string; name: string; summary: string | null };
@@ -195,6 +196,7 @@ export function ApprovedMethodsPanel({
       )}
       {compact && <h2 className="text-sm font-medium">Approved methods</h2>}
       <p className="text-sm text-muted-foreground">{rule}</p>
+      <StandingRulesList raw={data.rules?.standing_rules} />
       <SkillAuditPanel
         views={data.review.views}
         compact={compact}

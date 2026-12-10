@@ -1,0 +1,21 @@
+# His standing rules, one page each
+
+A rule Fendi gave in his own words gets one page here: the answer first, then what is out, what is in use, his
+sentence, the day, and the proof. One rule, one page, so it can be found and read in under a minute.
+
+[`../_shared/HARD_RULES.md`](../_shared/HARD_RULES.md) stays the list every agent loads. A page here is the detail
+behind one of its lines, and the same rule is stored inside AVT as a standing rule on the project (the Approved
+methods page; `avt_project_rules_get`).
+
+| Question | Page | Short answer |
+|---|---|---|
+| May a shot use lip sync? Which tool is banned? | [`LIP_SYNC.md`](LIP_SYNC.md) | Only `lipsync-shot` is out. Scenario's lip sync and the face put-back on a generated performance shot are in use. |
+
+## Adding a rule
+
+1. Write the page from [`_TEMPLATE.md`](_TEMPLATE.md). His exact sentence, the day, where he said it.
+2. Add its row to the table above.
+3. Add or amend the line in `HARD_RULES.md` and link the page.
+4. Save it inside AVT: `avt_project_rules_get`, add the rule to `standing_rules`, `avt_project_rules_save` with the
+   whole document. The Approved methods page then shows it.
+5. An agent's reading of his words is labelled as the agent's reading. It is never written as his sentence.

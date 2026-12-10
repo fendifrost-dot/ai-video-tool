@@ -62,13 +62,35 @@ export type BeatGridDoc = {
 };
 
 export type BlackWindow = { in_frame: number; out_frame: number };
+/**
+ * How a project states the mouth rule. "no_alteration" is the first wording (9 Dec 2026) and still reads.
+ * "failed_lip_sync_tool_out" is the owner's own scope (10 Dec 2026): the one lip-sync tool that failed is out,
+ * other routes are judged on a draft. The detail is a standing rule in the same document, not in this word.
+ */
+export const MOUTH_RULES = ["no_alteration", "failed_lip_sync_tool_out"] as const;
+/** "no_generated_likeness" is the first wording. "his_sources_judged_by_him": a generated him is built from his own footage and pictures and he judges it. */
+export const LIKENESS_RULES = ["no_generated_likeness", "his_sources_judged_by_him"] as const;
+export const STANDING_RULE_LIMITS = { rules: 24, items: 12, id: 80, title: 120, text: 800, item: 160, page: 200 } as const;
+/** A rule the owner gave in his own words: what is out, what is in use, the sentence, the day, and the page that holds the record. */
+export type StandingRule = {
+  id: string;
+  title: string;
+  rule: string;
+  out: string[];
+  in_use: string[];
+  his_words: string;
+  said_on: string;
+  page?: string;
+};
 export type ProjectRulesDoc = {
   format: typeof FORMAT_PROJECT_RULES;
   format_version: number;
   project_id: string;
   face: "real_pixels_only";
-  mouth: "no_alteration";
-  likeness: "no_generated_likeness";
+  mouth: (typeof MOUTH_RULES)[number];
+  likeness: (typeof LIKENESS_RULES)[number];
+  /** The owner's standing rules for this project, shown on the Approved methods page. */
+  standing_rules?: StandingRule[];
   preview: { width: 1080; height: 1920; sar: "1:1" };
   locked_looks: string[];
   plates: { id: string; asset_id: string }[];
@@ -221,6 +243,62 @@ export function parseBeatGrid(raw: unknown): FormatResult<BeatGridDoc> {
   };
 }
 
+const RULE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const RULE_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const RULE_PAGE = /^docs\/[A-Za-z0-9_\-./]+\.md$/;
+
+function ruleText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.length <= max;
+}
+
+function ruleItems(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= STANDING_RULE_LIMITS.items && value.every((x) => ruleText(x, STANDING_RULE_LIMITS.item)) &&
+    new Set(value).size === value.length;
+}
+
+/** A day that exists: 2026-02-30 is refused, where Date.parse alone would roll it over to March. */
+function ruleDay(value: unknown): value is string {
+  if (typeof value !== "string" || !RULE_DAY.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
+}
+
+/** A standing rule that is present must be whole: a broken one fails the save, it is never dropped silently. */
+export function parseStandingRules(raw: unknown): FormatResult<StandingRule[]> {
+  if (!Array.isArray(raw)) return fail("standing_rules must be an array");
+  if (raw.length > STANDING_RULE_LIMITS.rules) return fail(`standing_rules holds at most ${STANDING_RULE_LIMITS.rules} rules`);
+  const rules: StandingRule[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    const row = rec(item);
+    if (!row) return fail("each standing rule must be an object");
+    if (typeof row.id !== "string" || row.id.length > STANDING_RULE_LIMITS.id || !RULE_ID.test(row.id)) return fail("a standing rule needs an id in lower-case words joined by hyphens");
+    const at = `standing rule ${row.id}`;
+    if (seen.has(row.id)) return fail(`${at} is listed twice`);
+    seen.add(row.id);
+    if (!ruleText(row.title, STANDING_RULE_LIMITS.title)) return fail(`${at} needs a title of at most ${STANDING_RULE_LIMITS.title} characters`);
+    if (!ruleText(row.rule, STANDING_RULE_LIMITS.text)) return fail(`${at} needs the rule in at most ${STANDING_RULE_LIMITS.text} characters`);
+    if (!ruleItems(row.out)) return fail(`${at}: out must be a list of at most ${STANDING_RULE_LIMITS.items} short lines, none repeated`);
+    if (!ruleItems(row.in_use)) return fail(`${at}: in_use must be a list of at most ${STANDING_RULE_LIMITS.items} short lines, none repeated`);
+    if (!ruleText(row.his_words, STANDING_RULE_LIMITS.text)) return fail(`${at} needs his words in at most ${STANDING_RULE_LIMITS.text} characters`);
+    if (!ruleDay(row.said_on)) return fail(`${at}: said_on must be a day that exists, written YYYY-MM-DD`);
+    if (row.page !== undefined && row.page !== null && (typeof row.page !== "string" || row.page.length > STANDING_RULE_LIMITS.page || !RULE_PAGE.test(row.page) || row.page.includes(".."))) {
+      return fail(`${at}: page must be a .md path under docs/`);
+    }
+    rules.push({
+      id: row.id,
+      title: row.title,
+      rule: row.rule,
+      out: row.out,
+      in_use: row.in_use,
+      his_words: row.his_words,
+      said_on: row.said_on,
+      ...(typeof row.page === "string" ? { page: row.page } : {}),
+    });
+  }
+  return { ok: true, value: rules };
+}
+
 export function parseProjectRules(raw: unknown): FormatResult<ProjectRulesDoc> {
   const doc = rec(raw);
   if (!doc) return fail("rules must be an object");
@@ -228,8 +306,14 @@ export function parseProjectRules(raw: unknown): FormatResult<ProjectRulesDoc> {
   if (doc.format_version !== FORMAT_VERSION) return fail(`format_version must be ${FORMAT_VERSION}`);
   if (typeof doc.project_id !== "string" || !UUID.test(doc.project_id)) return fail("project_id must be a uuid");
   if (doc.face !== "real_pixels_only") return fail("face must be real_pixels_only");
-  if (doc.mouth !== "no_alteration") return fail("mouth must be no_alteration");
-  if (doc.likeness !== "no_generated_likeness") return fail("likeness must be no_generated_likeness");
+  if (!(MOUTH_RULES as readonly unknown[]).includes(doc.mouth)) return fail(`mouth must be one of ${MOUTH_RULES.join(", ")}`);
+  if (!(LIKENESS_RULES as readonly unknown[]).includes(doc.likeness)) return fail(`likeness must be one of ${LIKENESS_RULES.join(", ")}`);
+  let standing: StandingRule[] | undefined;
+  if (doc.standing_rules !== undefined) {
+    const parsed = parseStandingRules(doc.standing_rules);
+    if (!parsed.ok) return parsed;
+    standing = parsed.value;
+  }
   const preview = rec(doc.preview);
   if (!preview || preview.width !== REVIEW_PREVIEW.width || preview.height !== REVIEW_PREVIEW.height || preview.sar !== REVIEW_PREVIEW.sar) {
     return fail("preview must be 1080x1920 SAR 1:1");
@@ -260,8 +344,9 @@ export function parseProjectRules(raw: unknown): FormatResult<ProjectRulesDoc> {
       format_version: FORMAT_VERSION,
       project_id: doc.project_id,
       face: "real_pixels_only",
-      mouth: "no_alteration",
-      likeness: "no_generated_likeness",
+      mouth: doc.mouth as ProjectRulesDoc["mouth"],
+      likeness: doc.likeness as ProjectRulesDoc["likeness"],
+      ...(standing ? { standing_rules: standing } : {}),
       preview: { ...REVIEW_PREVIEW },
       locked_looks: doc.locked_looks as string[],
       plates,

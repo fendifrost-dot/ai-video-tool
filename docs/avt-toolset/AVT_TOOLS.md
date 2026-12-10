@@ -39,7 +39,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `lyric-visualizer-proxy` | Each lyric line to literal, surreal and performance concepts + i2v prompts | picked by the user (same list as the treatment writer) | yes | EF |
 | `avt_shot_list_get` / `avt_shot_list_save` | Versioned avt.shot_list with slot fields (in/out frame, section, story, camera, move, source, made_by) | $0, audited | n/a | MCP:1072, 1077 |
 | `avt_shot_list_apply` | One board shot per slot into a named variation; old variation archived | $0; redeployed 8 Dec 2026 | n/a | MCP:1086 |
-| `avt_project_rules_get` / `_save` | avt.project_rules that QC reads (face, mouth, likeness fixed; preview 1080x1920) | $0 | n/a | MCP:1194, 1199 |
+| `avt_project_rules_get` / `_save` | avt.project_rules that QC reads (face fixed; mouth and likeness in the first or the scoped wording; `standing_rules` in his words; preview 1080x1920) | $0 | n/a | MCP:1194, 1199 |
 | `avt_rpc duplicate_variation` | Copy a board variation | $0 | n/a | MCP:93 |
 | `grok-voice-director-proxy` | Read-only voice director: STT, project briefing, phrasing, TTS | xAI | n/a | EF |
 | Treatment page | The one editable brief | n/a | n/a | `src/pages/TreatmentPage.tsx:1` |

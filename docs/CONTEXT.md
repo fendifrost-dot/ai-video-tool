@@ -9,6 +9,7 @@ Where to go is [`AGENTS.md`](../AGENTS.md). The files that must load every sessi
 | Forbidden list, repo, branch, AVT project ref, Lovable project id, Control Center | [`.deployment/manifest.yml`](../.deployment/manifest.yml) |
 | What may ship, his likeness, wardrobe, the shot order pointer, show every output | [`docs/_shared/HARD_RULES.md`](_shared/HARD_RULES.md) |
 | Which tool is verified for a shot type | [`docs/_shared/VERIFIED_METHODS.md`](_shared/VERIFIED_METHODS.md). It overrides older handoffs. |
+| One of his standing rules on one page (lip sync, ...) | [`docs/rules/README.md`](rules/README.md). Also stored in AVT: the project's Approved methods page. |
 | Checkout paths and iCloud / T7 | [`docs/_shared/DISK_RULES.md`](_shared/DISK_RULES.md) |
 | Stack, commands, build constraints | [`docs/_shared/ENGINEERING.md`](_shared/ENGINEERING.md) |
 | Grok billing and surfaces | [`docs/_shared/GROK_LANES.md`](_shared/GROK_LANES.md) |

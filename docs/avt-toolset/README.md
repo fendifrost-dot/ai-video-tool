@@ -73,4 +73,6 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 7. **Skills**: the terrace chain as a pinned `avt_skill_*` version with its Blender/ffmpeg dependencies, validated on the
    Studio worker.
 8. **Project rules**: no lockstep crowds, medium-or-closer framing, white guards, racks full, recorded where QC reads.
+   His standing rules in his own words (`standing_rules`: what is out, what is in use, his sentence, the day) are
+   stored in the same document and shown on the Approved methods page; one page each in [`../rules/`](../rules/README.md).
 9. **Format Remake**: a reference fight reel's hook/build/turn/ending as his shot list before the next paid shot.

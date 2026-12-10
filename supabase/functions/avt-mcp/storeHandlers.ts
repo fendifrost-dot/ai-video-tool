@@ -16,6 +16,7 @@ import {
   planEditLock,
   planEffectDraft,
   planEffectPublish,
+  keepsStandingRules,
   planFormatSave,
   planLicense,
   planListFilters,
@@ -682,6 +683,10 @@ async function saveFormat(ctx: Ctx, tool: string, kind: "shot_list" | "beat_grid
   const plan = planFormatSave(kind, args);
   if (!plan.ok) throw new Error(plan.error);
   const previous = await currentFormat(ctx, plan.value.project_id, plan.value.format);
+  if (kind === "project_rules") {
+    const kept = keepsStandingRules(previous.document, args.document);
+    if (!kept.ok) throw new Error(kept.error);
+  }
   const start = ((previous.asset?.version_number as number | undefined) ?? 0) + 1;
   const body = new TextEncoder().encode(JSON.stringify(plan.value.document));
   const bucket = ctx.db.storage.from("project-references");
