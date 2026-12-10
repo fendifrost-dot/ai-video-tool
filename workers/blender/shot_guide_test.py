@@ -652,8 +652,9 @@ class ATakeFromItsTwoVideos(unittest.TestCase):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
     def test_the_two_videos_are_counted_and_only_the_frames_the_card_shows_are_decoded(self):
-        self.assertEqual(self.take_is, {"frames": 12, "width": TAKE[0], "height": TAKE[1]})
-        self.assertEqual(self.matte_is, {"frames": 12, "width": self.matte_size[0], "height": self.matte_size[1]})
+        # the probe reads each file's own frame rate too: the take's is told to AVT, and nothing is held to it
+        self.assertEqual(self.take_is, {"frames": 12, "width": TAKE[0], "height": TAKE[1], "fps": 24})
+        self.assertEqual(self.matte_is, {"frames": 12, "width": self.matte_size[0], "height": self.matte_size[1], "fps": 30})
         self.assertEqual(self.decoded.returncode, 0, self.decoded.stderr[-2000:])
         self.assertEqual(sorted(os.listdir(self.frames)), ["f_0007.png", "f_0008.png", "f_0009.png"])
 

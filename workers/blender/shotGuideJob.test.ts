@@ -103,8 +103,8 @@ function decoded(frames: number[] = [40, 41, 42, 43, 44, 45, 46, 47, 48, 49], ma
 }
 
 /** What ffprobe prints for a video of `frames` pictures, as takeProbeCommand asks for it. */
-const probed = (frames: number, width = 540, height = 960, rotation?: number) =>
-  JSON.stringify({ programs: [], streams: [{ codec_type: "video", width, height, nb_read_packets: String(frames), ...(rotation === undefined ? {} : { side_data_list: [{ rotation }] }) }] });
+const probed = (frames: number, width = 540, height = 960, rotation?: number, rate: string | null = "24/1") =>
+  JSON.stringify({ programs: [], streams: [{ codec_type: "video", width, height, ...(rate === null ? {} : { avg_frame_rate: rate }), nb_read_packets: String(frames), ...(rotation === undefined ? {} : { side_data_list: [{ rotation }] }) }] });
 
 type Media = { take?: string | null; matte?: string | null; decode?: (outDir: string, first: number, count: number) => void; fetchFails?: string };
 
@@ -161,7 +161,7 @@ function setup(media: Media = {}) {
 }
 
 /** What `complete` is told of the two files a card was decoded from: ids, hashes and counts, and no link or path. */
-const sourceOf = (over: Rec = {}) => ({ name: "him", take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, width: 540, height: 960, matte_width: 540, matte_height: 960, ...over });
+const sourceOf = (over: Rec = {}) => ({ name: "him", take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, fps: 24, width: 540, height: 960, matte_width: 540, matte_height: 960, ...over });
 
 describe("what a claim hands a shot guide", () => {
   it("is a spec and a plan that each pass their check, for the same set and revision, and a signed place for five files", () => {
@@ -254,16 +254,20 @@ describe("the shot guide command", () => {
 describe("the two commands a take card runs", () => {
   it("count a video's frames with ffprobe, without decoding it", () => {
     expect(takeProbeCommand({ ffprobe: "/opt/homebrew/bin/ffprobe", file: "/cache/take.mp4" })).toEqual([
-      "/opt/homebrew/bin/ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,nb_read_packets:stream_side_data=rotation", "-of", "json", "/cache/take.mp4",
+      "/opt/homebrew/bin/ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_read_packets:stream_side_data=rotation", "-of", "json", "/cache/take.mp4",
     ]);
     expect(() => takeProbeCommand({ ffprobe: "", file: "/cache/take.mp4" })).toThrow(/needs ffprobe/);
     expect(() => takeProbeCommand({ ffprobe: "ffprobe", file: "take.mp4" })).toThrow(/absolute file path/);
     expect(() => takeProbeCommand({ ffprobe: "ffprobe", file: "/cache/a\0b" })).toThrow(/absolute file path/);
-    expect(readTakeProbe(probed(400, 2160, 3840))).toEqual({ frames: 400, width: 2160, height: 3840 });
+    expect(readTakeProbe(probed(400, 2160, 3840))).toEqual({ frames: 400, width: 2160, height: 3840, fps: 24 });
     // a phone's take stored on its side: the size is the one a player shows
-    expect(readTakeProbe(probed(400, 3840, 2160, -90))).toEqual({ frames: 400, width: 2160, height: 3840 });
-    expect(readTakeProbe(probed(400, 3840, 2160, 90))).toEqual({ frames: 400, width: 2160, height: 3840 });
-    expect(readTakeProbe(probed(400, 3840, 2160, 180))).toEqual({ frames: 400, width: 3840, height: 2160 });
+    expect(readTakeProbe(probed(400, 3840, 2160, -90))).toEqual({ frames: 400, width: 2160, height: 3840, fps: 24 });
+    expect(readTakeProbe(probed(400, 3840, 2160, 90))).toEqual({ frames: 400, width: 2160, height: 3840, fps: 24 });
+    expect(readTakeProbe(probed(400, 3840, 2160, 180))).toEqual({ frames: 400, width: 3840, height: 2160, fps: 24 });
+    // the file's own frame rate, read and never held to: a rate that does not read is null, and the video still counts
+    for (const [rate, fps] of [["30/1", 30], ["30000/1001", 29.97], ["24000/1001", 23.976], ["25/1", 25], ["60/1", 60], ["0/0", null], ["24", null], ["-24/1", null], ["24/0", null], ["1/2", null], ["5000/1", null], [null, null]] as [string | null, number | null][]) {
+      expect([rate, readTakeProbe(probed(400, 540, 960, undefined, rate))]).toEqual([rate, { frames: 400, width: 540, height: 960, fps }]);
+    }
     for (const bad of ["", "not json", "{}", JSON.stringify({ streams: [] }), JSON.stringify({ streams: [{ codec_type: "audio", width: 2, height: 2, nb_read_packets: "9" }] }), probed(0), probed(1.5 as number), probed(10, 1, 960), probed(10, 540, 70000)]) expect([bad, readTakeProbe(bad)]).toEqual([bad, null]);
   });
 
@@ -274,7 +278,7 @@ describe("the two commands a take card runs", () => {
       "-i", "/cache/take.mp4",
       "-i", "/cache/matte.mp4",
       "-filter_complex",
-      "sws_flags=accurate_rnd+full_chroma_int+bicubic;[0:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,format=rgba[take];[1:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,scale=2160:3840:in_range=auto:out_range=full,format=gray[matte];[take][matte]alphamerge[card]",
+      "sws_flags=accurate_rnd+full_chroma_int+bicubic;[0:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,format=rgba[take];[1:v:0]select='between(n,39,48)',settb=1/1000,setpts=N*40,scale=2160:3840:in_range=auto:out_range=full,format=gray[matte];[take][matte]alphamerge=shortest=1[card]",
       "-map", "[card]", "-an", "-sn", "-dn", "-fps_mode", "passthrough", "-frames:v", "10", "-start_number", "40", "-pix_fmt", "rgba", "/job/takes/01/f_%04d.png",
     ]);
     // the take is never resized, and nothing reads the clock: no -r, no -ss, no -t, no fps filter
@@ -355,11 +359,44 @@ describe("a take card's two videos, fetched from AVT and decoded", () => {
     const d = run({}, { runCommand: boom });
     const said = await d.done.catch((e: Error) => e.message);
     expect(said).toBe("him: the take's frames could not be decoded (ffmpeg exit 1: [link] Invalid data). Check AVT_FFMPEG on the Studio worker, then queue the guide again.");
-    // a decode that wrote too few frames, or a frame with no matte, is caught before Blender starts
-    await expect(run({ decode: (outDir) => writeFileSync(join(outDir, TAKE_PATTERN(40)), png(540, 960)) }).done).rejects.toThrow(/^him: take frame 41 was not decoded from the take \(f_0041\.png\)/);
+    // a frame with no matte is caught before Blender starts
     await expect(run({ decode: (outDir, first, count) => {
       for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960, n === 44 ? 2 : 6));
     } }).done).rejects.toThrow(/take frame f_0044\.png has no matte/);
+  });
+});
+
+describe("a take whose file counts frames that never play (an edit list), and a take at another frame rate", () => {
+  const person = guideSpec().people[0] as Rec;
+  const entry = () => ({ person, take: takesOf(guideSpec())[0].take, matte: takesOf(guideSpec())[0].matte });
+  const run = (media: Media) => {
+    const s = setup(media);
+    const folder = join(s.workDir, "takes", "01");
+    return { ...s, folder, done: decodeTakeCard(entry(), { frames: 12, folder, ffmpeg: s.base.ffmpeg, ffprobe: s.base.ffprobe, dir: s.cache, storageHost: HOST, fetchOne: s.fetchOne as never, runCommand: s.runCommand as never }) };
+  };
+  const writes = (many: number) => (outDir: string, first: number) => {
+    for (let n = first; n < first + many; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960));
+  };
+
+  it("stops with the numbers when fewer take frames decode than the card shows", async () => {
+    // the card shows take frames 40 to 49; both files count 400, and the take plays only to frame 46
+    const why = await run({ take: probed(400), matte: probed(400), decode: writes(7) }).done.catch((e: Error) => e.message);
+    expect(why).toBe("him: the card shows take frames 40 to 49 (10 frames) and only 7 of them decoded, to take frame 46. The take's file counts 400 frames and its matte 400, but fewer play: a file cut with an edit list counts frames it never shows. Export the take again as a plain file with every frame shown, make its matte from that file, add both to the project and name them in the guide. Change the guide, save it and queue it again.");
+    await expect(run({ decode: writes(9) }).done).rejects.toThrow(/only 9 of them decoded, to take frame 48\./);
+    await expect(run({ decode: writes(1) }).done).rejects.toThrow(/only 1 of them decoded, to take frame 40\./);
+    await expect(run({ decode: writes(0) }).done).rejects.toThrow(/\(10 frames\) and only 0 of them decoded\. The take's file counts/);
+    // a frame missing in the middle counts as the end: what follows it cannot be trusted to be its own frame
+    await expect(run({ decode: (outDir, first, count) => {
+      for (let n = first; n < first + count; n++) if (n !== 44) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960));
+    } }).done).rejects.toThrow(/only 4 of them decoded, to take frame 43\./);
+    await expect(run({ decode: writes(10) }).done).resolves.toMatchObject({ source: { frames: 400 } });
+  });
+
+  it("carries the take's own frame rate to `complete`, whatever it is, and stops nothing for it", async () => {
+    for (const [rate, fps] of [["30/1", 30], ["24000/1001", 23.976], ["24/1", 24], ["0/0", null]] as [string, number | null][]) {
+      const made = await run({ take: probed(400, 540, 960, undefined, rate), matte: probed(400, 540, 960, undefined, "30/1"), decode: writes(10) }).done;
+      expect([rate, made.source]).toEqual([rate, sourceOf({ fps })]);
+    }
   });
 });
 
@@ -551,7 +588,7 @@ describe("a shot guide on the worker", () => {
     };
     await expect(through({ take: probed(400), matte: probed(398) })).rejects.toThrow(/^him: the take has 400 frames and its matte has 398\./);
     await expect(through({ take: probed(45), matte: probed(45) })).rejects.toThrow(/the guide shows take frames 40 to 49, and the take has 45 frames/);
-    await expect(through({ decode: (outDir) => [40, 41].forEach((n) => writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960))) })).rejects.toThrow(/him: take frame 42 was not decoded from the take/);
+    await expect(through({ decode: (outDir) => [40, 41].forEach((n) => writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960))) })).rejects.toThrow(/^him: the card shows take frames 40 to 49 \(10 frames\) and only 2 of them decoded, to take frame 41\. The take's file counts 400 frames and its matte 400, but fewer play/);
     await expect(through({ decode: (outDir, first, count) => {
       for (let n = first; n < first + count; n++) writeFileSync(join(outDir, TAKE_PATTERN(n)), png(540, 960, n === 44 ? 2 : 6));
     } })).rejects.toThrow(/take frame f_0044\.png has no matte/);
@@ -632,7 +669,7 @@ describe("the worker and AVT name a shot guide the same way", () => {
     expect(accepted).toMatchObject({ ok: true });
     // and what AVT keeps of the two files is their ids, their hashes and the take's frame count
     const kept = (accepted as { value: { report: { people: Rec[] } } }).value.report.people[0].take as Rec;
-    expect(kept.source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
+    expect(kept.source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, fps: 24, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
     // a body with the worker's record of the two files left off is not accepted
     expect(edge.acceptShotGuide({ ...body.guide, takes: undefined }, spec)).toMatchObject({ ok: false, error: "him: the worker did not say it decoded the take and the matte the guide names" });
   });

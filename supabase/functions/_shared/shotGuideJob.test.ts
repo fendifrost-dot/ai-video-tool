@@ -202,7 +202,7 @@ describe("a worker's report that is of this guide is accepted", () => {
       frames: [40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 49, 49],
       held_frames: [[11, 12]],
       picture: { width: 2160, height: 3840 },
-      source: { take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
+      source: { take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: true }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, fps: 24, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
     });
     expect(kept.people[0].card).toMatchObject({ height: 1.2, lit: false });
     // the angle is AVT's own, from the camera and the guide's card: here the worker's was the same
@@ -596,8 +596,33 @@ describe("the two files a worker says it decoded a card from", () => {
     expect(got.ok).toBe(true);
     if (!got.ok) return;
     const source = (got.value.report as any).people[0].take.source;
-    expect(source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: false }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
+    expect(source).toEqual({ take: { asset_id: TAKE_ID, sha256: TAKE_SHA, verified: false }, matte: { asset_id: MATTE_ID, sha256: MATTE_SHA, verified: true }, frames: 400, fps: 24, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" });
     expect(JSON.stringify(got.value)).not.toMatch(/sekret|https?:|Volumes|\/tmp\/|approved/);
+  });
+
+  it("warns, and refuses nothing, when the take's own frame rate is not the guide's", () => {
+    const at = (fps: unknown) => {
+      const got = acceptShotGuide(without((t) => { t[0].fps = fps; }), guideSpec());
+      expect([fps, got.ok]).toEqual([fps, true]);
+      if (!got.ok) throw new Error("refused");
+      const rate = got.value.warnings.filter((line) => /frames a second/.test(line));
+      return { kept: (got.value.report as any).people[0].take.source.fps, rate };
+    };
+    // a take at 30 a second plays at 0.8 of its speed on a card that shows one take frame on each guide frame
+    expect(at(30)).toEqual({ kept: 30, rate: ["him: the take is 30 frames a second and a guide is 24. The card shows one take frame on each guide frame, so the take plays at 0.80 of its own speed. Nothing was changed: a take exported at 24 frames a second plays at its own speed."] });
+    expect(at(29.97).rate).toEqual([expect.stringMatching(/^him: the take is 29\.97 frames a second and a guide is 24\..* plays at 0\.80 of its own speed/)]);
+    expect(at(25).rate).toEqual([expect.stringMatching(/the take is 25 frames a second.* plays at 0\.96 of its own speed/)]);
+    expect(at(60).rate).toEqual([expect.stringMatching(/the take is 60 frames a second.* plays at 0\.40 of its own speed/)]);
+    expect(at(12).rate).toEqual([expect.stringMatching(/the take is 12 frames a second.* plays at 2\.00 of its own speed/)]);
+    // the guide's own rate, and 23.976, say nothing
+    expect(at(24)).toEqual({ kept: 24, rate: [] });
+    expect(at(23.976)).toEqual({ kept: 23.976, rate: [] });
+    expect(at(24.04).rate).toEqual([]);
+    expect(at(23.96).rate).toEqual([]);
+    expect(at(24.1).rate).toHaveLength(1);
+    expect(at(23.9).rate).toHaveLength(1);
+    // a rate the worker did not read, or one that is no rate, is kept as unknown and says nothing
+    for (const none of [null, undefined, "30", 0, -30, 0.5, 5000, Number.NaN, Number.POSITIVE_INFINITY, {}]) expect([none, at(none)]).toEqual([none, { kept: null, rate: [] }]);
   });
 });
 

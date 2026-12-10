@@ -191,12 +191,18 @@ export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, d
   } catch (e) {
     throw new Error(`${name}: the take's frames could not be decoded (${plain(noLinks(e instanceof Error ? e.message : String(e)), 200)}). Check AVT_FFMPEG on the Studio worker, then queue the guide again.`);
   }
+  // the probe counts packets; a file cut with an edit list counts frames that never play, and the decode ends early
+  let got = 0;
+  while (got < need.count && exists(join(folder, TAKE_PATTERN(need.first + got)))) got++;
+  if (got < need.count) {
+    throw new Error(`${name}: the card shows take frames ${need.first} to ${need.last} (${need.count} frames) and only ${got} of them decoded${got ? `, to take frame ${need.first + got - 1}` : ""}. The take's file counts ${is.take.frames} frames and its matte ${is.matte.frames}, but fewer play: a file cut with an edit list counts frames it never shows. Export the take again as a plain file with every frame shown, make its matte from that file, add both to the project and name them in the guide. ${AGAIN}`);
+  }
   const checked = checkTakeFrames(person, folder, frames, { exists });
   if (!checked.ok) throw new Error(checked.error);
   const fileOf = (role, id) => ({ asset_id: id, sha256: fetched[role].sha256, verified: fetched[role].verified === true });
   return {
     folder,
-    source: { name, take: fileOf("take", person.take_asset_id), matte: fileOf("matte", person.matte_asset_id), frames: is.take.frames, width: checked.width, height: checked.height, matte_width: is.matte.width, matte_height: is.matte.height },
+    source: { name, take: fileOf("take", person.take_asset_id), matte: fileOf("matte", person.matte_asset_id), frames: is.take.frames, fps: is.take.fps, width: checked.width, height: checked.height, matte_width: is.matte.width, matte_height: is.matte.height },
   };
 }
 

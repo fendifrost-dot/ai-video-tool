@@ -135,18 +135,21 @@ const wholeIn = (value, min, max) => Number.isInteger(value) && value >= min && 
 
 /**
  * The one command that reads what a take card's video is: ffprobe, which counts the picture stream's packets
- * without decoding them and says its size and any turn the file asks a player to make. The file is one the worker
+ * without decoding them and says its size, its frame rate and any turn the file asks a player to make. The file is one the worker
  * fetched from AVT itself. Nothing from a job row is in it.
  */
 export function takeProbeCommand({ ffprobe, file } = {}) {
   if (typeof ffprobe !== "string" || ffprobe === "") throw new Error("the take probe needs ffprobe");
   if (!absolute(file)) throw new Error("the take probe needs an absolute file path");
-  return [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,nb_read_packets:stream_side_data=rotation", "-of", "json", file];
+  return [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_read_packets:stream_side_data=rotation", "-of", "json", file];
 }
 
 /**
- * What takeProbeCommand printed, read: { frames, width, height } with the size as a player shows it (a file that
- * asks for a quarter turn has its sides swapped), or null when it is not one picture stream that could be counted.
+ * What takeProbeCommand printed, read: { frames, width, height, fps } with the size as a player shows it (a file
+ * that asks for a quarter turn has its sides swapped), or null when it is not one picture stream that could be
+ * counted. `frames` is a count of packets: a file cut with an edit list can count frames that never play, which
+ * the decode finds (shotGuideJob.mjs decodeTakeCard). `fps` is the file's average frame rate, or null when the
+ * file does not give one that reads.
  */
 export function readTakeProbe(stdout) {
   let parsed;
@@ -162,7 +165,10 @@ export function readTakeProbe(stdout) {
   if (!wholeIn(frames, 1, 10_000_000) || !wholeIn(width, 2, 65_535) || !wholeIn(height, 2, 65_535)) return null;
   const turns = (Array.isArray(stream.side_data_list) ? stream.side_data_list : []).map((d) => Number(d?.rotation)).filter((r) => Number.isFinite(r));
   const quarter = turns.some((r) => Math.abs(Math.round(r)) % 180 === 90);
-  return quarter ? { frames, width: height, height: width } : { frames, width, height };
+  const rate = /^(\d{1,9})\/(\d{1,9})$/.exec(String(stream.avg_frame_rate ?? ""));
+  const perSecond = rate && Number(rate[2]) > 0 ? Number(rate[1]) / Number(rate[2]) : 0;
+  const fps = perSecond >= 1 && perSecond <= 1000 ? Math.round(perSecond * 1000) / 1000 : null;
+  return quarter ? { frames, width: height, height: width, fps } : { frames, width, height, fps };
 }
 
 /**
@@ -173,8 +179,10 @@ export function readTakeProbe(stdout) {
  * its pixels are converted once, with the flags a recut uses (docs/recipes/RECUT_FROM_RAW_RENDERS.md). The matte is
  * a grey picture (white is him), brought to the take's size, and becomes the alpha. The two are paired frame by
  * frame, by index and never by the clock: each is given its own frame number as its time before they are joined,
- * so a matte stored at another frame rate cannot slide against its take. `width` and `height` are the take's own
- * size as the probe read it.
+ * so a matte stored at another frame rate cannot slide against its take. The join ends with the shorter of the
+ * two (`shortest=1`): left to itself it repeats the take's last picture under a matte that goes on, which is what a
+ * take with an edit list did. Fewer files than asked is then what the worker counts and stops on. `width` and
+ * `height` are the take's own size as the probe read it.
  *
  * Every argument is built here. The two inputs are files the worker fetched from AVT, the output folder is the
  * job's own, and the numbers are whole and in range. A job row supplies nothing.
@@ -192,7 +200,7 @@ export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, 
     "sws_flags=accurate_rnd+full_chroma_int+bicubic",
     `[0:v:0]${pick},format=rgba[take]`,
     `[1:v:0]${pick},scale=${width}:${height}:in_range=auto:out_range=full,format=gray[matte]`,
-    "[take][matte]alphamerge[card]",
+    "[take][matte]alphamerge=shortest=1[card]",
   ].join(";");
   return [
     ffmpeg,

@@ -68,7 +68,7 @@ const angleTo = (cameraAt, person) => {
 export const guideTakes = (spec = guideSpec()) =>
   (spec.people ?? [])
     .filter((p) => p.kind === "take_card")
-    .map((p) => ({ name: p.name, take: { asset_id: p.take_asset_id, sha256: TAKE_SHA, verified: true }, matte: { asset_id: p.matte_asset_id, sha256: MATTE_SHA, verified: true }, frames: 400, width: 2160, height: 3840, matte_width: 1080, matte_height: 1920 }));
+    .map((p) => ({ name: p.name, take: { asset_id: p.take_asset_id, sha256: TAKE_SHA, verified: true }, matte: { asset_id: p.matte_asset_id, sha256: MATTE_SHA, verified: true }, frames: 400, fps: 24, width: 2160, height: 3840, matte_width: 1080, matte_height: 1920 }));
 
 const ranges = (frames) => {
   const out = [];

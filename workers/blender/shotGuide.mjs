@@ -15,6 +15,8 @@
 
 export const GUIDE_VERSION = 1;
 export const GUIDE_FPS = 24;
+/** How far from the guide's rate a take's own rate may be before the report says so (23.976 is inside it). */
+export const TAKE_FPS_TOLERANCE = 0.05;
 
 /** The two frames a guide renders at. A guide cannot name any other size. */
 export const GUIDE_SIZES = { "720x1280": [720, 1280], "1080x1920": [1080, 1920] };
@@ -340,6 +342,11 @@ export function guideVerdict(report) {
     if (person.face?.under_count) lines.push(`${person.name}: the face is under ${person.face.limit} pixels wide on ${person.face.under_count} of ${frames} frames (least ${Math.round(Number(person.face.least))}). A mouth check on a redraw is not valid there.`);
     const held = framesIn(person.take?.held_frames);
     if (held) lines.push(`${person.name}: the take's last frame is held for ${held} frames.`);
+    // a card shows one take frame on each guide frame, whatever rate the take was stored at
+    const rate = person.take?.source?.fps;
+    if (typeof rate === "number" && Number.isFinite(rate) && rate > 0 && Math.abs(rate - GUIDE_FPS) > TAKE_FPS_TOLERANCE) {
+      lines.push(`${person.name}: the take is ${Number(rate.toFixed(3))} frames a second and a guide is ${GUIDE_FPS}. The card shows one take frame on each guide frame, so the take plays at ${(GUIDE_FPS / rate).toFixed(2)} of its own speed. Nothing was changed: a take exported at ${GUIDE_FPS} frames a second plays at its own speed.`);
+    }
   }
   if (!lines.length) return { tone: "ok", headline: `The guide rendered ${frames} frames with nothing to warn about.`, lines };
   return { tone: "warn", headline: `The guide rendered ${frames} frames. ${lines.length} thing${lines.length === 1 ? "" : "s"} to know; none of them changed the move.`, lines };

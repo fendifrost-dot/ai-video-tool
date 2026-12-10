@@ -506,7 +506,8 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
           frames: wantedTake,
           held_frames: rangesOf(held),
           picture: { width: picture.width, height: picture.height },
-          source: { take: takeSaid, matte: matteSaid, frames: source.frames, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
+          // the take's own frame rate as the worker's probe read it: a rate that is not the guide's only ever warns
+          source: { take: takeSaid, matte: matteSaid, frames: source.frames, fps: finite(source.fps) && (source.fps as number) >= 1 && (source.fps as number) <= 1000 ? source.fps : null, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" },
         },
         card: { width: card.width, height: card.height, corners: corners.length === 4 && corners.every((c) => !!c) ? corners : null, lit: false },
         outline: outline && ["left", "right", "top", "bottom", "width_m", "height_m"].every((k) => finite(outline[k])) ? { left: outline.left, right: outline.right, top: outline.top, bottom: outline.bottom, width_m: outline.width_m, height_m: outline.height_m } : null,

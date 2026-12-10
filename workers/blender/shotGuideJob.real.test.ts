@@ -147,7 +147,45 @@ describe.skipIf(!hasFfmpeg)("a synthetic take and its matte, with ffprobe and ff
     expect(readdirSync(folder).sort()).toEqual([3, 4, 5, 6].map(TAKE_PATTERN));
     for (const name of readdirSync(folder)) expect(pngOf(join(folder, name))).toEqual({ width: 270, height: 480, depth: 8, colour: 6 });
     // the take is 9 frames at 270 by 480; the matte was filed at half that size and at another frame rate, and is still its matte
-    expect(made.source).toEqual({ name: "him", take: { asset_id: TAKE, sha256: sha(videos.take), verified: true }, matte: { asset_id: MATTE, sha256: sha(videos.matte), verified: true }, frames: 9, width: 270, height: 480, matte_width: 136, matte_height: 240 });
+    expect(made.source).toEqual({ name: "him", take: { asset_id: TAKE, sha256: sha(videos.take), verified: true }, matte: { asset_id: MATTE, sha256: sha(videos.matte), verified: true }, frames: 9, fps: 24, width: 270, height: 480, matte_width: 136, matte_height: 240 });
+  });
+
+  it("stops with the numbers when the take's file counts frames an edit list never plays, and repeats no picture", async () => {
+    // a 12-frame take cut by copy from its fourth frame: the file still holds 12 packets, and a player shows 9
+    const videos = makeVideos(12);
+    const cutFolder = mkdtempSync(join(tmpdir(), "avt-guide-cut-"));
+    const whole = join(cutFolder, "whole.mp4");
+    const cut = join(cutFolder, "take.mp4");
+    const quiet = ["-hide_banner", "-nostdin", "-v", "error", "-y"];
+    // one key frame and no reordered frames, so the copy has to keep the three frames before the cut and hide them
+    expect(spawnSync(FFMPEG, [...quiet, "-f", "lavfi", "-i", "testsrc2=s=270x480:r=24", "-frames:v", "12", "-an", "-c:v", "libx264", "-qp", "0", "-g", "12", "-bf", "0", "-pix_fmt", "yuv444p", whole]).status).toBe(0);
+    expect(spawnSync(FFMPEG, [...quiet, "-ss", "0.125", "-i", whole, "-c", "copy", cut]).status).toBe(0);
+    const counted = JSON.parse(String(spawnSync(FFPROBE, ["-v", "error", "-select_streams", "v:0", "-count_packets", "-count_frames", "-show_entries", "stream=nb_read_packets,nb_read_frames", "-of", "json", cut]).stdout)).streams[0];
+    expect([Number(counted.nb_read_packets), Number(counted.nb_read_frames)]).toEqual([12, 9]);
+    // the card shows take frames 7 to 12: three of them play
+    const spec = guideOf({ people: [{ ...(guideOf().people as Rec[])[0], start_frame: 7, count: 6 }] });
+    const person = (spec.people as Rec[])[0];
+    const files = { take: cut, matte: videos.matte };
+    const folder = join(mkdtempSync(join(tmpdir(), "avt-guide-decode-")), "takes", "01");
+    const entry = { person, take: claimOf(spec, files).takes[0].take, matte: claimOf(spec, files).takes[0].matte };
+    const why = await decodeTakeCard(entry as never, { frames: 6, folder, ffmpeg: FFMPEG, ffprobe: FFPROBE, dir: "/unused", storageHost: HOST, fetchOne: fetchFrom(files) as never, runCommand: spawnCommand as never }).catch((e: Error) => e.message);
+    expect(why).toBe("him: the card shows take frames 7 to 12 (6 frames) and only 3 of them decoded, to take frame 9. The take's file counts 12 frames and its matte 12, but fewer play: a file cut with an edit list counts frames it never shows. Export the take again as a plain file with every frame shown, make its matte from that file, add both to the project and name them in the guide. Change the guide, save it and queue it again.");
+    // no picture was written for a frame that never played: the join ended with the take
+    expect(readdirSync(folder).sort()).toEqual([7, 8, 9].map(TAKE_PATTERN));
+  });
+
+  it("reads a take's own frame rate and decodes it all the same: a take at 30 a second is not stopped", async () => {
+    const videos = makeVideos(9);
+    const fast = join(mkdtempSync(join(tmpdir(), "avt-guide-fast-")), "take.mp4");
+    const made = spawnSync(FFMPEG, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=270x480:r=30", "-frames:v", "9", "-an", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", fast]);
+    expect(made.status).toBe(0);
+    const spec = guideOf();
+    const files = { take: fast, matte: videos.matte };
+    const folder = join(mkdtempSync(join(tmpdir(), "avt-guide-decode-")), "takes", "01");
+    const entry = { person: (spec.people as Rec[])[0], take: claimOf(spec, files).takes[0].take, matte: claimOf(spec, files).takes[0].matte };
+    const read = await decodeTakeCard(entry as never, { frames: 6, folder, ffmpeg: FFMPEG, ffprobe: FFPROBE, dir: "/unused", storageHost: HOST, fetchOne: fetchFrom(files) as never, runCommand: spawnCommand as never });
+    expect(read.source).toMatchObject({ frames: 9, fps: 30 });
+    expect(readdirSync(folder).sort()).toEqual([3, 4, 5, 6].map(TAKE_PATTERN));
   });
 
   it("stops with the two numbers when the matte is a frame short of its take, and decodes nothing", async () => {
@@ -212,7 +250,7 @@ describe.skipIf(!hasFfmpeg)("a synthetic take and its matte, with ffprobe and ff
       const report = body.guide.report as Rec;
       const card = (report.people as Rec[])[0];
       expect(card).toMatchObject({ name: "him", kind: "take_card", take: { start_frame: 3, count: 4, frames: [3, 4, 5, 6, 6, 6], picture: { width: 270, height: 480 } } });
-      expect(body.guide.takes).toEqual([{ name: "him", take: { asset_id: TAKE, sha256: sha(videos.take), verified: true }, matte: { asset_id: MATTE, sha256: sha(videos.matte), verified: true }, frames: 9, width: 270, height: 480, matte_width: 136, matte_height: 240 }]);
+      expect(body.guide.takes).toEqual([{ name: "him", take: { asset_id: TAKE, sha256: sha(videos.take), verified: true }, matte: { asset_id: MATTE, sha256: sha(videos.matte), verified: true }, frames: 9, fps: 24, width: 270, height: 480, matte_width: 136, matte_height: 240 }]);
 
       // AVT's own acceptance: every frame's camera against the keys and their curve, and the card's angle worked out again
       const accepted = edge.acceptShotGuide(body.guide, spec);

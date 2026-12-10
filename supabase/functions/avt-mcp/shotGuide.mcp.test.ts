@@ -140,6 +140,10 @@ describe("shot guide mcp tools", () => {
     expect(queue.description).toMatch(/The paid generation that would be made from a guide is not part of this job/);
     expect(queue.description).toMatch(/does not open the set's scene file/);
     expect(queue.description).not.toMatch(/Cycles/i);
+    // the take reaches the worker from AVT: no tool says a frame has to be on the Studio, or names a folder for it
+    expect(queue.description).toMatch(/A take card's take and its matte are two video assets of the project, named by id in the guide: AVT checks both and hands them to the worker when it claims the job/);
+    expect(queue.description).toMatch(/No folder on the Studio is read/);
+    for (const tool of [save, get, queue]) expect(tool.description).not.toMatch(/frames_dir|have to be on the Studio|on the Studio already|a folder of/);
     expect(KNOWN_TABLES).toContain("shot_guides");
     expect(TABLE_NOTES.shot_guides).toMatch(/guide/);
   });

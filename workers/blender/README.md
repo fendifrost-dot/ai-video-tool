@@ -1168,11 +1168,15 @@ How the take gets from AVT to the card:
    again. With no cache folder set, the two files go into the job's own folder.
 4. **It counts the frames** of each with one fixed command (`allowlist.mjs takeProbeCommand`), which decodes
    nothing:
-   `ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=codec_type,width,height,nb_read_packets:stream_side_data=rotation -of json <file>`.
+   `ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=codec_type,width,height,avg_frame_rate,nb_read_packets:stream_side_data=rotation -of json <file>`.
    A file that is not one picture stream stops the job. **A take and a matte with different counts stop the job
    with the two numbers** ("the take has 400 frames and its matte has 398"): a matte of another cut would put the
    wrong outline on him. So does a guide that shows a take frame past the take's end, and a take wider or taller
-   than 3,840 pixels.
+   than 3,840 pixels. **The take's own frame rate is read and never held to.** A card shows one take frame on each
+   guide frame, so a take that is not 24 frames a second plays at another speed (a 30 fps take at 0.80 of its
+   own). The job renders it, the rate goes to AVT with `complete`, and the guide's report says so in a plain line
+   ("him: the take is 30 frames a second and a guide is 24. ..."). It is a warning: nothing is refused and nothing
+   is retimed. A rate within 0.05 of 24 (23.976 is) says nothing; a rate the file does not give is kept as unknown.
 5. **It decodes only the frames the card shows**, at the take's own size, into `takes/NN/` in the job's own folder,
    with one fixed command (`allowlist.mjs takeDecodeCommand`):
 
@@ -1181,7 +1185,7 @@ How the take gets from AVT to the card:
      "sws_flags=accurate_rnd+full_chroma_int+bicubic;
       [0:v:0]select='between(n,A,B)',settb=1/1000,setpts=N*40,format=rgba[take];
       [1:v:0]select='between(n,A,B)',settb=1/1000,setpts=N*40,scale=W:H:in_range=auto:out_range=full,format=gray[matte];
-      [take][matte]alphamerge[card]"
+      [take][matte]alphamerge=shortest=1[card]"
      -map "[card]" -an -sn -dn -fps_mode passthrough -frames:v K -start_number S -pix_fmt rgba <job>/takes/NN/f_%04d.png
    ```
 
@@ -1193,6 +1197,13 @@ How the take gets from AVT to the card:
    the clock: each stream is given its own frame number as its time before the two are joined, so a matte stored
    at another frame rate cannot slide against its take. Every argument is built by the worker; the two inputs are
    files it fetched from AVT, and a job row supplies nothing.
+
+   **The count in step 4 is a count of packets, and a file cut with an edit list counts frames it never plays.**
+   Left to itself the join would repeat the take's last picture under a matte that goes on. So the join ends with
+   the shorter of the two (`shortest=1`), the worker counts the pictures that were written, and fewer than the
+   card shows stops the job with the numbers ("him: the card shows take frames 7 to 12 (6 frames) and only 3 of
+   them decoded, to take frame 9. The take's file counts 12 frames and its matte 12, but fewer play ..."). The
+   cure is the take exported again as a plain file, and its matte made from that file.
 6. The job's folder is removed when the job ends, the decoded frames with it. `complete` tells AVT what the two
    files were (asset ids, sha256, the count of frames, the sizes); AVT refuses a `complete` without it and keeps
    the ids, the hashes and the count on the guide's report.
@@ -1354,7 +1365,8 @@ The take's way in is held three times over:
 
 - `shotGuideJob.test.ts` (worker), **everything faked** (the download, ffprobe, ffmpeg, Blender, the uploads): the
   claim's take entries against the spec, the probe and decode commands argument for argument, the count mismatch
-  with its two numbers, a take too short or too large, a file that is not a video, the silent clip, the uploads,
+  with its two numbers, a decode that wrote fewer frames than the card shows (stopped with the numbers), the
+  take's frame rate read and carried, a take too short or too large, a file that is not a video, the silent clip, the uploads,
   the song copy's order, and that no link reaches a progress line, an error or the `complete` body.
 - `shotGuideJob.real.test.ts`, **ffprobe, ffmpeg and Blender real** on the machine that wrote this (the ffmpeg parts
   run wherever ffmpeg is installed, CI included; the Blender part skips where Blender is not installed, so not in
@@ -1362,6 +1374,8 @@ The take's way in is held three times over:
   (136 by 240, 30 fps) are made by ffmpeg, then probed, decoded, rendered on a card over three smooth keys and
   encoded through the job's own path, and the `complete` body is accepted by the edge's `acceptShotGuide`: the
   rendered camera within 0.0005 m of AVT's own path on every frame, the card's angle within 0.01 degrees of AVT's.
+  A take cut by copy so that its file holds 12 packets and plays 9 is stopped with the numbers, and no picture is
+  written for a frame that never played; a take at 30 frames a second is read as 30 and decoded.
   **Faked there:** the claim, the download (a local file stands in for the signed link) and the uploads.
 - `edit-render-worker-api/shotGuide.handler.test.ts` runs the function's own handler (claim, `complete`, `fail`)
   over tables held in memory, with the server and the database client stood in for: a take or a matte that is
@@ -1371,7 +1385,8 @@ The take's way in is held three times over:
 `_shared/shotGuideJob.test.ts` holds what AVT refuses: a report whose counts disagree with the spec, a camera off
 the spec's path between two keys, a guide whose row does not name the job, a set whose plan revision moved, a spec
 for another shot or set than its row, a `complete` with no record of the take's two files; and what it does not
-refuse: a face of any width, a worker's angle that differs from AVT's (kept, and said). The handler tests hold the
+refuse: a face of any width, a worker's angle that differs from AVT's (kept, and said), a take at another frame
+rate than the guide's (kept, and said in a line of the report). The handler tests hold the
 same through the function: a worker that does not say it renders guides, a worker of another account, a project
 that is not the job's user's, a report that is not accepted, a stored file of another size, a guide saved again or
 handed to another job between a read and a write, and a `complete` sent twice (no second clip, still or song copy).
@@ -1415,6 +1430,17 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
 - The card casts no shadow and takes no light from the set.
 - Nothing ties a card's take to the shot's own selected take: the guide names any two video assets of the project.
   The matte is not made by this job: it is made first (`matte-video-proxy`) and filed in the project.
+- A take that is not 24 frames a second is not retimed: it plays at another speed and the report says so. A take
+  with an edit list is stopped, not read through its edit list: frames are counted as packets, so such a take whose
+  matte counts only the frames that play is stopped as a mismatch of the two counts before anything is decoded.
+- His face's width in pixels is the worker's own number: AVT cannot work it out again without the matte, so it
+  takes any width and only ever warns on it.
+- The worker's input cache is keyed by the asset row's sha256: a cached copy is hashed again and used when it
+  matches the row, and a download is held to the same hash. The hash is the row's own, so the check is only as
+  good as the row. A row with no hash is cached under the asset's id, never trusted from the cache, and fetched
+  again on every job (hundreds of megabytes for a take), with nothing to hold the download to.
+- Nothing checks free disk before a decode: a 2160x3840 take is about 15 MB a frame in the job's folder (7.2 GB
+  for one card of 480 frames), and a full disk fails the decode partway, with ffmpeg's own error.
 - The guide's scene is not saved as a `.blend`.
 - A guide does not show a set's texture files: a `pbr` material is its flat colour. What the plan asks for besides
   (its procedural materials, its sky, haze and glow) is drawn as a set build draws it; the guide adds none of it.
