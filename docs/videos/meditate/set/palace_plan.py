@@ -1,6 +1,6 @@
 """Writes the Meditate palace plan (built-set plan format 1) from the terrace plan.
 
-usage: palace_plan.py <terrace_plan.json> <out.json>
+usage: palace_plan.py <terrace_plan.json> <out.json> [--stills-only]
 
 One set, one set of metres. Z is up, the terrace floor is Z 0, he sits at about (0, 0.38) and faces +Y.
 The terrace keeps its measured numbers. Everything else is the layout recorded in
@@ -479,5 +479,16 @@ plan["notes"] = {
     "monks": {"say": "Seated monks are not modelled. Their places on the terrace, for later:", "row": [[0.19, -4.26], [-0.43, -4.26], [-1.04, -4.26]], "single": [[0.92, -1.55]], "pair": [[-1.25, -1.32], [-1.35, -1.05]]},
     "not_in_the_set": ["The performer.", "Monks, guards and the men in black.", "Trees.", "Ropes and grapples on the east wall."],
 }
+# The light. A physical sky, worked out from the sun the terrace was measured under, at a mountain monastery's
+# height; frames developed on a film curve, with bounce light. First values, to be tuned on builds.
+plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], colour=[1.0, 0.97, 0.92]), "strength": 0.2,
+               "air": 1.0, "dust": 1.2, "ozone": 1.0, "altitude": 3600}
+plan["look"] = {"film": "agx", "contrast": "medium", "exposure": 0.0, "bounce": True}
+
+if "--stills-only" in sys.argv:
+    # a quick build for judging the light: the stills, no orbit
+    plan["name"] = "Meditate palace, stills only"
+    plan["orbits"] = []
+
 json.dump(plan, open(OUT, "w"), indent=1)
 print("objects", len(O), "chars", len(json.dumps(plan)))

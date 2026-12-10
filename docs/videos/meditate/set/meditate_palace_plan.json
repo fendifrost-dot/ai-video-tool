@@ -9640,6 +9640,7 @@
   }
  ],
  "sky": {
+  "kind": "physical",
   "sun": {
    "elevation": 45,
    "azimuth": 258,
@@ -9647,21 +9648,15 @@
    "angle": 4.0,
    "colour": [
     1.0,
-    0.96,
-    0.9
+    0.97,
+    0.92
    ]
   },
-  "strength": 1.0,
-  "colour": [
-   0.25,
-   0.45,
-   0.85
-  ],
-  "horizon_colour": [
-   0.74,
-   0.8,
-   0.88
-  ]
+  "strength": 0.2,
+  "air": 1.0,
+  "dust": 1.2,
+  "ozone": 1.0,
+  "altitude": 3600
  },
  "views": [
   {
@@ -9944,5 +9939,11 @@
   "horizon_material": "haze",
   "horizon_top": 15,
   "note": "The valley floor, out to 12 km, and a band of haze at its edge that rises above every camera."
+ },
+ "look": {
+  "film": "agx",
+  "contrast": "medium",
+  "exposure": 0.0,
+  "bounce": true
  }
 }
