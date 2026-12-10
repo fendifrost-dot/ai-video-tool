@@ -1017,3 +1017,439 @@ So the first live build of this plan will come out `incomplete` by the rule abov
 cameras are settled. Which is right, the wall line or the camera positions, is not decided here. The fixture is a test
 plan and not the set the video uses: review (10 Dec 2026) also found a 6 cm slot under its monastery block, railing
 parts over the base's edge, the left rack standing through the railing, and two far buildings off the ground.
+
+## A shot guide (method `shot-guide`)
+
+One shot's camera move and blocking, rendered from a built set as a guide clip. $0. Blender on the Studio, headless,
+Eevee, 24 frames a second. Nothing is generated. The worker downloads only what AVT signs for it at the claim: each
+take card's take and matte, which are assets of the project, and the song for the review copy.
+
+**A guide is a guide.** Fendi, 10 Dec 2026: "we were supposed to build thr 3D scene out with the movements and then
+generate it inside higgsfield seedance to get precise movements, character and scene continuity. It looks like you
+are building a full virtual reality cgi set and placing me in that world when that was never the workflow". So the
+Blender scene is the layout: where things are, where the people are, how the camera moves. The final picture is
+generated from the guide later, in Seedance, by a paid step that is not part of this job. Nothing here is made to
+look real, and a guide is judged on geometry, position and motion. The job adds no material, sky, texture or look
+option of its own, and reads none of a plan's texture files: every `pbr` material is drawn as its flat colour.
+
+For a performance shot the guide clip is meant as the source of a Seedance video edit (`docs/alter/METHOD.md`) that
+keeps his performance and redraws the place. So his take in the guide is his own pixels, his own mouth, frame for
+frame: see "A take card" below.
+
+**Store a guide** (`shot_guide_save`). The spec is checked in three places with the same rules: before it is stored,
+when the worker claims the job (from the stored row), and again on the worker (`shotGuide.mjs`, copied word for word
+to `supabase/functions/_shared/shotGuide.ts`; `guide_geometry.py check_guide` holds the same limits inside Blender).
+A spec that does not pass comes back as plain sentences that name each field. An unknown field is refused, wherever
+it is. Every save raises `spec_revision` by one. There is no screen for a guide yet (see "Not yet").
+
+**Render it** (`queue_shot_guide`). The job row names the guide, its spec revision, the shot, the set and the plan
+revision, and nothing that is trusted.
+
+1. `queue_shot_guide` (SQL) refuses when the set's plan has been saved again since the guide was written: a camera
+   keyed through one plan is not rendered through another.
+2. At the claim `edit-render-worker-api` reads the spec from the guide's own row and the plan from the set's own row,
+   each as the job's own user's in the job's own project, checks both again, checks the plan revision again, and
+   hands them over with one signed upload link per file, a signed read link for each take card's take and for its
+   matte (both checked first to be video assets of the job's own user and project; "A take card" below) and, when
+   the shot has a song time and the project a song, the song for the review copy.
+3. For each take card the worker downloads the take and its matte (`takeSync.mjs fetchInput`, the way a
+   take-song-sync job gets its take), counts the frames of both, stops when the two counts differ, and decodes only
+   the frames the card shows into the job's own folder ("A take card" below). It reads the 32-byte header of every
+   decoded frame (a PNG, RGBA, 8 or 16 bits, at most 3,840 a side, all one size) and stops there when one is
+   missing. Then it runs one command (`allowlist.mjs shotGuideCommand`): Blender with
+   `--factory-startup` on `shot_guide.py`, with `--plan`, `--guide`, `--out`, `--cards` (only when the guide has a
+   card) and a fixed 16 samples. The job cannot name a size, an engine or a device. The engine is Eevee and no
+   device is set (Cycles on Metal hangs on the Studio).
+4. `shot_guide.py` builds the set through `set_build.build_set` (the builder a set build uses), puts the people in,
+   and renders every frame: the picture; the same frame with the sky left out and the people hidden, counted for
+   void exactly as a set build counts it; and, when there is a card, the cards alone, laid over the picture.
+5. The worker makes the silent clip from the frames (the same `silentReviewArgv` every review file uses, 24 fps),
+   uploads the clip, `report.json` and three stills (first, middle and last frame), then makes the song review copy
+   the way a crane job does (`songCopy.mjs`; "The song review copy" above).
+6. `edit-render-worker-api` checks the report against the stored spec (`_shared/shotGuideJob.ts acceptShotGuide`):
+   it works the camera's path and each card's angle out again from the spec and holds the report to them ("The
+   report" below). It reads each uploaded file's size back from Storage, files the clip, the song copy and the stills as project assets
+   on the guide's shot (reference, not selected, not judged, with a note that a guide is not the final picture), and
+   writes `clip_path`, the report and `complete` on the guide's row. Read it with `shot_guide_get`.
+
+**The set is rebuilt from its plan, not opened from `set.blend`.** A set build stores a scene file, and a guide could
+open it. It does not: the plan is data the worker has just checked, and a `.blend` is a program-shaped file from
+Storage that Blender would have to parse (a scene file can carry scripts and drivers; running them on load is off
+by default, and that is one switch). The rebuild is also cheap, because a guide reads no texture: 0.6 s for the Meditate
+palace's 1,667 objects, of a 145 s job for 131 frames (measured 10 Dec 2026). Opening the stored file was not measured: there
+is no palace `set.blend` on the machine that wrote this (a local build of that plan stops for its texture files).
+If a later change opens a `.blend`, it should first hold that the path is the set row's own `blend_path` in the job's
+own user's folder, that the file's size and sha256 are the ones the set build's report recorded, and that auto-run
+stays off; none of that exists yet. The cost of rebuilding: a guide does not show a set's textures (it is not meant
+to), and a set whose plan was saved after it was built is rendered as the plan says now, which is why the guide
+names a plan revision.
+
+### The spec, format version 1
+
+JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y and a positive heading turns toward
++X, as a built set's views do. Frames count from 1.
+
+| Field | What it is |
+|---|---|
+| `version` | 1 |
+| `name`, `note` | optional words: 80 and 400 characters |
+| `set` | `{id, plan_revision}`: the built set, and the plan revision this move was written for |
+| `shot_id` | the shot the guide is for |
+| `frames` | 1 to 480 (20 seconds at 24 fps). The cap is one job's render time, about 17 minutes with a card |
+| `size` | `720x1280` (when left out) or `1080x1920`. No other size |
+| `camera` | `{keys, interpolation, shake}` |
+| `people` | at most 12, each a `stand_in` or a `take_card` |
+
+**The camera.** `keys` is 1 to 120 keys in frame order, each `{frame, at [x, y, z], focal}` with either
+`look_at [x, y, z]` or `heading` and `tilt` (degrees; a positive tilt looks down). `focal` is millimetres on a 36 mm
+frame height, 4 to 2,000, the built set's own convention. Every key of one move aims the same way (all look at a
+point, or all give a heading). `interpolation` is `linear` or `smooth` (a curve with no corner at a key; at a key the
+camera is exactly on the key either way). Before the first key and after the last the camera holds. `shake` is
+`{amplitude, seed}`: a handheld turn of up to `amplitude` degrees (5 at most) in pan and tilt and half that in roll,
+three slow waves, the same for the same seed. The camera turns; it does not move.
+
+The camera is free. It may go round a person, over a railing, through a doorway, under the floor. No framing rule,
+no distance, no cap on a move: nothing but each number being a number in a range no real set reaches (200 km). A
+frame where the camera stands inside an object or a stand-in, or under the ground, is listed in the report and the
+job finishes.
+
+**A stand-in** (`kind: "stand_in"`): a plain neutral figure built in code from closed solids (a head with a nose,
+a neck, a torso, arms, legs or folded legs, feet), real geometry that reads from every side. `pose` is `standing` or
+`seated_cross_legged`; `height` is the person's standing height, 0.3 to 3 m (1.7 when left out); `colour` is a flat
+`[r, g, b]`; `heading` is the way it faces. `at [x, y, z]` is where its feet stand, or where it sits (a seated
+figure's crown is 0.52 of its standing height above that point). A seated figure's `at` is under its hips and not under
+the middle of its lap: measured on a 1.75 m figure, the folded legs reach 0.425 m in front of `at`, 0.105 m behind it
+and 0.42 m to each side. To centre the whole figure on a cushion, put `at` 0.16 m (0.09 of the height) behind the
+cushion's centre. Or `path`, 2 to 120 `{frame, at, heading}` keys it
+slides along in straight lines. **Its limbs do not animate.** It is a figure to place, for other people and for a
+shot he is not performing in. It is not him.
+
+**A take card** (`kind: "take_card"`): the performer's real take on an upright flat card: the take's own pixels,
+with its matte as the alpha.
+
+**The take reaches a guide as two video assets of the project. That is the rule for his take, and there is no other
+way in.** His media is a project asset, and a step does not read it straight off a drive
+(`docs/_shared/HARD_RULES.md`, "Build through AVT, not around it"). A card names no folder, file, drive or link; a
+spec that carries `frames_dir` or `start` (the fields of the first draft of this format) is refused as an unknown
+field.
+
+| Field | What it is |
+|---|---|
+| `take_asset_id` | the take: the id of a video asset of this project (`reference_video`, `edited_clip` or `generated_clip`), put there with `avt_upload_asset`, `avt_file_asset` or the app's upload |
+| `matte_asset_id` | the take's matte: a second video asset of this project, a grey picture, white where he is. The convention `matte-video-proxy` writes and `composite_over_plate.py` reads. It is made from this very take file, so it has the take's count of frames; it may be smaller than the take and stored at another frame rate |
+| `start_frame` | the take frame that guide frame 1 shows, counted from 1 (1 to 99,999) |
+| `count` | how many take frames the card runs through (1 to 99,999). Each guide frame shows the next take frame; the last is held when the guide is longer than `count` |
+| `at [x, y, z]`, `anchor` | where the picture's `anchor` stands (`[0.5, 1]` when left out: the middle of its bottom edge) |
+| `height`, `heading` | the card's own height in metres (the whole frame's, not his), and the way it faces |
+| `face_width` | optional: the face's share of the card's width, when you have measured it |
+
+One take frame a guide frame at 24 fps, so the mouth in the guide is the take's mouth frame for frame; the report
+gives the take frame shown on every guide frame.
+
+How the take gets from AVT to the card:
+
+1. **Before a guide is stored** `shot_guide_save` reads the two assets in the guide's project and refuses one that
+   is not there or is not a video, by name.
+2. **At the claim** `edit-render-worker-api` reads the two rows from `project_assets` as the job's own user's in the
+   job's own project (`id in (...)`, `user_id`, `project_id`), and stops the job, with a sentence that names the
+   card and the asset, when one is not found, is not one of the three video types, has its file outside that user's
+   and project's own folder, or sits in a bucket a worker is not handed (`_shared/shotGuideJob.ts guideTakeInputs`,
+   which locates a file with `syncInputOf`, the function a take-song-sync job's take goes through). Then it signs a
+   read link for each file (`createSignedUrl`, two hours) and hands the worker, per card:
+   `{ card, take: { role, assetId, bucket, path, sha256, bytes, name, signedUrl }, matte: { ... } }`. The links
+   are in the claim's answer and nowhere else: no row, log line, report or stored record holds one, and a test
+   reads every table after a claim and after a `complete` for one.
+3. **The worker** holds each entry to the spec (the card's name, the two asset ids, a link on the project's own
+   Storage host), then downloads both files with `fetchInput`: into the worker's input cache
+   (`AVT_INPUT_CACHE`, or `AVT_SCRATCH_DIR/avt-input-cache`), named by the file's sha256 (by the asset's id when
+   the row has none), checked against the asset row's sha256 and size when the row has them, a cut-off download
+   carried on from the byte it reached. A
+   take is hundreds of megabytes; the cache is what keeps a second guide of the same take from downloading it
+   again. With no cache folder set, the two files go into the job's own folder.
+4. **It counts the frames** of each with one fixed command (`allowlist.mjs takeProbeCommand`), which decodes
+   nothing:
+   `ffprobe -v error -select_streams v:0 -count_packets -show_entries stream=codec_type,width,height,avg_frame_rate,nb_read_packets:stream_side_data=rotation -of json <file>`.
+   A file that is not one picture stream stops the job. **A take and a matte with different counts stop the job
+   with the two numbers** ("the take has 400 frames and its matte has 398"): a matte of another cut would put the
+   wrong outline on him. So does a guide that shows a take frame past the take's end, and a take wider or taller
+   than 3,840 pixels. **The take's own frame rate is read and never held to.** A card shows one take frame on each
+   guide frame, so a take that is not 24 frames a second plays at another speed (a 30 fps take at 0.80 of its
+   own). The job renders it, the rate goes to AVT with `complete`, and the guide's report says so in a plain line
+   ("him: the take is 30 frames a second and a guide is 24. ..."). It is a warning: nothing is refused and nothing
+   is retimed. A rate within 0.05 of 24 (23.976 is) says nothing; a rate the file does not give is kept as unknown.
+5. **It decodes only the frames the card shows**, at the take's own size, into `takes/NN/` in the job's own folder,
+   with one fixed command (`allowlist.mjs takeDecodeCommand`):
+
+   ```
+   ffmpeg -hide_banner -nostdin -v error -y -i <take> -i <matte> -filter_complex
+     "sws_flags=accurate_rnd+full_chroma_int+bicubic;
+      [0:v:0]select='between(n,A,B)',settb=1/1000,setpts=N*40,format=rgba[take];
+      [1:v:0]select='between(n,A,B)',settb=1/1000,setpts=N*40,scale=W:H:in_range=auto:out_range=full,format=gray[matte];
+      [take][matte]alphamerge=shortest=1[card]"
+     -map "[card]" -an -sn -dn -fps_mode passthrough -frames:v K -start_number S -pix_fmt rgba <job>/takes/NN/f_%04d.png
+   ```
+
+   A is `start_frame` - 1 and B the last frame shown - 1 (ffmpeg counts from 0), K the count of frames shown (never
+   more than the guide has), S is `start_frame`, so `f_0040.png` is take frame 40. W and H are the take's own size
+   as the probe read it (a file that asks a player for a quarter turn has its sides swapped). The take is not
+   resized: its pixels are converted once, with the flags a recut uses (`docs/recipes/RECUT_FROM_RAW_RENDERS.md`).
+   The matte is brought to the take's size and becomes the alpha. The two are paired by frame index and never by
+   the clock: each stream is given its own frame number as its time before the two are joined, so a matte stored
+   at another frame rate cannot slide against its take. Every argument is built by the worker; the two inputs are
+   files it fetched from AVT, and a job row supplies nothing.
+
+   **The count in step 4 is a count of packets, and a file cut with an edit list counts frames it never plays.**
+   Left to itself the join would repeat the take's last picture under a matte that goes on. So the join ends with
+   the shorter of the two (`shortest=1`), the worker counts the pictures that were written, and fewer than the
+   card shows stops the job with the numbers ("him: the card shows take frames 7 to 12 (6 frames) and only 3 of
+   them decoded, to take frame 9. The take's file counts 12 frames and its matte 12, but fewer play ..."). The
+   cure is the take exported again as a plain file, and its matte made from that file.
+6. The job's folder is removed when the job ends, the decoded frames with it. `complete` tells AVT what the two
+   files were (asset ids, sha256, the count of frames, the sizes); AVT refuses a `complete` without it and keeps
+   the ids, the hashes and the count on the guide's report.
+
+`frames_dir` was not kept. A crane job still reads his card from a folder (`fg_dir`); a guide does not, and
+nothing in a guide reads a folder a spec names.
+
+How the card is drawn:
+
+- **Unlit by the set.** The card is emission: the take's own colour, with no shading, no shadow on it, no relight
+  and no grade. It is rendered in a pass of its own under the Standard view (the set's look does not develop it)
+  with the set and the stand-ins held out, so they still cover it where they stand in front, and laid over the
+  picture. No depth of field and no motion blur are on in a guide's scene, and the report's `scene` says so from the
+  scene itself. The card casts no shadow and takes no light, so it does not sit in the set. A guide is not a
+  composite.
+- **Sampled once.** The take frame is decoded at the take's own size and resampled once, by the render, with
+  linear interpolation, to the guide's frame. Nothing is scaled before that. A take frame smaller than its size in the
+  guide is enlarged by that one step; nothing sharpens it.
+- **Measured (`shot_guide_test.py`, a synthetic take, 720x1280):** flat areas of the take reach the guide's frame
+  within 1 level of 255 on every frame; the take frame shown is the spec's on every frame; with the set's sun
+  turned and its look changed the card's pixels change by 0 levels while the floor changes by 30; nothing of the
+  take's clear area shows.
+
+**The card's limit: one flat view, never 3D.** There is nothing of his sides or back on it. Square-on it reads as
+him standing there; as the camera goes round it thins, at 90 degrees it is a line, and from behind it is mirrored.
+The report gives the angle between the card's facing and the camera on every frame and lists the frames past 20
+degrees, and the frames from behind. That is a warning. It changes nothing: the camera goes where the keys say. For
+a performance shot that will be redrawn from the guide, keep the camera near the card's front, or turn the card to
+face where the camera will be.
+
+**His face in pixels.** A mouth check on a redraw is only valid when his face is about 96 pixels wide or more. The
+report gives the width of his face in the guide's frame on every frame, and lists the frames under 96. It is an
+estimate, and the report's `from` says which: either the spec's own `face_width` (the face's share of the card's
+width, when you have measured it), or the head's outline in that take frame's matte times 0.8. The outline is read
+from the top down to where it narrows to 0.85 of its widest row (the neck); with no neck in its top half (a hood, a
+beard on a collar) the head is taken as the top 0.15 of the outline, and a hand raised above the head is read as the
+head. It is not a face detector. The two ends of the face are put through the frame's own camera, so the number
+falls as the card turns away. A flag is a warning; it changes nothing. `1080x1920` gives a face one and a half
+times as wide as `720x1280` for the same move.
+
+### The report
+
+`report.json` is stored on the guide's row with the outputs added. What AVT keeps is rebuilt from values it
+checked; none of the worker's sentences is kept, and the frames that warn are worked out from the numbers.
+
+- `camera`: `at`, `aim` (a unit vector) and `focal` on every frame, as the scene held them; `keys[]` with each key's
+  distance from the spec (`at_error` in metres, `aim_error` in degrees, `focal_error` in mm).
+- `people[]`: each person's place; a moving stand-in's `track` on every frame; a stand-in's `box`. For a card:
+  `take.frames` (the take frame on every guide frame), `take.held_frames` and `take.source` (the two assets by id
+  and sha256, the take's count of frames; no link and no path); `card` (its size and corners, and `lit: false`);
+  `angle.degrees` on every frame with `warn_frames` and `behind_frames`; `face.px` on every frame with
+  `under_frames`, `under_count`, `least`, `from`.
+- `void`: per frame, the pixels where the camera saw no object and no sky, counted on the set alone with the people
+  hidden, by the set build's own count (`coverage_pass`); a person never covers a hole in the set.
+- `inside_frames` (the object or `person <name>` the camera is in) and `under_ground_frames`.
+- `scene` (`motion_blur`, `depth_of_field`, `fps`), `set` (what was drawn, and which textures were left out),
+  `timings`.
+
+AVT refuses a report that is not of the stored spec: another frame count or size; the camera more than 2 mm, 0.02 mm
+of lens or 0.1 degree of aim (plus 1.42 times the shake's amplitude) from where the spec's keys and interpolation
+put it, **on every frame and not only at the keys** (`guideCameraTrack` works the path out again from the spec; it
+agrees with `guide_geometry.camera_track` to 9 decimals in a parity test); a person missing, added, out of order or
+somewhere else on frame 1; a moving stand-in off a path key; a take frame that is not the spec's on any guide frame;
+a card of another height; no record that the worker decoded the two assets the guide names, or a take with fewer
+frames than the guide shows.
+
+Two numbers are AVT's own and not the worker's. **The card's angle** is worked out by AVT on every frame from the
+rendered camera and the spec's own card (`cardAngle`); that is the angle kept, and the frames that warn come from it.
+Where the worker's angle is more than 0.5 degrees from AVT's, the report keeps how many frames and by how much
+(`differs_count`, `differs_most`) and the guide's words say so. It does not refuse: an angle is a warning, and a
+warning never loses a render. **His face in pixels** cannot be worked out again without the matte, so the worker's
+number is kept as an estimate. Any finite width from 0 up is accepted, however large: a camera 0.1 mm in front of a
+card gives a face over a million pixels wide, the camera is allowed to pass through him, and a number that only
+warns does not refuse a report.
+
+### Measured (10 Dec 2026, Blender 5.3 on the Studio)
+
+`shot_guide_test.py`, a small set at 720x1280, 4 frames, read from its own output:
+
+| What | Number |
+|---|---|
+| Camera at each key: place, aim, lens against the spec | 0 m, 0.000004 degrees, 0 mm |
+| Camera on every frame against the maths (`camera_track`) | 0.0000033 m, 0.0 degrees, 0.000033 mm |
+| A marker post's edge in the picture against where the spec's camera puts it | within 1 pixel column, both key frames |
+| A standing stand-in asked for at 1.8 m: feet, crown | Z 0.0, Z 1.8; its crown in the picture within 0 pixel rows |
+| A seated stand-in of 1.7 m sitting at Z 0.25: its crown | Z 1.134 (0.25 + 0.52 x 1.7) |
+| A card's four corners against the spec | 0 m; the head's top in the picture within 0 pixel rows |
+| The take's flat colours in the guide's frame | within 1 level of 255, on the take frame the spec gives |
+| The card under another sun and look | 0 levels changed (the floor: 30) |
+| The face's width against a count of the head's pixels in the picture | within 0.3% |
+| The same spec rendered twice, on this fixture at the test's 1 sample | the reports equal but for `timings`; 0 levels of 255 apart (the test's bar is 1 level). Not so at the job's 16 samples: see below |
+| Void with a person covering 367,518 pixels of the frame | the same count as without the person |
+
+**A guide's pictures do not repeat to the last level at the job's own settings.** The job renders at a fixed 16
+samples. The same guide rendered twice on the Meditate palace plan at 16 samples (12 frames at 720x1280, a dev
+harness, 10 Dec 2026):
+
+| | The two reports | Pixels of a frame that differ | Largest difference | Most pixels of one frame 2 levels or more apart |
+|---|---|---|---|---|
+| A seated stand-in | equal but for `timings` | 2.22% to 5.33% | 3 of 255 | 21 of 921,600 |
+| A take card | equal but for `timings` | 1.85% to 5.26% | 4 of 255 | 16 of 921,600 |
+
+The independent review of this change measured 2.7 to 4.8% of pixels 1 level apart, and a few 2 or 3 apart, on the
+same plan. So what repeats exactly is the report: the camera, the people, the take frame on every guide frame, the
+void counts. The pictures repeat to within a few levels of 255 and not bit for bit, so a clip's sha256 is not to
+be expected to match from one render of a guide to the next (the two clips were not hashed). Nothing in a report
+says otherwise: it holds no hash of a frame and no word about repeating.
+
+Time, the Meditate palace plan (534 objects written, 1,667 built), 131 frames at 720x1280, through a dev harness
+(not an AVT job): a seated stand-in 145 s (1.09 s a frame); a take card 275 s (2.09 s a frame; the
+card adds a third render to each frame). The set is built in 0.4 to 0.6 s of that. At that pace the cap of 480
+frames is about 17 minutes with a card.
+
+#### What a take card costs
+
+A take is decoded at its own size and every frame the card shows becomes one RGBA PNG in the job's folder. His
+takes are 2160 by 3840. `TAKE_SIDE_MAX` is 3,840 a side (it was 8,192): a larger take is refused before a frame of
+it is decoded.
+
+Measured on a synthetic 2160x3840 take with grain (48 frames, H.264) and a 1080x1920 matte, through the worker's
+own decode command and a dev harness on the palace plan at 1080x1920 (10 Dec 2026, not an AVT job):
+
+| What | Number |
+|---|---|
+| The decode, a frame | 0.42 s and 15.1 MB |
+| One card for a whole 480-frame guide | about 3.3 minutes of decode and 7.2 GB of scratch, removed with the job |
+| The render at 1080x1920 with one such card | 2.97 s a frame: about 23.8 minutes for 480 frames |
+| The render at 1080x1920 with twelve such cards | 5.42 s a frame: about 43 minutes for 480 frames |
+
+**The worst case the limits allow** is twelve cards of 2160x3840 for 480 frames at 1080x1920: about 40 minutes of
+decode, 87 GB of scratch and 43 minutes of render. That is about 83 minutes before the twelve downloads and the
+encode, which were not measured. The render is inside its 90-minute stop; the whole job is near enough to two hours
+that slow downloads would put it past them. Two stops bound a job: the render is stopped at 90 minutes, and the
+links the claim signed last two hours, so a job whose downloads, decode, render and encode together pass two hours
+cannot upload. The decode has no stop of its own (the worker's command runner has none; the silent encode is the
+same). The case this is built for, one card of his take, is the second and third rows. These are extrapolations
+from 48 decoded frames and 6 rendered ones: no 480-frame job with a 2160x3840 take has been run, and the twelve
+cards of the measurement all showed the same take.
+
+That move was the brief's: from low and wide in front of the seat, in and about 60 degrees round the performer's
+left side to head height. The two reports held it: the camera on its five keys within 0 m and 0.00001 degrees, no
+void, no frame inside an object. On the take card it also showed the card's limit at work: the camera passed 20
+degrees off the card's front on frame 44 and stayed past it to the end (88 of 131 frames, 60.4 degrees at the last),
+and the face stayed under 96 pixels on all 131 frames (35 at the first, 90 at the last, for a 1.2 m card). So a move
+of that size round him is a stand-in's move, or a move for a card turned to face its end; for a redraw whose mouth
+is to be checked, the camera has to be closer, the lens longer, or the guide 1080x1920.
+
+### Tests, and what they do not cover
+
+`guide_geometry_test.py` (plain `unittest`, no Blender) holds the maths: the keys, the two interpolations, the aim,
+the shake, the projection, the figure, the card, the head estimate and the face width. `shotGuide.test.ts` holds the
+worker's and the edge's validator to one text and to Python's limits, and every refusal (a folder, a path or a link
+where an asset's id belongs among them). `shot_guide_test.py` runs Blender headless on a small set at 1 sample and
+reads the report and the pictures (the table above); one of its classes makes a synthetic take video and matte
+video, decodes them with the worker's own two commands (ffprobe and ffmpeg real) and renders the decoded frames on
+a card. It skips where Blender is not installed and does not run in CI.
+
+The take's way in is held three times over:
+
+- `shotGuideJob.test.ts` (worker), **everything faked** (the download, ffprobe, ffmpeg, Blender, the uploads): the
+  claim's take entries against the spec, the probe and decode commands argument for argument, the count mismatch
+  with its two numbers, a decode that wrote fewer frames than the card shows (stopped with the numbers), the
+  take's frame rate read and carried, a take too short or too large, a file that is not a video, the silent clip, the uploads,
+  the song copy's order, and that no link reaches a progress line, an error or the `complete` body.
+- `shotGuideJob.real.test.ts`, **ffprobe, ffmpeg and Blender real** on the machine that wrote this (the ffmpeg parts
+  run wherever ffmpeg is installed, CI included; the Blender part skips where Blender is not installed, so not in
+  CI). A synthetic take (a test pattern, 270 by 480, 24 fps) and a synthetic matte of another size and frame rate
+  (136 by 240, 30 fps) are made by ffmpeg, then probed, decoded, rendered on a card over three smooth keys and
+  encoded through the job's own path, and the `complete` body is accepted by the edge's `acceptShotGuide`: the
+  rendered camera within 0.0005 m of AVT's own path on every frame, the card's angle within 0.01 degrees of AVT's.
+  A take cut by copy so that its file holds 12 packets and plays 9 is stopped with the numbers, and no picture is
+  written for a frame that never played; a take at 30 frames a second is read as 30 and decoded.
+  **Faked there:** the claim, the download (a local file stands in for the signed link) and the uploads.
+- `edit-render-worker-api/shotGuide.handler.test.ts` runs the function's own handler (claim, `complete`, `fail`)
+  over tables held in memory, with the server and the database client stood in for: a take or a matte that is
+  another account's, another project's, outside the project's folder, in a bucket a worker is not handed, or not a
+  video stops the job and signs nothing; both files are signed; no link is in any row afterwards.
+
+`_shared/shotGuideJob.test.ts` holds what AVT refuses: a report whose counts disagree with the spec, a camera off
+the spec's path between two keys, a guide whose row does not name the job, a set whose plan revision moved, a spec
+for another shot or set than its row, a `complete` with no record of the take's two files; and what it does not
+refuse: a face of any width, a worker's angle that differs from AVT's (kept, and said), a take at another frame
+rate than the guide's (kept, and said in a line of the report). The handler tests hold the
+same through the function: a worker that does not say it renders guides, a worker of another account, a project
+that is not the job's user's, a report that is not accepted, a stored file of another size, a guide saved again or
+handed to another job between a read and a write, and a `complete` sent twice (no second clip, still or song copy).
+`shotGuide.mcp.test.ts` holds the three tools. `supabase/tests/shot_guides_test.sql` holds the SQL doors and has
+NOT been run (no Postgres where it was written).
+
+Not held by any test: a live AVT job; the edge function against a real database and Storage (the handler tests
+answer its queries from tables in memory, by the filters it gives); a real download of a take from Storage; a
+real take on the card (every take in a test is synthetic); a 2160x3840 take through a whole job (measured through
+a dev harness only, above); a 1080x1920 render inside a test; the song copy on a guide with ffmpeg real; how any
+guide looks. Whether a guide is a good source for a Seedance edit is not known: no send has been made from one.
+
+**Mutation check (10 Dec 2026, a dev harness, one changed number, comparison or operator at a time).**
+`guide_geometry.py`: 687 changed lines; `guide_geometry_test.py` catches 651 and the validator's parity test 3 more;
+33 are left. Of those, 21 change nothing a caller can see (a comparison at an epsilon's own value, a vector that is
+normalised afterwards, a fallback no guide reaches); 3 are the figure's look (the top of its nose, the top of each
+arm); 9 are in the head estimate, for an outline under about 100 rows tall or two rows of equal width.
+`shotGuide.mjs`: 270 changed lines; the four test files catch 260; 10 are left: 4 in a flag `frameKeys` returns and
+no caller reads, 3 that change nothing for a guide that passes, the comparison at 0.000001 m of a camera on its
+look-at, the 100,000-character cap at exactly 100,000, and a guard for a report row that is not a list. The first
+run left 260 and 40; the tests added for them are marked in both test files. The changed lines were not put through
+`shot_guide_test.py` (about a minute of Blender each).
+
+**Named changes (10 Dec 2026, after the review).** `edit-render-worker-api/index.ts`, the guide's branches: 24
+changes, each made alone, each caught by `shotGuide.handler.test.ts`: `serves()` dropped at the claim and at
+`complete`; the worker's capability not required; `ownsProject` dropped at both; `acceptShotGuide`'s answer ignored;
+the plan-revision stop removed at both; the stored-size compare removed; the user, job and revision pins removed
+one at a time from the guide's two updates and from `failGuide`; the user and project pins removed from the reads
+of the guide, the set and the take's assets. `shot_guide.py`: four changes the first check had left (the people
+not held out of the card's pass, the set not held out, the card culled from behind, the report copying the camera
+it was asked for in place of the one the scene held), each caught by a test added to `shot_guide_test.py`. The
+one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`, `_shared/shotGuideJob.ts` or
+`index.ts`.
+
+### Not yet
+
+- No screen. A guide is saved, queued and read through the MCP tools. The shot screen does not show one.
+- The Seedance send from a guide. The paid step is not built here, and no generation has been made from a guide.
+- A stand-in's limbs do not animate, and it slides along its path without walking.
+- A take card is one flat view. The performer as a 3D character is gap G8.
+- The card casts no shadow and takes no light from the set.
+- Nothing ties a card's take to the shot's own selected take: the guide names any two video assets of the project.
+  The matte is not made by this job: it is made first (`matte-video-proxy`) and filed in the project.
+- A take that is not 24 frames a second is not retimed: it plays at another speed and the report says so. A take
+  with an edit list is stopped, not read through its edit list: frames are counted as packets, so such a take whose
+  matte counts only the frames that play is stopped as a mismatch of the two counts before anything is decoded.
+- His face's width in pixels is the worker's own number: AVT cannot work it out again without the matte, so it
+  takes any width and only ever warns on it.
+- The worker's input cache is keyed by the asset row's sha256: a cached copy is hashed again and used when it
+  matches the row, and a download is held to the same hash. The hash is the row's own, so the check is only as
+  good as the row. A row with no hash is cached under the asset's id, never trusted from the cache, and fetched
+  again on every job (hundreds of megabytes for a take), with nothing to hold the download to.
+- Nothing checks free disk before a decode: a 2160x3840 take is about 15 MB a frame in the job's folder (7.2 GB
+  for one card of 480 frames), and a full disk fails the decode partway, with ffmpeg's own error.
+- The guide's scene is not saved as a `.blend`.
+- A guide does not show a set's texture files: a `pbr` material is its flat colour. What the plan asks for besides
+  (its procedural materials, its sky, haze and glow) is drawn as a set build draws it; the guide adds none of it.
+- Opening the set's stored `set.blend` in place of rebuilding was not measured.
+- **Not live until someone makes it so.** The migration `supabase/migrations/20261210220000_shot_guides.sql` is
+  NOT applied: the table `shot_guides` and the functions `save_shot_guide` and `queue_shot_guide` do not exist on
+  the live database. The edge functions `edit-render-worker-api` and `avt-mcp` are NOT redeployed, so the live ones
+  know no guide and no guide tool. The Studio worker has not been pulled and restarted on this code. Until all
+  three are done (the migration through Lovable's SQL editor, each function through Lovable's redeploy, then the
+  worker), a guide cannot be saved or rendered on the live project: the three guide tools are not on the live
+  `avt-mcp`, and once it is redeployed they fail until the migration is applied. Merging does none of the three.
+- Not run live: no `shot-guide` job has been queued through AVT (`RISK_REGISTER.md` WORKER-GUIDE-1).

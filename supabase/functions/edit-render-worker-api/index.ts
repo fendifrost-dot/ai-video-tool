@@ -54,6 +54,23 @@ import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAsse
 import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
+  SHOT_GUIDE_CAN,
+  SHOT_GUIDE_METHOD,
+  type GuideTakeFile,
+  guideTakeAssetIds,
+  guideTakeInputs,
+  acceptShotGuide,
+  guideAlreadyFiled,
+  guideMatchesJob,
+  isShotGuide,
+  setForGuide,
+  shotGuideJob,
+  shotGuideNote,
+  shotGuidePaths,
+  shotGuideSummary,
+} from "../_shared/shotGuideJob.ts";
+import { GUIDE_FPS } from "../_shared/shotGuide.ts";
+import {
   SUBJECT_3D_METHOD,
   SUBJECT_3D_TAKE_TYPES,
   acceptSubject3d,
@@ -177,6 +194,20 @@ serve(async (req) => {
       .in("status", ["queued", "building"]);
   };
 
+  // A shot guide has a second row too, the guide. The same rule: only the guide that names this job back, and
+  // only while it is waiting or rendering.
+  const failGuide = async (jobRow: { id: string; user_id?: unknown; settings?: unknown }, why: string) => {
+    const named = shotGuideJob(jobRow.settings);
+    if (!named.ok || typeof jobRow.user_id !== "string") return;
+    await db
+      .from("shot_guides")
+      .update({ status: "failed", error: why.slice(0, 2000), updated_at: new Date().toISOString() })
+      .eq("id", named.guideId)
+      .eq("user_id", jobRow.user_id)
+      .eq("last_job_id", jobRow.id)
+      .in("status", ["queued", "rendering"]);
+  };
+
   // WHOSE jobs this worker runs. A job is work done on the worker's own machine — an edit job's plan can carry a
   // command line — so a worker runs only the jobs of the account it belongs to, never a visitor's (found 19 Nov
   // 2026: the claim handed any signed-in visitor's row to the always-on worker; RISK_REGISTER SEC-6). The owner is
@@ -220,6 +251,7 @@ serve(async (req) => {
       await failRow(row.id, "this worker does not run jobs for this account");
       if (isSubject3dBuild(row)) await failSubject(row, "this worker does not run jobs for this account");
       if (isSetBuild(row)) await failSet(row, "this worker does not run jobs for this account");
+      if (isShotGuide(row)) await failGuide(row, "this worker does not run jobs for this account");
       return json(200, { ok: true, render: null, skipped: row.id });
     }
 
@@ -501,6 +533,122 @@ serve(async (req) => {
       });
     }
 
+    // A SHOT GUIDE's spec is read from the guide's own row and the plan from the set's own row, both of which only
+    // the SQL doors write, and each is checked again before it leaves. The set is read with the job's own user and
+    // project, so a guide cannot be rendered through another account's set, and the plan has to be at the revision
+    // the guide was written for. The worker gets the spec, the plan and one upload URL per file it will make, all
+    // under one folder that belongs to this job.
+    // Its input files from Storage are the song and, for each TAKE CARD, two assets the guide names by id: the
+    // take and its matte. Each is read with the job's own user and project, checked the way every worker job's
+    // take is (guideTakeInputs: syncInputOf, and a video asset), and signed for this one claim. Another account's
+    // asset, another project's, or one that is not a video stops the job. A signed link is handed to the worker
+    // and written nowhere: not to a row, not to the log.
+    if (isShotGuide(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        await failGuide(row, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_CAN))) {
+        return await stop("This job renders a shot guide and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then queue the guide again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = shotGuideJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: guide, error: guideErr } = await db
+        .from("shot_guides")
+        .select("id,name,status,spec,spec_revision,last_job_id,rendered_revision,clip_path,shot_id,set_id")
+        .eq("id", named.guideId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      // a read that failed is not "the guide was not found"
+      if (guideErr) return await stop(`the guide could not be read (${guideErr.message}). Queue it again.`);
+      const bound = guideMatchesJob(guide, row.id, named);
+      if (!bound.ok) return await stop(bound.error);
+      // the shot and the set are the guide row's own, and each is read again as this job's user's in this project
+      const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+      if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the guide again.`);
+      if (!shot) return await stop("the shot this guide is for was not found in this project: it may have been deleted");
+      const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", bound.setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+      if (setErr) return await stop(`the guide's built set could not be read (${setErr.message}). Queue the guide again.`);
+      const from = setForGuide(set, bound.spec);
+      if (!from.ok) return await stop(from.error);
+      const takeIds = guideTakeAssetIds(bound.spec);
+      const takes: { card: string; take: GuideTakeFile & { signedUrl: string }; matte: GuideTakeFile & { signedUrl: string } }[] = [];
+      if (takeIds.length > 0) {
+        const { data: takeAssets, error: takeAssetsErr } = await db
+          .from("project_assets")
+          .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+          .in("id", takeIds)
+          .eq("user_id", row.user_id)
+          .eq("project_id", jobProject);
+        if (takeAssetsErr) return await stop(`the guide's takes could not be read (${takeAssetsErr.message}). Queue the guide again.`);
+        const located = guideTakeInputs(bound.spec, takeAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!located.ok) return await stop(located.error);
+        for (const card of located.takes) {
+          const signedFor = async (file: GuideTakeFile) => {
+            const { data: one } = await db.storage.from(file.bucket).createSignedUrl(file.path, SIGN_TTL_SECONDS);
+            return one?.signedUrl ? { ...file, signedUrl: one.signedUrl as string } : null;
+          };
+          const take = await signedFor(card.take);
+          const matte = await signedFor(card.matte);
+          if (!take || !matte) return await stop(`${card.card}: its ${take ? "matte" : "take"} (asset ${(take ? card.matte : card.take).assetId}) could not be signed: the file may not be in Storage`);
+          takes.push({ card: card.card, take, matte });
+        }
+      }
+      const paths = shotGuidePaths(row.user_id, jobProject, named.guideId, row.id, bound.spec.frames as number);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const clipUp = await sign(paths.clip);
+      const reportUp = await sign(paths.report);
+      if (!clipUp || !reportUp) return await stop("the guide's uploads could not be signed. Queue it again.");
+      const stillUps = [];
+      for (const still of paths.stills) {
+        const up = await sign(still.path);
+        if (!up) return await stop(`the upload for the ${still.label} still could not be signed. Queue the guide again.`);
+        stillUps.push({ label: still.label, frame: still.frame, ...up });
+      }
+      const { data: rendering, error: renderingErr } = await db
+        .from("shot_guides")
+        .update({ status: "rendering", error: null, updated_at: new Date().toISOString() })
+        .eq("id", named.guideId)
+        .eq("user_id", row.user_id)
+        .eq("last_job_id", row.id)
+        .eq("spec_revision", named.specRevision)
+        .select("id");
+      if (renderingErr) return await stop(`the guide could not be marked as rendering (${renderingErr.message}). Queue it again.`);
+      if (!Array.isArray(rendering) || rendering.length !== 1) return await stop("the guide was saved again, or deleted, as this render started. Queue the guide again.");
+      // The song for the review copy, or one line saying why not. The shot is the guide row's, never the job row's
+      // own word for it. This step cannot fail the claim.
+      const guideRow = { ...row, settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), shot_id: bound.shotId } };
+      const song = await songForClaim(db, guideRow, jobProject, body.can, {
+        bucketOf: (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }),
+        allowedBuckets: EDIT_MEDIA_BUCKETS,
+        signRead: async (bucket, path) => {
+          const { data } = await db.storage.from(bucket).createSignedUrl(path, SIGN_TTL_SECONDS);
+          return data?.signedUrl ?? null;
+        },
+        signUpload: async (path) => {
+          const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+          return !error && data ? { signedUrl: data.signedUrl, token: data.token } : null;
+        },
+      });
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        guide: { id: named.guideId, name: bound.name, spec: bound.spec, specRevision: named.specRevision, shotId: bound.shotId },
+        set: { id: bound.setId, name: from.name, plan: from.plan, planRevision: from.planRevision },
+        uploads: { clip: clipUp, report: reportUp, stills: stillUps },
+        takes,
+        ...song,
+      });
+    }
+
     const plan = (row.plan ?? {}) as {
       inputs?: { items?: Item[] };
       sequence?: { projectId?: string };
@@ -635,6 +783,8 @@ serve(async (req) => {
     if (!error && isSubject3dBuild(row)) await failSubject(row, why);
     // and so does the set this job was building
     if (!error && isSetBuild(row)) await failSet(row, why);
+    // and the guide this job was rendering
+    if (!error && isShotGuide(row)) await failGuide(row, why);
     return json(error ? 500 : 200, { ok: !error });
   }
 
@@ -997,6 +1147,205 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, setId: named.setId, status, complete: result.complete, words: result.words, blendPath: paths.blend, assetIds });
+  }
+
+  // A SHOT GUIDE's result is a clip, a report and three stills under the job's own folder. The report is held to
+  // the guide's own spec, read again from its row (acceptShotGuide), each file is read back from Storage for its
+  // size, and the clip and stills are filed on the guide's shot as reference: not a take, not selected, not judged.
+  if (body.action === "complete" && isShotGuide(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      await failGuide(row, why);
+      return json(400, { ok: false, error: "guide_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      await failGuide(row, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = shotGuideJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    // the guide could have been deleted, or saved again, since the claim: read again before anything is filed
+    const { data: guide, error: guideErr } = await db
+      .from("shot_guides")
+      .select("id,name,status,spec,spec_revision,last_job_id,rendered_revision,clip_path,shot_id,set_id,report")
+      .eq("id", named.guideId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (guideErr) return json(500, { ok: false, error: "guide_read_failed", message: guideErr.message });
+    // `complete` sent again after the guide was filled in but before the job row was closed: only the job row is
+    // closed. Nothing is counted, filed or overwritten a second time.
+    if (guideAlreadyFiled(guide, row.id, named)) {
+      const ids = ((guide?.report as { outputs?: { asset_ids?: unknown } } | null)?.outputs?.asset_ids ?? []) as unknown;
+      const assetIds = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string" && UUID.test(v)) : [];
+      const { error } = await db
+        .from("edit_renders")
+        .update({ status: "complete", progress: 1, output_bucket: OUTPUT_BUCKET, output_path: guide?.clip_path as string, output_asset_id: assetIds[0] ?? null, output_asset_ids: assetIds, finished_at: new Date().toISOString(), error: null })
+        .eq("id", renderId);
+      return json(error ? 500 : 200, { ok: !error, guideId: named.guideId, status: "complete", already: true });
+    }
+    const bound = guideMatchesJob(guide, row.id, named);
+    if (!bound.ok) return await refuse(bound.error);
+    // the plan the guide was rendered through has to be the plan the set still holds
+    const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", bound.setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+    if (setErr) return json(500, { ok: false, error: "set_read_failed", message: setErr.message });
+    const from = setForGuide(set, bound.spec);
+    if (!from.ok) return await refuse(from.error);
+    const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+    if (shotErr) return json(500, { ok: false, error: "shot_read_failed", message: shotErr.message });
+    if (!shot) return await refuse("the shot this guide is for was not found in this project: it may have been deleted");
+    if (body.guide === undefined || body.guide === null) return await refuse("the worker sent no guide");
+    const accepted = acceptShotGuide(body.guide, bound.spec);
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = shotGuidePaths(row.user_id, jobProject, named.guideId, row.id, result.frames);
+
+    const storedBytes = async (path: string): Promise<number | null> => {
+      const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+      if (checkErr || !check) return null;
+      const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+      const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+      await head.body?.cancel().catch(() => {});
+      return total;
+    };
+    const uploaded: { what: string; path: string; bytes: number }[] = [
+      { what: "the guide's clip", path: paths.clip, bytes: result.files.clip.bytes },
+      { what: "the report file", path: paths.report, bytes: result.files.report.bytes },
+      ...paths.stills.map((s, i) => ({ what: `the ${s.label} still`, path: s.path, bytes: result.files.stills[i].bytes })),
+    ];
+    for (const file of uploaded) {
+      let stored: number | null = null;
+      try {
+        stored = await storedBytes(file.path);
+      } catch {
+        stored = null;
+      }
+      if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
+    }
+
+    const guideName = bound.name.slice(0, 80);
+    const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
+      // `complete` can be sent twice (an answer lost on the way back): the asset filed the first time is used again
+      const { data: filed, error: filedErr } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+      if (filedErr) return { error: filedErr.message };
+      if (Array.isArray(filed) && typeof filed[0]?.id === "string") return { id: filed[0].id };
+      // on the shot, as reference: it shows on the shot's board and is never the shot's selected take
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({ project_id: jobProject, user_id: row.user_id, footage_role: "reference", shot_id: bound.shotId, file_url: path, ...insert }).select("id").single();
+      if (assetErr || !asset) return { error: assetErr?.message ?? "no asset row came back" };
+      return { id: asset.id as string };
+    };
+    const metaOf = (file: { sha256: string; bytes: number }, extra: Record<string, unknown>) => ({
+      bucket: OUTPUT_BUCKET,
+      sha256: file.sha256,
+      bytes: file.bytes,
+      guide_id: named.guideId,
+      spec_revision: named.specRevision,
+      set_id: bound.setId,
+      plan_revision: from.planRevision,
+      shot_id: bound.shotId,
+      method_id: SHOT_GUIDE_METHOD,
+      edit_render_id: row.id,
+      review_draft: true,
+      shot_guide: true,
+      cost_usd: 0,
+      ...extra,
+    });
+    const seconds = result.frames / GUIDE_FPS;
+    const clipAsset = await fileAsset(paths.clip, {
+      asset_type: "edited_clip",
+      sha256: result.files.clip.sha256,
+      size_bytes: result.files.clip.bytes,
+      duration_seconds: seconds,
+      notes: shotGuideNote(guideName, "clip, silent", result),
+      metadata_json: metaOf(result.files.clip, { duration_seconds: seconds, frames: result.frames, width: result.width, height: result.height }),
+    });
+    if ("error" in clipAsset) return json(500, { ok: false, error: "asset_failed", message: clipAsset.error });
+    const stillOutputs: { label: string; frame: number; path: string; asset_id: string }[] = [];
+    for (let i = 0; i < paths.stills.length; i++) {
+      const file = result.files.stills[i];
+      const made = await fileAsset(paths.stills[i].path, {
+        asset_type: "reference_image",
+        sha256: file.sha256,
+        size_bytes: file.bytes,
+        notes: shotGuideNote(guideName, `still, frame ${file.frame}`, result),
+        metadata_json: metaOf(file, { still: file.label, frame: file.frame }),
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      stillOutputs.push({ label: file.label, frame: file.frame, path: paths.stills[i].path, asset_id: made.id });
+    }
+    // The song review copy, when the worker made one: a second clip beside the silent one. Whatever happens here,
+    // the job completes. The shot is the guide row's.
+    const songCopy =
+      body.songCopy !== undefined && body.songCopy !== null
+        ? await fileSongCopy(db, { id: row.id, userId: row.user_id, projectId: jobProject, settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), shot_id: bound.shotId } }, body.songCopy, clipAsset.id, {
+            bucket: OUTPUT_BUCKET,
+            storedBytes: async (songPath) => {
+              try {
+                return await storedBytes(songPath);
+              } catch {
+                return null;
+              }
+            },
+          })
+        : { assetId: null, line: null };
+    const assetIds = [clipAsset.id, ...(songCopy.assetId ? [songCopy.assetId] : []), ...stillOutputs.map((s) => s.asset_id)];
+
+    const now = new Date().toISOString();
+    const report = {
+      ...result.report,
+      outputs: {
+        bucket: OUTPUT_BUCKET,
+        clip: { path: paths.clip, asset_id: clipAsset.id, ...result.files.clip },
+        report: { path: paths.report, ...result.files.report },
+        stills: stillOutputs,
+        song_copy_asset_id: songCopy.assetId,
+        asset_ids: assetIds,
+        job_id: row.id,
+      },
+    };
+    const { data: done, error: doneErr } = await db
+      .from("shot_guides")
+      .update({ status: "complete", clip_path: paths.clip, report, rendered_revision: named.specRevision, error: null, updated_at: now })
+      .eq("id", named.guideId)
+      .eq("user_id", row.user_id)
+      .eq("last_job_id", row.id)
+      .eq("spec_revision", named.specRevision)
+      .select("id");
+    if (doneErr) return json(500, { ok: false, error: "guide_write_failed", message: doneErr.message });
+    if (!Array.isArray(done) || done.length !== 1) return await refuse("the guide was saved again, or deleted, while it was being rendered. Queue the guide again.");
+
+    const summary = shotGuideSummary(guideName, result);
+    const previous = String(row.log_text ?? "");
+    const lines = [summary, ...(songCopy.line ? [songCopy.line] : [])].join("\n");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: paths.clip,
+        output_asset_id: clipAsset.id,
+        output_asset_ids: assetIds,
+        duration_seconds: seconds,
+        log_text: `${previous}${previous ? "\n" : ""}${lines}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { guide_id: named.guideId, frames: result.frames, width: result.width, height: result.height, warnings: result.warnings.length, void_pixels: result.voidPixels, clip_sha256: result.files.clip.sha256 } },
+        finished_at: now,
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, {
+      ok: !error,
+      guideId: named.guideId,
+      status: "complete",
+      words: result.headline,
+      warnings: result.warnings,
+      clipPath: paths.clip,
+      assetIds,
+      ...(songCopy.assetId ? { songCopyAssetId: songCopy.assetId } : {}),
+      ...(songCopy.line ? { songCopyNote: songCopy.line } : {}),
+    });
   }
 
   if (body.action === "complete") {

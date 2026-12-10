@@ -84,6 +84,140 @@ export function setBuildCommand({ blender, planFile, outDir, preview = true, tex
   ];
 }
 
+/** The script that renders one shot's guide clip from a built set's plan (method "shot-guide"). It ships with AVT. */
+export function shotGuideScriptPath() {
+  try {
+    return fileURLToPath(new URL("./shot_guide.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/shot_guide.py");
+  }
+}
+
+/** The samples a guide's frames are rendered with. The job row cannot name a sample count, an engine or a device. */
+export const SHOT_GUIDE_SAMPLES = 16;
+
+/**
+ * The one command of a shot guide: Blender, headless, on shot_guide.py. Built here from local paths the worker
+ * made itself (the plan and the guide it wrote from the claim, this job's own folder and, when the guide has a
+ * take card, the record of which folder of this job each card's frames were decoded into). The job row supplies
+ * no argument, and the frame's size comes from the guide, which names one of two fixed sizes.
+ */
+export function shotGuideCommand({ blender, planFile, guideFile, outDir, cardsFile = null } = {}) {
+  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["guideFile", guideFile], ["outDir", outDir], ...(cardsFile === null ? [] : [["cardsFile", cardsFile]])]) {
+    if (typeof value !== "string" || !value.startsWith("/")) throw new Error(`the shot guide needs an absolute ${what} path`);
+  }
+  return [
+    blender,
+    "--python-exit-code", "1",
+    "-b",
+    "--factory-startup",
+    "-P", shotGuideScriptPath(),
+    "--",
+    "--plan", planFile,
+    "--guide", guideFile,
+    "--out", outDir,
+    ...(cardsFile === null ? [] : ["--cards", cardsFile]),
+    "--samples", String(SHOT_GUIDE_SAMPLES),
+  ];
+}
+
+/**
+ * A take frame's longer side, at most. His takes are 2160 by 3840; a file that says more is refused before a frame
+ * of it is decoded. The worst case this allows is in README.md ("A shot guide", "What a take card costs").
+ */
+export const TAKE_SIDE_MAX = 3840;
+/** The most take frames one card decodes: a guide's own most frames. */
+const TAKE_DECODE_MAX = 480;
+const TAKE_FRAME_MAX = 99_999;
+
+const absolute = (value) => typeof value === "string" && value.startsWith("/") && !value.includes("\0");
+const wholeIn = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+/**
+ * The one command that reads what a take card's video is: ffprobe, which counts the picture stream's packets
+ * without decoding them and says its size, its frame rate and any turn the file asks a player to make. The file is one the worker
+ * fetched from AVT itself. Nothing from a job row is in it.
+ */
+export function takeProbeCommand({ ffprobe, file } = {}) {
+  if (typeof ffprobe !== "string" || ffprobe === "") throw new Error("the take probe needs ffprobe");
+  if (!absolute(file)) throw new Error("the take probe needs an absolute file path");
+  return [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_read_packets:stream_side_data=rotation", "-of", "json", file];
+}
+
+/**
+ * What takeProbeCommand printed, read: { frames, width, height, fps } with the size as a player shows it (a file
+ * that asks for a quarter turn has its sides swapped), or null when it is not one picture stream that could be
+ * counted. `frames` is a count of packets: a file cut with an edit list can count frames that never play, which
+ * the decode finds (shotGuideJob.mjs decodeTakeCard). `fps` is the file's average frame rate, or null when the
+ * file does not give one that reads.
+ */
+export function readTakeProbe(stdout) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(stdout ?? ""));
+  } catch {
+    return null;
+  }
+  const stream = Array.isArray(parsed?.streams) ? parsed.streams[0] : null;
+  if (!stream || stream.codec_type !== "video") return null;
+  const frames = Number(stream.nb_read_packets);
+  const { width, height } = stream;
+  if (!wholeIn(frames, 1, 10_000_000) || !wholeIn(width, 2, 65_535) || !wholeIn(height, 2, 65_535)) return null;
+  const turns = (Array.isArray(stream.side_data_list) ? stream.side_data_list : []).map((d) => Number(d?.rotation)).filter((r) => Number.isFinite(r));
+  const quarter = turns.some((r) => Math.abs(Math.round(r)) % 180 === 90);
+  const rate = /^(\d{1,9})\/(\d{1,9})$/.exec(String(stream.avg_frame_rate ?? ""));
+  const perSecond = rate && Number(rate[2]) > 0 ? Number(rate[1]) / Number(rate[2]) : 0;
+  const fps = perSecond >= 1 && perSecond <= 1000 ? Math.round(perSecond * 1000) / 1000 : null;
+  return quarter ? { frames, width: height, height: width, fps } : { frames, width, height, fps };
+}
+
+/**
+ * The one command that decodes a take card's frames: ffmpeg, the take and its matte in, RGBA PNGs out.
+ *
+ * Only the frames the card shows are written: `first` to `first + count - 1`, counted from 1 as the take's own
+ * frames are, and each file is named for its take frame (f_0040.png is take frame 40). The take is not resized:
+ * its pixels are converted once, with the flags a recut uses (docs/recipes/RECUT_FROM_RAW_RENDERS.md). The matte is
+ * a grey picture (white is him), brought to the take's size, and becomes the alpha. The two are paired frame by
+ * frame, by index and never by the clock: each is given its own frame number as its time before they are joined,
+ * so a matte stored at another frame rate cannot slide against its take. The join ends with the shorter of the
+ * two (`shortest=1`): left to itself it repeats the take's last picture under a matte that goes on, which is what a
+ * take with an edit list did. Fewer files than asked is then what the worker counts and stops on. `width` and
+ * `height` are the take's own size as the probe read it.
+ *
+ * Every argument is built here. The two inputs are files the worker fetched from AVT, the output folder is the
+ * job's own, and the numbers are whole and in range. A job row supplies nothing.
+ */
+export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, count, width, height } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the take decode needs ffmpeg");
+  for (const [what, value] of [["take file", takeFile], ["matte file", matteFile], ["output folder", outDir]]) {
+    if (!absolute(value)) throw new Error(`the take decode needs an absolute ${what} path`);
+  }
+  if (outDir.includes("%")) throw new Error("the take decode's output folder has a % in its path");
+  if (!wholeIn(first, 1, TAKE_FRAME_MAX) || !wholeIn(count, 1, TAKE_DECODE_MAX) || first + count - 1 > TAKE_FRAME_MAX) throw new Error("the take decode needs a first frame and a count of frames inside a take");
+  if (!wholeIn(width, 2, TAKE_SIDE_MAX) || !wholeIn(height, 2, TAKE_SIDE_MAX)) throw new Error(`the take decode needs the take's size, each side from 2 to ${TAKE_SIDE_MAX}`);
+  const pick = `select='between(n,${first - 1},${first + count - 2})',settb=1/1000,setpts=N*40`;
+  const graph = [
+    "sws_flags=accurate_rnd+full_chroma_int+bicubic",
+    `[0:v:0]${pick},format=rgba[take]`,
+    `[1:v:0]${pick},scale=${width}:${height}:in_range=auto:out_range=full,format=gray[matte]`,
+    "[take][matte]alphamerge=shortest=1[card]",
+  ].join(";");
+  return [
+    ffmpeg,
+    "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", takeFile,
+    "-i", matteFile,
+    "-filter_complex", graph,
+    "-map", "[card]",
+    "-an", "-sn", "-dn",
+    "-fps_mode", "passthrough",
+    "-frames:v", String(count),
+    "-start_number", String(first),
+    "-pix_fmt", "rgba",
+    join(outDir, "f_%04d.png"),
+  ];
+}
+
 /** The plate point his pass follows so it writes track.json: his distance and the lens zoom on every frame. */
 export const FINISH_TRACK_POINT = "540,1300";
 

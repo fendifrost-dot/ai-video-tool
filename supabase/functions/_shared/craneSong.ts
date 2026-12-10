@@ -39,6 +39,21 @@ export function isCraneJob(row: { job_kind?: unknown; settings?: unknown } | nul
   return !!row && row.job_kind === "blender" && rec(row.settings).method_id === CRANE_METHOD;
 }
 
+/** A shot guide (worker method "shot-guide", _shared/shotGuideJob.ts) gets the same copy: every clip a person plays carries the song. */
+export const GUIDE_METHOD = "shot-guide";
+export const SONG_COPY_METHODS: readonly string[] = [CRANE_METHOD, GUIDE_METHOD];
+export const GUIDE_SONG_COPY_NOTE = "Shot guide with the song (review copy). The same pictures as the silent guide clip, copied, with the song under them at this shot's song time. $0, a guide and not the final picture, not selected.";
+
+/** The jobs that are handed the song for a review copy: a crane job and a shot guide. */
+export function takesSongCopy(row: { job_kind?: unknown; settings?: unknown } | null | undefined): boolean {
+  return !!row && row.job_kind === "blender" && SONG_COPY_METHODS.includes(rec(row.settings).method_id as string);
+}
+
+/** The note on a song copy's asset row, by the job that made it. */
+export function songCopyNote(methodId: string | null): string {
+  return methodId === GUIDE_METHOD ? GUIDE_SONG_COPY_NOTE : SONG_COPY_NOTE;
+}
+
 /** The shot a crane job was queued from, or null. */
 export function craneShotId(settings: unknown): string | null {
   const id = rec(settings).shot_id;
@@ -137,7 +152,7 @@ export async function songForClaim(
     signUpload: (path: string) => Promise<{ signedUrl: string; token: string } | null>;
   },
 ): Promise<ClaimSong> {
-  if (!isCraneJob(row)) return {};
+  if (!takesSongCopy(row)) return {};
   try {
     // A record of a handed song is only ever written below. One already on the row (an earlier claim's, or one a
     // client wrote) is taken off first, so `complete` can never file a copy against a song this claim did not hand.
@@ -224,7 +239,7 @@ export function songCopyAssetRow(
     footage_role: "reference",
     shot_id: job.shotId,
     duration_seconds: duration,
-    notes: SONG_COPY_NOTE,
+    notes: songCopyNote(job.methodId),
     metadata_json: {
       bucket: file.bucket,
       edit_render_id: job.id,
@@ -268,6 +283,11 @@ export async function fileSongCopy(
     const stored = await deps.storedBytes(path);
     if (stored === null) return notFiled("the song copy is not in Storage");
     if (stored !== accepted.value.bytes) return notFiled(`the song copy in Storage is ${stored} bytes; the worker said ${accepted.value.bytes}`);
+    // `complete` can be sent twice (an answer lost on the way back). The copy's path belongs to this one job, so
+    // an asset that already names it is the copy filed the first time: it is used again and no second row is made.
+    const filed = await db.from("project_assets").select("id").eq("project_id", job.projectId).eq("user_id", job.userId).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+    if (filed.error) return notFiled(`the asset rows could not be read (${plainWhy(filed.error.message)})`);
+    if (Array.isArray(filed.data) && typeof filed.data[0]?.id === "string") return { assetId: filed.data[0].id as string, line: null };
     const shotId = craneShotId(job.settings);
     const methodId = typeof rec(job.settings).method_id === "string" ? (rec(job.settings).method_id as string) : null;
     const made = await db

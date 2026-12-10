@@ -32,6 +32,7 @@ import { CRANE_TOOL_NAMES, runCraneTool } from "./craneHandlers.ts";
 import { TAKE_SYNC_TOOL_NAMES, runTakeSyncTool } from "./takeSyncHandlers.ts";
 import { SUBJECT_3D_TOOL_NAMES, runSubject3dTool } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
+import { SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
 import { deleteGuardStatus } from "./storeContract.ts";
 import { lockedPathBlock, runStoreTool, STORE_TOOL_NAMES } from "./storeHandlers.ts";
 import { CAMERA_MOVE_TOOL_NAMES } from "../_shared/cameraMoves/toolDefs.ts";
@@ -568,6 +569,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
   if ((BUILT_SET_TOOL_NAMES as readonly string[]).includes(name)) {
     try {
       return toolText(await runBuiltSetTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if ((SHOT_GUIDE_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runShotGuideTool(ctx.user, name, args));
     } catch (e) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }

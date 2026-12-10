@@ -1,0 +1,353 @@
+// A shot guide's spec, checked. Guide version 1 (workers/blender/README.md, "A shot guide").
+//
+// A shot guide is one shot's camera move and blocking, rendered from a built set: where the camera stands on
+// every frame, where it looks, and where the people are. It is a guide. The final picture is generated from it
+// later, by a paid step that is not part of this job, so nothing in a guide asks for a look: there is no
+// material, sky or texture field here. This module refuses a bad guide with plain sentences that name the field,
+// and says what a render's report means. It runs in three places and gives the same answer in each: avt-mcp
+// (shot_guide_save), edit-render-worker-api (before a job is handed over) and the Studio worker (before Blender
+// starts). The edge copy is supabase/functions/_shared/shotGuide.ts, and shotGuide.test.ts holds the two
+// together. No network, no file, no Blender.
+//
+// Nothing here frames anybody. A camera goes where its keys say: there is no cap on a move beyond the numbers
+// being numbers, no rule about what it looks at and no distance it has to keep. What a render reports about a
+// move (the camera inside an object, a card seen from the side, a small face) is a warning and changes nothing.
+
+export const GUIDE_VERSION = 1;
+export const GUIDE_FPS = 24;
+/** How far from the guide's rate a take's own rate may be before the report says so (23.976 is inside it). */
+export const TAKE_FPS_TOLERANCE = 0.05;
+
+/** The two frames a guide renders at. A guide cannot name any other size. */
+export const GUIDE_SIZES = { "720x1280": [720, 1280], "1080x1920": [1080, 1920] };
+export const GUIDE_DEFAULT_SIZE = "720x1280";
+export const GUIDE_INTERPOLATIONS = ["linear", "smooth"];
+export const PERSON_KINDS = ["stand_in", "take_card"];
+export const STAND_IN_POSES = ["standing", "seated_cross_legged"];
+
+/** The same limits guide_geometry.py holds. */
+export const GUIDE_LIMITS = {
+  guideChars: 100_000,
+  nameChars: 80,
+  noteChars: 400,
+  // 20 seconds at 24 a second: the most one guide renders
+  frames: 480,
+  keys: 120,
+  people: 12,
+  pathKeys: 120,
+  // millimetres on a frame 36 mm high, the way a built set's own cameras are set
+  focal: [4, 2000],
+  sensor: 36,
+  reach: 200_000,
+  // a stand-in's standing height, and a card's own height, in metres
+  height: [0.3, 3],
+  cardHeight: [0.1, 20],
+  // a handheld shake turns the camera by up to this many degrees
+  shake: 5,
+  seed: 2147483647,
+  takeFrame: 99_999,
+  // past this many degrees off its front, a card is reported as seen from the side
+  cardWarnDegrees: 20,
+  // under this many pixels of face, a mouth check on a redraw of the guide is not valid
+  faceMinPx: 96,
+};
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** A number, read strictly: a JSON number that is finite. Text, true and null are never turned into one. */
+export function strictGuideNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** An asset's id, as a guide names a take or its matte: a uuid and nothing else. Pure. */
+export function takeAssetIdOk(id) {
+  return typeof id === "string" && UUID.test(id);
+}
+
+function makeReader(errors) {
+  const fail = (where, words) => {
+    if (errors.length < 60) errors.push(`${where} ${words}`);
+    return null;
+  };
+  const number = (v, where, { min = -GUIDE_LIMITS.reach, max = GUIDE_LIMITS.reach, integer = false } = {}) => {
+    const n = strictGuideNumber(v);
+    if (n === null) return fail(where, v === undefined ? "is missing" : "must be a number");
+    if (integer && !Number.isInteger(n)) return fail(where, "must be a whole number");
+    if (n < min || n > max) return fail(where, `must be between ${min} and ${max}`);
+    return n;
+  };
+  const optional = (v, where, opts) => (v === undefined ? undefined : number(v, where, opts));
+  const list = (v, where, length, opts) => {
+    if (!Array.isArray(v) || v.length !== length) return fail(where, v === undefined ? "is missing" : `must be ${length} numbers`);
+    const out = v.map((item, i) => number(item, `${where}[${i}]`, opts));
+    return out.every((n) => n !== null) ? out : null;
+  };
+  const text = (v, where, most) => {
+    if (v !== undefined && (typeof v !== "string" || v.length > most)) fail(where, `must be text of ${most} characters or fewer`);
+  };
+  const keys = (rec, where, allowed) => {
+    for (const key of Object.keys(rec)) if (!allowed.includes(key)) fail(`${where}.${key}`, `is not a field of the guide here. The fields are: ${allowed.join(", ")}`);
+  };
+  /** Keys in order of frame: each a record, each frame a whole number inside the guide and after the one before. */
+  const frameKeys = (list_, where, frames, most, least = 1) => {
+    if (!Array.isArray(list_)) return fail(where, list_ === undefined ? "is missing" : "must be a list of keys");
+    if (list_.length < least || list_.length > most) return fail(where, `must have ${least} to ${most} keys, not ${list_.length}`);
+    let before = 0;
+    let ok = true;
+    list_.forEach((key, i) => {
+      if (!isRecord(key)) {
+        fail(`${where}[${i}]`, "must be a record");
+        ok = false;
+        return;
+      }
+      const frame = number(key.frame, `${where}[${i}].frame`, { min: 1, max: frames ?? GUIDE_LIMITS.frames, integer: true });
+      if (frame !== null && frame <= before) fail(`${where}[${i}].frame`, `is ${frame}: a key comes after the one before it (${before})`);
+      if (frame === null || frame <= before) ok = false;
+      else before = frame;
+    });
+    return ok ? list_ : null;
+  };
+  return { fail, number, optional, list, text, keys, frameKeys };
+}
+
+function readCamera(camera, frames, r) {
+  if (!isRecord(camera)) return r.fail("camera", camera === undefined ? "is missing" : "must be a record with keys");
+  r.keys(camera, "camera", ["keys", "interpolation", "shake", "note"]);
+  r.text(camera.note, "camera.note", GUIDE_LIMITS.noteChars);
+  if (camera.interpolation !== undefined && !GUIDE_INTERPOLATIONS.includes(camera.interpolation)) r.fail("camera.interpolation", `must be one of ${GUIDE_INTERPOLATIONS.join(", ")}`);
+  if (camera.shake !== undefined) {
+    if (!isRecord(camera.shake)) r.fail("camera.shake", "must be a record with an amplitude");
+    else {
+      r.keys(camera.shake, "camera.shake", ["amplitude", "seed"]);
+      r.number(camera.shake.amplitude, "camera.shake.amplitude", { min: 0, max: GUIDE_LIMITS.shake });
+      r.optional(camera.shake.seed, "camera.shake.seed", { min: 0, max: GUIDE_LIMITS.seed, integer: true });
+    }
+  }
+  const keys = r.frameKeys(camera.keys, "camera.keys", frames, GUIDE_LIMITS.keys);
+  if (!Array.isArray(camera.keys)) return;
+  let looks = 0;
+  let turns = 0;
+  camera.keys.forEach((key, i) => {
+    if (!isRecord(key)) return;
+    const where = `camera.keys[${i}]`;
+    r.keys(key, where, ["frame", "at", "look_at", "heading", "tilt", "focal"]);
+    const at = r.list(key.at, `${where}.at`, 3);
+    r.number(key.focal, `${where}.focal`, { min: GUIDE_LIMITS.focal[0], max: GUIDE_LIMITS.focal[1] });
+    if (key.look_at !== undefined) {
+      looks += 1;
+      const target = r.list(key.look_at, `${where}.look_at`, 3);
+      if (key.heading !== undefined || key.tilt !== undefined) r.fail(where, "gives both look_at and a heading or tilt: a key looks at a point, or it has a heading and a tilt");
+      if (at && target && Math.hypot(target[0] - at[0], target[1] - at[1], target[2] - at[2]) < 1e-6) r.fail(`${where}.look_at`, "is the point the camera stands on: it has nowhere to look");
+    } else {
+      turns += 1;
+      r.number(key.heading, `${where}.heading`, { min: -36000, max: 36000 });
+      r.optional(key.tilt, `${where}.tilt`, { min: -90, max: 90 });
+    }
+  });
+  if (keys && looks > 0 && turns > 0) r.fail("camera.keys", `mix the two ways to aim: ${looks} look at a point and ${turns} give a heading. Every key of one move aims the same way`);
+}
+
+const PERSON_COMMON = ["name", "kind", "heading", "note"];
+const PERSON_FIELDS = {
+  stand_in: ["at", "path", "pose", "height", "colour"],
+  take_card: ["at", "height", "take_asset_id", "matte_asset_id", "start_frame", "count", "anchor", "face_width"],
+};
+
+function readPerson(person, where, frames, r) {
+  if (!isRecord(person)) return r.fail(where, "must be a record with a name and a kind");
+  if (typeof person.name !== "string" || !NAME.test(person.name)) r.fail(`${where}.name`, person.name === undefined ? "is missing" : "must be 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit");
+  if (!PERSON_KINDS.includes(person.kind)) return r.fail(`${where}.kind`, `must be one of ${PERSON_KINDS.join(", ")}`);
+  r.keys(person, where, [...PERSON_COMMON, ...PERSON_FIELDS[person.kind]]);
+  r.text(person.note, `${where}.note`, GUIDE_LIMITS.noteChars);
+  r.optional(person.heading, `${where}.heading`, { min: -36000, max: 36000 });
+  if (person.kind === "stand_in") {
+    if (person.pose !== undefined && !STAND_IN_POSES.includes(person.pose)) r.fail(`${where}.pose`, `must be one of ${STAND_IN_POSES.join(", ")}`);
+    r.optional(person.height, `${where}.height`, { min: GUIDE_LIMITS.height[0], max: GUIDE_LIMITS.height[1] });
+    if (person.colour !== undefined) r.list(person.colour, `${where}.colour`, 3, { min: 0, max: 1 });
+    if (person.path !== undefined) {
+      if (person.at !== undefined) r.fail(where, "gives both at and path: a person stands at one place, or moves along a path");
+      const path = r.frameKeys(person.path, `${where}.path`, frames, GUIDE_LIMITS.pathKeys, 2);
+      if (Array.isArray(person.path)) {
+        person.path.forEach((key, i) => {
+          if (!isRecord(key)) return;
+          r.keys(key, `${where}.path[${i}]`, ["frame", "at", "heading"]);
+          r.list(key.at, `${where}.path[${i}].at`, 3);
+          r.optional(key.heading, `${where}.path[${i}].heading`, { min: -36000, max: 36000 });
+        });
+      }
+      return path;
+    }
+    r.list(person.at, `${where}.at`, 3);
+    return person;
+  }
+  r.list(person.at, `${where}.at`, 3);
+  r.number(person.height, `${where}.height`, { min: GUIDE_LIMITS.cardHeight[0], max: GUIDE_LIMITS.cardHeight[1] });
+  // The take and its matte are assets of the project, named by id. A guide names no folder, file or link: the
+  // worker is handed each file by AVT when it claims the job, after AVT has checked whose it is.
+  for (const field of ["take_asset_id", "matte_asset_id"]) {
+    if (!takeAssetIdOk(person[field])) r.fail(`${where}.${field}`, person[field] === undefined ? "is missing" : "must be the id (a uuid) of a video asset of this project");
+  }
+  if (takeAssetIdOk(person.take_asset_id) && takeAssetIdOk(person.matte_asset_id) && person.take_asset_id.toLowerCase() === person.matte_asset_id.toLowerCase()) {
+    r.fail(`${where}.matte_asset_id`, "is the take itself: the matte is a second video, the take's matte as a grey picture, frame for frame");
+  }
+  r.number(person.start_frame, `${where}.start_frame`, { min: 1, max: GUIDE_LIMITS.takeFrame, integer: true });
+  r.number(person.count, `${where}.count`, { min: 1, max: GUIDE_LIMITS.takeFrame, integer: true });
+  if (person.anchor !== undefined) r.list(person.anchor, `${where}.anchor`, 2, { min: 0, max: 1 });
+  r.optional(person.face_width, `${where}.face_width`, { min: 0.005, max: 1 });
+  return person;
+}
+
+/**
+ * Check a guide. Returns { ok, errors, counts }. `errors` are sentences that name the field. `counts` is what the
+ * guide asks for: frames, the frame's size, camera keys, and the people by kind. Pure.
+ */
+export function validateGuide(guide) {
+  const errors = [];
+  const r = makeReader(errors);
+  const counts = { frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0 };
+  const done = () => ({ ok: errors.length === 0, errors, counts });
+  if (!isRecord(guide)) {
+    errors.push("The guide must be a record.");
+    return done();
+  }
+  let size = 0;
+  try {
+    size = JSON.stringify(guide).length;
+  } catch {
+    errors.push("The guide cannot be written as JSON.");
+    return done();
+  }
+  if (size > GUIDE_LIMITS.guideChars) {
+    errors.push(`The guide is ${size} characters of JSON; ${GUIDE_LIMITS.guideChars} is the most.`);
+    return done();
+  }
+  r.keys(guide, "guide", ["version", "name", "note", "set", "shot_id", "frames", "size", "camera", "people"]);
+  if (guide.version !== GUIDE_VERSION) r.fail("version", `must be ${GUIDE_VERSION}`);
+  r.text(guide.name, "name", GUIDE_LIMITS.nameChars);
+  r.text(guide.note, "note", GUIDE_LIMITS.noteChars);
+  if (!isRecord(guide.set)) r.fail("set", guide.set === undefined ? "is missing: a guide names the built set it is rendered from" : "must be a record with an id and a plan_revision");
+  else {
+    r.keys(guide.set, "set", ["id", "plan_revision"]);
+    if (typeof guide.set.id !== "string" || !UUID.test(guide.set.id)) r.fail("set.id", "must be the built set's id");
+    r.number(guide.set.plan_revision, "set.plan_revision", { min: 1, max: 2147483647, integer: true });
+  }
+  if (typeof guide.shot_id !== "string" || !UUID.test(guide.shot_id)) r.fail("shot_id", guide.shot_id === undefined ? "is missing: a guide is for one shot" : "must be the shot's id");
+  const frames = r.number(guide.frames, "frames", { min: 1, max: GUIDE_LIMITS.frames, integer: true });
+  if (guide.size !== undefined && !Object.hasOwn(GUIDE_SIZES, guide.size)) r.fail("size", `must be one of ${Object.keys(GUIDE_SIZES).join(", ")}`);
+  readCamera(guide.camera, frames, r);
+  const people = guide.people === undefined ? [] : guide.people;
+  if (!Array.isArray(people)) r.fail("people", "must be a list");
+  else if (people.length > GUIDE_LIMITS.people) r.fail("people", `has ${people.length}; ${GUIDE_LIMITS.people} is the most`);
+  else {
+    const seen = new Set();
+    people.forEach((person, i) => {
+      readPerson(person, `people[${i}]`, frames, r);
+      if (!isRecord(person) || typeof person.name !== "string") return;
+      const key = person.name.toLowerCase();
+      if (seen.has(key)) r.fail(`people[${i}].name`, `is "${person.name}", and another person has that name`);
+      seen.add(key);
+      counts.people += 1;
+      if (person.kind === "stand_in") counts.stand_ins += 1;
+      if (person.kind === "take_card") counts.take_cards += 1;
+      if (person.kind === "stand_in" && person.path !== undefined) counts.moving += 1;
+    });
+  }
+  const [width, height] = GUIDE_SIZES[Object.hasOwn(GUIDE_SIZES, guide.size) ? guide.size : GUIDE_DEFAULT_SIZE];
+  counts.frames = frames ?? 0;
+  counts.seconds = Math.round(((frames ?? 0) / GUIDE_FPS) * 1000) / 1000;
+  counts.width = width;
+  counts.height = height;
+  counts.keys = Array.isArray(guide.camera?.keys) ? guide.camera.keys.length : 0;
+  return done();
+}
+
+/** The frame a checked guide renders at: [width, height]. */
+export function guideSize(guide) {
+  return GUIDE_SIZES[Object.hasOwn(GUIDE_SIZES, guide?.size) ? guide.size : GUIDE_DEFAULT_SIZE];
+}
+
+/** The take frame a card shows on each guide frame: frame 1 shows `start_frame`, and the take's last frame is held. */
+export function takeFramesOf(person, frames) {
+  const out = [];
+  for (let n = 0; n < frames; n += 1) out.push(Math.min(person.start_frame + n, person.start_frame + person.count - 1));
+  return out;
+}
+
+/**
+ * The stretch of the take a card needs decoded: its first frame (counted from 1, as the take's own frames are) and
+ * how many, which is never more than the guide has frames. Pure.
+ */
+export function takeNeedOf(person, frames) {
+  const count = Math.min(person.count, frames);
+  return { first: person.start_frame, count, last: person.start_frame + count - 1 };
+}
+
+/** The take cards of a checked guide, in the guide's order. */
+export function takeCardsOf(guide) {
+  return (Array.isArray(guide?.people) ? guide.people : []).filter((p) => isRecord(p) && p.kind === "take_card");
+}
+
+/** The three stills a render keeps, and the guide frame each one is: first, middle, last. */
+export function guideStills(frames) {
+  return [
+    { label: "first", frame: 1, file: "still_first.png" },
+    { label: "middle", frame: Math.floor((frames + 1) / 2), file: "still_middle.png" },
+    { label: "last", frame: frames, file: "still_last.png" },
+  ];
+}
+
+/** Stretches of frames as words: [[3, 5], [9, 9]] is "3 to 5, 9". */
+export function guideRangeWords(ranges, most = 4) {
+  const list = Array.isArray(ranges) ? ranges : [];
+  const words = list.slice(0, most).map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`));
+  return words.join(", ") + (list.length > most ? `, and ${list.length - most} more` : "");
+}
+
+const framesIn = (ranges) => (Array.isArray(ranges) ? ranges : []).reduce((sum, r) => sum + (Array.isArray(r) ? r[1] - r[0] + 1 : 0), 0);
+
+/**
+ * What a render's report says, in sentences. Each line is a warning: none of them stopped the render, and none
+ * of them changed the move. `tone` is "ok" when there is nothing to warn about. Pure; reads only the report.
+ */
+export function guideVerdict(report) {
+  if (!isRecord(report)) return { tone: "none", headline: "This guide has not been rendered.", lines: [] };
+  const frames = Number(report.frames) || 0;
+  const lines = [];
+  const voids = Array.isArray(report.void?.frames) ? report.void.frames : [];
+  if (voids.length) {
+    const worst = report.void.worst;
+    lines.push(`${voids.length} of ${frames} frames show void, where the set has nothing${worst ? ` (most on frame ${worst.frame}: ${(worst.void_share * 100).toFixed(2)}% of the frame)` : ""}.`);
+  }
+  const inside = Array.isArray(report.inside_frames) ? report.inside_frames : [];
+  if (inside.length) {
+    const names = [...new Set(inside.map((f) => f.object))].slice(0, 3).join(", ");
+    lines.push(`The camera stands inside an object, or cuts into one, on ${inside.length} of ${frames} frames (${names}).`);
+  }
+  const under = framesIn(report.under_ground_frames);
+  if (under) lines.push(`The camera is under the ground on ${under} of ${frames} frames (${guideRangeWords(report.under_ground_frames)}).`);
+  for (const person of Array.isArray(report.people) ? report.people : []) {
+    if (!isRecord(person) || person.kind !== "take_card") continue;
+    const side = framesIn(person.angle?.warn_frames);
+    const behind = framesIn(person.angle?.behind_frames);
+    if (side || behind) {
+      lines.push(`${person.name}: the card is seen from more than ${person.angle.warn_past} degrees off its front on ${side + behind} of ${frames} frames${behind ? `, and from behind on ${behind}` : ""} (most ${Number(person.angle.most).toFixed(1)} degrees). A card is one flat view of the take.`);
+    }
+    // AVT works the angle out itself when it accepts a render, and keeps its own: this says the worker's was another
+    if (person.angle?.differs_count) {
+      lines.push(`${person.name}: the worker's own angle to the card was not the one AVT worked out on ${person.angle.differs_count} of ${frames} frames (${Number(person.angle.differs_most).toFixed(1)} degrees apart at most). AVT's is the one kept.`);
+    }
+    if (person.face?.under_count) lines.push(`${person.name}: the face is under ${person.face.limit} pixels wide on ${person.face.under_count} of ${frames} frames (least ${Math.round(Number(person.face.least))}). A mouth check on a redraw is not valid there.`);
+    const held = framesIn(person.take?.held_frames);
+    if (held) lines.push(`${person.name}: the take's last frame is held for ${held} frames.`);
+    // a card shows one take frame on each guide frame, whatever rate the take was stored at
+    const rate = person.take?.source?.fps;
+    if (typeof rate === "number" && Number.isFinite(rate) && rate > 0 && Math.abs(rate - GUIDE_FPS) > TAKE_FPS_TOLERANCE) {
+      lines.push(`${person.name}: the take is ${Number(rate.toFixed(3))} frames a second and a guide is ${GUIDE_FPS}. The card shows one take frame on each guide frame, so the take plays at ${(GUIDE_FPS / rate).toFixed(2)} of its own speed. Nothing was changed: a take exported at ${GUIDE_FPS} frames a second plays at its own speed.`);
+    }
+  }
+  if (!lines.length) return { tone: "ok", headline: `The guide rendered ${frames} frames with nothing to warn about.`, lines };
+  return { tone: "warn", headline: `The guide rendered ${frames} frames. ${lines.length} thing${lines.length === 1 ? "" : "s"} to know; none of them changed the move.`, lines };
+}

@@ -9,6 +9,7 @@ import { CRANE_TOOLS } from "./craneHandlers.ts";
 import { TAKE_SYNC_TOOLS } from "./takeSyncHandlers.ts";
 import { SUBJECT_3D_TOOLS } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOLS } from "./builtSetHandlers.ts";
+import { SHOT_GUIDE_TOOLS } from "./shotGuideHandlers.ts";
 
 export const SERVER_NAME = "avt";
 export const SERVER_VERSION = "1.13.0";
@@ -130,6 +131,7 @@ export const TABLE_NOTES: Record<string, string> = {
   performance_syncs: "real takes synced to the song clock",
   subjects_3d: "a front-view relief (named a 3D subject until 10 Dec 2026; his front take with depth, not a full 3D model): one performer's depth at each height (profile: 96 numbers front, 96 back), measured from his takes by the Studio worker. status queued, building, ready or failed. Readable and deletable here; written only by queue_subject_3d_build and the worker",
   built_sets: "a built set: a set modelled as real geometry from a stored plan (plan: JSON, format version 1; plan_revision goes up on every save). status draft, queued, building, complete, incomplete or failed; report holds the void count of every rendered check frame; blend_path is the scene file. Readable and deletable here; written only by set_plan_save, queue_set_build and the worker",
+  shot_guides: "a shot guide: one shot's camera move and blocking, rendered from a built set as a guide clip (spec: JSON, guide format version 1; spec_revision goes up on every save). A guide is the layout and movement for a later generation, not the final picture. status draft, queued, rendering, complete or failed; report holds the camera as rendered on every frame, the people, the void and the warnings; clip_path is the silent guide clip. Readable and deletable here; written only by shot_guide_save, queue_shot_guide and the worker",
   edit_sequences: "an in-app cut of a project: fps, frame size, song offset, locked. Does not write shots or slip_seconds. Locked refuses re-render unless unlock is explicit",
   edit_clips: "clips on a sequence: shot id, asset id and asset_version, source in/out plus song_zero_offset_seconds (never a time remap when time_remap_allowed is false), timeline in/out in seconds and song frames, layer_stack, grade, transition, locked",
   edit_markers: "beat, lyric, lipsync and comment markers on a sequence",
@@ -1311,6 +1313,7 @@ export const TOOLS = [
   ...TAKE_SYNC_TOOLS,
   ...SUBJECT_3D_TOOLS,
   ...BUILT_SET_TOOLS,
+  ...SHOT_GUIDE_TOOLS,
   ...CAMERA_MOVE_TOOLS,
   ...ALTER_TOOLS,
   ...JOB_TOOL_DEFS,

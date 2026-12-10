@@ -220,7 +220,12 @@ export async function fetchTexture(
   return { file, bytes, sha256: createHash("sha256").update(data).digest("hex"), width, height, weight: pixelWeight(depth) };
 }
 
-function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS } = {}) {
+/**
+ * One Blender run, its progress lines read as they come. `late` and `noStart` are the sentences for a run that
+ * did not finish in time and for a Blender that could not start: a set build's own by default, and a shot guide
+ * (shotGuideJob.mjs) passes its own.
+ */
+export function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS, late = null, noStart = null } = {}) {
   return new Promise((resolveRun, reject) => {
     const child = spawnImpl(argv[0], argv.slice(1), { cwd: repoRoot(), env, stdio: ["ignore", "pipe", "pipe"] });
     let rest = "";
@@ -238,7 +243,7 @@ function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeo
       } catch {
         // already gone
       }
-      reject(new Error(`the set build did not finish in ${Math.round(timeoutMs / 60000)} minutes and was stopped. Build it again from Setup; if it stops again, give the orbit fewer frames.`));
+      reject(new Error(late ?? `the set build did not finish in ${Math.round(timeoutMs / 60000)} minutes and was stopped. Build it again from Setup; if it stops again, give the orbit fewer frames.`));
     }, timeoutMs);
     if (typeof timer.unref === "function") timer.unref();
     child.stdout?.on("data", (chunk) => {
@@ -251,7 +256,7 @@ function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeo
     });
     child.on("error", (e) => {
       clearTimeout(timer);
-      reject(new Error(`Blender could not start (${e instanceof Error ? e.message : String(e)}). Check AVT_BLENDER on the Studio worker, then build again.`));
+      reject(new Error(`Blender could not start (${e instanceof Error ? e.message : String(e)}). ${noStart ?? "Check AVT_BLENDER on the Studio worker, then build again."}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
@@ -269,12 +274,12 @@ export function buildReason(stderr) {
 }
 
 /** A file this job should have written: there, and inside this job's own folder once every link is followed. */
-function written(workDir, name) {
+export function written(workDir, name, outside = "the build wrote a file outside its own folder. Nothing was saved. Build it again from Setup.") {
   const file = resolve(workDir, name);
   if (!existsSync(file)) return null;
   const root = realpathSync(workDir);
   const real = realpathSync(file);
-  if (!real.startsWith(`${root}${sep}`)) throw new Error("the build wrote a file outside its own folder. Nothing was saved. Build it again from Setup.");
+  if (!real.startsWith(`${root}${sep}`)) throw new Error(outside);
   return real;
 }
 
