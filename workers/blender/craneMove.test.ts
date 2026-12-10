@@ -189,6 +189,18 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.jobInputs(lib.parseCrane(set.move).move, { preview: true }).finish).toEqual({ f_stop: 8, grain: 0, scene_gain_rgb: [1, 0.9, 0.8] });
       expect(lib.parseCrane({ finish_wrap: 0.5 }).errors.join(" ")).toContain("Finish: light wrap on his outline must be from 0 to 0.15");
       expect(lib.parseCrane({ finish_scene_gain: "1, 2" }).errors.join(" ")).toContain("three numbers");
+      // a field holding only spaces is an empty field, not an error
+      expect(lib.parseCrane({ fg_dir: "him/fg", finish_on: true, finish_scene_gain: "   " }).errors).toEqual([]);
+      // a dropped digit on his pixels per metre is refused: it would widen his outline band tenfold
+      expect(lib.parseCrane({ finish_ppm: 119 }).errors.join(" ")).toContain("must be from 300 to 10000");
+      expect(lib.parseCrane({ finish_ppm: 1190 }).errors).toEqual([]);
+      // what the worker API reads at the claim: a full render that asks for the finish, never a preview
+      const full = { inputs: lib.jobInputs(set.move) };
+      expect(lib.jobAsksFinish(full)).toBe(true);
+      expect(lib.jobAsksFinish({ inputs: lib.jobInputs(set.move, { preview: true }) })).toBe(false);
+      expect(lib.jobAsksFinish({ ...full, preflight: { preview: true } })).toBe(false);
+      expect(lib.jobAsksFinish({ inputs: lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg" }).move) })).toBe(false);
+      for (const odd of [null, undefined, "x", { inputs: { finish: true } }, { inputs: { finish: [] } }]) expect(lib.jobAsksFinish(odd)).toBe(false);
       // the finish is measured at 4K: a full render at another size is stopped before it is queued, a preview is not
       const half = lib.parseCrane({ plate: "p", clean: "c", layers: "l", frames: 8, pct: 100, fg_dir: "him/fg", finish_on: true }).move;
       expect(lib.queueErrors(half).join(" ")).toContain("2160×3840");

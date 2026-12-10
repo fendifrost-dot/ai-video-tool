@@ -48,12 +48,16 @@ export const BOUNDS = {
   finish_grain: [0, 8],
   finish_vignette: [0, 0.6],
   finish_scene_gain: [0.2, 2],
-  finish_ppm: [50, 20000],
+  // his take's pixels per metre at 4K: 1190 on camera 6547. The range is tight on purpose: one digit dropped (119)
+  // would widen his outline band tenfold and lay the wrap well inside him.
+  finish_ppm: [300, 10000],
 };
 
 /**
- * The finish as the Meditate chain ran it on the shot Fendi locked (c16): rap/finish_rap.sh d1 … 11 … 0.15 0 1.7,
- * written up in docs/videos/meditate/build/08_FINISH.md. A shot that switches the finish on and leaves a number
+ * The finish as the Meditate rap chain ran it: rap/finish_rap.sh d1 … 11 … 0.15 0 1.7, written up in
+ * docs/videos/meditate/build/08_FINISH.md. The locked shot c16 was finished by finish_integrate.sh with the same
+ * four arguments (docs/recipes/HIS_TAKE_IN_A_BUILT_PLATE.md). The scene gain and the pixels per metre are read
+ * off the terrace plate and camera 6547: another plate or camera needs its own. A shot that switches the finish on and leaves a number
  * empty gets the number here. They are this method's measured numbers, not a rule about any shot's framing.
  * white_plate equals white_source and exposure is 0: the finish does not change his colour. softness is 0: he is
  * never softened. Those four, and eye (which only places a top light the chain runs at 0), are not per-shot fields.
@@ -89,7 +93,7 @@ export const FINISH_FIELDS = Object.freeze([
 
 /** Three gains, red green blue, or null when the field is empty. A wrong entry is an error, not a silent default. */
 export function readSceneGain(raw, errors) {
-  if (raw === undefined || raw === null || raw === "") return null;
+  if (raw === undefined || raw === null || (typeof raw === "string" && raw.trim() === "")) return null;
   const parts = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/).filter((p) => p !== "");
   const nums = parts.map((p) => (typeof p === "number" ? p : Number(p)));
   const [min, max] = BOUNDS.finish_scene_gain;
@@ -792,4 +796,16 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(preview ? { preview: true } : {}),
     ...(preview && quickCheck ? { quick_check: true } : {}),
   };
+}
+
+/**
+ * True when a crane job's stored settings ask for the finish on a full render. A preview is never finished. The
+ * worker API reads it at the claim (a worker older than the finish would upload the unfinished file without a word).
+ */
+export function jobAsksFinish(settings) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  const inputs = s.inputs && typeof s.inputs === "object" ? s.inputs : {};
+  const finish = inputs.finish;
+  if (!finish || typeof finish !== "object" || Array.isArray(finish)) return false;
+  return inputs.preview !== true && !(s.preflight && s.preflight.preview === true);
 }

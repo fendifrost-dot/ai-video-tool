@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
+import { WORKER_CAN, findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -371,5 +371,10 @@ describe("the finish's lines", () => {
       "FINISH wrote /tmp/x/finish/finished.mp4: wrap 0.15",
     ]);
     expect(finishLines(null)).toEqual([]);
+  });
+
+  it("is something this worker says it can do, so AVT never hands a finish job to an older worker", () => {
+    expect(WORKER_CAN).toContain("finish");
+    expect(WORKER_CAN).toContain("subject3d");
   });
 });

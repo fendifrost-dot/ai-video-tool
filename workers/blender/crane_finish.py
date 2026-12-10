@@ -14,12 +14,16 @@ What it does, in finish_rap.sh's order:
   4. scripts/edit/blender/comp_scene.py with its own grain off -> <out>/comp.mp4;
   5. film_grain.py, once, after the vignette -> <out>/finished.mp4.
 A lens zoom scales the lens blur (08_FINISH.md step 2: "f/11 at a 2x crop is f/5.5"); the zoom on each frame comes
-from the set's own track.json. The numbers are measured at 2160x3840 and the script refuses another size.
+from the set's own track.json. Do not also divide the f-stop by the zoom. The compositor's blur stops at a circle of
+BLUR_CAP px, so a close, zoomed frame is blurred less than the lens model asks; the first FINISH line says on how
+many frames. The numbers are measured at 2160x3840 and the script refuses another size.
 """
 import argparse, json, math, os, shutil, subprocess, sys
 import numpy as np, cv2
 
 NATIVE = (2160, 3840)
+BLUR_CAP = 6.0          # comp_scene.py's dof(): the widest circle of confusion it gathers, px
+NEAREST = 0.1           # metres: nearer than this the camera is at or past him and there is no frame to composite
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMP = os.path.normpath(os.path.join(HERE, "..", "..", "scripts", "edit", "blender", "comp_scene.py"))
 GRAIN = os.path.join(HERE, "film_grain.py")
@@ -66,6 +70,17 @@ NEEDED = ("scene_gain_rgb", "white_plate", "white_source", "ppm", "eye", "exposu
           "edge_tween", "edge_colour", "edge_choke", "grain", "vignette")
 
 
+def far_blur_px(height, lens_mm, f_stop, his_m, zoom):
+    """comp_scene.py's circle of confusion for the far scene (distance -> infinity) on one frame, px, before its cap."""
+    return (lens_mm / f_stop) * lens_mm / (his_m * 1000 - lens_mm) * (height / 36.0) * zoom
+
+
+def count_frames(path):
+    cap = cv2.VideoCapture(path); n = 0
+    while cap.grab(): n += 1
+    cap.release(); return n
+
+
 def read_settings(text):
     s = json.loads(text)
     missing = [k for k in NEEDED if k not in s]
@@ -93,6 +108,9 @@ def main():
     if (w, h) != NATIVE: raise SystemExit(f"the finish is measured at {NATIVE[0]}x{NATIVE[1]} and this render is {w}x{h}")
     if f0 is None or f0.shape[:2] != (h, w) or f0.dtype != np.uint16 or f0.shape[2] != 4: raise SystemExit("his pass is not 16-bit with alpha at the scene's size")
     P, scene = params((w, h), N, track, S)
+    near = min(range(N), key=lambda i: scene["performer_depth_per_frame"][i])
+    if scene["performer_depth_per_frame"][near] < NEAREST:
+        raise SystemExit(f"The camera reaches or passes him on frame {near + 1} (his distance there is {scene['performer_depth_per_frame'][near]:.2f} m). The finish composites him in front of the lens and cannot finish that frame. Switch the finish off for this move, or end the move before it reaches him.")
     passes = os.path.join(A.out, "passes")
     for d in ("static_env", "static_refl", "static_depth"): os.makedirs(os.path.join(passes, d), exist_ok=True)
     fgl = os.path.join(passes, "static_fg")
@@ -108,14 +126,19 @@ def main():
     json.dump(scene, open(os.path.join(passes, "scene_static.json"), "w"))
     np.save(os.path.join(passes, "plate_light.npy"), np.full((N, 3), 0.5, np.float32))
     zs = scene["zoom_per_frame"]
-    print(f"FINISH inputs: {N} frames, his distance {min(zf):.2f} to {max(zf):.2f} m, lens zoom {min(zs):.2f} to {max(zs):.2f}, f/{S['f_stop']:g}", flush=True)
+    asked = [far_blur_px(h, scene["lens_mm"], S["f_stop"], zf[i], zs[i]) for i in range(N)]
+    over = [i + 1 for i in range(N) if asked[i] > BLUR_CAP]
+    cap = f"; the far scene's blur is held at the compositor's {BLUR_CAP:g} px on {len(over)} frames ({over[0]} to {over[-1]}), where the lens model asks up to {max(asked):.1f} px" if over else f"; the far scene's blur is up to {max(asked):.1f} px, under the compositor's {BLUR_CAP:g} px limit"
+    print(f"FINISH inputs: {N} frames, his distance {min(zf):.2f} to {max(zf):.2f} m, lens zoom {min(zs):.2f} to {max(zs):.2f}, f/{S['f_stop']:g}{cap}", flush=True)
     comp = os.path.join(A.out, "comp.mp4"); done = os.path.join(A.out, "finished.mp4")
     env = dict(os.environ, AVT_COMP_GRAIN="0")       # the compositor adds no grain: one grain, afterwards
     subprocess.run([sys.executable, "-I", COMP, os.path.join(passes, "params.json"), passes, "static", os.path.join(passes, "plate_light.npy"), comp], check=True, env=env)
     subprocess.run([sys.executable, "-I", GRAIN, comp, done, "--strength", f"{S['grain']:g}", "--vignette", f"{S['vignette']:g}"], check=True)
     if not os.path.exists(done) or os.path.getsize(done) < 1000: raise SystemExit("the grain step wrote no file")
+    got = count_frames(done)
+    if got != N: raise SystemExit(f"the finished file has {got} pictures and the shot has {N}")
     for d in ("static_env", "static_depth", "static_refl"): shutil.rmtree(os.path.join(passes, d), ignore_errors=True)   # 16-bit copies, several GB; comp.mp4 stays
-    print(f"FINISH wrote {done}: wrap {S['wrap']:g}, edge blend {S['edge_tween']:g} px, grain {S['grain']:g}, vignette {S['vignette']:g}; comp.mp4 beside it has no grain", flush=True)
+    print(f"FINISH wrote {done}: {got} pictures, wrap {S['wrap']:g}, edge blend {S['edge_tween']:g} px, grain {S['grain']:g}, vignette {S['vignette']:g}; comp.mp4 beside it has no grain", flush=True)
 
 
 if __name__ == "__main__":

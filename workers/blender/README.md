@@ -147,18 +147,37 @@ What the job does when it is on:
      (`crane_finish_test.py` runs that script and compares);
    - the distance frames with nothing nearer than him;
    - `scripts/edit/blender/comp_scene.py` with its own grain off: lens blur focused on him, his outline blended
-     between pictures and coloured from inside, light wrap, no softening of him, no change of his colour;
-   - `film_grain.py` once, after the vignette.
+     between pictures and coloured from inside, light wrap, no softening of him, no gain on his colour;
+   - `film_grain.py` once, after the vignette. The vignette and the grain cover the whole picture, him included
+     (about 5% darker at the top and bottom centre and 14% at the corners at 0.15).
+   - The script then counts the finished file's pictures against the shot and fails the job on a difference.
 3. The finished file is uploaded as it is: its pictures are copied, not encoded again, and it has no sound.
 
 A lens zoom is a crop of his phone's picture, so the blur grows with it (f/11 at a 2x zoom is f/5.5 in the model).
 `comp_scene.py` reads the zoom on each frame from the track; with no zoom it makes the picture it always made.
+Checked against the Studio on six frames of rap shot A1 (9 Dec 2026): the frames the port feeds the compositor are
+identical to the Studio's, the settings are equal, and the picture is 46 dB against the Studio's encoded comp.
+The f-stop field is the lens's own: do not divide it by the zoom as well. This scaling is new in AVT: the Studio's
+run passed the zoom to the set and did not scale the compositor's blur, so a zoomed shot finished here is not
+the same picture as one finished there (HYPOTHESIS that it is the better one; he has not seen it).
 
-Numbers: an empty field is the number the locked shot c16 was finished with (`FINISH_CHAIN` in `craneMove.mjs`:
+The compositor's blur has a ceiling: a circle of 6 px at 4K. The far scene on the locked 6547 framing asks for
+about 3.8 px, under it. A close, zoomed frame asks for more and gets 6 (T1's close end asks for about 18). The
+first `FINISH` line in the job log says on how many frames. Raising the ceiling is a change of the look and is not
+done here.
+
+Numbers: an empty field is the number the Meditate chain's finish ran with (`FINISH_CHAIN` in `craneMove.mjs`:
 f/11, wrap 0.15, outline blend 6 px, outline colour 3 px, choke 0.15, grain 1.7, vignette 0.15, scene gains
-0.701, 0.724, 0.679 red green blue, 1190 px per metre). Each can be set per shot. Wrap stops at 0.15 (above it his
-outline takes a pale rim). His softening, his exposure and his white are not fields: the finish never softens him
-or changes his colour.
+0.701, 0.724, 0.679 red green blue, 1190 px per metre). Each can be set per shot. The scene gains and the pixels
+per metre are measurements of the terrace plate and camera 6547, not choices: a shot on another plate or camera
+needs its own, and the job log says when a shot used these. Wrap stops at 0.15 (above it his outline takes a pale
+rim). His softening, his exposure and his white are not fields: the finish never softens him and puts no gain on
+his colour.
+
+A job with the finish on is only handed to a worker that says it can finish (`WORKER_CAN` in `worker.mjs`, checked
+by `edit-render-worker-api` at the claim). An older worker gets nothing and the job fails with the reason, so a
+file is never called finished when it is not. A move that reaches or passes him fails the finish in plain words
+(there is no frame to composite with him behind the lens): switch the finish off for that move.
 
 What it is not:
 

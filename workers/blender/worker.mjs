@@ -333,7 +333,7 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 }
 
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
-export const WORKER_CAN = ["subject3d"];
+export const WORKER_CAN = ["subject3d", "finish"];
 
 /**
  * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the

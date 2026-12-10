@@ -381,6 +381,10 @@ describe("blender allowlist", () => {
     expect(noCard.ok).toBe(false);
     if (!noCard.ok) expect(noCard.error).toContain("no card of him");
     const repoSet = repoTerracePath();
+    // the scene gain and the pixels per metre are the terrace's own: the job log says so when the shot set neither
+    expect(on.notes.join(" ")).toContain("The finish used the Meditate terrace's own measurement for the scene gain (the terrace to his white pillow) and his pixels per metre (camera 6547)");
+    expect(planWith({ finish: { scene_gain_rgb: [1, 1, 1], ppm: 2000 } }).notes.join(" ")).not.toContain("own measurement");
+    expect(planWith({ finish: { ppm: 119 } }).ok).toBe(false);
     const old = planWith({ finish: {} }, (path: string) => path !== repoSet && (exists(path) || path === "/studio/STUDIO/terrace/terrace_set2.py"));
     expect(old.ok).toBe(false);
     if (!old.ok) expect(old.error).toContain("The finish needs AVT's own terrace_set2.py");

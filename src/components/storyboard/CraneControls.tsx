@@ -844,22 +844,22 @@ export function CraneControls({
       </div>
       <div className="space-y-2 rounded-md border border-border/60 p-2" data-testid="crane-finish">
         <p className="text-[11px] uppercase tracking-wide text-foreground/50">Finish, optional</p>
-        <p className="text-[11px] text-foreground/55">Off unless you turn it on. On a full render it brings the scene to his white, blurs the scene with the lens of the phone that shot him, cleans his outline, and adds one film grain. His pixels are not redrawn and his colour is not changed. A preview stays unfinished. The file is silent. This is the finish step only: it does not relight or grade him.</p>
+        <p className="text-[11px] text-foreground/55">Off unless you turn it on. On a full render it brings the scene to his white, blurs the scene with the lens of the phone that shot him, cleans his outline, darkens the corners a little, and adds one film grain. His pixels are not redrawn and no gain is put on his colour; the corner darkening and the grain cover the whole picture, him included. A preview stays unfinished. The file is silent. This is the finish step only: it does not relight or grade him.</p>
         <label className="flex items-center gap-2 text-[11px]">
           <input type="checkbox" checked={draft.finishOn} data-testid="crane-finish-on" onChange={(e) => set("finishOn", e.target.checked)} />
           Finish the full render of this shot
         </label>
         <details className="text-[11px]">
-          <summary className="cursor-pointer text-foreground/60">The finish's numbers (empty = as the locked Meditate shot was finished)</summary>
+          <summary className="cursor-pointer text-foreground/60">The finish's numbers (empty = as the Meditate chain ran it)</summary>
           <div className="mt-2 grid grid-cols-4 gap-2">
-            <Field label="Lens f-stop" value={draft.finishFStop} onChange={(v) => set("finishFStop", v)} min={BOUNDS.finish_f_stop[0]} max={BOUNDS.finish_f_stop[1]} step={0.5} testId="crane-finish-f-stop" note={`Empty means ${FINISH_CHAIN.f_stop}. A lens zoom blurs the scene more by itself.`} />
+            <Field label="Lens f-stop" value={draft.finishFStop} onChange={(v) => set("finishFStop", v)} min={BOUNDS.finish_f_stop[0]} max={BOUNDS.finish_f_stop[1]} step={0.5} testId="crane-finish-f-stop" note={`Empty means ${FINISH_CHAIN.f_stop}. A lens zoom is counted by the tool: do not divide this by the zoom. The blur has a ceiling, so a close, zoomed frame gets less than the lens asks; the job log says on how many frames.`} />
             <Field label="Film grain" value={draft.finishGrain} onChange={(v) => set("finishGrain", v)} min={BOUNDS.finish_grain[0]} max={BOUNDS.finish_grain[1]} step={0.1} testId="crane-finish-grain" note={`Empty means ${FINISH_CHAIN.grain}, his take's own reading. 0 is none.`} />
-            <Field label="Vignette" value={draft.finishVignette} onChange={(v) => set("finishVignette", v)} min={BOUNDS.finish_vignette[0]} max={BOUNDS.finish_vignette[1]} step={0.01} testId="crane-finish-vignette" note={`Empty means ${FINISH_CHAIN.vignette}.`} />
+            <Field label="Vignette" value={draft.finishVignette} onChange={(v) => set("finishVignette", v)} min={BOUNDS.finish_vignette[0]} max={BOUNDS.finish_vignette[1]} step={0.01} testId="crane-finish-vignette" note={`Empty means ${FINISH_CHAIN.vignette}. It darkens the corners of the whole picture, him included. 0 is none.`} />
             <Field label="Light wrap on his outline" value={draft.finishWrap} onChange={(v) => set("finishWrap", v)} min={BOUNDS.finish_wrap[0]} max={BOUNDS.finish_wrap[1]} step={0.01} testId="crane-finish-wrap" note={`Empty means ${FINISH_CHAIN.wrap}. More than that gave a pale rim.`} />
             <Field label="Outline blend, pixels" value={draft.finishEdgeTween} onChange={(v) => set("finishEdgeTween", v)} min={BOUNDS.finish_edge_tween[0]} max={BOUNDS.finish_edge_tween[1]} step={1} testId="crane-finish-edge-tween" note={`Empty means ${FINISH_CHAIN.edge_tween}.`} />
             <Field label="Outline colour from inside, pixels" value={draft.finishEdgeColour} onChange={(v) => set("finishEdgeColour", v)} min={BOUNDS.finish_edge_colour[0]} max={BOUNDS.finish_edge_colour[1]} step={0.5} testId="crane-finish-edge-colour" note={`Empty means ${FINISH_CHAIN.edge_colour}.`} />
             <Field label="Outline choke" value={draft.finishEdgeChoke} onChange={(v) => set("finishEdgeChoke", v)} min={BOUNDS.finish_edge_choke[0]} max={BOUNDS.finish_edge_choke[1]} step={0.01} testId="crane-finish-edge-choke" note={`Empty means ${FINISH_CHAIN.edge_choke}.`} />
-            <Field label="His take's pixels per metre" value={draft.finishPpm} onChange={(v) => set("finishPpm", v)} min={BOUNDS.finish_ppm[0]} max={BOUNDS.finish_ppm[1]} step={10} testId="crane-finish-ppm" note={`Empty means ${FINISH_CHAIN.ppm}, read at his face on camera 6547.`} />
+            <Field label="His take's pixels per metre" value={draft.finishPpm} onChange={(v) => set("finishPpm", v)} min={BOUNDS.finish_ppm[0]} max={BOUNDS.finish_ppm[1]} step={10} testId="crane-finish-ppm" note={`Empty means ${FINISH_CHAIN.ppm}, read at his face on camera 6547. Another camera needs its own.`} />
           </div>
           <label className="mt-2 block space-y-1">
             <span className="text-[11px] text-foreground/60">Scene to his white: red, green, blue gains</span>

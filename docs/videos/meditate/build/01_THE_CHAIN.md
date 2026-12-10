@@ -19,7 +19,7 @@ SHOT ___  camera IMG_65__  song __.___-__.___ s  take frames K0 ____ - K1 ____  
 [ ] 8  Moving plate: Seedance video of the place registered to the set's grid + sharp still carried on (never a still with drift)
 [ ] 9  terrace_set2.py with this camera's F/H/tilt/prow: scene pass, depth pass, racks card/bake, crane + lens move, --pct 200
 [ ] 10 His card pass (--pass fg) with --fg-scale 0.9 about the cushion's floor point, same camera move
-[ ] 11 finish_rap: scene to his white, f/11 (scaled by crop zoom), edge tween 6, edge colour 3.0, wrap 0.15, grain once 1.7
+[ ] 11 finish_rap: scene to his white, f/11 (scaled by crop zoom; in AVT's Finish the tool scales it, so send 11), edge tween 6, edge colour 3.0, wrap 0.15, grain once 1.7
 [ ] 12 perfmatch_rap at 720 with PERFMATCH_NO_FACE_LIFT=1 (close-ups)
 [ ] 13 Song muxed from MEDITATE_cut_0-158.00.wav at the slot's song time
 [ ] 14 Checks: mouth lag 0 >= 0.95, watched in motion at real size, native 4K still of him, SHOT_RULES 1-7

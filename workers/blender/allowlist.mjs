@@ -376,6 +376,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       }
       const gain = readSceneGain(finishAsked.scene_gain_rgb, missing);
       finish = { ...FINISH_CHAIN, ...numbers, scene_gain_rgb: gain ?? [...FINISH_CHAIN.scene_gain_rgb], white_plate: [...FINISH_CHAIN.white_plate], white_source: [...FINISH_CHAIN.white_source] };
+      // These two are read off a plate and a camera, not chosen. Say so when the shot set neither. Not a gate.
+      const borrowed = [gain ? null : "the scene gain (the terrace to his white pillow)", numbers.ppm === undefined ? "his pixels per metre (camera 6547)" : null].filter(Boolean);
+      if (borrowed.length) notes.push(`The finish used the Meditate terrace's own measurement for ${borrowed.join(" and ")}. A shot on another plate or camera needs its own numbers.`);
       for (const pass of ["env", "depth", "fg"]) if (!cleanPasses.includes(pass)) cleanPasses.push(pass);
     }
     if (!cleanPasses.length) missing.push("passes must include env or his card");

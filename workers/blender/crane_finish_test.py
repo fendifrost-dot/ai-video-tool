@@ -7,7 +7,7 @@ sys.path.insert(0, HERE)
 import crane_finish as F
 
 SETUP = os.path.normpath(os.path.join(HERE, "..", "..", "scripts", "edit", "blender", "setup_comp_inputs.py"))
-# rap/finish_rap.sh as run for c16: `finish_rap.sh d1 env4k_d1 11 depth4k_d1 fg4k_d1 F SECS 0.15 0 1.7`
+# rap/finish_rap.sh as the rap chain ran it: `finish_rap.sh d1 env4k_d1 11 depth4k_d1 fg4k_d1 F SECS 0.15 0 1.7`
 CHAIN = {"scene_gain_rgb": [0.701, 0.724, 0.679], "white_plate": [163, 161, 157], "white_source": [163, 161, 157], "ppm": 1190,
          "eye": 0.8, "exposure": 0, "f_stop": 11, "wrap": 0.15, "softness": 0, "edge_tween": 6, "edge_colour": 3.0,
          "edge_choke": 0.15, "grain": 1.7, "vignette": 0.15}
@@ -113,6 +113,31 @@ class Finish(unittest.TestCase):
             track = shot(t); track.pop("focal_px"); json.dump(track, open(f"{t}/fg/track.json", "w"))
             with self.assertRaises(SystemExit) as c: self.run_finish(t)
             self.assertIn("older copy", str(c.exception))
+
+    def test_a_move_that_reaches_him_is_refused_in_plain_words(self):
+        with tempfile.TemporaryDirectory() as t:
+            track = shot(t); track["his_depth_per_frame"] = [2.2, 1.0, 0.04, -0.3]; json.dump(track, open(f"{t}/fg/track.json", "w"))
+            with self.assertRaises(SystemExit) as c: self.run_finish(t)
+            self.assertIn("reaches or passes him on frame 4", str(c.exception))
+            self.assertFalse(os.path.exists(f"{t}/out/comp.mp4"))             # refused before anything is composited
+
+    def test_a_finished_file_with_another_number_of_pictures_fails(self):
+        with tempfile.TemporaryDirectory() as t:
+            shot(t); count = F.count_frames
+            try:
+                F.count_frames = lambda path: count(path) - 1
+                with self.assertRaises(SystemExit) as c: self.run_finish(t)
+                self.assertIn(f"has {N - 1} pictures and the shot has {N}", str(c.exception))
+            finally: F.count_frames = count
+            self.assertEqual(count(f"{t}/out/finished.mp4"), N)
+
+    def test_the_blur_the_lens_asks_for_is_the_compositors_own_formula(self):
+        # comp_scene.py: aperture * f_mm * |z - zf| / (z * (zf - f_mm)) * px_per_mm, with z far away, times the zoom
+        lens, f_stop, zf, zoom, height = 29.3334, 11.0, 0.95, 2.0, 3840
+        z = 1e9; own = (lens / f_stop) * lens * abs(z - zf * 1000) / (z * (zf * 1000 - lens)) * (height / 36.0) * zoom
+        self.assertAlmostEqual(F.far_blur_px(height, lens, f_stop, zf, zoom), own, places=3)
+        self.assertGreater(F.far_blur_px(height, lens, f_stop, 0.95, 2.0), F.BLUR_CAP)      # T1's close end is over the ceiling
+        self.assertLess(F.far_blur_px(height, lens, f_stop, 2.2461, 1.0), F.BLUR_CAP)       # the locked 6547 framing is under it
 
 
 class Compositor(unittest.TestCase):
