@@ -1,4 +1,6 @@
-// A 3D subject, from the MCP side. $0. The Mac Studio worker runs the measurement.
+// A front-view relief, from the MCP side. $0. The Mac Studio worker runs the measurement.
+// It was named a "3D subject" until 10 Dec 2026. The tool names, the table and the fields keep that name, because
+// saved shots, job rows and the worker depend on them. It is not a full 3D model (HARD_RULES, "Full 3D means full 3D").
 // queue_subject_3d_build calls the owner's door (SQL queue_subject_3d_build): a name and asset ids, no path, no
 // command. get_subject_3d reads what is stored. Neither tool changes a take, a shot, a cut, or the song.
 import { MAX_VIEWS, MIN_VIEWS, PROFILE_HEIGHTS } from "../_shared/subject3d.ts";
@@ -10,7 +12,7 @@ export const SUBJECT_3D_TOOLS = [
   {
     name: "queue_subject_3d_build",
     description:
-      `Queue the build of a 3D subject, as a job for the owner's Studio worker. $0, no generation. A 3D subject is a small record of one performer, measured once per video from his own takes: how far each height of him reaches toward the camera and away from it (${PROFILE_HEIGHTS} numbers for his front, ${PROFILE_HEIGHTS} for his back), plus a report and a report sheet. A shot that moves the camera around him reads it instead of treating him as a flat card. front_asset_id is the take the shots use. view_asset_ids are ${MIN_VIEWS} to ${MAX_VIEWS} other takes of the same performance from other angles. Every take must already be lined up to the song (queue_take_sync, then get_take_sync), because the worker finds the same instant in each take from those numbers; a take that is not lined up is refused here. The same front and views already queued or building return that subject. Read the result with get_subject_3d, the job with avt_job_status.`,
+      `Queue the build of a front-view relief (named a "3D subject" until 10 Dec 2026; the tool and field names keep that name), as a job for the owner's Studio worker. $0, no generation. His front take with depth. Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him. On Meditate B1 it held to about 12° of sideways travel and his robe smeared from about 17°. A front-view relief is a small record of one performer, measured once per video from his own takes: how far each height of him reaches toward the camera and away from it (${PROFILE_HEIGHTS} numbers for his front, ${PROFILE_HEIGHTS} for his back), plus a report and a report sheet. A shot whose camera moves near the front view reads it instead of treating him as a flat card. front_asset_id is the take the shots use. view_asset_ids are ${MIN_VIEWS} to ${MAX_VIEWS} other takes of the same performance from other angles. Every take must already be lined up to the song (queue_take_sync, then get_take_sync), because the worker finds the same instant in each take from those numbers; a take that is not lined up is refused here. The same front and views already queued or building return that subject. Read the result with get_subject_3d, the job with avt_job_status.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -31,7 +33,7 @@ export const SUBJECT_3D_TOOLS = [
   {
     name: "get_subject_3d",
     description:
-      "Read the project's 3D subjects, newest first (at most 20), or one of them with subject_id. For each: its name, status (queued, building, ready, failed), error, the front take and the other views it was measured from, the report (how each take was read: its angle, how many samples were found, whether it was used), the report sheet's asset id, and the build job's status and progress. The profile itself (the numbers for his front and his back) comes only with with_profile: true. Read only. $0.",
+      "Read the project's front-view reliefs (named \"3D subjects\" until 10 Dec 2026; each is his front take with depth, not a full 3D model), newest first (at most 20), or one of them with subject_id. For each: its name, status (queued, building, ready, failed), error, the front take and the other views it was measured from, the report (how each take was read: its angle, how many samples were found, whether it was used), the report sheet's asset id, and the build job's status and progress. The profile itself (the numbers for his front and his back) comes only with with_profile: true. Read only. $0.",
     inputSchema: {
       type: "object",
       properties: {
@@ -149,7 +151,7 @@ export async function runSubject3dTool(user: any, name: string, args: Record<str
     return {
       project_id: projectId,
       subjects: out,
-      note: out.length === 0 ? "no 3D subject yet: queue_subject_3d_build measures one" : null,
+      note: out.length === 0 ? "no front-view relief yet: queue_subject_3d_build measures one" : null,
     };
   }
   throw new Error(`unknown tool ${name}`);

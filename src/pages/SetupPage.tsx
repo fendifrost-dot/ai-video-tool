@@ -209,7 +209,7 @@ export default function SetupPage({ projectId }: { projectId: string }) {
           )}
         </Card>
 
-        {/* ---- 3D subject -------------------------------------------------------- */}
+        {/* ---- Front-view relief (the Subject3dCard) ----------------------------- */}
         <Subject3dCard projectId={projectId} takes={takes} syncs={syncs} />
 
         {/* ---- B-roll ------------------------------------------------------------ */}

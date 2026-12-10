@@ -10,6 +10,11 @@ other How can we get a consistent scene if we don't use the scene we built".
   still becomes a relief mesh: floor pixels at d = H/(y cos t + sin t); standing things upright at the distance of the
   floor under their traced foot line; front monks each at their own nearest foot; a clean floor plane under the
   relief; the clean still as a far card 300 m away (`terrace_set2.py:1-15,172-175`). VERIFIED.
+- **It is one still on a depth mesh, not a full 3D set** (10 Dec 2026). A camera can move a little inside it and
+  cannot go round it. On shot B1 (AVT job `1399e6ea`, a $0 preview) the set ended at about 25° of sideways travel: grey
+  from 0.55 to 0.60 m of side travel with the aim lock on. The standard Fendi set on 10 Dec 2026 is the whole palace
+  and terrace as real geometry, usable from any camera position. That build does not exist yet:
+  `docs/_shared/HARD_RULES.md` ("Full 3D means full 3D"), `docs/capability/GAPS.md` (G8).
 - The older `terrace_set.py` is 6547 only; `terrace_set2.py --H 1.0 --tilt-cam 0 --prow 926` reproduces it.
 - Options: `--F --H --tilt-cam --prow --cards pic:s --frames --rise --push --side --tilt --pan --pct --interp
   --zoom0/--zoom1 --zoom-row/--zoom-col --ease --t0/--t1 --keys --mblur --samples --pass env|fg|depth|previz --fg-dir

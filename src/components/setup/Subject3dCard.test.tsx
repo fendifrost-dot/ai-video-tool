@@ -80,8 +80,13 @@ describe("the 3D subject card on Setup", () => {
   it("says what it is in plain words and asks for the takes first when there are none", () => {
     show({ takes: [] });
     const card = screen.getByTestId("setup-subject-3d");
-    expect(card.textContent).toMatch(/3D subject/);
-    expect(card.textContent).toMatch(/so a camera move sees him as solid, not as a flat card\. His real pixels only\. \$0, on your Studio\./);
+    expect(card.textContent).toMatch(/Front-view relief/);
+    expect(card.textContent).not.toMatch(/3D subject/);
+    expect(card.textContent).toMatch(/so a camera move near the front view sees depth in him and not a flat card\. His real pixels only\. \$0, on your Studio\./);
+    // the limit is said where the tool is offered (HARD_RULES, "Full 3D means full 3D")
+    expect(screen.getByTestId("setup-subject-3d-limit").textContent).toBe(
+      "His front take with depth. Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him. On Meditate B1 it held to about 12° of sideways travel and his robe smeared from about 17°.",
+    );
     expect(card.textContent).toMatch(/two or more takes of the same performance from different angles, each lined up to the song/);
     expect(card.textContent).not.toMatch(/mesh|proxy|\bUV\b/i);
     expect(screen.getByTestId("setup-subject-3d-empty")).toBeTruthy();

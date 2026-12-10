@@ -20,6 +20,26 @@ if they aren't stored with the action."
 - Exceptions only in his words. Standing ones: stills and video made on his Gemini or Grok **subscription in the
   browser** (not the API), and footage pulled from Google, then filed into AVT.
 
+## ⛔ FULL 3D MEANS FULL 3D (Fendi, 10 Dec 2026)
+
+"I never asked for just a front view with depth I asked for 3D and was told we had 3D." "No more shortcuts or halfway
+renders." And: "the regular practice for blender builds is building the entire set out in actual 3D with character and
+camera motion and then Generating what needs to be generated if anything". The tool built on 9 Dec 2026 and named the
+"3D subject" is his front take laid on a measured depth. On Meditate B1 it held to about 12° of sideways travel and his
+robe smeared from about 17° (job `1399e6ea`). His full words are in
+[`VERIFIED_METHODS.md`](VERIFIED_METHODS.md#full-3d-set-and-performer).
+
+- **A thing is named for what it is.** One view laid on depth is a front-view relief. It is never called "3D". Its
+  limit is said wherever it is offered: in the app, in a tool description, in a doc and in a post.
+- **The standard for a Blender build** is the whole set as real geometry that is usable from any camera position, the
+  performer as a real 3D character, camera motion and character motion in the scene, and generation only for what
+  still needs it.
+- **What the full build needs from him is said up front**, before he plans on it: a scan, a shoot, a paid generation.
+- **Until a full 3D result is approved** the workflow is an approved direction in
+  [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md#full-3d-set-and-performer) (`full-3d-set-and-performer`) and a gap in
+  [`docs/capability/GAPS.md`](../capability/GAPS.md) (G8). When he approves one, it is recorded as the standard
+  workflow in `VERIFIED_METHODS.md` and in the build skill (`.claude/skills/avt-music-video-build/SKILL.md`).
+
 ## ⛔ LOOK UP THE SYMPTOM BEFORE YOU SOLVE IT (Fendi, 13 Nov 2026)
 
 **[`docs/PROBLEM_INDEX.md`](../PROBLEM_INDEX.md) maps every problem we have already solved (flicker, edges, mattes,
@@ -130,7 +150,7 @@ The checkout paths, the T7 rule, and the forbidden iCloud paths are only in [`DI
 
 Choosing a tool or method: [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md) overrides older handoffs. `.claude/skills/avt-music-video-build/SKILL.md` is the run-book for any new video, any cutter handoff and any review of a delivered cut (the YSL lessons, 9 Nov 2026). Performance shots obey its motion budget (§3); photoreal stills go to Gemini (§4); the tool gaps we are looking to close are in `docs/capability/GAPS.md`. Current state of a video: [`docs/videos/_index.md`](../videos/_index.md).
 
-**Meditate: [`docs/videos/meditate/build/README.md`](../videos/meditate/build/README.md) is read before any step on a shot** (Fendi, 8 Dec 2026: "A folder with Md files that you have to reference before executing that breaks down step by step our verified process so we quit wasting time and money"). Every performance shot, any camera, goes through the built Blender set and the full approved chain; a step that does not run on a camera is ported, never skipped; every post lists the steps run against the chain. **Every video: [`docs/avt-toolset/README.md`](../avt-toolset/README.md)** lists every AVT tool; check it before building anything by hand.
+**Meditate: [`docs/videos/meditate/build/README.md`](../videos/meditate/build/README.md) is read before any step on a shot** (Fendi, 8 Dec 2026: "A folder with Md files that you have to reference before executing that breaks down step by step our verified process so we quit wasting time and money"). Every performance shot, any camera, goes through the built Blender set (today's "built Blender set" is one still on a depth mesh, `terrace_set2.py`, not the full 3D set that "Full 3D means full 3D" asks for) and the full approved chain; a step that does not run on a camera is ported, never skipped; every post lists the steps run against the chain. **Every video: [`docs/avt-toolset/README.md`](../avt-toolset/README.md)** lists every AVT tool; check it before building anything by hand.
 
 ## Hard product rules (wardrobe)
 

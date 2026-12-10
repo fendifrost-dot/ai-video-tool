@@ -1,13 +1,16 @@
-// Building a 3D subject as a worker job (method "subject-3d-build", SQL queue_subject_3d_build).
+// Building a front-view relief as a worker job (method "subject-3d-build", SQL queue_subject_3d_build).
 //
-// A 3D subject is how far each height of one performer reaches toward the camera and away from it: 96 numbers for
-// his front, 96 for his back, measured once per video from one FRONT take and 1 to 6 other VIEW takes that are
+// A front-view relief is how far each height of one performer reaches toward the camera and away from it: 96 numbers
+// for his front, 96 for his back, measured once per video from one FRONT take and 1 to 6 other VIEW takes that are
 // already lined up to the song. The job row carries the subject id and the asset ids. The worker API signs those
 // files at the claim and, at the end, fills in the subjects_3d row from what the worker measured. Everything the API
 // trusts comes from the job row or from the database; the worker's own words are only the measurement, and that is
 // range-checked here. No network. Used by edit-render-worker-api and tested in subject3d.test.ts.
 import type { SyncInput } from "./takeSync.ts";
 
+// The method id, the table subjects_3d and the subject3d names are historical: the tool was called a "3D subject"
+// until 10 Dec 2026, and saved shots, job rows and the worker depend on them. The thing is a front-view relief (his
+// front take on a measured depth), not a full 3D model. See HARD_RULES, "Full 3D means full 3D".
 export const SUBJECT_3D_METHOD = "subject-3d-build";
 /** How many heights the profile has, feet to crown. The worker and the renderer both count on this number. */
 export const PROFILE_HEIGHTS = 96;
@@ -153,8 +156,8 @@ export type Subject3dResult = {
 };
 
 /**
- * The 3D subject a render job asks for (a crane move with the 3D subject switched on), or null when it asks for none.
- * Only an id is read. The profile is never taken from the job: the API reads it from the owner's own row.
+ * The front-view relief a render job asks for (a crane move with the relief switched on), or null when it asks for
+ * none. Only an id is read. The profile is never taken from the job: the API reads it from the owner's own row.
  */
 export function shotSubject3dId(settings: unknown): { asked: false } | { asked: true; id: string } | ({ asked: true } & Fail) {
   const rec = recordOf(settings) ?? {};
@@ -163,14 +166,14 @@ export function shotSubject3dId(settings: unknown): { asked: false } | { asked: 
   if (inputs.subject3d === undefined || inputs.subject3d === null) return { asked: false };
   const asked = recordOf(inputs.subject3d);
   const id = asked?.id;
-  if (typeof id !== "string" || !UUID.test(id)) return { asked: true, ok: false, error: "The shot switches the 3D subject on and names none. Pick one on the shot, or switch it off." };
+  if (typeof id !== "string" || !UUID.test(id)) return { asked: true, ok: false, error: "The shot switches the front-view relief on and names none. Pick one on the shot, or switch it off." };
   return { asked: true, id: lower(id) };
 }
 
 /** A stored subject, checked again before it is handed to a worker for a shot. */
 export function storedProfile(row: { status?: unknown; profile?: unknown } | null | undefined): { ok: true; profile: { front: number[]; back: number[] } } | Fail {
-  if (!row) return { ok: false, error: "The 3D subject this shot names is not in this project any more. Pick another on the shot, or switch it off." };
-  if (row.status !== "ready") return { ok: false, error: `The 3D subject this shot names is not built yet (it is ${typeof row.status === "string" ? row.status : "unfinished"}). Build it on Setup, or switch it off on the shot.` };
+  if (!row) return { ok: false, error: "The front-view relief this shot names is not in this project any more. Pick another on the shot, or switch it off." };
+  if (row.status !== "ready") return { ok: false, error: `The front-view relief this shot names is not built yet (it is ${typeof row.status === "string" ? row.status : "unfinished"}). Build it on Setup, or switch it off on the shot.` };
   const profile = recordOf(row.profile);
   const front = profileSide(profile?.front, "front");
   if (!front.ok) return front;

@@ -23,7 +23,7 @@ function frameLaunchPath() {
   }
 }
 
-/** The step that turns a 3D subject into one shot's relief. It ships with AVT, beside the set. */
+/** The step that turns a front-view relief into one shot's relief. It ships with AVT, beside the set. */
 export function reliefScriptPath() {
   try {
     return fileURLToPath(new URL("./subject3d_relief.py", import.meta.url));
@@ -374,18 +374,18 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       fg = needPath(root, inputs.fg_dir, "fg_dir", missing);
     }
     const fgDistance = readOptional(inputs.fg_distance, "fg_distance", "how far he sits", missing);
-    // The 3D subject: optional, off unless the shot asks. The subject itself is never read from the job row.
+    // The front-view relief: optional, off unless the shot asks. The subject itself is never read from the job row.
     // The worker is handed it by AVT at the claim, writes it into the job folder and names that file here.
     const subject3d = inputs.subject3d && typeof inputs.subject3d === "object" && !Array.isArray(inputs.subject3d) ? inputs.subject3d : null;
     let relief = null;
     if (subject3d) {
       if (!fg) {
-        missing.push("The 3D subject is on and the shot has no card of him, so there is nothing to give depth to.");
+        missing.push("The front-view relief is on and the shot has no card of him, so there is nothing to give depth to.");
       } else if (found.path && found.path !== repoSet) {
         // an older copy of the set would ignore the relief and render him flat without a word
-        missing.push("The 3D subject needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or switch the 3D subject off on the shot.");
+        missing.push("The front-view relief needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or switch the front-view relief off on the shot.");
       } else if (typeof subject3dFile !== "string" || subject3dFile === "") {
-        missing.push("The 3D subject is on and AVT did not hand it to this worker. Build it on Setup, or switch it off on the shot.");
+        missing.push("The front-view relief is on and AVT did not hand it to this worker. Build it on Setup, or switch it off on the shot.");
       } else if (out) {
         const depth = needNumber(subject3d.depth, "relief_depth", 1, missing);
         const smooth = readOptional(subject3d.smooth, "relief_smooth", "how much his depth is smoothed", missing);

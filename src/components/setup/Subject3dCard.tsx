@@ -59,8 +59,9 @@ async function loadSubjects(projectId: string): Promise<Loaded> {
 const jobOf = (loaded: Loaded | undefined) => (s: Subject3dRow) => (s.build_render_id ? (loaded?.jobs[s.build_render_id] ?? null) : null);
 
 /**
- * 3D subject. Measured once per performer per video from his own takes, on the Studio, so a camera move sees him
- * as solid. The director picks the takes, presses one button, and reads the result here; nothing is generated.
+ * Front-view relief (named "3D subject" until 10 Dec 2026; the identifiers keep that name). Measured once per
+ * performer per video from his own takes, on the Studio: his front take laid on his measured depth. It is not a full
+ * 3D model. The director picks the takes, presses one button, and reads the result here; nothing is generated.
  */
 export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; takes: MediaAsset[]; syncs: TakeSync[] }) {
   const qc = useQueryClient();
@@ -145,10 +146,13 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
   return (
     <Card className="space-y-4 p-4 md:p-5" data-testid="setup-subject-3d">
       <div>
-        <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">3D subject</h2>
+        <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Front-view relief</h2>
         <p className="mt-1 text-xs text-foreground/55">
-          Measures his depth from his own takes so a camera move sees him as solid, not as a flat card. His real pixels only. $0, on your Studio. It needs two or more takes of the same performance from different angles, each
-          lined up to the song above.
+          Measures his depth from his own takes and lays his front take on it, so a camera move near the front view sees depth in him and not a flat card. His real pixels only. $0, on your Studio. It needs two or more takes of the same
+          performance from different angles, each lined up to the song above.
+        </p>
+        <p className="mt-1 text-xs text-foreground/55" data-testid="setup-subject-3d-limit">
+          His front take with depth. Not a full 3D model: there is nothing of his sides or back, so the camera cannot go around him. On Meditate B1 it held to about 12° of sideways travel and his robe smeared from about 17°.
         </p>
       </div>
 
@@ -203,7 +207,7 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
 
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" className="h-8 text-[11px]" disabled={sending || !!missing} onClick={() => void build()} data-testid="setup-subject-3d-build">
-              {sending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Build 3D subject
+              {sending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Build front-view relief
             </Button>
             {missing && <span className="text-[11px] text-foreground/45">{missing}</span>}
           </div>
@@ -217,7 +221,7 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
 
       {query.error && (
         <p className="text-[11px] text-amber-200/90" data-testid="setup-subject-3d-load-error">
-          The 3D subjects could not be read: {query.error instanceof Error ? query.error.message : String(query.error)}
+          The front-view reliefs could not be read: {query.error instanceof Error ? query.error.message : String(query.error)}
         </p>
       )}
 
@@ -233,7 +237,7 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
             return (
               <li key={s.id} className="space-y-2 rounded-lg border border-border p-3" data-testid="setup-subject-3d-row" data-subject-id={s.id} data-state={state.phase}>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{s.name?.trim() || "3D subject"}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-foreground/90">{s.name?.trim() || "Front-view relief"}</span>
                   <span
                     className={cn(
                       "rounded-full px-2 py-0.5 text-[10px] font-medium",
@@ -266,7 +270,7 @@ export function Subject3dCard({ projectId, takes, syncs }: { projectId: string; 
                 {from && <p className="text-[10px] text-foreground/40">Built from {from}.</p>}
                 {state.phase === "ready" && sheetUrl && (
                   <a href={sheetUrl} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border border-border/60 bg-black" title="Open the report sheet at full size">
-                    <img src={sheetUrl} alt={`Report sheet for ${s.name?.trim() || "this 3D subject"}`} className="w-full" loading="lazy" data-testid="setup-subject-3d-sheet" />
+                    <img src={sheetUrl} alt={`Report sheet for ${s.name?.trim() || "this front-view relief"}`} className="w-full" loading="lazy" data-testid="setup-subject-3d-sheet" />
                   </a>
                 )}
                 {lines.length > 0 && (

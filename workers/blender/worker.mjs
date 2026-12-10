@@ -285,7 +285,7 @@ function dirHasFrames(dir) {
   }
 }
 
-/** PUT one file to a signed upload link. A review is video/mp4; a 3D subject's report sheet says image/jpeg. */
+/** PUT one file to a signed upload link. A review is video/mp4; a front-view relief's report sheet says image/jpeg. */
 export async function uploadSigned(signedUrl, file, fetchImpl = fetch, hashFile = sha256File, contentType = "video/mp4") {
   const sha256 = await hashFile(file);
   const bytes = statSync(file).size;
@@ -429,8 +429,8 @@ export async function songReviewCopy({ claim, song, review, workDir, frames, fps
 }
 
 /**
- * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the
- * job's own folder and that file is the only one the relief step reads. Returns the file, or null when the shot
+ * The front-view relief for a shot that asks for one. AVT hands its profile over with the claim; it is written into
+ * the job's own folder and that file is the only one the relief step reads. Returns the file, or null when the shot
  * asks for none. A shot that asks and was handed nothing stops here with the reason.
  */
 export function subject3dFileFor(claim, settings, workDir, write = writeFileSync) {
@@ -439,10 +439,10 @@ export function subject3dFileFor(claim, settings, workDir, write = writeFileSync
   const handed = claim?.subject3d;
   const side = (list) => Array.isArray(list) && list.length === 96 && list.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 3);
   if (!handed || !side(handed.profile?.front) || !side(handed.profile?.back)) {
-    throw new Error("The 3D subject is on for this shot and AVT did not hand it over. Build it on Setup, or switch it off on the shot.");
+    throw new Error("The front-view relief is on for this shot and AVT did not hand it over. Build it on Setup, or switch it off on the shot.");
   }
   if (typeof handed.id === "string" && typeof settings.subject3d.id === "string" && handed.id.toLowerCase() !== settings.subject3d.id.toLowerCase()) {
-    throw new Error("AVT handed over a different 3D subject from the one this shot names.");
+    throw new Error("AVT handed over a different front-view relief from the one this shot names.");
   }
   mkdirSync(workDir, { recursive: true });
   const file = join(workDir, "subject3d.json");
@@ -501,7 +501,7 @@ export async function pollOnce({
       await say("done", { progress: 1, detail: `offset ${Number(s.offsetSeconds).toFixed(4)} s, drift ${Number(s.driftPpm).toFixed(1)} ppm${s.confident ? "" : ", NOT confident"}${done?.stored === false ? `; not stored: ${done.note ?? ""}` : ""}` });
       return { id: render.id, ok: true };
     }
-    // A 3D subject is measured from his takes: no Blender. Its one file is a report sheet, a JPEG, not a review clip.
+    // A front-view relief is measured from his takes: no Blender. Its one file is a report sheet, a JPEG, not a review clip.
     if (methodId === SUBJECT_3D_METHOD) {
       try {
         const body = await subject3d(claim, {
@@ -516,7 +516,7 @@ export async function pollOnce({
         await api({ action: "complete", workerId, renderId: render.id, ...body });
         const who = claim.subject?.name ? ` ${String(claim.subject.name).slice(0, 80)}` : "";
         const views = Array.isArray(body?.subject?.views) ? body.subject.views.length : 0;
-        await say("done", { progress: 1, detail: `3D subject${who}: ${views} takes read, report sheet ${body?.subject?.sheet?.bytes ?? 0} bytes` });
+        await say("done", { progress: 1, detail: `Front-view relief${who}: ${views} takes read, report sheet ${body?.subject?.sheet?.bytes ?? 0} bytes` });
         return { id: render.id, ok: true };
       } finally {
         // the takes stay in the input cache; everything this build wrote is in its own folder, and goes

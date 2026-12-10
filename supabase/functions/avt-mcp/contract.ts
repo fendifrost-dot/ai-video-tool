@@ -127,7 +127,7 @@ export const TABLE_NOTES: Record<string, string> = {
   lyric_lines: "the song's lyric lines on the song clock",
   song_analyses: "beat grid / sections",
   performance_syncs: "real takes synced to the song clock",
-  subjects_3d: "a 3D subject: one performer's depth at each height (profile: 96 numbers front, 96 back), measured from his takes by the Studio worker. status queued, building, ready or failed. Readable and deletable here; written only by queue_subject_3d_build and the worker",
+  subjects_3d: "a front-view relief (named a 3D subject until 10 Dec 2026; his front take with depth, not a full 3D model): one performer's depth at each height (profile: 96 numbers front, 96 back), measured from his takes by the Studio worker. status queued, building, ready or failed. Readable and deletable here; written only by queue_subject_3d_build and the worker",
   edit_sequences: "an in-app cut of a project: fps, frame size, song offset, locked. Does not write shots or slip_seconds. Locked refuses re-render unless unlock is explicit",
   edit_clips: "clips on a sequence: shot id, asset id and asset_version, source in/out plus song_zero_offset_seconds (never a time remap when time_remap_allowed is false), timeline in/out in seconds and song frames, layer_stack, grade, transition, locked",
   edit_markers: "beat, lyric, lipsync and comment markers on a sequence",
