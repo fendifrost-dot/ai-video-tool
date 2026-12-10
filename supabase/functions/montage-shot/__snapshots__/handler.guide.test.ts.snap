@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`montage-shot with a guide: a shot he does not perform in > dry run, the place at 720p: the exact prompt, every reference by label and role, the cost with its arithmetic 1`] = `
+exports[`montage-shot with a guide: a shot he is not in > dry run, the place at 720p: the exact prompt, every reference by label and role, the cost with its arithmetic 1`] = `
 {
   "advisory": "guide-to-seedance is under "Needs confirmation" in VERIFIED_METHODS.md: no result made this way has been approved. The call proceeds.",
   "broll": true,
@@ -145,38 +145,46 @@ exports[`montage-shot with a guide: a shot he does not perform in > dry run, the
 }
 `;
 
-exports[`montage-shot with a guide: a shot he does not perform in > refusals, each in words, with nothing signed, written or sent 1`] = `
+exports[`montage-shot with a guide: a shot he is not in > refusals, each in words, with nothing signed, written or sent 1`] = `
 {
   "1 guide_not_found": {
     "detail": "no asset of this project has that id",
     "status": 404,
   },
-  "10 guide_rejected": {
+  "10 guide_too_long": {
+    "detail": "the guide is 22.50 s; at most 15 s are rendered in one piece and every second of the guide is billed — cut the guide to the shot",
+    "status": 422,
+  },
+  "11 guide_rejected": {
     "detail": "the guide clip is marked rejected",
     "status": 422,
   },
-  "11 guide_length_unknown": {
+  "12 guide_length_unknown": {
     "detail": "the guide clip's length is not on its record",
     "status": 422,
-  },
-  "12 bad_guide": {
-    "detail": "guide is { assetId }: the id of one of this project's video assets (a guide clip)",
-    "status": 400,
   },
   "13 bad_guide": {
     "detail": "guide is { assetId }: the id of one of this project's video assets (a guide clip)",
     "status": 400,
   },
-  "14 missing_action": {
-    "detail": "say what is in the shot and what each figure does, in words (the light too: none is added)",
+  "14 bad_guide": {
+    "detail": "guide is { assetId }: the id of one of this project's video assets (a guide clip)",
     "status": 400,
   },
-  "15 line_too_long": {
+  "15 missing_action": {
+    "detail": "say what is in the shot and what each figure does, in words (and the light, unless the shot row names a lighting entity: only that one is added)",
+    "status": 400,
+  },
+  "16 line_too_long": {
     "detail": "the action is longer than 1200 characters — say it shorter (it is never cut)",
     "status": 400,
   },
-  "16 bad_resolution": {
+  "17 bad_resolution": {
     "detail": "resolution is "480p", "720p" (the default) or "1080p"",
+    "status": 400,
+  },
+  "18 bad_seconds": {
+    "detail": "seconds is a number (4 to 15), or left out for the guide's own length; "9" is not one. Nothing was sent.",
     "status": 400,
   },
   "2 guide_not_found": {
@@ -195,26 +203,26 @@ exports[`montage-shot with a guide: a shot he does not perform in > refusals, ea
     "detail": "a guide goes with continuous: { action } — one take that follows the guide's one camera path. A montage cuts between angles, so it cannot follow one. Nothing was sent.",
     "status": 400,
   },
-  "6 guide_performance_goes_to_alter": {
-    "detail": "a shot he performs in is not generated from a guide on montage-shot. His performance is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", performance: true, video_url = the guide clip, the place as the target frame, his face pictures); the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+  "6 guide_with_him_goes_to_alter": {
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.) The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
-  "7 guide_performance_goes_to_alter": {
-    "detail": "a shot he performs in is not generated from a guide on montage-shot. His performance is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", performance: true, video_url = the guide clip, the place as the target frame, his face pictures); the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+  "7 guide_with_him_goes_to_alter": {
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
-  "8 guide_performance_goes_to_alter": {
-    "detail": "a shot he performs in is not generated from a guide on montage-shot. His performance is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", performance: true, video_url = the guide clip, the place as the target frame, his face pictures); the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+  "8 guide_with_him_goes_to_alter": {
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
-  "9 guide_too_long": {
-    "detail": "the guide is 22.50 s; at most 15 s are rendered in one piece and every second of the guide is billed — cut the guide to the shot",
+  "9 guide_with_him_goes_to_alter": {
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
 }
 `;
 
-exports[`montage-shot with a guide: a shot he does not perform in > send: ONE reference video, the guide; the job row carries the trace, the method and the checklist 1`] = `
+exports[`montage-shot with a guide: a shot he is not in > send: ONE reference video, the guide; the job row carries the trace, the method and the checklist 1`] = `
 {
   "answer": {
     "advisory": "guide-to-seedance is under "Needs confirmation" in VERIFIED_METHODS.md: no result made this way has been approved. The call proceeds.",

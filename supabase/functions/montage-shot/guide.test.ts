@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { GUIDE_PERFORMANCE_GOES_TO_ALTER, GUIDE_UNPROVEN, guideClipOf, guideFromRow, guideIdOf, guidePreflight, guideRefusal } from "./guide.ts";
+import {
+  GUIDE_UNPROVEN,
+  GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER,
+  GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER,
+  guideClipOf,
+  guideFromRow,
+  guideIdOf,
+  guidePreflight,
+  guideRefusal,
+  guideTraceGaps,
+} from "./guide.ts";
 import {
   GUIDE_MAX_SECONDS,
   GUIDE_MIN_SECONDS,
@@ -12,6 +22,7 @@ import {
 import { guidePrompt, GUIDE_VERSION } from "../_shared/guidePrompt.ts";
 import { seedanceUsd } from "../_shared/montagePrompt.ts";
 import { COLD_HOUR } from "../_shared/continuousPrompt.ts";
+import { FUNCTION_DOCS } from "../avt-mcp/catalog.generated.ts";
 
 const P = "764a63d2-93cd-44f3-905f-292f14ab2f51";
 const ID = "9a1de000-0000-4000-8000-000000000001";
@@ -122,27 +133,64 @@ describe("the guide clip: one of the caller's project video assets", () => {
 });
 
 describe("who a guide on montage-shot is for", () => {
-  it("a continuous take of a shot he is not in: allowed", () => {
-    expect(guideRefusal({ continuous: true, withHim: false, reference: false })).toBe(null);
+  it("a continuous take of a shot he is not in: allowed, whatever the mouth says", () => {
+    expect(guideRefusal({ continuous: true, withHim: false, reference: false, mouthAtRest: false })).toBe(null);
+    expect(guideRefusal({ continuous: true, withHim: false, reference: false, mouthAtRest: true })).toBe(null);
   });
   it("without continuous: refused, and told why", () => {
-    const r = guideRefusal({ continuous: false, withHim: false, reference: false });
+    const r = guideRefusal({ continuous: false, withHim: false, reference: false, mouthAtRest: false });
     expect([r?.status, r?.error]).toEqual([400, "guide_needs_continuous"]);
     expect(r?.detail).toMatch(/Nothing was sent/);
     // a montage with him and no continuous is still told about continuous first
-    expect(guideRefusal({ continuous: false, withHim: true, reference: true })?.error).toBe("guide_needs_continuous");
+    expect(guideRefusal({ continuous: false, withHim: true, reference: true, mouthAtRest: true })?.error).toBe("guide_needs_continuous");
   });
-  it("a shot he performs in, or a reference clip of him: sent to ALTER in words, never ignored", () => {
+  it("a shot he raps in: sent to ALTER with performance: true, in words, never ignored", () => {
+    const r = guideRefusal({ continuous: true, withHim: true, reference: false, mouthAtRest: false });
+    expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_goes_to_alter", GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER]);
+    expect(GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER).toBe(
+      'a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.) The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.',
+    );
+  });
+  it("a shot he is in with his mouth at rest, or a silent reference clip of him: ALTER with performance: false", () => {
     for (const input of [
-      { continuous: true, withHim: true, reference: false },
-      { continuous: true, withHim: false, reference: true },
-      { continuous: true, withHim: true, reference: true },
+      { continuous: true, withHim: true, reference: false, mouthAtRest: true },
+      { continuous: true, withHim: false, reference: true, mouthAtRest: false },
+      { continuous: true, withHim: true, reference: true, mouthAtRest: false },
+      { continuous: true, withHim: true, reference: true, mouthAtRest: true },
     ]) {
       const r = guideRefusal(input);
-      expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_performance_goes_to_alter", GUIDE_PERFORMANCE_GOES_TO_ALTER]);
+      expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_goes_to_alter", GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER]);
     }
-    for (const word of ["avt_alter_plan", "\"new-location\"", "performance: true", "video_url = the guide clip", "continuous.withHim: false", "Nothing was sent"])
-      expect(GUIDE_PERFORMANCE_GOES_TO_ALTER).toContain(word);
+    expect(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER).toBe(
+      'a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.',
+    );
+  });
+  it("neither wording tells a mouth at rest to plan performance: true, and each names the other value", () => {
+    expect(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER).not.toMatch(/and performance: true/);
+    expect(GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER).not.toMatch(/and performance: false/);
+    for (const said of [GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER, GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER])
+      for (const word of ["avt_alter_plan", '"new-location"', "performance: true", "performance: false", "video_url = the guide clip", "continuous.withHim: false", "Nothing was sent"])
+        expect(said).toContain(word);
+  });
+});
+
+describe("a guide whose record does not show where it came from", () => {
+  const facts = { id: ID, bucket: "project-clips", path: "u/p/clips/x.mp4", seconds: 6, sha256: "ab".repeat(32), setId: SET, planRevision: 7, editRenderId: JOB, madeBy: "shot-guide" };
+  it("a record with the built set, the plan revision and the sha256: no remark", () => {
+    expect(guideTraceGaps(facts)).toEqual([]);
+    // the job that rendered it and the method are not the trace: their absence is no remark
+    expect(guideTraceGaps({ ...facts, editRenderId: null, madeBy: null })).toEqual([]);
+  });
+  it("a record with none of them (any project video, his dressed take included): one remark, never a refusal", () => {
+    expect(guideTraceGaps({ ...facts, sha256: null, setId: null, planRevision: null })).toEqual([
+      "the guide's record has no built set id, no plan revision, no sha256: nothing on it shows it was rendered from the built set (any project video is accepted as a guide; check it is the shot's guide render)",
+    ]);
+  });
+  it("names exactly what is missing", () => {
+    expect(guideTraceGaps({ ...facts, setId: null })[0]).toMatch(/^the guide's record has no built set id: /);
+    expect(guideTraceGaps({ ...facts, planRevision: null })[0]).toMatch(/^the guide's record has no plan revision: /);
+    expect(guideTraceGaps({ ...facts, sha256: null })[0]).toMatch(/^the guide's record has no sha256: /);
+    expect(guideTraceGaps({ ...facts, setId: null, sha256: null })[0]).toMatch(/^the guide's record has no built set id, no sha256: /);
   });
 });
 
@@ -251,16 +299,60 @@ describe("planGuided: the numbers of a shot generated from a guide", () => {
 
   it("seconds default to the guide's length, are whole, and stay in 4 to 15", () => {
     expect(ok(guided()).seconds).toBe(6);
+    expect(ok(guided()).deviations).toEqual([]);
+    expect(ok(guided({ seconds: null })).seconds).toBe(6);
+    expect(ok(guided({ seconds: 6 })).deviations).toEqual([]);
     expect(ok(guided({ guide: { ...GUIDE, seconds: 9.6 } })).seconds).toBe(10);
     expect(ok(guided({ seconds: 8.4 })).seconds).toBe(8);
     expect(ok(guided({ seconds: 8.6 })).seconds).toBe(9);
     expect(ok(guided({ seconds: 2 })).seconds).toBe(GUIDE_MIN_SECONDS);
     expect(ok(guided({ seconds: 40 })).seconds).toBe(GUIDE_MAX_SECONDS);
-    expect(ok(guided({ seconds: "8" })).seconds).toBe(6);
-    expect(ok(guided({ seconds: Number.NaN })).seconds).toBe(6);
     const stretched = ok(guided({ seconds: 8 }));
     expect(stretched.body.duration).toBe(8);
-    expect(stretched.deviations).toEqual(["the clip is asked at 8 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)"]);
+    expect(stretched.deviations).toEqual(["the clip is sent at 8 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)"]);
+  });
+
+  it("seconds asked outside 4 to 15, or not whole: sent at the nearest, and what was asked is said beside what is sent", () => {
+    const over = ok(guided({ seconds: 20 }));
+    expect(over.seconds).toBe(15);
+    expect(over.body.duration).toBe(15);
+    expect(over.deviations).toEqual([
+      "20 s was asked; 15 s is sent: this lane renders whole seconds, 4 to 15, in one piece",
+      "the clip is sent at 15 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)",
+    ]);
+    // never reported as asked at what was sent
+    expect(over.deviations?.join(" ")).not.toMatch(/asked at 15/);
+    expect(ok(guided({ seconds: 2 })).deviations?.[0]).toBe("2 s was asked; 4 s is sent: this lane renders whole seconds, 4 to 15, in one piece");
+    expect(ok(guided({ seconds: 8.4 })).deviations?.[0]).toBe("8.4 s was asked; 8 s is sent: this lane renders whole seconds, 4 to 15, in one piece");
+    // asked at the guide's own length after a clamp: one line, the clamp
+    expect(ok(guided({ seconds: 20, guide: { ...GUIDE, seconds: 15 } })).deviations).toEqual([
+      "20 s was asked; 15 s is sent: this lane renders whole seconds, 4 to 15, in one piece",
+      "the guide is 15.00 s: longer than the 12 s this repo has ever sent as a reference video; untested",
+    ]);
+  });
+
+  it("seconds given as text, or as anything that is not a number: refused in words, never read and never dropped", () => {
+    const said = (seconds: unknown) => {
+      const r = planGuided(guided({ seconds }));
+      return r.ok ? "ok" : `${r.status} ${r.error}: ${r.detail}`;
+    };
+    expect(said("9")).toBe(`400 bad_seconds: seconds is a number (4 to 15), or left out for the guide's own length; "9" is not one. Nothing was sent.`);
+    expect(said("")).toBe(`400 bad_seconds: seconds is a number (4 to 15), or left out for the guide's own length; "" is not one. Nothing was sent.`);
+    expect(said(true)).toMatch(/^400 bad_seconds: .*; true is not one\./);
+    expect(said([9])).toMatch(/^400 bad_seconds: .*; \[9\] is not one\./);
+    expect(said(Number.NaN)).toMatch(/^400 bad_seconds: .*; NaN is not one\./);
+    expect(said(Number.POSITIVE_INFINITY)).toMatch(/^400 bad_seconds: .*; Infinity is not one\./);
+    expect(said(undefined)).toBe("ok");
+    expect(said(null)).toBe("ok");
+  });
+
+  it("a guide of 13 to 15 s is sent, and the checklist says it is longer than any reference video sent before", () => {
+    expect(ok(guided({ guide: { ...GUIDE, seconds: 12.4 } })).deviations).toEqual([]);
+    expect(ok(guided({ guide: { ...GUIDE, seconds: 12.6 } })).deviations).toEqual(["the guide is 12.60 s: longer than the 12 s this repo has ever sent as a reference video; untested"]);
+    const long = ok(guided({ guide: { ...GUIDE, seconds: 15 } }));
+    expect(long.seconds).toBe(15);
+    expect(long.estimateUsd).toBe(8.32);
+    expect(long.deviations).toEqual(["the guide is 15.00 s: longer than the 12 s this repo has ever sent as a reference video; untested"]);
   });
 
   it("the request: reference-to-video, the model the lane uses, the caller's size and frame; nothing hard-coded on top", () => {
@@ -364,12 +456,29 @@ describe("planGuided: the numbers of a shot generated from a guide", () => {
     expect(said(guided({ action: "a".repeat(1201) }))).toBe("the action is longer than 1200 characters — say it shorter (it is never cut)");
     expect(said(guided({ endMotion: "e".repeat(1201) }))).toBe("the motion it ends on is longer than 1200 characters — say it shorter (it is never cut)");
     expect(said(guided({ images: [{ bucket: "b", path: "p", as: "ok" }, { bucket: "b", path: "p", as: "i".repeat(1201) }] }))).toBe("the picture 3 is longer than 1200 characters — say it shorter (it is never cut)");
-    expect(said(guided({ action: " " }))).toBe("say what is in the shot and what each figure does, in words (the light too: none is added)");
+    expect(said(guided({ action: " " }))).toBe("say what is in the shot and what each figure does, in words (and the light, unless the shot row names a lighting entity: only that one is added)");
     expect(said(guided({ shot: { ...guided().shot, end: 80 } }))).toBe("the shot's window on the song is empty");
     expect(said(guided({ guide: { ...GUIDE, seconds: 0 } }))).toBe("the guide clip's length is not on its record");
     expect(said(guided({ guide: { ...GUIDE, seconds: 22.5 } }))).toBe("the guide is 22.50 s; at most 15 s are rendered in one piece and every second of the guide is billed — cut the guide to the shot");
     expect(said(guided({ resolution: "4k" }))).toBe('resolution is "480p", "720p" (the default) or "1080p"');
     const tooLong = planGuided(guided({ guide: { ...GUIDE, seconds: 22.5 } }));
     expect(tooLong.ok === false && tooLong.detail).toMatch(/^the guide is 22\.50 s; at most 15 s/);
+  });
+});
+
+describe("what an outside caller is shown of montage-shot (the avt-mcp catalog)", () => {
+  const doc = FUNCTION_DOCS.find((f) => f.name === "montage-shot");
+  it("the request type is whole: continuous and guide are both shown, nothing is cut", () => {
+    expect(doc?.request).toContain("continuous?: {");
+    expect(doc?.request).toContain("guide?: { assetId: string };");
+    expect(doc?.request).toContain('resolution?: "720p" | "1080p" | "480p";');
+    expect(doc?.request).toContain("`performance: true` when he raps in it, `false` when his mouth is at rest");
+    expect(doc?.request.endsWith("…")).toBe(false);
+    expect(doc?.request.trimEnd().endsWith("}")).toBe(true);
+  });
+  it("the notes are whole: the guide lines and the Auth paragraph are both shown", () => {
+    expect(doc?.notes).toContain("`guide: { assetId }` with `continuous`");
+    expect(doc?.notes).toContain("Auth: the caller's user JWT");
+    expect(doc?.notes.endsWith("…")).toBe(false);
   });
 });

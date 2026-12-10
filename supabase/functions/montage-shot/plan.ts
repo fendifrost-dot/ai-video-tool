@@ -780,17 +780,18 @@ export type GuidedInput = {
   shot: ShotFacts;
   plate: PlateFacts;
   guide: GuideFacts;
-  /** What is in the shot and what each figure does, the light included. */
+  /** What is in the shot and what each figure does; and the light, when the shot names no lighting entity (see `light`). */
   action: string;
   /** The move and the last frames in words, optional: the guide carries both. */
   camera?: string | null;
   endMotion?: string | null;
-  /** Whole seconds to render; absent = the guide's own length. */
+  /** Seconds to render, a number; absent = the guide's own length. Sent whole, 4 to 15; text is refused. */
   seconds?: unknown;
   /** "480p", "720p" (the default) or "1080p": the caller picks. */
   resolution?: unknown;
   /** The pictures after the place (@Image2 …), signed by the I/O half, and what each is. */
   images?: { bucket: string; path: string; as: string }[];
+  /** The shot's own light, from its lighting entity: the only light this path adds, and only when the shot names one. */
   light?: string | null;
 };
 
@@ -805,7 +806,7 @@ const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
 export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } | Refusal {
   const { shot, plate, guide } = input;
   if (typeof input.action !== "string" || !input.action.trim())
-    return refuse(400, "missing_action", "say what is in the shot and what each figure does, in words (the light too: none is added)");
+    return refuse(400, "missing_action", "say what is in the shot and what each figure does, in words (and the light, unless the shot row names a lighting entity: only that one is added)");
   const words: [string, unknown][] = [
     ["action", input.action],
     ["camera", input.camera],
@@ -826,7 +827,14 @@ export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } 
   if (!GUIDE_RESOLUTIONS.includes(resolution as GuideResolution))
     return refuse(400, "bad_resolution", `resolution is "480p", "720p" (the default) or "1080p"`);
   const size = resolution as GuideResolution;
-  const asked = typeof input.seconds === "number" && Number.isFinite(input.seconds) ? Math.round(input.seconds) : guideSeconds;
+  if (input.seconds !== undefined && input.seconds !== null && !(typeof input.seconds === "number" && Number.isFinite(input.seconds)))
+    return refuse(
+      400,
+      "bad_seconds",
+      `seconds is a number (${GUIDE_MIN_SECONDS} to ${GUIDE_MAX_SECONDS}), or left out for the guide's own length; ${typeof input.seconds === "number" ? String(input.seconds) : JSON.stringify(input.seconds)} is not one. Nothing was sent.`,
+    );
+  const named = typeof input.seconds === "number";
+  const asked = named ? Math.round(input.seconds as number) : guideSeconds;
   const seconds = Math.min(GUIDE_MAX_SECONDS, Math.max(GUIDE_MIN_SECONDS, asked));
   const songStart = continuousSongStart(shot.start, shot.end, seconds);
   const images = input.images ?? [];
@@ -843,8 +851,13 @@ export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } 
   const cost = seedanceArithmetic(size, seconds, guideSeconds);
   const estimateUsd = cost.usd;
   const deviations: string[] = [];
+  // what was asked is never passed off as what is sent: a clamp or a rounding of the caller's own number is said
+  if (named && seconds !== input.seconds)
+    deviations.push(`${input.seconds} s was asked; ${seconds} s is sent: this lane renders whole seconds, ${GUIDE_MIN_SECONDS} to ${GUIDE_MAX_SECONDS}, in one piece`);
   if (seconds !== guideSeconds)
-    deviations.push(`the clip is asked at ${seconds} s and the guide is ${guide.seconds.toFixed(2)} s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)`);
+    deviations.push(`the clip is sent at ${seconds} s and the guide is ${guide.seconds.toFixed(2)} s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)`);
+  if (guideSeconds > RESTAGE_MAX_SECONDS)
+    deviations.push(`the guide is ${guide.seconds.toFixed(2)} s: longer than the ${RESTAGE_MAX_SECONDS} s this repo has ever sent as a reference video; untested`);
   if (size !== RESTAGE_RESOLUTION)
     deviations.push(`${size}: the published token rule, never yet charged on this route; an estimate, not a verified price`);
   const aspect = clipAspect(input.aspect);

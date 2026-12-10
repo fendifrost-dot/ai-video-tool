@@ -28,8 +28,8 @@
 //      the row's external_job_id. The tick runner polls the job, saves the clip and files it on the shot unselected
 //      as a take in sync (its first frame = the dressed take's first frame on the song).
 //
-// `guide: { assetId }` with `continuous` (method guide-to-seedance, untested): a shot he does NOT perform in,
-// generated from a guide clip: @Video1 = the guide (camera path, blocking), @Image1 = the place (the look). See Body.
+// `guide: { assetId }` with `continuous` (method guide-to-seedance, untested): a shot he is NOT in, generated from
+// a guide clip: @Video1 = the guide (camera path, blocking), @Image1 = the place (the look). See Body.
 //
 // Cost: one Seedance 2.5 call, 720p, the dressed take's whole length (4 s → about $2.22 list; the API has charged
 // ≈ $1.55 for it). dryRun: true answers with the exact prompt, request and job settings and sends nothing.
@@ -59,7 +59,7 @@ import type { FaceWords } from "../_shared/montagePrompt.ts";
 import { continuousSeconds, continuousSongStart, lyricsInTake, type TakeLyric } from "../_shared/continuousPrompt.ts";
 import { sliceVocals } from "../_shared/vocalSlice.ts";
 import { GUIDE_METHOD_ID } from "../_shared/guidePrompt.ts";
-import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal } from "./guide.ts";
+import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal, guideTraceGaps } from "./guide.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -101,9 +101,9 @@ type Body = {
    */
   reference?: { assetId: string };
   /**
-   * A GUIDE clip, with `continuous: { action }` (action says the light too), for a shot he is NOT in: one of the
-   * project's video assets (the 3D scene's render of the shot) as @Video1 = camera path and blocking, look not copied.
-   * A shot he performs in is refused: ALTER, avt_alter_plan "new-location". docs/recipes/GUIDE_TO_SEEDANCE.md.
+   * A GUIDE clip, with `continuous: { action }`, for a shot he is NOT in: one of the project's video assets (the 3D
+   * scene's render of the shot) as @Video1 = camera path and blocking, look not copied. A shot he is in is refused:
+   * ALTER, avt_alter_plan "new-location". docs/recipes/GUIDE_TO_SEEDANCE.md. The rest is at the end of this type.
    */
   guide?: { assetId: string };
   /**
@@ -158,14 +158,18 @@ type Body = {
   /* `guide` (declared above, after `reference`), in full. Sent as the ONE reference video, @Video1: the camera path,
    * the framing through the move, where each figure is and how it travels come from it; nothing of its look is copied
    * (it is a previs). The look is the place still's (@Image1) and `continuous.images` (@Image2 …). With a guide,
-   * `continuous.action` says what is in the shot and what each figure does AND the light (no winter-hour line is added
-   * on this path); `camera` and `endMotion` are optional; `seconds` defaults to the guide's length (4 to 15);
-   * `resolution` is "480p", "720p" (default) or "1080p". The guide's seconds are billed as a video input (the dry run
-   * shows the arithmetic under `cost`). Recorded on the job as method `guide-to-seedance` with the guide's asset id,
-   * sha256, built set id and plan revision (`settings.guide`). Untested: no result is approved (VERIFIED_METHODS.md,
-   * "Needs confirmation"). Refused, in words: a guide without `continuous`; a guide on a shot he performs in, or with
-   * `reference` (that shot goes through ALTER with the guide clip as the clip that is edited); an asset that is not
-   * this project's, not a video, rejected, longer than 15 s or with no length on its record. */
+   * `continuous.action` says what is in the shot and what each figure does. The light: when the shot row names a
+   * lighting entity its words are added as "The light: …"; nothing else is added (never the continuous take's
+   * winter-dusk line), so a shot with no lighting entity gets the light only if the action says it. `camera` and
+   * `endMotion` are optional. `seconds` is a number, default the guide's length; outside 4 to 15 it is sent at the
+   * nearest of those and the dry run says what was asked and what is sent; text is refused. `resolution` is "480p",
+   * "720p" (default) or "1080p". The guide's seconds are billed as a video input (the dry run shows the arithmetic
+   * under `cost`). Recorded on the job as method `guide-to-seedance` with the guide's asset id, sha256, built set id
+   * and plan revision (`settings.guide`); a guide whose record carries none of those is still sent and the checklist
+   * says so. Untested: no result is approved (VERIFIED_METHODS.md, "Needs confirmation"). Refused, in words: a guide
+   * without `continuous`; a guide on a shot he is in, or with `reference` (that shot goes through ALTER with the guide
+   * clip as the clip that is edited: `performance: true` when he raps in it, `false` when his mouth is at rest); an
+   * asset that is not this project's, not a video, rejected, longer than 15 s or with no length on its record. */
 };
 
 type Row = Record<string, unknown>;
@@ -313,11 +317,13 @@ serve(async (req) => {
     return json(400, { ok: false, error: "bad_framing", detail: "framing is \"whole_body\", or left out for waist up" });
   if (framing && (continuous || broll))
     return json(400, { ok: false, error: "framing_needs_montage_with_him", detail: "framing: \"whole_body\" is for a montage with him in it: not a continuous take, not a shot he is not in" });
-  // a guide clip (Body.guide): carried only by a continuous take of a shot he does not perform in; anything else is
-  // told why in words, before any lookup (guide.ts), and the clip is read as the caller, by id and project
+  // a guide clip (Body.guide): carried only by a continuous take of a shot he is not in; anything else is told why
+  // in words, before any lookup (guide.ts), and the clip is read as the caller, by id and project
   let guide: GuideFacts | null = null;
   if (body.guide !== undefined && body.guide !== null) {
-    const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference });
+    // he raps only in a performance shot whose mouth was not asked at rest
+    const mouthAtRest = mouthStill || body.mouth === "still" || (!!shotType && shotType !== "performance");
+    const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference, mouthAtRest });
     if (no) return json(no.status, { ok: false, error: no.error, detail: no.detail });
     const found = await guideClipOf(
       async (id, pid) => {
@@ -600,7 +606,7 @@ serve(async (req) => {
   if (body.methodId && !guide) settingsRow.method_id = body.methodId;
   if (body.methodId === "recipe-f-silent-broll" && !guide) settingsRow.method_version = 1;
   const preflight = guide
-    ? guidePreflight(body.methodId, body.preflight, plan.deviations ?? [], plan.estimateUsd)
+    ? guidePreflight(body.methodId, body.preflight, [...(plan.deviations ?? []), ...guideTraceGaps(guide)], plan.estimateUsd)
     : plan.references
     ? { ...(body.preflight ?? {}), references: plan.references }
     : body.preflight ?? null;

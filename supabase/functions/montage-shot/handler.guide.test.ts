@@ -21,10 +21,11 @@ import {
   SHOT_PLACE,
   SHOT_PLACE_NO_LIGHT,
   SILENT,
+  TAKE,
   USER,
   seed,
 } from "./testWorld.ts";
-import { GUIDE_PERFORMANCE_GOES_TO_ALTER, GUIDE_UNPROVEN } from "./guide.ts";
+import { GUIDE_UNPROVEN, GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER, GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER } from "./guide.ts";
 import { COLD_HOUR } from "../_shared/continuousPrompt.ts";
 
 let handler: Handler;
@@ -55,7 +56,7 @@ const place = (over: Record<string, unknown> = {}, cont: Record<string, unknown>
 
 type Json = Record<string, any>;
 
-describe("montage-shot with a guide: a shot he does not perform in", () => {
+describe("montage-shot with a guide: a shot he is not in", () => {
   it("dry run, the place at 720p: the exact prompt, every reference by label and role, the cost with its arithmetic", async () => {
     const w = world(seed(), USER);
     const r = await call(handler, { ...place(), dryRun: true });
@@ -125,8 +126,13 @@ describe("montage-shot with a guide: a shot he does not perform in", () => {
     expect(a.estimateNote).toBe("1080p: the published token rule, never yet charged; an estimate, not a verified price");
   });
 
-  it("a place with no light of its own gets NO light line: the winter hour of another video is never appended", async () => {
+  it("the only light the tool adds is the shot's own lighting entity; a place with none gets NO light line, never another video's winter hour", async () => {
     world(seed(), USER);
+    // c050 names TERRACE_DAYLIGHT: its words are added, once, after the caller's action
+    const lit = (await call(handler, { ...place(), dryRun: true })).json as Json;
+    expect(lit.prompt.split("The light: ").length).toBe(2);
+    expect(lit.prompt).toContain("long shadows on the paving. The light: Bright hard morning sun on a mountain terrace.");
+    expect(lit.prompt).not.toContain(COLD_HOUR);
     const a = (await call(handler, { ...place({ shotId: SHOT_PLACE_NO_LIGHT }), dryRun: true })).json as Json;
     expect(a.prompt).toBe(PLACE_PROMPT.replace("The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. ", ""));
     expect(a.prompt).not.toContain(COLD_HOUR);
@@ -158,7 +164,7 @@ describe("montage-shot with a guide: a shot he does not perform in", () => {
       methodId: "guide-to-seedance",
       registry: "needs-confirmation: untested, no approved result",
       deviations: [
-        "the clip is asked at 8 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)",
+        "the clip is sent at 8 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)",
         "the caller named method broll-without-him; this call is guide-to-seedance",
         "the caller expected $1.849; the list estimate is $3.883",
       ],
@@ -168,11 +174,45 @@ describe("montage-shot with a guide: a shot he does not perform in", () => {
     expect(a.settings.preflight).toEqual(a.preflight);
   });
 
-  it("a guide with no trace on its record is still sent; the trace is then its id and path", async () => {
-    world(seed(), USER);
+  it("a guide with no trace on its record is still sent; the dry run and the job say nothing on it shows where it came from", async () => {
+    const w = world(seed(), USER);
     const a = (await call(handler, { ...place({ guide: { assetId: GUIDE_BARE } }), dryRun: true })).json as Json;
+    expect(a.ok).toBe(true);
     expect(a.guide).toMatchObject({ assetId: GUIDE_BARE, seconds: 6, sha256: null, setId: null, planRevision: null, editRenderId: null, madeBy: null });
     expect(a.settings.guide).toMatchObject({ assetId: GUIDE_BARE, bucket: "project-clips", sha256: null, setId: null, planRevision: null });
+    const remark =
+      "the guide's record has no built set id, no plan revision, no sha256: nothing on it shows it was rendered from the built set (any project video is accepted as a guide; check it is the shot's guide render)";
+    expect(a.preflight.deviations).toEqual([remark]);
+    expect(a.settings.preflight.deviations).toEqual([remark]);
+    // any project video passes, his dressed take included: an advisory, never a refusal
+    const take = (await call(handler, { ...place({ guide: { assetId: TAKE } }), dryRun: true })).json as Json;
+    expect(take.ok).toBe(true);
+    expect(take.preflight.deviations.some((d: string) => d.startsWith("the guide's record has no "))).toBe(true);
+    // the guide with its trace carries no such line
+    const traced = (await call(handler, { ...place(), dryRun: true })).json as Json;
+    expect(traced.preflight.deviations).toEqual([]);
+    // and the line is on the job row of a send
+    const sent = await call(handler, place({ guide: { assetId: GUIDE_BARE } }));
+    expect(sent.status).toBe(200);
+    const job = w.writes.find((x) => x.table === "provider_jobs" && x.op === "insert");
+    expect((job?.row as Json).request_payload_json.settings.preflight.deviations).toEqual([remark]);
+  });
+
+  it("seconds: 20 is sent as 15 and the dry run says both; seconds as text is refused in words", async () => {
+    const w = world(seed(), USER);
+    const a = (await call(handler, { ...place({}, { seconds: 20 }), dryRun: true })).json as Json;
+    expect([a.seconds, a.request.duration]).toEqual([15, 15]);
+    expect(a.preflight.deviations).toEqual([
+      "20 s was asked; 15 s is sent: this lane renders whole seconds, 4 to 15, in one piece",
+      "the clip is sent at 15 s and the guide is 6.04 s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)",
+    ]);
+    expect(JSON.stringify(a)).not.toContain("asked at 15");
+    const text = await call(handler, { ...place({}, { seconds: "9" }), dryRun: true });
+    expect([text.status, text.json]).toEqual([
+      400,
+      { ok: false, error: "bad_seconds", detail: `seconds is a number (4 to 15), or left out for the guide's own length; "9" is not one. Nothing was sent.` },
+    ]);
+    expect([w.writes, w.sent]).toEqual([[], []]);
   });
 
   it("a performance shot can still have its place shot from a guide: withHim false", async () => {
@@ -244,10 +284,11 @@ describe("montage-shot with a guide: a shot he does not perform in", () => {
     // a guide on a mode that cannot carry it: a montage (no continuous), with him or without
     expect(await ask({ projectId: P, shotId: SHOT_PLACE, guide: { assetId: GUIDE }, lines: "guards run in" })).toEqual([400, "guide_needs_continuous"]);
     expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE } })).toEqual([400, "guide_needs_continuous"]);
-    // a shot he performs in: told to use ALTER
-    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual([422, "guide_performance_goes_to_alter"]);
-    expect(await ask(place({}, { withHim: true }))).toEqual([422, "guide_performance_goes_to_alter"]);
-    expect(await ask(place({ reference: { assetId: SILENT } }))).toEqual([422, "guide_performance_goes_to_alter"]);
+    // a shot he is in: told to use ALTER
+    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual([422, "guide_with_him_goes_to_alter"]);
+    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual([422, "guide_with_him_goes_to_alter"]);
+    expect(await ask(place({}, { withHim: true }))).toEqual([422, "guide_with_him_goes_to_alter"]);
+    expect(await ask(place({ reference: { assetId: SILENT } }))).toEqual([422, "guide_with_him_goes_to_alter"]);
     // the clip itself
     expect(await ask(place({ guide: { assetId: GUIDE_LONG } }))).toEqual([422, "guide_too_long"]);
     expect(await ask(place({ guide: { assetId: GUIDE_REJECTED } }))).toEqual([422, "guide_rejected"]);
@@ -258,10 +299,44 @@ describe("montage-shot with a guide: a shot he does not perform in", () => {
     expect(await ask(place({}, { action: "" }))).toEqual([400, "missing_action"]);
     expect(await ask(place({}, { action: "a".repeat(1201) }))).toEqual([400, "line_too_long"]);
     expect(await ask(place({}, { resolution: "4k" }))).toEqual([400, "bad_resolution"]);
+    expect(await ask(place({}, { seconds: "9" }))).toEqual([400, "bad_seconds"]);
     expect([w.signed, w.writes, w.sent]).toEqual([[], [], []]);
     expect(told).toMatchSnapshot();
-    const alter = (await call(handler, { projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION }, dryRun: true })).json as Json;
-    expect(alter).toEqual({ ok: false, error: "guide_performance_goes_to_alter", detail: GUIDE_PERFORMANCE_GOES_TO_ALTER });
+  });
+
+  it("a shot he is in goes to ALTER, and performance is named for his mouth: true only when he raps in it", async () => {
+    const w = world(seed(), USER);
+    const said = async (body: Record<string, unknown>) => (await call(handler, { ...body, dryRun: true })).json;
+    const rapping = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER };
+    const atRest = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER };
+    // a performance shot, nothing said about the mouth: he raps in it
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual(rapping);
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, withHim: true } })).toEqual(rapping);
+    // a performance shot with his mouth asked at rest: he is in it and does not rap
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual(atRest);
+    // him put into a shot that is not a performance shot: b-roll with him, mouth at rest
+    expect(await said(place({}, { withHim: true }))).toEqual(atRest);
+    expect(await said(place({}, { withHim: true, mouth: "still" }))).toEqual(atRest);
+    // a silent reference clip of him
+    expect(await said(place({ reference: { assetId: SILENT } }))).toEqual(atRest);
+    expect(rapping.detail).toContain("and performance: true, because this call has him rapping in the shot");
+    expect(atRest.detail).toContain("and performance: false, because this call has him in the shot with his mouth at rest");
+    expect([w.signed, w.writes, w.sent]).toEqual([[], [], []]);
+  });
+
+  it("a guide that is not { assetId }: false, an empty string, an empty object and kin are refused, never read as no guide", async () => {
+    const w = world(seed(), USER);
+    for (const guide of [false, "", {}, 0, [], { assetId: "" }, { assetId: null }, true, 7]) {
+      const r = await call(handler, { ...place({ guide }), dryRun: true });
+      expect([JSON.stringify(guide), r.status, (r.json as Json).error]).toEqual([JSON.stringify(guide), 400, "bad_guide"]);
+      expect((r.json as Json).ok).toBe(false);
+      const sent = await call(handler, place({ guide }));
+      expect([sent.status, (sent.json as Json).error]).toEqual([400, "bad_guide"]);
+    }
+    // a falsy guide with no continuous is told about continuous, as any guide is: it is never dropped in silence
+    const montage = await call(handler, { projectId: P, shotId: SHOT_PLACE, guide: false, lines: "guards run in" });
+    expect([montage.status, (montage.json as Json).error]).toEqual([400, "guide_needs_continuous"]);
+    expect([w.signed, w.writes, w.sent]).toEqual([[], [], []]);
   });
 
   it("guide: null is no guide: the continuous take answers as it always did", async () => {

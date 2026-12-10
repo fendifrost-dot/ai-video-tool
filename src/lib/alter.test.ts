@@ -971,6 +971,21 @@ describe("a guide clip as the source of a new-location pass on a performance", (
     `);
   });
 
+  it("performance: false, for a shot he is in with his mouth at rest: the same prompt without the mouth rule, and it must be said", () => {
+    const rapping = planned();
+    const atRest = planned({ performance: false });
+    expect([atRest.ready, atRest.blocked, atRest.performance]).toEqual([true, [], false]);
+    const mouthRule =
+      "This is a performance. Keep the mouth's open and close timing identical to @Video1. Do not invent words, a new mouth shape, or generated speech. The original audio is put back afterwards.";
+    expect(rapping.prompt).toContain(mouthRule);
+    expect(atRest.prompt).not.toContain("This is a performance");
+    expect(atRest.prompt).toBe(rapping.prompt.replace(`${mouthRule}\n\n`, ""));
+    expect(atRest.draft?.body.body).toEqual({ ...rapping.draft?.body.body, promptText: atRest.prompt });
+    // left out, performance is true: a mouth at rest gets the rapping mouth rule unless false is said
+    expect(planned({ performance: undefined }).performance).toBe(true);
+    expect(planned({ performance: undefined }).prompt).toBe(rapping.prompt);
+  });
+
   it("needs the target frame, and is checked as a motion pass", () => {
     const noTarget = planned({ target_frame_url: undefined });
     expect(noTarget.ready).toBe(false);

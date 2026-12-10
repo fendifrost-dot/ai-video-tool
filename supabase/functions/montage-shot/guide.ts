@@ -75,15 +75,27 @@ export async function guideClipOf(read: GuideRead, projectId: string, guide: unk
 }
 
 /**
- * Who a guide on montage-shot is for. A shot he performs in is not generated from a guide here: his performance is
- * kept by ALTER, with the guide clip as the clip that is edited (decided 10 Dec 2026: how he appears in a generated
- * performance shot already has a method in AVT, so no second one is built here; the run sheet is
+ * Who a guide on montage-shot is for. A shot he is IN is not generated from a guide here: he is kept by ALTER, with
+ * the guide clip as the clip that is edited (decided 10 Dec 2026: how he appears in a generated shot already has a
+ * method in AVT, so no second one is built here; docs/rules/BLENDER_SCENE_THEN_SEEDANCE.md; the run sheet is
  * docs/recipes/GUIDE_TO_SEEDANCE.md). Said in words, never ignored.
+ *
+ * ALTER's `performance` is about his MOUTH, not about his being in the shot: true only when he raps in it (the mouth
+ * rule goes in the prompt and the mouth gate judges the draft); false when his mouth is at rest. So the answer names
+ * the one this call asked for.
  */
 export const GUIDE_NEEDS_CONTINUOUS =
   "a guide goes with continuous: { action } — one take that follows the guide's one camera path. A montage cuts between angles, so it cannot follow one. Nothing was sent.";
-export const GUIDE_PERFORMANCE_GOES_TO_ALTER =
-  "a shot he performs in is not generated from a guide on montage-shot. His performance is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset \"new-location\", performance: true, video_url = the guide clip, the place as the target frame, his face pictures); the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, \"Guide to ALTER\". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.";
+const ALTER_HEAD =
+  "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset \"new-location\", video_url = the guide clip, the place as the target frame, his face pictures) and ";
+const ALTER_TAIL =
+  " The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, \"Guide to ALTER\". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.";
+/** He raps in the shot this call asked for. */
+export const GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER =
+  `${ALTER_HEAD}performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.)${ALTER_TAIL}`;
+/** He is in the shot this call asked for with his mouth at rest: mouth: "still", a silent reference clip, or a shot that is not a performance shot. */
+export const GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER =
+  `${ALTER_HEAD}performance: false, because this call has him in the shot with his mouth at rest (mouth: \"still\", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move.${ALTER_TAIL}`;
 
 /** What no test in this repo can show: each is learned on the first paid draft, and said in every dry run until then. */
 export const GUIDE_UNPROVEN: readonly string[] = [
@@ -116,9 +128,23 @@ export function guidePreflight(callerMethod: unknown, given: unknown, deviations
   };
 }
 
-/** Whether a guide may be sent with this call, before any lookup. `withHim`: the call puts him in the shot. */
-export function guideRefusal(input: { continuous: boolean; withHim: boolean; reference: boolean }): Refusal | null {
+/**
+ * Whether a guide may be sent with this call, before any lookup. `withHim`: the call puts him in the shot.
+ * `mouthAtRest`: his mouth is at rest in it (mouth: "still", or the shot is not a performance shot: b-roll with him
+ * never has him rapping). A reference clip is a silent clip of him, so it too is him with his mouth at rest.
+ */
+export function guideRefusal(input: { continuous: boolean; withHim: boolean; reference: boolean; mouthAtRest: boolean }): Refusal | null {
   if (!input.continuous) return refuse(400, "guide_needs_continuous", GUIDE_NEEDS_CONTINUOUS);
-  if (input.withHim || input.reference) return refuse(422, "guide_performance_goes_to_alter", GUIDE_PERFORMANCE_GOES_TO_ALTER);
+  if (input.withHim || input.reference)
+    return refuse(422, "guide_with_him_goes_to_alter", input.mouthAtRest || input.reference ? GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER : GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER);
   return null;
+}
+
+/** What a guide's record does not carry of the trace to the built set, in words; empty when it carries all of it. */
+export function guideTraceGaps(guide: GuideFacts): string[] {
+  const missing = [guide.setId == null ? "built set id" : "", guide.planRevision == null ? "plan revision" : "", guide.sha256 == null ? "sha256" : ""].filter(Boolean);
+  if (missing.length === 0) return [];
+  return [
+    `the guide's record has no ${missing.join(", no ")}: nothing on it shows it was rendered from the built set (any project video is accepted as a guide; check it is the shot's guide render)`,
+  ];
 }
