@@ -6,6 +6,7 @@
 |---|---|---|
 | Any still (place, cast, reference) | **Gemini in his Chrome, on his plan** ("+", Create image, upload, prompt, download 1530x2720) | 5 Dec: "You should be using higgsfield api and all image generations get built in browser using my Gemini subscription" |
 | Animating a still, any generated clip, every fight | **Seedance**: `avt_call montage-shot` -> Control Center -> Higgsfield API | same; the connector's balance is never the gate (memory `higgsfield-api-not-the-connector`) |
+| A shot laid out in the built set first, then generated (**untested: no result approved**) | the set's render of the shot is a **guide clip**. He is not in it: `montage-shot` with `guide`. He is in it: ALTER `new-location` on the guide clip. [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_SEEDANCE.md) | 10 Dec: "we were supposed to build thr 3D scene out with the movements and then generate it inside higgsfield seedance to get precise movements, character and scene continuity." |
 | Gemini video | allowed for non-fight shots | 6 Dec: "it can be used for both but just not in fighting it seems" |
 | Grok | not for Meditate's realism; the tool for fantasy, VR or surreal looks | 8 Dec: "I never said no Grok. That's not a rule. But for realism, Grok is not the tool to use." |
 | Him moving his mouth | his real take only | no lip-sync, ever |
@@ -26,6 +27,26 @@ removed" for what is behind (memory `gemini-camera-exact-stills`).
   scene "same daylight" came back as night (T7H:2994).
 - Results: `provider_jobs.response_payload_json->>resultUrl` (`avt_job_status` does not read provider_jobs). Save the
   raw to the T7 (`T7/gate/<slot>/<slot>_<job>_raw.mp4`) with its sha256.
+
+## Guide to Seedance (untested; the first draft of each route is a test)
+
+Run sheet: [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_SEEDANCE.md). The short form:
+
+- **He is not in the shot** (the place, a fight, the rush): `avt_call montage-shot` with `guide: { assetId }` and
+  `continuous: { action }`. The guide is `@Video1` (camera path, framing, where each figure is and how it travels);
+  the place still is `@Image1` (the look); nothing of the guide's look is copied. **The light is written in the
+  action text**, as on every Meditate send. What the tool adds: the shot row's own lighting entity as "The light: …"
+  when the row names one (`TERRACE_DAYLIGHT`), and nothing else; the dusk line is never added on this path. A verb
+  per figure, no lockstep, no blood, each line under 1,200 characters. List for a 6 s guide: $3.328 at 720p, $1.480
+  at 480p (never charged at 480p).
+- **He is in the shot**: `montage-shot` refuses the guide and names ALTER. `avt_alter_plan` preset `new-location`,
+  the guide clip as the clip that is edited, a target frame, his face pictures; `performance: true` when he raps in
+  it, `performance: false` when his mouth is at rest. Draft at 480p, conform, check, his verdict, then full
+  resolution. `new-location` has not been run on his footage. The mouth number is valid only with his face about
+  96 px wide or more in the draft. List for a guide of exactly 6 s: $0.832 draft, then $1.958 at 720p or $4.715 at
+  1080p; the edit bills whole seconds rounded up, so a 6.04 s guide is 7 s ($0.971 draft).
+- Dry run first, read to the last word; the job row records the guide's asset id, sha256, built set id and plan
+  revision (`settings.guide`) and method `guide-to-seedance`.
 
 ## Prompt rules
 

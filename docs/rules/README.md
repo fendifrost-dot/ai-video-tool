@@ -9,6 +9,7 @@ methods page; `avt_project_rules_get`).
 
 | Question | Page | Short answer |
 |---|---|---|
+| What is the Blender build for? Is its render the final picture? | [`BLENDER_SCENE_THEN_SEEDANCE.md`](BLENDER_SCENE_THEN_SEEDANCE.md) | The 3D scene with its movements is the guide. Seedance on Higgsfield generates the picture from it. Never a photoreal CGI world with him placed in it. |
 | May a shot use lip sync? Which tool is banned? | [`LIP_SYNC.md`](LIP_SYNC.md) | Only `lipsync-shot` is out. Scenario's lip sync and the face put-back on a generated performance shot are in use. |
 
 ## Adding a rule

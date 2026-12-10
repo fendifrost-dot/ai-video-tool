@@ -1,0 +1,1642 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 1 montage of a performance shot from its dressed take 1`] = `
+{
+  "broll": false,
+  "cast": {
+    "id": "ca570000-0000-4000-8000-000000000001",
+    "isPlace": false,
+    "path": "u/p/worlds/scene_corner_people.png",
+  },
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateUsd": 2.219,
+  "lead": 0.273,
+  "mode": "montage",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "plate": {
+    "id": "0fe81de8-543b-40f7-9414-13a54537dd12",
+    "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+  },
+  "preflight": null,
+  "prompt": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–1.4 s: the orcas surface outside the window; he is not in it
+— 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
+— 2.3–3.2 s: HARD CUT to a tight shot of one orca's eye
+— 3.2–4.0 s: HARD CUT to a low angle from the seats Whenever he is on screen his mouth movements are exactly @Video1's at that same second, word for word, in sync from the first frame to the last; a cutaway does not pause, repeat or shift the performance — it continues underneath and is where @Video1 is when the picture comes back to him. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1 — and most of all the same mouth movements at the same moments, word for word, in sync with @Video1 from the first frame to the last. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 4,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–1.4 s: the orcas surface outside the window; he is not in it
+— 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
+— 2.3–3.2 s: HARD CUT to a tight shot of one orca's eye
+— 3.2–4.0 s: HARD CUT to a low angle from the seats Whenever he is on screen his mouth movements are exactly @Video1's at that same second, word for word, in sync from the first frame to the last; a cutaway does not pause, repeat or shift the performance — it continues underneath and is where @Video1 is when the picture comes back to him. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1 — and most of all the same mouth movements at the same moments, word for word, in sync with @Video1 from the first frame to the last. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000001",
+    "name": "Chicago, the corner",
+  },
+  "scenes": [
+    {
+      "from": 0,
+      "text": "the orcas surface outside the window; he is not in it",
+      "to": 1.4,
+    },
+    {
+      "from": 1.4,
+      "text": "HARD CUT to him in profile by the window, rapping",
+      "to": 2.3,
+    },
+    {
+      "from": 2.3,
+      "text": "HARD CUT to a tight shot of one orca's eye",
+      "to": 3.2,
+    },
+    {
+      "from": 3.2,
+      "text": "HARD CUT to a low angle from the seats",
+      "to": 4,
+    },
+  ],
+  "seconds": 4,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c042_montage",
+    "estimateUsd": 2.219,
+    "extraImages": [
+      {
+        "bucket": "project-references",
+        "path": "u/p/worlds/scene_corner_people.png",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "kind": "angle",
+    "lead": 0.273,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": "2026-10-15T03:43:41.979Z",
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": "6826:kyok8p",
+    },
+    "masterStart": 73.527,
+    "route": "seedance_ref",
+    "sourceAssetId": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "sourcePath": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "sourceSeconds": 4,
+    "sourceWindow": [
+      0,
+      4,
+    ],
+    "stillPath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "cast": {
+        "id": "ca570000-0000-4000-8000-000000000001",
+      },
+      "faces": [
+        {
+          "id": "face0000-0000-4000-8000-000000000001",
+          "label": "neutral",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000002",
+          "label": "three_quarter_left",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000003",
+          "label": "three_quarter_right",
+        },
+      ],
+      "scenes": [
+        {
+          "from": 0,
+          "text": "the orcas surface outside the window; he is not in it",
+          "to": 1.4,
+        },
+        {
+          "from": 1.4,
+          "text": "HARD CUT to him in profile by the window, rapping",
+          "to": 2.3,
+        },
+        {
+          "from": 2.3,
+          "text": "HARD CUT to a tight shot of one orca's eye",
+          "to": 3.2,
+        },
+        {
+          "from": 3.2,
+          "text": "HARD CUT to a low angle from the seats",
+          "to": 4,
+        },
+      ],
+      "thing": null,
+      "version": "montage-v5-2026-10-17",
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 75.28,
+    "id": "928ff526-26d3-44cd-b9c9-299590524b9a",
+    "key": "c042",
+    "start": 73.8,
+  },
+  "songStart": 73.527,
+  "take": {
+    "faceWords": {
+      "eyewear": "clear octagonal frames",
+      "face": "a full beard, a shaved head",
+      "rules": "the beard stays full; the frames stay clear",
+    },
+    "faces": [
+      {
+        "id": "face0000-0000-4000-8000-000000000001",
+        "label": "neutral",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000002",
+        "label": "three_quarter_left",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000003",
+        "label": "three_quarter_right",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "id": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "path": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "seconds": 4.003866,
+    "songStart": 73.5268,
+  },
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 2 recipe F: a silent clip copied loosely, calm, with the checklist 1`] = `
+{
+  "broll": false,
+  "cast": {
+    "id": "ca570000-0000-4000-8000-000000000001",
+    "isPlace": false,
+    "path": "u/p/worlds/scene_corner_people.png",
+  },
+  "cutOnBeats": {
+    "beats": 0,
+    "cuts": 0,
+  },
+  "dryRun": true,
+  "estimateUsd": 2.219,
+  "lead": 0,
+  "mode": "montage",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "plate": {
+    "id": "0fe81de8-543b-40f7-9414-13a54537dd12",
+    "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+  },
+  "preflight": {
+    "acknowledged": true,
+    "advisory": null,
+    "deviations": [],
+    "expectedUsd": 2.219,
+    "methodId": "recipe-f-silent-broll",
+  },
+  "prompt": "@Video1 is him, at ease and not rapping. Shoot him from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–4.0 s: he leans on the rail and looks down the platform @Video1 is a silent take of him, not rapping. He carries himself as he does there — his posture, his gestures and where he looks follow @Video1 at the same moments, loosely, as a second take of the same moment rather than a copy. His face is exactly @Video1's face at that same second: the same man, the same features, the same expression, his mouth at rest as it is there — the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched — and no smile, no word, no new expression is added to it; a cutaway does not pause him — he continues underneath and is where @Video1 is when the picture comes back to him. He is never frozen: a breath, a shift of his weight, a slow turn of his head to follow what passes, a hand that moves — small, continuous, human movement from the first frame to the last, never a held pose. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep him identical to @Video1 — his face, skin and build, the teal robe with the gold cuffs — and his face and expression exactly @Video1's at the same moments, nothing added to them; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 4,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "@Video1 is him, at ease and not rapping. Shoot him from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–4.0 s: he leans on the rail and looks down the platform @Video1 is a silent take of him, not rapping. He carries himself as he does there — his posture, his gestures and where he looks follow @Video1 at the same moments, loosely, as a second take of the same moment rather than a copy. His face is exactly @Video1's face at that same second: the same man, the same features, the same expression, his mouth at rest as it is there — the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched — and no smile, no word, no new expression is added to it; a cutaway does not pause him — he continues underneath and is where @Video1 is when the picture comes back to him. He is never frozen: a breath, a shift of his weight, a slow turn of his head to follow what passes, a hand that moves — small, continuous, human movement from the first frame to the last, never a held pose. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep him identical to @Video1 — his face, skin and build, the teal robe with the gold cuffs — and his face and expression exactly @Video1's at the same moments, nothing added to them; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000001",
+    "name": "Chicago, the corner",
+  },
+  "scenes": [
+    {
+      "from": 0,
+      "text": "he leans on the rail and looks down the platform",
+      "to": 4,
+    },
+  ],
+  "seconds": 4,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c042_montage",
+    "estimateUsd": 2.219,
+    "extraImages": [
+      {
+        "bucket": "project-references",
+        "path": "u/p/worlds/scene_corner_people.png",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "kind": "angle",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": "2026-10-15T03:43:41.979Z",
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": "6826:kyok8p",
+    },
+    "masterStart": 73.8,
+    "method_id": "recipe-f-silent-broll",
+    "method_version": 1,
+    "preflight": {
+      "acknowledged": true,
+      "advisory": null,
+      "deviations": [],
+      "expectedUsd": 2.219,
+      "methodId": "recipe-f-silent-broll",
+    },
+    "reference": {
+      "assetId": "5151e000-0000-4000-8000-0000000000f1",
+      "placedAtSongSeconds": 73.8,
+      "silent": true,
+    },
+    "route": "seedance_ref",
+    "sourceAssetId": "5151e000-0000-4000-8000-0000000000f1",
+    "sourcePath": "u/p/silent/c042_window.mp4",
+    "sourceSeconds": 4,
+    "sourceWindow": [
+      0,
+      4,
+    ],
+    "stillPath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "cast": {
+        "id": "ca570000-0000-4000-8000-000000000001",
+      },
+      "cutOn": {
+        "beats": 0,
+        "cuts": 0,
+      },
+      "faces": [
+        {
+          "id": "face0000-0000-4000-8000-000000000001",
+          "label": "neutral",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000002",
+          "label": "three_quarter_left",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000003",
+          "label": "three_quarter_right",
+        },
+      ],
+      "motion": "calm",
+      "mouth": "silent",
+      "scenes": [
+        {
+          "from": 0,
+          "text": "he leans on the rail and looks down the platform",
+          "to": 4,
+        },
+      ],
+      "sync": "loose",
+      "thing": null,
+      "version": "montage-v5-2026-10-17",
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 75.28,
+    "id": "928ff526-26d3-44cd-b9c9-299590524b9a",
+    "key": "c042",
+    "start": 73.8,
+  },
+  "songStart": 73.8,
+  "take": {
+    "faceWords": {
+      "eyewear": "clear octagonal frames",
+      "face": "a full beard, a shaved head",
+      "rules": "the beard stays full; the frames stay clear",
+    },
+    "faces": [
+      {
+        "id": "face0000-0000-4000-8000-000000000001",
+        "label": "neutral",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000002",
+        "label": "three_quarter_left",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000003",
+        "label": "three_quarter_right",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "id": "5151e000-0000-4000-8000-0000000000f1",
+    "motion": "calm",
+    "path": "u/p/silent/c042_window.mp4",
+    "reference": "silent clip, placed on the shot's first frame, copied loosely",
+    "seconds": 4,
+    "songStart": 73.8,
+  },
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 3 b-roll montage of the place 1`] = `
+{
+  "broll": true,
+  "cast": null,
+  "cutOnBeats": {
+    "beats": 1,
+    "cuts": 1,
+  },
+  "dryRun": true,
+  "estimateUsd": 2.773,
+  "lead": 0,
+  "mode": "montage",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "plate": {
+    "id": "71a7e000-0000-4000-8000-000000000002",
+    "path": "u/p/worlds/plate_terrace.png",
+  },
+  "preflight": {
+    "references": [
+      {
+        "bucket": "project-references",
+        "id": "71a7e000-0000-4000-8000-000000000002",
+        "kind": "plate",
+        "label": "The terrace",
+        "path": "u/p/worlds/plate_terrace.png",
+      },
+    ],
+  },
+  "prompt": "a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–3.0 s: guards run in from the left
+— 3.0–6.0 s: HARD CUT to hands taking staffs off the rack Everything happens in the place of @Image1, in its light and its weather; the people in it and the camera move, nothing is pasted in. No scene is a close-up of anyone's shoes or feet: never a cutaway or a tilt down to them. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+  "references": [
+    {
+      "bucket": "project-references",
+      "id": "71a7e000-0000-4000-8000-000000000002",
+      "kind": "plate",
+      "label": "The terrace",
+      "path": "u/p/worlds/plate_terrace.png",
+    },
+  ],
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 6,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–3.0 s: guards run in from the left
+— 3.0–6.0 s: HARD CUT to hands taking staffs off the rack Everything happens in the place of @Image1, in its light and its weather; the people in it and the camera move, nothing is pasted in. No scene is a close-up of anyone's shoes or feet: never a cutaway or a tilt down to them. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000002",
+    "name": "The terrace",
+  },
+  "scenes": [
+    {
+      "from": 0,
+      "text": "guards run in from the left",
+      "to": 3,
+    },
+    {
+      "from": 3,
+      "text": "HARD CUT to hands taking staffs off the rack",
+      "to": 6,
+    },
+  ],
+  "seconds": 6,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c050_montage",
+    "estimateUsd": 2.773,
+    "kind": "world",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": null,
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": null,
+    },
+    "masterStart": 80,
+    "preflight": {
+      "references": [
+        {
+          "bucket": "project-references",
+          "id": "71a7e000-0000-4000-8000-000000000002",
+          "kind": "plate",
+          "label": "The terrace",
+          "path": "u/p/worlds/plate_terrace.png",
+        },
+      ],
+    },
+    "route": "seedance_ref",
+    "stillPath": "u/p/worlds/plate_terrace.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "broll": true,
+      "cutOn": {
+        "beats": 1,
+        "cuts": 1,
+      },
+      "scenes": [
+        {
+          "from": 0,
+          "text": "guards run in from the left",
+          "to": 3,
+        },
+        {
+          "from": 3,
+          "text": "HARD CUT to hands taking staffs off the rack",
+          "to": 6,
+        },
+      ],
+      "thing": null,
+      "version": "montage-v5-2026-10-17",
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 86,
+    "id": "50505050-0000-4000-8000-000000000050",
+    "key": "c050",
+    "start": 80,
+  },
+  "songStart": 80,
+  "take": null,
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 4 b-roll as one shot (broll-without-him) 1`] = `
+{
+  "broll": true,
+  "cast": null,
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateUsd": 2.773,
+  "lead": 0,
+  "mode": "montage",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "plate": {
+    "id": "71a7e000-0000-4000-8000-000000000002",
+    "path": "u/p/worlds/plate_terrace.png",
+  },
+  "preflight": {
+    "references": [
+      {
+        "bucket": "project-references",
+        "id": "71a7e000-0000-4000-8000-000000000002",
+        "kind": "plate",
+        "label": "The terrace",
+        "path": "u/p/worlds/plate_terrace.png",
+      },
+    ],
+  },
+  "prompt": "One continuous take, 6 seconds, in the place of @Image1. One unbroken shot from the first frame to the last: no cut, no second angle, no fade and no flash inside this clip. The camera, the only move: a slow crane down over the racks. It runs from the first frame to the last. Guards run in and take the staffs off the racks. Everything happens in the place of @Image1, in its light and its weather; the people in it and the camera move, nothing is pasted in. No scene is a close-up of anyone's shoes or feet: never a cutaway or a tilt down to them. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps.",
+  "references": [
+    {
+      "bucket": "project-references",
+      "id": "71a7e000-0000-4000-8000-000000000002",
+      "kind": "plate",
+      "label": "The terrace",
+      "path": "u/p/worlds/plate_terrace.png",
+    },
+  ],
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 6,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "One continuous take, 6 seconds, in the place of @Image1. One unbroken shot from the first frame to the last: no cut, no second angle, no fade and no flash inside this clip. The camera, the only move: a slow crane down over the racks. It runs from the first frame to the last. Guards run in and take the staffs off the racks. Everything happens in the place of @Image1, in its light and its weather; the people in it and the camera move, nothing is pasted in. No scene is a close-up of anyone's shoes or feet: never a cutaway or a tilt down to them. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000002",
+    "name": "The terrace",
+  },
+  "scenes": [
+    {
+      "from": 0,
+      "text": "Guards run in and take the staffs off the racks",
+      "to": 6,
+    },
+  ],
+  "seconds": 6,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c050_montage",
+    "estimateUsd": 2.773,
+    "kind": "world",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": null,
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": null,
+    },
+    "masterStart": 80,
+    "method_id": "broll-without-him",
+    "preflight": {
+      "references": [
+        {
+          "bucket": "project-references",
+          "id": "71a7e000-0000-4000-8000-000000000002",
+          "kind": "plate",
+          "label": "The terrace",
+          "path": "u/p/worlds/plate_terrace.png",
+        },
+      ],
+    },
+    "route": "seedance_ref",
+    "stillPath": "u/p/worlds/plate_terrace.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "broll": true,
+      "scenes": [
+        {
+          "from": 0,
+          "text": "Guards run in and take the staffs off the racks",
+          "to": 6,
+        },
+      ],
+      "thing": null,
+      "version": "montage-v5-2026-10-17",
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 86,
+    "id": "50505050-0000-4000-8000-000000000050",
+    "key": "c050",
+    "start": 80,
+  },
+  "songStart": 80,
+  "take": null,
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 5 continuous take with him: lyrics and vocals 1`] = `
+{
+  "broll": false,
+  "cast": null,
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateUsd": 3.328,
+  "lead": 0,
+  "lyrics": [
+    {
+      "at": 0,
+      "text": "the first line of the verse",
+    },
+    {
+      "at": 3.4,
+      "text": "the second line, said twice",
+    },
+  ],
+  "mode": "continuous",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "pictures": [
+    {
+      "as": "a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/neutral.jpg",
+    },
+    {
+      "as": "a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/three_quarter_left.jpg",
+    },
+    {
+      "as": "a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/three_quarter_right.jpg",
+    },
+  ],
+  "plate": {
+    "id": "0fe81de8-543b-40f7-9414-13a54537dd12",
+    "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+  },
+  "preflight": null,
+  "prompt": "@Video1 is the performer: his face, build, wardrobe and the way he moves; his performance there is a reference for his body, not a timeline to copy. One continuous take, 8 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it. @Image3 is a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it. @Image4 is a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it. The camera move, the only one: a slow push-in. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and he is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. He raps at the window as the train pulls in. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. He faces the camera and raps, his mouth clearly visible and unobstructed for the whole take: no hand, microphone, collar or object in front of his face, his hands low and relaxed, away from his face and collar. @Audio1 is the song's vocals under this take: he raps along to it, in time with it, at its tempo, his lips shaping each word as it is sung. He is actually rapping on camera, mouth clearly open and closing on every syllable, and these are the exact words, from the first frame: at 0.0 s "the first line of the verse", at 3.4 s "the second line, said twice". On the last frames: the camera drifting right — still moving on the very last frame, so the edit can cut on the motion. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 8,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "@Video1 is the performer: his face, build, wardrobe and the way he moves; his performance there is a reference for his body, not a timeline to copy. One continuous take, 8 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it. @Image3 is a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it. @Image4 is a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it. The camera move, the only one: a slow push-in. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and he is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. He raps at the window as the train pulls in. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. He faces the camera and raps, his mouth clearly visible and unobstructed for the whole take: no hand, microphone, collar or object in front of his face, his hands low and relaxed, away from his face and collar. @Audio1 is the song's vocals under this take: he raps along to it, in time with it, at its tempo, his lips shaping each word as it is sung. He is actually rapping on camera, mouth clearly open and closing on every syllable, and these are the exact words, from the first frame: at 0.0 s "the first line of the verse", at 3.4 s "the second line, said twice". On the last frames: the camera drifting right — still moving on the very last frame, so the edit can cut on the motion. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000001",
+    "name": "Chicago, the corner",
+  },
+  "scenes": [],
+  "seconds": 8,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c042_continuous",
+    "estimateUsd": 3.328,
+    "extraImages": [
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "kind": "angle",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": "2026-10-15T03:43:41.979Z",
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": "6826:kyok8p",
+    },
+    "masterStart": 70.54,
+    "route": "seedance_ref",
+    "sourceAssetId": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "sourcePath": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "sourceSeconds": 4.004,
+    "sourceWindow": [
+      0,
+      4.004,
+    ],
+    "stillPath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "action": "He raps at the window as the train pulls in",
+      "audio": true,
+      "camera": "a slow push-in",
+      "endMotion": "the camera drifting right",
+      "images": [
+        {
+          "as": "a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/neutral.jpg",
+        },
+        {
+          "as": "a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/three_quarter_left.jpg",
+        },
+        {
+          "as": "a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/three_quarter_right.jpg",
+        },
+      ],
+      "lyrics": [
+        {
+          "at": 0,
+          "text": "the first line of the verse",
+        },
+        {
+          "at": 3.4,
+          "text": "the second line, said twice",
+        },
+      ],
+      "seconds": 8,
+      "version": "continuous-v2-2026-10-17",
+      "withHim": true,
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 75.28,
+    "id": "928ff526-26d3-44cd-b9c9-299590524b9a",
+    "key": "c042",
+    "start": 73.8,
+  },
+  "songStart": 70.54,
+  "take": {
+    "faceWords": {
+      "eyewear": "clear octagonal frames",
+      "face": "a full beard, a shaved head",
+      "rules": "the beard stays full; the frames stay clear",
+    },
+    "faces": [
+      {
+        "id": "face0000-0000-4000-8000-000000000001",
+        "label": "neutral",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000002",
+        "label": "three_quarter_left",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000003",
+        "label": "three_quarter_right",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "id": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "path": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "seconds": 4.003866,
+    "songStart": 73.5268,
+  },
+  "thing": null,
+  "vocals": {
+    "assetId": "57e00000-0000-4000-8000-000000000001",
+    "songWindow": [
+      70.54,
+      78.54,
+    ],
+  },
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 6 continuous take of the place, a picture after it, 1080p, the shot's own light 1`] = `
+{
+  "broll": true,
+  "cast": null,
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateNote": "1080p: the published token rule, never yet charged; an estimate, not a verified price",
+  "estimateUsd": 6.823,
+  "lead": 0,
+  "mode": "continuous",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "pictures": [
+    {
+      "as": "the guards: they are these men",
+      "path": "u/p/refs/guards.png",
+    },
+  ],
+  "plate": {
+    "id": "71a7e000-0000-4000-8000-000000000002",
+    "path": "u/p/worlds/plate_terrace.png",
+  },
+  "preflight": null,
+  "prompt": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 6,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
+    "resolution": "1080p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000002",
+    "name": "The terrace",
+  },
+  "scenes": [],
+  "seconds": 6,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c050_continuous",
+    "estimateUsd": 6.823,
+    "extraImages": [
+      {
+        "bucket": "project-references",
+        "path": "u/p/refs/guards.png",
+      },
+    ],
+    "kind": "world",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": null,
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": null,
+    },
+    "masterStart": 80,
+    "route": "seedance_ref",
+    "stillPath": "u/p/worlds/plate_terrace.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "action": "Guards run in and take the staffs off the racks",
+      "camera": "a slow crane down",
+      "endMotion": "the last guard running out left",
+      "images": [
+        {
+          "as": "the guards: they are these men",
+          "path": "u/p/refs/guards.png",
+        },
+      ],
+      "resolution": "1080p",
+      "seconds": 6,
+      "version": "continuous-v2-2026-10-17",
+      "withHim": false,
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 86,
+    "id": "50505050-0000-4000-8000-000000000050",
+    "key": "c050",
+    "start": 80,
+  },
+  "songStart": 80,
+  "take": null,
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 7 continuous take of a place with no light of its own: the winter hour 1`] = `
+{
+  "broll": true,
+  "cast": null,
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateUsd": 4.622,
+  "lead": 0,
+  "mode": "continuous",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "pictures": [],
+  "plate": {
+    "id": "71a7e000-0000-4000-8000-000000000002",
+    "path": "u/p/worlds/plate_terrace.png",
+  },
+  "preflight": null,
+  "prompt": "One continuous take, 10 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. The camera move, the only one: locked off. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Snow blows across the empty terrace. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the snow still blowing left — still moving on the very last frame, so the edit can cut on the motion. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 10,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "One continuous take, 10 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. The camera move, the only one: locked off. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Snow blows across the empty terrace. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the snow still blowing left — still moving on the very last frame, so the edit can cut on the motion. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000002",
+    "name": "The terrace",
+  },
+  "scenes": [],
+  "seconds": 10,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c051_continuous",
+    "estimateUsd": 4.622,
+    "kind": "world",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": null,
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": null,
+    },
+    "masterStart": 84,
+    "route": "seedance_ref",
+    "stillPath": "u/p/worlds/plate_terrace.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "action": "Snow blows across the empty terrace",
+      "camera": "locked off",
+      "endMotion": "the snow still blowing left",
+      "images": [],
+      "seconds": 10,
+      "version": "continuous-v2-2026-10-17",
+      "withHim": false,
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 92,
+    "id": "51515151-0000-4000-8000-000000000051",
+    "key": "c051",
+    "start": 86,
+  },
+  "songStart": 84,
+  "take": null,
+  "thing": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > dry run: 8 continuous take with him, mouth still 1`] = `
+{
+  "broll": false,
+  "cast": null,
+  "cutOnBeats": null,
+  "dryRun": true,
+  "estimateUsd": 2.496,
+  "lead": 0,
+  "lyrics": [],
+  "mode": "continuous",
+  "note": "nothing was sent, spent or written",
+  "ok": true,
+  "pictures": [
+    {
+      "as": "a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/neutral.jpg",
+    },
+    {
+      "as": "a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/three_quarter_left.jpg",
+    },
+    {
+      "as": "a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it",
+      "path": "a/faces/three_quarter_right.jpg",
+    },
+  ],
+  "plate": {
+    "id": "0fe81de8-543b-40f7-9414-13a54537dd12",
+    "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+  },
+  "preflight": null,
+  "prompt": "@Video1 is the performer: his face, build, wardrobe and the way he moves; his performance there is a reference for his body, not a timeline to copy. One continuous take, 5 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it. @Image3 is a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it. @Image4 is a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it. The camera move, the only one: a slow orbit left. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and he is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. He stands at the window and watches the platform. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. No lip sync and no lip movement: his lips stay closed and still and he never mouths the words, from the first frame to the last. Everything else about him moves as it does in @Video1: the same head turns and nods, the same shoulders and body, the same hands, the same eyes and eyebrows (he blinks, his brows lift and knit, he breathes), the same energy and attitude; he is alive and moving, never frozen, stiff or blank. His mouth is his own, natural and shut, the lips together as in a silent take; his face is complete and unchanged. On the last frames: the camera still orbiting left — still moving on the very last frame, so the edit can cut on the motion. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+  "references": null,
+  "request": {
+    "aspectRatio": "9:16",
+    "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+    "duration": 5,
+    "generate_audio": false,
+    "mode": "reference_to_video",
+    "modelVariant": "seedance-2.5-reference",
+    "promptText": "@Video1 is the performer: his face, build, wardrobe and the way he moves; his performance there is a reference for his body, not a timeline to copy. One continuous take, 5 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it. @Image3 is a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it. @Image4 is a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it. The camera move, the only one: a slow orbit left. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and he is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. He stands at the window and watches the platform. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. No lip sync and no lip movement: his lips stay closed and still and he never mouths the words, from the first frame to the last. Everything else about him moves as it does in @Video1: the same head turns and nods, the same shoulders and body, the same hands, the same eyes and eyebrows (he blinks, his brows lift and knit, he breathes), the same energy and attitude; he is alive and moving, never frozen, stiff or blank. His mouth is his own, natural and shut, the lips together as in a silent take; his face is complete and unchanged. On the last frames: the camera still orbiting left — still moving on the very last frame, so the edit can cut on the motion. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1; nothing he wears changes during the take. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The hour is the same in every clip: a cold blue winter dusk, the last of the daylight, snow in the air and frost on the glass; warm light comes only from the place's own lamps, downlights and headlights. 24 fps, 35 mm film grain, cinematic and grounded.",
+    "resolution": "720p",
+  },
+  "scene": {
+    "id": "5ce00000-0000-4000-8000-000000000001",
+    "name": "Chicago, the corner",
+  },
+  "scenes": [],
+  "seconds": 5,
+  "settings": {
+    "alternate": true,
+    "batchRun": "storyboard",
+    "batchShotId": "c042_continuous",
+    "estimateUsd": 2.496,
+    "extraImages": [
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "bucket": "artist-assets",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "kind": "angle",
+    "lead": 0,
+    "lookPreset": "film_bar_v1",
+    "madeFrom": {
+      "sceneWrittenAt": "2026-10-15T03:43:41.979Z",
+      "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+      "treatment": "6826:kyok8p",
+    },
+    "masterStart": 72.04,
+    "route": "seedance_ref",
+    "sourceAssetId": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "sourcePath": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "sourceSeconds": 4.004,
+    "sourceWindow": [
+      0,
+      4.004,
+    ],
+    "stillPath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+    "submittedBy": "montage-shot",
+    "variant": {
+      "action": "He stands at the window and watches the platform",
+      "camera": "a slow orbit left",
+      "endMotion": "the camera still orbiting left",
+      "images": [
+        {
+          "as": "a photograph of his face (neutral): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/neutral.jpg",
+        },
+        {
+          "as": "a photograph of his face (three quarter left): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/three_quarter_left.jpg",
+        },
+        {
+          "as": "a photograph of his face (three quarter right): he is this man, feature for feature, his mouth at rest as in it",
+          "path": "a/faces/three_quarter_right.jpg",
+        },
+      ],
+      "mouth": "still",
+      "seconds": 5,
+      "version": "continuous-v2-2026-10-17",
+      "withHim": true,
+    },
+  },
+  "shoes": null,
+  "shot": {
+    "end": 75.28,
+    "id": "928ff526-26d3-44cd-b9c9-299590524b9a",
+    "key": "c042",
+    "start": 73.8,
+  },
+  "songStart": 72.04,
+  "take": {
+    "faceWords": {
+      "eyewear": "clear octagonal frames",
+      "face": "a full beard, a shaved head",
+      "rules": "the beard stays full; the frames stay clear",
+    },
+    "faces": [
+      {
+        "id": "face0000-0000-4000-8000-000000000001",
+        "label": "neutral",
+        "path": "a/faces/neutral.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000002",
+        "label": "three_quarter_left",
+        "path": "a/faces/three_quarter_left.jpg",
+      },
+      {
+        "id": "face0000-0000-4000-8000-000000000003",
+        "label": "three_quarter_right",
+        "path": "a/faces/three_quarter_right.jpg",
+      },
+    ],
+    "id": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+    "path": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+    "seconds": 4.003866,
+    "songStart": 73.5268,
+  },
+  "thing": null,
+  "vocals": null,
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > refusals that stood before the guide 1`] = `
+{
+  "badResolution": {
+    "json": {
+      "detail": "resolution is "720p" (the default) or "1080p"",
+      "error": "bad_resolution",
+      "ok": false,
+    },
+    "status": 400,
+  },
+  "brollNoLines": {
+    "json": {
+      "detail": "a shot he is not in has no prefill: write its scenes, one per line (what the place and its people do, cut by cut)",
+      "error": "lines_required",
+      "ok": false,
+    },
+    "status": 422,
+  },
+  "framingOnContinuous": {
+    "json": {
+      "detail": "framing: "whole_body" is for a montage with him in it: not a continuous take, not a shot he is not in",
+      "error": "framing_needs_montage_with_him",
+      "ok": false,
+    },
+    "status": 400,
+  },
+  "noShot": {
+    "json": {
+      "detail": "give shotId, or shotKey (c042) with the board's variationId",
+      "error": "missing_shot",
+      "ok": false,
+    },
+    "status": 400,
+  },
+  "unsigned": {
+    "json": {
+      "error": "missing_bearer",
+      "ok": false,
+    },
+    "status": 401,
+  },
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > send: a continuous take of the place sends no video 1`] = `
+{
+  "answer": {
+    "broll": true,
+    "cast": null,
+    "cutOnBeats": null,
+    "estimateNote": "1080p: the published token rule, never yet charged; an estimate, not a verified price",
+    "estimateUsd": 6.823,
+    "filedAs": "an alternate on the shot, unselected, once provider-jobs-tick finishes it (minutes)",
+    "jobId": "job-1",
+    "lead": 0,
+    "mode": "continuous",
+    "ok": true,
+    "pictures": [
+      {
+        "as": "the guards: they are these men",
+        "path": "u/p/refs/guards.png",
+      },
+    ],
+    "plate": {
+      "id": "71a7e000-0000-4000-8000-000000000002",
+      "path": "u/p/worlds/plate_terrace.png",
+    },
+    "preflight": null,
+    "prompt": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
+    "providerJobId": "prov-1",
+    "references": null,
+    "scene": {
+      "id": "5ce00000-0000-4000-8000-000000000002",
+      "name": "The terrace",
+    },
+    "scenes": [],
+    "seconds": 6,
+    "shoes": null,
+    "shot": {
+      "end": 86,
+      "id": "50505050-0000-4000-8000-000000000050",
+      "key": "c050",
+      "start": 80,
+    },
+    "songStart": 80,
+    "take": null,
+    "thing": null,
+  },
+  "sent": [
+    {
+      "body": {
+        "body": {
+          "aspectRatio": "9:16",
+          "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+          "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+          "duration": 6,
+          "generate_audio": false,
+          "mode": "reference_to_video",
+          "modelVariant": "seedance-2.5-reference",
+          "promptText": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
+          "referenceImageUrls": [
+            "https://signed.local/project-references/u/p/worlds/plate_terrace.png?sig=stub",
+            "https://signed.local/project-references/u/p/refs/guards.png?sig=stub",
+          ],
+          "resolution": "1080p",
+        },
+        "endpoint": "video-providers-higgsfield-model",
+        "method": "POST",
+      },
+      "url": "https://stub.local/functions/v1/proxy-provider-call",
+    },
+  ],
+  "signed": [
+    {
+      "bucket": "project-references",
+      "path": "u/p/worlds/plate_terrace.png",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "project-references",
+      "path": "u/p/refs/guards.png",
+      "ttl": 86400,
+    },
+  ],
+  "writes": [
+    {
+      "op": "insert",
+      "row": {
+        "external_job_id": "prov-1",
+        "id": "job-1",
+        "project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+        "provider": "higgsfield",
+        "request_payload_json": {
+          "aspectRatio": "9:16",
+          "duration": 6,
+          "mode": "reference_to_video",
+          "modelVariant": "seedance-2.5-reference",
+          "promptText": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
+          "referenceImagePath": "u/p/worlds/plate_terrace.png",
+          "settings": {
+            "alternate": true,
+            "batchRun": "storyboard",
+            "batchShotId": "c050_continuous",
+            "estimateUsd": 6.823,
+            "extraImages": [
+              {
+                "bucket": "project-references",
+                "path": "u/p/refs/guards.png",
+              },
+            ],
+            "kind": "world",
+            "lead": 0,
+            "lookPreset": "film_bar_v1",
+            "madeFrom": {
+              "sceneWrittenAt": null,
+              "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+              "treatment": null,
+            },
+            "masterStart": 80,
+            "route": "seedance_ref",
+            "stillPath": "u/p/worlds/plate_terrace.png",
+            "submittedBy": "montage-shot",
+            "variant": {
+              "action": "Guards run in and take the staffs off the racks",
+              "camera": "a slow crane down",
+              "endMotion": "the last guard running out left",
+              "images": [
+                {
+                  "as": "the guards: they are these men",
+                  "path": "u/p/refs/guards.png",
+                },
+              ],
+              "resolution": "1080p",
+              "seconds": 6,
+              "version": "continuous-v2-2026-10-17",
+              "withHim": false,
+            },
+          },
+          "shotId": "50505050-0000-4000-8000-000000000050",
+        },
+        "response_payload_json": {
+          "ok": true,
+          "providerJobId": "prov-1",
+          "status": "queued",
+        },
+        "status": "queued",
+        "user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+        "variation_id": "358363e6-0000-4000-8000-000000000001",
+      },
+      "table": "provider_jobs",
+    },
+    {
+      "ids": [
+        "job-1",
+      ],
+      "op": "update",
+      "patch": {
+        "external_job_id": "prov-1",
+        "response_payload_json": {
+          "ok": true,
+          "providerJobId": "prov-1",
+          "status": "queued",
+        },
+        "status": "queued",
+      },
+      "table": "provider_jobs",
+    },
+  ],
+}
+`;
+
+exports[`montage-shot without a guide answers what it answered on main > send: the montage's request to proxy-provider-call and its job row 1`] = `
+{
+  "answer": {
+    "broll": false,
+    "cast": {
+      "id": "ca570000-0000-4000-8000-000000000001",
+      "isPlace": false,
+      "path": "u/p/worlds/scene_corner_people.png",
+    },
+    "cutOnBeats": null,
+    "estimateUsd": 2.219,
+    "filedAs": "an alternate on the shot, unselected, once provider-jobs-tick finishes it (minutes)",
+    "jobId": "job-1",
+    "lead": 0.273,
+    "mode": "montage",
+    "ok": true,
+    "plate": {
+      "id": "0fe81de8-543b-40f7-9414-13a54537dd12",
+      "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+    },
+    "preflight": null,
+    "prompt": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–1.4 s: the orcas surface outside the window; he is not in it
+— 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
+— 2.3–3.2 s: HARD CUT to a tight shot of one orca's eye
+— 3.2–4.0 s: HARD CUT to a low angle from the seats Whenever he is on screen his mouth movements are exactly @Video1's at that same second, word for word, in sync from the first frame to the last; a cutaway does not pause, repeat or shift the performance — it continues underneath and is where @Video1 is when the picture comes back to him. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1 — and most of all the same mouth movements at the same moments, word for word, in sync with @Video1 from the first frame to the last. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+    "providerJobId": "prov-1",
+    "references": null,
+    "scene": {
+      "id": "5ce00000-0000-4000-8000-000000000001",
+      "name": "Chicago, the corner",
+    },
+    "scenes": [
+      {
+        "from": 0,
+        "text": "the orcas surface outside the window; he is not in it",
+        "to": 1.4,
+      },
+      {
+        "from": 1.4,
+        "text": "HARD CUT to him in profile by the window, rapping",
+        "to": 2.3,
+      },
+      {
+        "from": 2.3,
+        "text": "HARD CUT to a tight shot of one orca's eye",
+        "to": 3.2,
+      },
+      {
+        "from": 3.2,
+        "text": "HARD CUT to a low angle from the seats",
+        "to": 4,
+      },
+    ],
+    "seconds": 4,
+    "shoes": null,
+    "shot": {
+      "end": 75.28,
+      "id": "928ff526-26d3-44cd-b9c9-299590524b9a",
+      "key": "c042",
+      "start": 73.8,
+    },
+    "songStart": 73.527,
+    "take": {
+      "faceWords": {
+        "eyewear": "clear octagonal frames",
+        "face": "a full beard, a shaved head",
+        "rules": "the beard stays full; the frames stay clear",
+      },
+      "faces": [
+        {
+          "id": "face0000-0000-4000-8000-000000000001",
+          "label": "neutral",
+          "path": "a/faces/neutral.jpg",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000002",
+          "label": "three_quarter_left",
+          "path": "a/faces/three_quarter_left.jpg",
+        },
+        {
+          "id": "face0000-0000-4000-8000-000000000003",
+          "label": "three_quarter_right",
+          "path": "a/faces/three_quarter_right.jpg",
+        },
+      ],
+      "id": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+      "path": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+      "seconds": 4.003866,
+      "songStart": 73.5268,
+    },
+    "thing": null,
+  },
+  "sent": [
+    {
+      "body": {
+        "body": {
+          "aspectRatio": "9:16",
+          "avt_project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+          "avt_user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+          "duration": 4,
+          "generate_audio": false,
+          "mode": "reference_to_video",
+          "modelVariant": "seedance-2.5-reference",
+          "promptText": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–1.4 s: the orcas surface outside the window; he is not in it
+— 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
+— 2.3–3.2 s: HARD CUT to a tight shot of one orca's eye
+— 3.2–4.0 s: HARD CUT to a low angle from the seats Whenever he is on screen his mouth movements are exactly @Video1's at that same second, word for word, in sync from the first frame to the last; a cutaway does not pause, repeat or shift the performance — it continues underneath and is where @Video1 is when the picture comes back to him. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1 — and most of all the same mouth movements at the same moments, word for word, in sync with @Video1 from the first frame to the last. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+          "referenceImageUrls": [
+            "https://signed.local/project-references/u/p/worlds/plate_redline_orcas_mvb5otjm_2.png?sig=stub",
+            "https://signed.local/project-references/u/p/worlds/scene_corner_people.png?sig=stub",
+            "https://signed.local/artist-assets/a/faces/neutral.jpg?sig=stub",
+            "https://signed.local/artist-assets/a/faces/three_quarter_left.jpg?sig=stub",
+            "https://signed.local/artist-assets/a/faces/three_quarter_right.jpg?sig=stub",
+          ],
+          "referenceVideoUrls": [
+            "https://signed.local/project-clips/u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4?sig=stub",
+          ],
+          "resolution": "720p",
+        },
+        "endpoint": "video-providers-higgsfield-model",
+        "method": "POST",
+      },
+      "url": "https://stub.local/functions/v1/proxy-provider-call",
+    },
+  ],
+  "signed": [
+    {
+      "bucket": "project-clips",
+      "path": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "project-references",
+      "path": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "project-references",
+      "path": "u/p/worlds/scene_corner_people.png",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "artist-assets",
+      "path": "a/faces/neutral.jpg",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "artist-assets",
+      "path": "a/faces/three_quarter_left.jpg",
+      "ttl": 86400,
+    },
+    {
+      "bucket": "artist-assets",
+      "path": "a/faces/three_quarter_right.jpg",
+      "ttl": 86400,
+    },
+  ],
+  "writes": [
+    {
+      "op": "insert",
+      "row": {
+        "external_job_id": "prov-1",
+        "id": "job-1",
+        "project_id": "764a63d2-93cd-44f3-905f-292f14ab2f51",
+        "provider": "higgsfield",
+        "request_payload_json": {
+          "aspectRatio": "9:16",
+          "duration": 4,
+          "mode": "reference_to_video",
+          "modelVariant": "seedance-2.5-reference",
+          "promptText": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
+— 0.0–1.4 s: the orcas surface outside the window; he is not in it
+— 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
+— 2.3–3.2 s: HARD CUT to a tight shot of one orca's eye
+— 3.2–4.0 s: HARD CUT to a low angle from the seats Whenever he is on screen his mouth movements are exactly @Video1's at that same second, word for word, in sync from the first frame to the last; a cutaway does not pause, repeat or shift the performance — it continues underneath and is where @Video1 is when the picture comes back to him. Never show more of his body than @Video1 shows, in any frame from the first to the last: whatever is out of frame in @Video1 stays out of frame here. No scene is a shot of his shoes or his feet: never a close-up of them, never a cutaway or a tilt down to them. Every shot of him is from the waist up or closer — a medium shot, a medium close-up or a close-up; never a full-body or wide shot of him, his legs and shoes out of the frame. The people in this place are the people in @Image2: the same faces, the same clothes, the same things in their hands, in every shot they are in; nobody new takes their place. @Image3, @Image4 and @Image5 are photographs of his face (neutral, three quarter left, three quarter right): he is this man, feature for feature — the same eyes, brows, nose, lips, beard, skin and glasses — from every angle, in every frame he is in; his mouth at rest is as in these photographs, the lips together, full and relaxed, never pressed, pursed, pulled thin or bunched. His face, in words: a full beard, a shaved head. His glasses: clear octagonal frames. Always: the beard stays full; the frames stay clear. Keep everything identical to @Video1 — his face, skin and build, every piece of his wardrobe and everything he wears, exactly as in @Video1 — and most of all the same mouth movements at the same moments, word for word, in sync with @Video1 from the first frame to the last. Place him inside the environment of @Image1, lit only by the light that environment has: where @Image1 is dark he is dark, and nothing adds a key light, a fill light or a glow on him that the place does not have. He has no bright outline, halo or cut-out edge against the background, and he has the same focus and grain as the place. The environment is still, only he and the camera move. 24fps film grain. Cinematic, gritty, found-footage aesthetic. No clean or polished shots; it always feels captured in the moment.",
+          "referenceImagePath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+          "settings": {
+            "alternate": true,
+            "batchRun": "storyboard",
+            "batchShotId": "c042_montage",
+            "estimateUsd": 2.219,
+            "extraImages": [
+              {
+                "bucket": "project-references",
+                "path": "u/p/worlds/scene_corner_people.png",
+              },
+              {
+                "bucket": "artist-assets",
+                "path": "a/faces/neutral.jpg",
+              },
+              {
+                "bucket": "artist-assets",
+                "path": "a/faces/three_quarter_left.jpg",
+              },
+              {
+                "bucket": "artist-assets",
+                "path": "a/faces/three_quarter_right.jpg",
+              },
+            ],
+            "kind": "angle",
+            "lead": 0.273,
+            "lookPreset": "film_bar_v1",
+            "madeFrom": {
+              "sceneWrittenAt": "2026-10-15T03:43:41.979Z",
+              "shotUpdatedAt": "2026-12-01T00:00:00.000Z",
+              "treatment": "6826:kyok8p",
+            },
+            "masterStart": 73.527,
+            "route": "seedance_ref",
+            "sourceAssetId": "6eea726d-a243-478a-8f4e-09f5b5665b77",
+            "sourcePath": "u/p/c07c8dc6/generated_higgsfield_71ff19f4-094.mp4",
+            "sourceSeconds": 4,
+            "sourceWindow": [
+              0,
+              4,
+            ],
+            "stillPath": "u/p/worlds/plate_redline_orcas_mvb5otjm_2.png",
+            "submittedBy": "montage-shot",
+            "variant": {
+              "cast": {
+                "id": "ca570000-0000-4000-8000-000000000001",
+              },
+              "faces": [
+                {
+                  "id": "face0000-0000-4000-8000-000000000001",
+                  "label": "neutral",
+                },
+                {
+                  "id": "face0000-0000-4000-8000-000000000002",
+                  "label": "three_quarter_left",
+                },
+                {
+                  "id": "face0000-0000-4000-8000-000000000003",
+                  "label": "three_quarter_right",
+                },
+              ],
+              "scenes": [
+                {
+                  "from": 0,
+                  "text": "the orcas surface outside the window; he is not in it",
+                  "to": 1.4,
+                },
+                {
+                  "from": 1.4,
+                  "text": "HARD CUT to him in profile by the window, rapping",
+                  "to": 2.3,
+                },
+                {
+                  "from": 2.3,
+                  "text": "HARD CUT to a tight shot of one orca's eye",
+                  "to": 3.2,
+                },
+                {
+                  "from": 3.2,
+                  "text": "HARD CUT to a low angle from the seats",
+                  "to": 4,
+                },
+              ],
+              "thing": null,
+              "version": "montage-v5-2026-10-17",
+            },
+          },
+          "shotId": "928ff526-26d3-44cd-b9c9-299590524b9a",
+        },
+        "response_payload_json": {
+          "ok": true,
+          "providerJobId": "prov-1",
+          "status": "queued",
+        },
+        "status": "queued",
+        "user_id": "3ca10935-8c3d-4479-9a0c-8bfe8050840c",
+        "variation_id": "358363e6-0000-4000-8000-000000000001",
+      },
+      "table": "provider_jobs",
+    },
+    {
+      "ids": [
+        "job-1",
+      ],
+      "op": "update",
+      "patch": {
+        "external_job_id": "prov-1",
+        "response_payload_json": {
+          "ok": true,
+          "providerJobId": "prov-1",
+          "status": "queued",
+        },
+        "status": "queued",
+      },
+      "table": "provider_jobs",
+    },
+  ],
+}
+`;

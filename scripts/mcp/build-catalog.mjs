@@ -38,8 +38,13 @@ const EXTRA_TABLES = [
   "built_sets",
   "shot_guides",
 ];
-const HEADER_MAX = 3000;
-const TYPE_MAX = 4000;
+/**
+ * How much of a function's notes and request type an outside caller is shown. Raised on 10 Dec 2026 (from 3000 and
+ * 4000): montage-shot's `continuous` shape sat past the cut of its request type and its Auth paragraph past the cut
+ * of its notes, so a caller was never shown either. Its request type is about 7,100 characters.
+ */
+const HEADER_MAX = 4000;
+const TYPE_MAX = 8000;
 
 export function tablesFrom(typesSrc) {
   const start = typesSrc.indexOf("    Tables: {");
