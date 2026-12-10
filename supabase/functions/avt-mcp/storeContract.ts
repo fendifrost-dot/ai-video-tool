@@ -12,6 +12,19 @@ import {
 } from "../_shared/assetFormats.ts";
 import { FORMAT_STYLE_PROFILE, parseStyleProfile } from "../_shared/styleLearn.ts";
 import { parseDependencies } from "../_shared/skillDeps.ts";
+import {
+  parseFreeSettings,
+  parseMethodSettings,
+  parseSkillEvidence,
+  type SkillEvidence,
+} from "../_shared/skillMethodReview.ts";
+
+export {
+  planPublish,
+  planSkillApprove,
+  planSkillAudit,
+  methodDiff,
+} from "../_shared/skillMethodReview.ts";
 
 export const ASSET_TAGS = ["locked", "superseded", "review", "approved"] as const;
 export type AssetTag = (typeof ASSET_TAGS)[number];
@@ -233,6 +246,9 @@ export type SkillDraft = {
   changelog: string;
   preview_asset_id: string | null;
   test_result_asset_id: string | null;
+  evidence: SkillEvidence;
+  method_settings: Record<string, string>;
+  free_settings: string[];
 };
 
 export function planSkillDraft(args: Record<string, unknown>): StoreResult<SkillDraft> {
@@ -250,6 +266,12 @@ export function planSkillDraft(args: Record<string, unknown>): StoreResult<Skill
   }
   const examples = args.examples === undefined ? [] : args.examples;
   if (!Array.isArray(examples)) return fail("examples must be an array");
+  const evidence = parseSkillEvidence(args.evidence);
+  if (!evidence.ok) return evidence;
+  const methodSettings = parseMethodSettings(args.method_settings);
+  if (!methodSettings.ok) return methodSettings;
+  const freeSettings = parseFreeSettings(args.free_settings);
+  if (!freeSettings.ok) return freeSettings;
   return {
     ok: true,
     value: {
@@ -263,16 +285,11 @@ export function planSkillDraft(args: Record<string, unknown>): StoreResult<Skill
       changelog: typeof args.changelog === "string" ? args.changelog : "",
       preview_asset_id: isUuid(args.preview_asset_id) ? args.preview_asset_id : null,
       test_result_asset_id: isUuid(args.test_result_asset_id) ? args.test_result_asset_id : null,
+      evidence: evidence.value,
+      method_settings: methodSettings.value,
+      free_settings: freeSettings.value,
     },
   };
-}
-
-export function planPublish(version: { id: string; status: string; is_current: boolean } | null, validations: readonly { result: string; effect_preset_id?: string | null }[]): StoreResult<{ already: boolean }> {
-  if (!version) return fail("version not found");
-  if (version.status === "published" && version.is_current) return { ok: true, value: { already: true } };
-  const pass = validations.some((v) => v.result === "pass" && (v.effect_preset_id === undefined || v.effect_preset_id === null));
-  if (!pass) return fail("publish requires a passing validation");
-  return { ok: true, value: { already: false } };
 }
 
 export function planEffectPublish(preset: { id: string; status: string; is_current: boolean } | null, validations: readonly { result: string }[]): StoreResult<{ already: boolean }> {
@@ -668,6 +685,8 @@ export const STORE_WRITE_TOOLS = [
   "avt_asset_attach_license",
   "avt_skill_draft",
   "avt_skill_publish",
+  "avt_skill_audit_record",
+  "avt_skill_approve",
   "avt_skill_pin",
   "avt_effect_draft",
   "avt_effect_publish",
@@ -687,6 +706,7 @@ export const STORE_READ_TOOLS = [
   "avt_asset_delete_guard",
   "avt_skill_list",
   "avt_skill_get",
+  "avt_skill_audit_read",
   "avt_skill_pin_get",
   "avt_effect_list",
   "avt_effect_get",

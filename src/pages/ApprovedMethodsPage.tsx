@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PageHeader } from "@/components/AppShell";
+import { SkillAuditPanel } from "@/components/skills/SkillAuditPanel";
 import { Button } from "@/components/ui/button";
+import { buildSkillAuditViews } from "@/lib/skills/skillAuditView";
 import { supabase } from "@/lib/supabase";
 
 type Pin = { skill_id: string; skill_version_id: string; pinned_at: string };
@@ -91,6 +93,32 @@ async function loadMethods(projectId: string) {
       : ((approvers.data ?? []) as { credential_id: string }[]).map((row) => row.credential_id),
     credentials: credentials.error ? [] : ((credentials.data ?? []) as Credential[]),
     userId,
+    review: await loadSkillReview(userId, (skills.data ?? []) as Skill[]),
+  };
+}
+
+async function loadSkillReview(userId: string, skills: Skill[]) {
+  if (!userId) return { views: [], error: null as string | null };
+  const [versions, audits] = await Promise.all([
+    loose
+      .from("production_skill_versions")
+      .select("id, skill_id, version_number, status, instructions, evidence, method_settings, free_settings, published_before_audit")
+      .eq("user_id", userId),
+    loose
+      .from("skill_method_audits")
+      .select("skill_version_id, result, matched, differed, missing, summary, created_at")
+      .eq("user_id", userId),
+  ]);
+  if (versions.error || audits.error) {
+    return { views: [], error: "The skill review could not be read." };
+  }
+  return {
+    views: buildSkillAuditViews({
+      skills,
+      versions: (versions.data ?? []) as Parameters<typeof buildSkillAuditViews>[0]["versions"],
+      audits: (audits.data ?? []) as Parameters<typeof buildSkillAuditViews>[0]["audits"],
+    }),
+    error: null as string | null,
   };
 }
 
@@ -110,6 +138,17 @@ export function ApprovedMethodsPanel({
     mutationFn: async (requestId: string) => {
       const { error } = await loose.rpc("approve_skill_override", {
         p_request_id: requestId,
+        p_fendi_words: null,
+        p_instructed_at: null,
+      });
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["approved-methods", projectId] }),
+  });
+  const approveSkill = useMutation({
+    mutationFn: async (versionId: string) => {
+      const { error } = await loose.rpc("approve_skill_method", {
+        p_version_id: versionId,
         p_fendi_words: null,
         p_instructed_at: null,
       });
@@ -156,6 +195,18 @@ export function ApprovedMethodsPanel({
       )}
       {compact && <h2 className="text-sm font-medium">Approved methods</h2>}
       <p className="text-sm text-muted-foreground">{rule}</p>
+      <SkillAuditPanel
+        views={data.review.views}
+        compact={compact}
+        projectId={projectId}
+        pending={approveSkill.isPending}
+        error={
+          approveSkill.error instanceof Error
+            ? approveSkill.error.message
+            : data.review.error
+        }
+        onApprove={(versionId) => approveSkill.mutate(versionId)}
+      />
       <ul className="space-y-2 text-sm">
         {data.pins.length === 0 && <li>No skill is pinned on this project yet.</li>}
         {data.pins.map((pin) => {

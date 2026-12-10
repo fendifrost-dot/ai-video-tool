@@ -127,9 +127,26 @@ describe("catalog rules", () => {
   it("covers 4 GB masters and refuses a publish without a pass", () => {
     expect(BUCKET_FILE_SIZE_LIMIT_BYTES).toBeGreaterThanOrEqual(Math.ceil(1.7 * 1024 * 1024 * 1024));
     expect(BUCKET_FILE_SIZE_LIMIT_BYTES).toBeGreaterThanOrEqual(245 * 1024 * 1024);
-    expect(planPublish({ id: "v", status: "draft", is_current: false }, [{ result: "fail" }])).toMatchObject({ ok: false });
-    expect(planPublish({ id: "v", status: "draft", is_current: false }, [{ result: "pass", effect_preset_id: null }]).ok).toBe(true);
-    expect(planPublish({ id: "v", status: "published", is_current: true }, []).ok).toBe(true);
+    const draft = {
+      id: "v",
+      status: "draft",
+      is_current: false,
+      author_id: "author",
+      body_sha: "sha",
+      evidence: { render_ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"], job_ids: [], asset_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] },
+    };
+    expect(planPublish(draft, [{ result: "fail" }]).error).toMatch(/passing validation/);
+    expect(planPublish(draft, [{ result: "pass", effect_preset_id: null }]).error).toMatch(/passing method audit/);
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }]).error).toMatch(/Fendi's approval/);
+    expect(planPublish(
+      draft,
+      [{ result: "pass" }],
+      [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }],
+      [{ approver_id: "fendi", body_sha: "sha", audit_id: "audit" }],
+    ).ok).toBe(true);
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "other" }]).error).toMatch(/passing method audit/);
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "fail", auditor_id: "auditor", body_sha: "sha", created_at: "2" }, { id: "older", result: "pass", auditor_id: "auditor", body_sha: "sha", created_at: "1" }]).error).toMatch(/passing method audit/);
+    expect(planPublish({ id: "v", status: "published", is_current: true, published_before_audit: true }, []).ok).toBe(true);
   });
   it("demotes without deleting and blocks a locked delete", () => {
     const next = planSupersede({ id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", version_number: 2, tags: ["approved"] }, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
@@ -193,8 +210,10 @@ describe("catalog rules", () => {
     expect(scratchClearance(hash, hash, { localBytes: null, remoteBytes: 9 }).clear_scratch).toBe(true);
   });
   it("rejects a skill draft without instructions and an effect schema that is not an object", () => {
-    expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "  ", supported_tools: ["ffmpeg"] }).ok).toBe(false);
-    expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "Run ffmpeg.", supported_tools: ["ffmpeg"], dependencies: [{ name: "ffmpeg", constraint: ">=6" }] }).ok).toBe(true);
+    const evidence = { render_ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"], asset_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] };
+    expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "  ", supported_tools: ["ffmpeg"], evidence, method_settings: { tool: "ffmpeg" } }).ok).toBe(false);
+    expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "Run ffmpeg.", supported_tools: ["ffmpeg"], dependencies: [{ name: "ffmpeg", constraint: ">=6" }] }).ok).toBe(false);
+    expect(planSkillDraft({ slug: "transitions", name: "Transitions", instructions: "Run ffmpeg.", supported_tools: ["ffmpeg"], dependencies: [{ name: "ffmpeg", constraint: ">=6" }], evidence, method_settings: { tool: "ffmpeg" }, free_settings: ["scale"] }).ok).toBe(true);
     expect(planEffectDraft({ slug: "smoke", name: "Smoke", code_ref: "scripts/vfx/library.py:smoke_ember_burst", skill_version_id: SONG, params_schema: { type: "string" } }).ok).toBe(false);
   });
   it("plans board shots without deleting and keeps a lock", () => {
@@ -270,6 +289,7 @@ class Memory {
   uploads: string[] = [];
   objects = new Map<string, Uint8Array>();
   log: string[] = [];
+  actor = "";
   insertError: string | null = null;
   uploadError: string | null = null;
   client() {
@@ -278,7 +298,58 @@ class Memory {
       from: (table: string) => new Query(mem, table),
       rpc: async (name: string, args: Record<string, unknown>) => {
         if (name === "record_mcp_write") return { data: "audit-1", error: null };
-        if (name === "publish_skill_version" || name === "publish_effect_preset") return { data: { id: args.p_version_id ?? args.p_preset_id, is_current: true }, error: null };
+        if (name === "record_skill_method_audit") {
+          const version = mem.tables.production_skill_versions.find((row) => row.id === args.p_version_id);
+          const row = {
+            id: crypto.randomUUID(),
+            user_id: version?.user_id,
+            skill_version_id: args.p_version_id,
+            body_sha: version?.body_sha,
+            result: args.p_result,
+            matched: args.p_matched,
+            differed: args.p_differed,
+            missing: args.p_missing,
+            summary: args.p_summary,
+            auditor_id: mem.actor,
+            created_at: new Date().toISOString(),
+          };
+          (mem.tables.skill_method_audits ??= []).push(row);
+          if (version) version.status = args.p_result === "pass" ? "audited" : "draft";
+          return { data: { ...row, status: version?.status ?? "draft" }, error: null };
+        }
+        if (name === "approve_skill_method") {
+          const version = mem.tables.production_skill_versions.find((row) => row.id === args.p_version_id);
+          const audits = (mem.tables.skill_method_audits ?? []).filter((row) => row.skill_version_id === args.p_version_id && row.body_sha === version?.body_sha && row.result === "pass");
+          const latest = audits[audits.length - 1];
+          const row = {
+            id: crypto.randomUUID(),
+            user_id: version?.user_id,
+            skill_version_id: args.p_version_id,
+            audit_id: latest?.id,
+            body_sha: version?.body_sha,
+            approver_id: mem.actor,
+            display: "Approved",
+            fendi_words: args.p_fendi_words,
+            instructed_at: args.p_instructed_at,
+          };
+          (mem.tables.skill_method_approvals ??= []).push(row);
+          if (version) version.status = "approved";
+          return { data: { ...row, already: false, status: "approved" }, error: null };
+        }
+        if (name === "publish_skill_version" || name === "publish_effect_preset") {
+          const id = args.p_version_id ?? args.p_preset_id;
+          const version = mem.tables.production_skill_versions.find((row) => row.id === args.p_version_id);
+          if (version) {
+            for (const row of mem.tables.production_skill_versions) {
+              if (row.skill_id === version.skill_id) row.is_current = false;
+            }
+            version.status = "published";
+            version.is_current = true;
+          }
+          const preset = mem.tables.effect_presets.find((row) => row.id === args.p_preset_id);
+          if (preset) preset.is_current = true;
+          return { data: { id, is_current: true, already: false }, error: null };
+        }
         return { data: null, error: { message: `unexpected rpc ${name}` } };
       },
       storage: {
@@ -417,7 +488,13 @@ describe("store handlers", () => {
     mem.tables.edit_renders.push({ id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", user_id: OWNER, skill_version_id: skillVersion, effect_preset_id: null });
     return mem;
   }
-  const run = (mem: Memory, name: string, args: Record<string, unknown>) => runStoreTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", name, args);
+  const AUTHOR = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const AUDITOR = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const APPROVER = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const run = (mem: Memory, name: string, args: Record<string, unknown>, credential = AUTHOR) => {
+    mem.actor = credential;
+    return runStoreTool(mem.client(), OWNER, credential, name, args);
+  };
 
   it("tags, lists, describes, and reports the delete guard", async () => {
     const mem = seed();
@@ -465,8 +542,12 @@ describe("store handlers", () => {
     await expect(run(mem, "avt_asset_attach_license", { asset_id: successor, origin: "element", license_id: null })).rejects.toThrow(/license/);
   });
 
-  it("drafts a skill, refuses publish, then publishes after a pass", async () => {
+  it("drafts a skill and publishes only after validation, an independent audit, and approval", async () => {
     const mem = seed();
+    const render = mem.tables.edit_renders[0];
+    render.settings = { tool: "ffmpeg", scale: "1.2" };
+    render.log_text = "ran ffmpeg";
+    const evidence = { render_ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"], asset_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] };
     const drafted = await run(mem, "avt_skill_draft", {
       slug: "transitions",
       name: "Transitions",
@@ -474,9 +555,20 @@ describe("store handlers", () => {
       supported_tools: ["ffmpeg"],
       dependencies: [{ name: "ffmpeg", constraint: ">=6" }],
       changelog: "first",
-    }) as { id: string; status: string; is_current: boolean };
+      evidence,
+      method_settings: { tool: "ffmpeg" },
+      free_settings: ["scale"],
+    }) as { id: string; status: string; is_current: boolean; author_id: string };
     expect(drafted.status).toBe("draft");
     expect(drafted.is_current).toBe(false);
+    expect(drafted.author_id).toBe(AUTHOR);
+    await expect(run(mem, "avt_skill_audit_record", {
+      version_id: drafted.id,
+      result: "pass",
+      summary: "The steps match the recorded job.",
+      matched: [{ item: "tool" }],
+    })).rejects.toThrow(/cannot audit it/);
+    expect(mem.tables.skill_method_audits ?? []).toHaveLength(0);
     await expect(run(mem, "avt_skill_publish", { version_id: drafted.id })).rejects.toThrow(/passing validation/);
     const recorded = await run(mem, "avt_validation_record", {
       skill_version_id: drafted.id,
@@ -486,6 +578,47 @@ describe("store handlers", () => {
       input_asset_ids: [],
       result: "pass",
     }) as { id: string };
+    await expect(run(mem, "avt_skill_publish", { version_id: drafted.id })).rejects.toThrow(/passing method audit/);
+    const side = await run(mem, "avt_skill_audit_read", { version_id: drafted.id }) as {
+      computed_diff: { matched: { item: string }[]; differed: unknown[] };
+      creative_not_compared: { key: string }[];
+      recorded: { settings: { tool: string } }[];
+      draft: { instructions: string };
+    };
+    expect(side.draft.instructions).toMatch(/Deterministic/);
+    expect(side.recorded[0].settings.tool).toBe("ffmpeg");
+    expect(side.computed_diff.matched.map((row) => row.item)).toContain("tool");
+    expect(side.computed_diff.differed).toHaveLength(0);
+    expect(side.creative_not_compared.map((row) => row.key)).toContain("scale");
+    await run(mem, "avt_skill_audit_record", {
+      version_id: drafted.id,
+      result: "pass",
+      summary: "The steps match the recorded ffmpeg job. Scale was not part of the method.",
+      matched: [{ item: "tool", detail: "ffmpeg on the job and in the draft" }],
+    }, AUDITOR);
+    await expect(run(mem, "avt_skill_publish", { version_id: drafted.id })).rejects.toThrow(/Fendi's approval/);
+    mem.tables.skill_approvers = [
+      { owner_user_id: OWNER, credential_id: AUTHOR },
+      { owner_user_id: OWNER, credential_id: AUDITOR },
+      { owner_user_id: OWNER, credential_id: APPROVER },
+    ];
+    await expect(run(mem, "avt_skill_approve", {
+      version_id: drafted.id,
+      fendi_words: "Publish it.",
+      instructed_at: "2026-12-10T12:00:00Z",
+    }, AUTHOR)).rejects.toThrow(/logged this draft cannot approve/);
+    await expect(run(mem, "avt_skill_approve", {
+      version_id: drafted.id,
+      fendi_words: "Publish it.",
+      instructed_at: "2026-12-10T12:00:00Z",
+    }, AUDITOR)).rejects.toThrow(/audited this draft cannot approve/);
+    await expect(run(mem, "avt_skill_approve", { version_id: drafted.id }, APPROVER)).rejects.toThrow(/exact words/);
+    const approved = await run(mem, "avt_skill_approve", {
+      version_id: drafted.id,
+      fendi_words: "Publish it.",
+      instructed_at: "2026-12-10T12:00:00Z",
+    }, APPROVER) as { status: string };
+    expect(approved.status).toBe("approved");
     const listed = await run(mem, "avt_validation_list", { skill_version_id: drafted.id }) as { validations: { id: string }[] };
     expect(listed.validations.map((row) => row.id)).toContain(recorded.id);
     const one = await run(mem, "avt_validation_get", { id: recorded.id }) as { validation: { result: string } };
@@ -501,6 +634,26 @@ describe("store handlers", () => {
     expect(pin.pins.map((row) => row.skill_version_id)).toContain(pinned.skill_version_id);
     const job = await run(mem, "avt_skill_pin_get", { job_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc" }) as { skill_version_id: string };
     expect(job.skill_version_id).toBe(skillVersion);
+  });
+
+  it("refuses a passing audit when the recorded job settings differ from the draft", async () => {
+    const mem = seed();
+    mem.tables.edit_renders[0].settings = { tool: "ffmpeg" };
+    const drafted = await run(mem, "avt_skill_draft", {
+      slug: "transitions",
+      name: "Transitions",
+      instructions: "Deterministic frames.",
+      supported_tools: ["blender"],
+      evidence: { render_ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"], asset_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] },
+      method_settings: { tool: "blender" },
+    }) as { id: string };
+    await expect(run(mem, "avt_skill_audit_record", {
+      version_id: drafted.id,
+      result: "pass",
+      summary: "I think this is the same method anyway.",
+      matched: [{ item: "tool", detail: "close enough" }],
+    }, AUDITOR)).rejects.toThrow(/recorded job settings differ/);
+    expect(mem.tables.skill_method_audits ?? []).toHaveLength(0);
   });
 
   it("drafts an effect with its schema and publishes only after a pass", async () => {

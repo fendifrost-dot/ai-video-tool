@@ -40,7 +40,7 @@ The project-wide cap overrides the buckets. A lower cap still returns HTTP 413.
 
 ## Catalog
 
-A skill or an effect row does not run anything. `production_skill_versions.dependencies` says which binary versions a worker must have (`blender>=5.2`, `ffmpeg>=6`). Published rows are immutable. `avt_skill_publish` and `avt_effect_publish` refuse unless a passing `skill_validations` row exists, and only then move `is_current`. Projects pin a version with `avt_skill_pin`. Jobs pin `skill_version_id` on `edit_renders` (the worker tools that submit jobs are the next PR).
+A skill or an effect row does not run anything. `production_skill_versions.dependencies` says which binary versions a worker must have (`blender>=5.2`, `ffmpeg>=6`). A skill version cannot be edited; a change is a new draft, and its audit and approval start over. `avt_skill_publish` refuses unless that exact version has a passing `skill_validations` row, a passing `skill_method_audits` row by someone other than the author, and Fendi's approval (`skill_method_approvals`). `avt_effect_publish` still refuses unless a passing validation exists. Only then does publish move `is_current`. Versions already published before the audit gate stay published (`published_before_audit`). Projects pin a version with `avt_skill_pin`. Jobs pin `skill_version_id` on `edit_renders`. Per-shot creative settings named in `free_settings` are not part of the method check.
 
 `effect_presets` holds `code_ref`, a JSON Schema (`type: object`) with defaults, a preview asset, and the skill version.
 
