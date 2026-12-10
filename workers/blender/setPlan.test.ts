@@ -34,7 +34,7 @@ describe("a built set's plan is checked the same way in the worker and the edge 
 import json, sys
 sys.path.insert(0, "workers/blender")
 import set_geometry as G
-print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, pavingCells=G.MAX_PAVING_CELLS, flagsTotal=G.MAX_FLAGS_TOTAL,
+print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, flagsTotal=G.MAX_FLAGS_TOTAL,
   terrainCellsTotal=G.MAX_TERRAIN_CELLS_TOTAL, profilePoints=G.MAX_PROFILE_POINTS,
   footprintPoints=G.MAX_FOOTPRINT_POINTS, segments=G.MAX_SEGMENTS, terrainCells=G.MAX_TERRAIN_CELLS, depth=G.MAX_DEPTH, version=G.VERSION, kinds=sorted(G.KINDS))))
 `], { encoding: "utf8" }));
@@ -159,7 +159,7 @@ describe("a bad plan is refused in plain words that name the field", () => {
     expect(one({ kind: "lathe", profile: [[-1, 0], [1, 1]] })).toMatch(/profile has a radius below 0/);
     expect(one({ kind: "extrude", footprint: [[0, 0], [1, 1], [2, 2]], height: 1 })).toMatch(/footprint has no area/);
     expect(one({ kind: "paving", region: [[0, 0], [4, 0], [4, 1], [1, 1], [1, 3], [0, 3]], flag: [0.3, 0.6], joint: 0.01, thickness: 0.05 })).toMatch(/region must be a convex outline/);
-    expect(one({ kind: "paving", region: [[0, 0], [60, 0], [60, 60], [0, 60]], flag: [0.2, 0.25], joint: 0.01, thickness: 0.05 })).toMatch(/would lay about 90000 flags; 6000 is the most/);
+    expect(one({ kind: "paving", region: [[0, 0], [60, 0], [60, 60], [0, 60]], flag: [0.2, 0.25], joint: 0.01, thickness: 0.05 })).toMatch(/could lay up to \d+ flags over the box its region fills; 6000 is the most/);
     expect(one({ kind: "paving", region: [[0, 0], [4, 0], [4, 4]], flag: [0.3, 0.6], joint: 0.3, thickness: 0.05 })).toMatch(/joint must be narrower than the smallest flag/);
     const child = { name: "c", kind: "box", size: [1, 1, 1], material: "stone" };
     expect(one({ kind: "repeat", material: undefined, child, from: [0, 0, 0], to: [1, 0, 0] })).toMatch(/is laid out by count or by spacing: give one of the two/);
@@ -171,7 +171,9 @@ describe("a bad plan is refused in plain words that name the field", () => {
     expect(one({ kind: "terrain", distance: [50, 100], height: [0, 10], arc: [0, 90], at: [0, 0, 0] })).toMatch(/\.at is not a field of the plan here/);
     expect(one({ kind: "mesh", material: undefined, path: "https://example.com/a.glb" })).toMatch(/path must be a path inside AVT's Storage/);
     expect(one({ kind: "mesh", material: undefined, path: "u/p/../../other/a.glb" })).toMatch(/path must be a path inside AVT's Storage/);
-    expect(one({ kind: "mesh", material: undefined, path: "u/p/sets/rock.glb" })).toBe("");
+    // a mesh's own fields pass; a plan of nothing but meshes builds nothing yet, and says so
+    expect(one({ kind: "mesh", material: undefined, path: "u/p/sets/rock.glb" })).toBe("objects build nothing: a mesh is not loaded yet, so the plan needs at least one object of another kind");
+    expect(worker.validatePlan({ ...small(), objects: [...small().objects, { name: "rock", kind: "mesh", path: "u/p/sets/rock.glb" }] }).ok).toBe(true);
     expect(one({ kind: "group", material: undefined, children: [] })).toMatch(/children must list at least one object/);
   });
 
@@ -227,10 +229,14 @@ except ValueError as e:
     const sliver = small();
     sliver.objects = [{ name: "sliver", kind: "paving", material: "stone", flag: [0.2, 0.3], joint: 0.01, thickness: 0.05,
       region: [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]] }] as never;
-    expect(errorsOf(sliver)).toMatch(/"sliver".region is a long thin floor whose box holds about \d+ flag places; 40000 is the most/);
+    expect(errorsOf(sliver)).toMatch(/"sliver".flag could lay up to \d+ flags over the box its region fills; 6000 is the most/);
+    // found in review: a floor whose area passed the old estimate and whose layout then laid more than the build takes
+    const square = small();
+    square.objects = [{ name: "square", kind: "paving", material: "stone", flag: [1, 1], joint: 0, thickness: 0.05, region: [[0, 0], [77.4, 0], [77.4, 77.4], [0, 77.4]] }] as never;
+    expect(errorsOf(square)).toMatch(/"square".flag could lay up to \d+ flags/);
     const many = small();
     many.objects = [{ name: "rows", kind: "repeat", from: [0, 0, 0], to: [6000, 0, 0], count: 600,
-      child: { name: "floor", kind: "paving", material: "stone", flag: [0.5, 0.6], joint: 0.01, thickness: 0.05, region: [[0, 0], [38, 0], [38, 38], [0, 38]] } }] as never;
+      child: { name: "floor", kind: "paving", material: "stone", flag: [0.5, 0.6], joint: 0.01, thickness: 0.05, region: [[0, 0], [30, 0], [30, 30], [0, 30]] } }] as never;
     expect(errorsOf(many)).toMatch(/lay about \d+ flags in all once every repeat is counted; 60000 is the most/);
     const ranges = small();
     ranges.objects = Array.from({ length: 6 }, (_, i) => ({ name: `range${i}`, kind: "terrain", material: "stone", distance: [1000, 5000], height: [0, 900], arc: [0, 360], segments: [200, 200] })) as never;
@@ -246,7 +252,7 @@ try:
 except ValueError as e:
     print(e)
 `], { encoding: "utf8", input: JSON.stringify(plan), timeout: 20000 });
-      expect(said).toMatch(/more than (40000 flag places|60000 flags in all|200000 terrain cells in all)/);
+      expect(said).toMatch(/more than (6000 flags over the box|60000 flags in all|200000 terrain cells in all)/);
     }
   });
 
@@ -259,6 +265,19 @@ except ValueError as e:
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0 }, { ...view, heading: 10 }] })).toMatch(/"v" is used twice/);
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0, horizon_row: 2000 }] })).toMatch(/horizon_row must be between 0 and 1920/);
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0, look: 1 }] })).toMatch(/\.look is not a field of the plan here/);
+  });
+
+  it("refuses what the build cannot make or cannot measure", () => {
+    const line = { name: "fl", kind: "flagline", from: [0, 0, 2], to: [0, 0, 2], sag: 0.1, pennants: 3, pennant: [0.1, 0.1], colours: ["stone"], line_material: "stone" };
+    expect(errorsOf({ ...small(), objects: [line] })).toMatch(/"fl".to is the same point as from/);
+    expect(errorsOf({ ...small(), objects: [{ name: "m", kind: "mesh", path: "u/p/sets/a.glb" }] })).toMatch(/objects build nothing/);
+    const view = { name: "v", at: [0, 2, 1], heading: 0, focal: 1500, focal_width: 1080 };
+    expect(errorsOf({ ...small(), views: [{ ...view, focal: 50 }] })).toMatch(/"v".focal makes a lens of 0.94 mm on a 36 mm frame, and 1 mm is the shortest/);
+    expect(errorsOf({ ...small(), views: [{ ...view, at: [0, 2, -1] }] })).toMatch(/"v".at is at or below ground.level \(-1\)/);
+    const orbit = { name: "o", centre: [0, 0], radius: 2, height: -5, look_at_height: 1, focal: 800, focal_width: 1080, frames: 10 };
+    expect(errorsOf({ ...small(), orbits: [orbit] })).toMatch(/"o".height is at or below ground.level/);
+    const big = { ...orbit, height: 1, frames: 480, frame: [4096, 4096] };
+    expect(errorsOf({ ...small(), orbits: [big] })).toMatch(/views and orbits ask for 8053 million pixels in all at full size; 2500 million is the most/);
   });
 
   it("will not take two cameras whose pictures would be one file on the Studio's disk", () => {

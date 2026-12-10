@@ -463,9 +463,19 @@ what was placed by eye.
 This is a different tool from the still on a depth mesh that `terrace_set2.py` renders. A crane job does not read a
 built set yet (see "Not yet" at the end).
 
-**Store a plan** (`set_plan_save`, or "Add a set" and "Edit plan" on the Setup page). The plan is checked in three
-places with the same rules: as it is typed, before it is stored, and again on the worker (`setPlan.mjs`, copied word
-for word to `supabase/functions/_shared/setPlan.ts`; `set_geometry.py check_plan` holds the same size limits). A plan
+**Store a plan** (`set_plan_save`, or "Add a set" and "Edit plan" on the Setup page). The plan is checked in four
+places with the same rules: as it is typed, before it is stored, when the worker claims the job, and again on the
+worker (`setPlan.mjs`, copied word for word to `supabase/functions/_shared/setPlan.ts`; `set_geometry.py check_plan`
+holds the same size limits inside Blender).
+
+**What one plan may ask for.** 600 objects written and 6,000 placed once every repeat is laid out, nested 6 deep. A
+repeat is held by its own number of places, whatever its child is, and a repeat that lays out nothing is refused. A
+paving is held by the box its region fills in the courses' own axes, cut into its smallest flags: 6,000 at most, so a
+long thin floor on a slant is split into shorter pavings. All pavings together lay at most 60,000 flags and all
+terrains together 200,000 cells, repeats counted. 12 views, 4 orbits, 480 frames an orbit and 960 in all, and 2,500
+million pixels in all at full size. A plan has to build at least one object. A camera stands above `ground.level`,
+its lens is 1 mm or longer on a 36 mm frame, and two cameras cannot have names that differ only by capitals or end
+like a file name (`.mp4`, `.png`, `.json`, `.blend`). A plan
 that does not pass comes back as plain sentences that name each field. Every save raises `plan_revision` by one.
 
 **Build it** (`queue_set_build`, or "Build" on the Setup page). The job row names the set, the plan revision and
@@ -490,7 +500,11 @@ that does not pass comes back as plain sentences that name each field. Every sav
 the horizon and hits nothing. It is counted exactly on every rendered frame. A set is stored as `incomplete` when any
 frame shows void, and the row names the views and the orbit frames. A frame taken from inside an object shows that
 object's inside and not the set, so it proves nothing: a build with such a frame is `incomplete` too, and the object
-is named. `complete` means only that neither happened on the frames that were rendered. Neither word says the set looks
+is named. "Inside" is read wide on purpose: inside a closed solid, under a terrain's surface, or within 0.12 m of any
+solid's surface (the near plane is at 0.05 m and would cut into it). A count that cannot be made reads as inside. The
+coverage picture is checked before it is counted: a value that is not a number, or more than 1 pixel in 100 that is
+neither covered nor empty, fails the job, and so does a build whose cameras look above the horizon and whose frames
+show not one pixel of sky or void, because that is a dead measurement and not a whole set. `complete` means only that neither happened on the frames that were rendered. Neither word says the set looks
 right. That is the owner's call. The verdict is worked out by AVT from the counts (`voidVerdict`), never taken from
 the worker's words.
 
@@ -570,7 +584,7 @@ optionally `start` (degrees, 0), `arc` (360; negative turns the other way), `foc
 `void`, `inside`), `orbits[]` (`frames`, `pixels`, `void_frames[{frame, void}]`, `inside_frames[{frame, object}]`),
 `skipped[]` and `flat_materials[]`. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
 and for every camera its lens and whether it stands inside an object (`checks`), which is written even when nothing is
-rendered.
+rendered. After a render an orbit's `checks` row carries `inside_count` and the frames are listed once, in `orbits[]`.
 
 ### Tests, and what they do not cover
 
@@ -597,4 +611,6 @@ The orbit as written (radius 2.2 m about his seat) passes inside the monastery b
 and through the left railing's top rail on frames 17 and 81: the seat is nearer the wall than 2.2 m, and the orbit's
 height equals the rail's. Measured camera 6548 and approximate camera 6549 stand just behind the wall line as drawn.
 So the first live build of this plan will come out `incomplete` by the rule above until the orbit and those two
-cameras are settled. Which is right, the wall line or the camera positions, is not decided here.
+cameras are settled. Which is right, the wall line or the camera positions, is not decided here. The fixture is a test
+plan and not the set the video uses: review (10 Dec 2026) also found a 6 cm slot under its monastery block, railing
+parts over the base's edge, the left rack standing through the railing, and two far buildings off the ground.

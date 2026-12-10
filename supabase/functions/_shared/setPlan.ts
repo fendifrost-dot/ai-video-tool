@@ -21,7 +21,6 @@ export const LIMITS = {
   instances: 6000,
   depth: 6,
   flags: 6000,
-  pavingCells: 40000,
   flagsTotal: 60000,
   profilePoints: 64,
   footprintPoints: 256,
@@ -35,6 +34,7 @@ export const LIMITS = {
   orbits: 4,
   orbitFrames: 480,
   orbitFramesTotal: 960,
+  pixelsTotal: 2_500_000_000,
   frameSide: [64, 4096],
   reach: 200_000,
 };
@@ -225,6 +225,7 @@ function readNode(node, where, ctx, depth) {
   };
   const segments = () => r.optional(node.segments, `${label}.segments`, { min: 3, max: LIMITS.segments, integer: true });
   let instances = 1;
+  if (!["mesh", "group", "repeat"].includes(kind)) state.buildable += 1;
 
   if (kind === "box") {
     material(node.material, "material");
@@ -268,12 +269,11 @@ function readNode(node, where, ctx, depth) {
     if (flag && flag[1] < flag[0]) r.fail(`${label}.flag`, "is [smallest side, largest side], and the largest cannot be the smaller");
     if (flag && joint !== null && joint >= flag[0]) r.fail(`${label}.joint`, "must be narrower than the smallest flag");
     if (region && flag && flag[1] >= flag[0] && isConvex(region)) {
-      const most = Math.abs(signedArea(region)) / (flag[0] * flag[0]);
-      // the layout walks the region's whole box, course by course, in the courses' own axes: that box is what costs time
-      const cells = pavingCells(region, flag, typeof node.angle === "number" ? node.angle : 0);
-      if (most > LIMITS.flags) r.fail(`${label}.flag`, `would lay about ${Math.round(most)} flags; ${LIMITS.flags} is the most one paving takes. Use larger flags or a smaller region`);
-      else if (!(cells <= LIMITS.pavingCells)) r.fail(`${label}.region`, `is a long thin floor whose box holds about ${Math.round(cells)} flag places; ${LIMITS.pavingCells} is the most one paving takes. Use larger flags, or split the floor into shorter pavings`);
-      else state.flags += Math.min(most, cells) * mult;
+      // the layout walks the region's whole box, course by course, in the courses' own axes. That box, cut into the
+      // smallest flags, is the most it can lay and what it costs: a long thin floor on a slant has a small area and a huge box
+      const most = pavingCells(region, flag, typeof node.angle === "number" ? node.angle : 0);
+      if (!(most <= LIMITS.flags)) r.fail(`${label}.flag`, `could lay up to ${Math.round(most)} flags over the box its region fills; ${LIMITS.flags} is the most one paving takes. Use larger flags, a smaller region, or split a long slanted floor`);
+      else state.flags += Math.min(most, Math.abs(signedArea(region)) / (flag[0] * flag[0]) + 1) * mult;
     }
   } else if (kind === "repeat") {
     const from = r.list(node.from, `${label}.from`, 3);
@@ -297,8 +297,9 @@ function readNode(node, where, ctx, depth) {
     const inner = node.child === undefined ? r.fail(`${label}.child`, "is missing: the object to repeat") : readNode(node.child, `${label}.child`, { ...ctx, mult: mult * times }, depth + 1);
     instances = (inner ?? 1) * times;
   } else if (kind === "flagline") {
-    r.list(node.from, `${label}.from`, 3);
-    r.list(node.to, `${label}.to`, 3);
+    const lineFrom = r.list(node.from, `${label}.from`, 3);
+    const lineTo = r.list(node.to, `${label}.to`, 3);
+    if (lineFrom && lineTo && Math.hypot(lineTo[0] - lineFrom[0], lineTo[1] - lineFrom[1], lineTo[2] - lineFrom[2]) < 1e-6) r.fail(`${label}.to`, "is the same point as from: a line needs a length");
     r.number(node.sag, `${label}.sag`, { min: 0, max: 1000 });
     const pennants = r.number(node.pennants, `${label}.pennants`, { min: 0, max: LIMITS.pennants, integer: true });
     r.list(node.pennant, `${label}.pennant`, 2, { above: 0, max: 100 });
@@ -349,13 +350,21 @@ function readCamera(view, where, r, names, isOrbit) {
   }
   r.keys(view, label, isOrbit ? ["name", "centre", "radius", "height", "look_at_height", "frames", "start", "arc", "focal", "focal_width", "frame", "note"] : ["name", "at", "look_at", "heading", "tilt", "focal", "focal_width", "frame", "horizon_row", "note"]);
   const frame = r.optionalList(view.frame, `${label}.frame`, 2, { min: LIMITS.frameSide[0], max: LIMITS.frameSide[1], integer: true });
-  r.number(view.focal, `${label}.focal`, { min: 50, max: 40000 });
-  r.optional(view.focal_width, `${label}.focal_width`, { min: LIMITS.frameSide[0], max: 16384 });
+  const focal = r.number(view.focal, `${label}.focal`, { min: 50, max: 40000 });
+  const focalWidth = r.optional(view.focal_width, `${label}.focal_width`, { min: LIMITS.frameSide[0], max: 16384 });
+  const size = frame ?? (view.frame === undefined ? [1080, 1920] : null);
+  if (focal !== null && focalWidth !== null && size) {
+    // Blender fits the camera to the frame's height on a 36 mm frame and holds a lens at 1 mm or more
+    const lens = ((focal * size[0]) / (focalWidth ?? size[0])) * 36 / size[1];
+    if (lens < 1) r.fail(`${label}.focal`, `makes a lens of ${lens.toFixed(2)} mm on a 36 mm frame, and 1 mm is the shortest the build can set. Use a longer focal`);
+  }
+  if (size && names.pixels !== undefined) names.pixels += size[0] * size[1] * (isOrbit && Number.isInteger(view.frames) && view.frames > 0 ? view.frames : 1);
   if (view.note !== undefined && (typeof view.note !== "string" || view.note.length > 200)) r.fail(`${label}.note`, "must be text of 200 characters or fewer");
   if (isOrbit) {
     r.list(view.centre, `${label}.centre`, 2);
     r.number(view.radius, `${label}.radius`, { above: 0, max: 10000 });
     const height = r.number(view.height, `${label}.height`);
+    if (height !== null) names.heights?.push([`${label}.height`, height]);
     const lookAt = r.number(view.look_at_height, `${label}.look_at_height`);
     const frames = r.number(view.frames, `${label}.frames`, { min: 1, max: LIMITS.orbitFrames, integer: true });
     r.optional(view.start, `${label}.start`, { min: -360, max: 360 });
@@ -367,6 +376,7 @@ function readCamera(view, where, r, names, isOrbit) {
     return frames ?? 0;
   }
   const at = r.list(view.at, `${label}.at`, 3);
+  if (at) names.heights?.push([`${label}.at`, at[2]]);
   const hasLook = view.look_at !== undefined;
   const hasHeading = view.heading !== undefined || view.tilt !== undefined;
   if (hasLook && hasHeading) r.fail(label, "aims by look_at or by heading and tilt: give one of the two");
@@ -429,7 +439,7 @@ export function validatePlan(plan) {
     counts.materials = materials.size;
   }
 
-  const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0 };
+  const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0, buildable: 0 };
   if (!Array.isArray(plan.objects) || plan.objects.length < 1) r.fail("objects", "must list at least one object");
   else {
     let instances = 0;
@@ -440,6 +450,7 @@ export function validatePlan(plan) {
     counts.objects = state.nodes;
     counts.instances = instances;
     if (!(instances <= LIMITS.instances)) r.fail("objects", `lay out ${instances} objects once every repeat is counted; ${LIMITS.instances} is the most. Space the repeats wider, or split the set into two plans`);
+    if (state.buildable < 1 && errors.length === 0) r.fail("objects", "build nothing: a mesh is not loaded yet, so the plan needs at least one object of another kind");
     if (!(state.flags <= LIMITS.flagsTotal)) r.fail("objects", `lay about ${Math.round(state.flags)} flags in all once every repeat is counted; ${LIMITS.flagsTotal} is the most one set takes. Use larger flags, or do not repeat a paving`);
     if (!(state.terrainCells <= LIMITS.terrainCellsTotal)) r.fail("objects", `ask for ${state.terrainCells} terrain cells in all; ${LIMITS.terrainCellsTotal} is the most one set takes. Use fewer terrains or coarser segments`);
   }
@@ -463,6 +474,8 @@ export function validatePlan(plan) {
   }
 
   const cameraNames = new Set();
+  cameraNames.pixels = 0;
+  cameraNames.heights = [];
   if (plan.views !== undefined) {
     if (!Array.isArray(plan.views) || plan.views.length > LIMITS.views) r.fail("views", `must be a list of at most ${LIMITS.views} cameras`);
     else {
@@ -481,6 +494,8 @@ export function validatePlan(plan) {
     }
   }
 
+  if (cameraNames.pixels > LIMITS.pixelsTotal) r.fail("views", `and orbits ask for ${Math.round(cameraNames.pixels / 1e6)} million pixels in all at full size; ${LIMITS.pixelsTotal / 1e6} million is the most one build renders. Use fewer orbit frames or a smaller frame`);
+
   if (!isRecord(plan.ground)) r.fail("ground", "is missing: what lies under and beyond the set, so that no view looks into nothing");
   else {
     const g = plan.ground;
@@ -491,6 +506,8 @@ export function validatePlan(plan) {
     for (const key of ["material", "horizon_material"]) {
       if (typeof g[key] !== "string" || !materials.has(g[key])) r.fail(`ground.${key}`, g[key] === undefined ? "is missing: name one of the plan's materials" : `names a material the plan does not have: ${JSON.stringify(g[key])}`);
     }
+    // a camera at or under the far floor looks at its underside, and nothing it sees is the set
+    if (level !== null) for (const [where, z] of cameraNames.heights) if (z <= level) r.fail(where, `is at or below ground.level (${level}): a camera has to stand above the far floor`);
     if (level !== null && top !== null && top <= level) r.fail("ground.horizon_top", "must be above ground.level: it is the height the far band rises to, above every camera");
     if (g.note !== undefined && (typeof g.note !== "string" || g.note.length > 200)) r.fail("ground.note", "must be text of 200 characters or fewer");
   }

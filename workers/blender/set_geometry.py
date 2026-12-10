@@ -34,8 +34,7 @@ VERSION = 1
 # The same limits setPlan.mjs holds. A plan past them is refused before anything is built.
 MAX_OBJECTS = 600            # nodes written in the plan, groups and children counted
 MAX_INSTANCES = 6000         # objects after every repeat is laid out
-MAX_FLAGS = 6000             # flags in one paving
-MAX_PAVING_CELLS = 40000     # flag places one paving's layout may walk (its box, not its area)
+MAX_FLAGS = 6000             # flags in one paving: the most its layout can lay, counted over the box its region fills
 MAX_FLAGS_TOTAL = 60000      # flags in the whole plan, repeats counted
 MAX_PROFILE_POINTS = 64
 MAX_FOOTPRINT_POINTS = 256
@@ -348,8 +347,8 @@ def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_a
         raise ValueError("a flag size needs a smallest side above 0 and a largest side no smaller")
     if gap < 0 or gap >= lo:
         raise ValueError("a joint has to be 0 or more, and narrower than the smallest flag")
-    if paving_cells(pts, lo, hi, angle) > MAX_PAVING_CELLS:
-        raise ValueError(f"this paving's box holds more than {MAX_PAVING_CELLS} flag places; use larger flags or split a long thin floor into shorter pavings")
+    if not paving_cells(pts, lo, hi, angle) <= MAX_FLAGS:
+        raise ValueError(f"this paving could lay more than {MAX_FLAGS} flags over the box its region fills; use larger flags, a smaller region, or split a long slanted floor")
     floor = _inset_convex(pts, gap / 2.0) if gap > 0 else pts
     if not floor:
         return []
@@ -737,6 +736,24 @@ def void_stats(alpha, rotation, focal_px, horizon_row=None, threshold=0.5):
     return {"pixels": pixels, "object": pixels - void - sky, "sky": sky, "void": void, "void_share": void / pixels}
 
 
+def check_coverage(alpha, name="a frame"):
+    """Refuse a coverage picture that is not a measurement: every pixel has to be covered or not.
+
+    `alpha` is rows of numbers (a numpy array). Raises ValueError when a value is not a number, or
+    when more than 1 pixel in 100 is neither covered (near 1) nor empty (near 0).
+    """
+    import numpy as np
+
+    a = np.asarray(alpha, dtype=np.float64)
+    if a.size == 0:
+        raise ValueError(f"{name}: the coverage picture is empty")
+    if not np.isfinite(a).all():
+        raise ValueError(f"{name}: the coverage picture holds values that are not numbers, so it cannot be counted")
+    between = int(((a > 0.02) & (a < 0.98)).sum())
+    if between > a.size * 0.01:
+        raise ValueError(f"{name}: {between} of {a.size} pixels of the coverage picture are neither covered nor empty, so it cannot be counted")
+
+
 def frame_ranges(frames):
     """Frame numbers as the stretches they make: [3, 4, 5, 9] is [(3, 5), (9, 9)]."""
     out = []
@@ -790,9 +807,9 @@ def count_nodes(objects, depth=1, mult=1, heavy=None):
                 cells = paving_cells([(float(x), float(y)) for x, y in region], flag[0], flag[1], node.get("angle") or 0.0)
             except (TypeError, ValueError, IndexError, ZeroDivisionError):
                 raise ValueError("a paving needs a region of [x, y] points and a flag of [smallest, largest]")
-            if not cells <= MAX_PAVING_CELLS:
-                raise ValueError(f"a paving's box holds more than {MAX_PAVING_CELLS} flag places; use larger flags or split a long thin floor")
-            heavy["flags"] += min(area, cells) * mult
+            if not cells <= MAX_FLAGS:
+                raise ValueError(f"a paving could lay more than {MAX_FLAGS} flags over the box its region fills; use larger flags, a smaller region, or split a long slanted floor")
+            heavy["flags"] += min(area + 1, cells) * mult
         elif kind == "terrain":
             instances += 1
             around, outward = node.get("segments") or (96, 24)

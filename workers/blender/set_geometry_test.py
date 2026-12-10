@@ -413,16 +413,27 @@ class Plan(unittest.TestCase):
 
     def test_a_paving_is_held_by_the_box_its_layout_walks_and_the_plan_by_its_totals(self):
         sliver = [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]]
-        with self.assertRaisesRegex(ValueError, "more than 40000 flag places"):
+        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
             G.flagstone_layout(sliver, 0.2, 0.3, 0.01)
-        with self.assertRaisesRegex(ValueError, "more than 40000 flag places"):
+        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
             G.count_nodes([{"name": "s", "kind": "paving", "region": sliver, "flag": [0.2, 0.3]}])
-        floor = {"name": "f", "kind": "paving", "region": [[0, 0], [38, 0], [38, 38], [0, 38]], "flag": [0.5, 0.6]}
+        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
+            G.flagstone_layout([[0, 0], [77.4, 0], [77.4, 77.4], [0, 77.4]], 1.0, 1.0, 0.0)
+        floor = {"name": "f", "kind": "paving", "region": [[0, 0], [30, 0], [30, 30], [0, 30]], "flag": [0.5, 0.6]}
         self.assertEqual(G.count_nodes([floor]), (1, 1))
         with self.assertRaisesRegex(ValueError, "more than 60000 flags in all"):
             G.count_nodes([{"name": "r", "kind": "repeat", "from": [0, 0, 0], "to": [6000, 0, 0], "count": 600, "child": floor}])
         with self.assertRaisesRegex(ValueError, "more than 200000 terrain cells in all"):
             G.count_nodes([{"name": f"t{i}", "kind": "terrain", "segments": [200, 200]} for i in range(6)])
+
+    def test_a_coverage_picture_that_is_not_a_measurement_is_refused(self):
+        import numpy as np
+        good = np.zeros((4, 6)); good[2:, :] = 1.0
+        G.check_coverage(good, "v")
+        with self.assertRaisesRegex(ValueError, "not numbers"):
+            G.check_coverage(np.full((4, 6), np.nan), "v")
+        with self.assertRaisesRegex(ValueError, "neither covered nor empty"):
+            G.check_coverage(np.full((4, 6), 0.5), "v")
 
     def test_colours_go_from_the_screen_to_light(self):
         self.assertEqual(G.srgb_to_linear(0), 0.0)

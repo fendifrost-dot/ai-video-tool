@@ -43,6 +43,8 @@ import set_geometry as G  # noqa: E402
 
 REPORT_VERSION = 1
 SOLID_KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving")
+NEAR = 0.05                  # every camera's near plane, metres
+TOO_CLOSE = 0.12             # a camera nearer than this to a surface cuts into it with its near plane
 PROBES = (Vector((0.1234, 0.4567, 0.8811)).normalized(), Vector((-0.3711, 0.2113, -0.9042)).normalized())
 MESH_NOT_LOADED = "a mesh file from Storage is not loaded by this build yet"
 PBR_NOT_LOADED = "texture files from Storage are not loaded by this build yet; a flat colour stands in"
@@ -432,9 +434,12 @@ def make_camera(spec, pct, far):
     cam = bpy.data.cameras.new(f'cam_{spec["name"]}')
     cam.sensor_fit = "VERTICAL"
     cam.sensor_height = 36.0
-    cam.lens = G.lens_of(focal_px, height)
+    wanted = G.lens_of(focal_px, height)
+    cam.lens = wanted
+    if abs(cam.lens - wanted) > 1e-4 * max(1.0, wanted):
+        raise ValueError(f'{spec["name"]}: this lens is {wanted:.3f} mm on a 36 mm frame and Blender holds it at {cam.lens:.3f}; the picture would not match the count. Use a longer focal')
     cam.shift_y = G.shift_y_of(row, height)
-    cam.clip_start = 0.05
+    cam.clip_start = NEAR
     cam.clip_end = far
     obj = bpy.data.objects.new(f'cam_{spec["name"]}', cam)
     obj["set_kind"] = "camera"
@@ -504,7 +509,9 @@ def scene_record(plan):
         if lowest is None or box_lo[2] < lowest:
             lowest, low_name = box_lo[2], obj["set_node"]
         if kind in SOLID_KINDS:
-            solids.append({"object": obj, "top": obj["set_top"], "lo": box_lo, "hi": box_hi})
+            solids.append({"object": obj, "top": obj["set_top"], "lo": box_lo, "hi": box_hi, "kind": kind})
+        elif kind == "terrain":
+            solids.append({"object": obj, "top": obj["set_top"], "lo": box_lo, "hi": box_hi, "kind": kind})
     flags = sum(int(m.get("set_flags", 0)) for m in bpy.data.meshes if m.users)
     record = {
         "objects": count,
@@ -521,26 +528,53 @@ def scene_record(plan):
     return record, solids
 
 
+def crossings_of(obj, origin, direction, depsgraph):
+    """How many times a ray leaves or enters one object. None when it cannot be counted."""
+    at, crossings = origin.copy(), 0
+    for _ in range(256):
+        hit, where, _normal, _index = obj.ray_cast(at, direction, depsgraph=depsgraph)
+        if not hit:
+            return crossings
+        crossings += 1
+        # the step past a hit has to survive the 32-bit numbers Blender keeps a point in: far from the
+        # object's own origin a fixed 1e-5 is lost, the same face is hit again, and the count is wrong
+        at = where + direction * max(1e-5, max(abs(c) for c in where) * 2e-6)
+    return None
+
+
 def inside_of(point, solids, depsgraph):
-    """The plan object this point is inside, or "". A ray from inside a closed solid leaves it an odd
-    number of times, whichever way it goes; two rays must agree."""
+    """The plan object this point is inside, under, or too close to; or "".
+
+    A ray from inside a closed solid leaves it an odd number of times, whichever way it goes; two
+    rays must agree. A count that cannot be made is read as inside, never as outside. A terrain is a
+    surface and not a solid: a point is under it when a ray straight up meets it. A point nearer
+    than TOO_CLOSE to a surface is named too, because the camera's near plane would cut into it and
+    the frame would show the object's inside.
+    """
+    where = Vector(point)
     for solid in solids:
-        if any(point[i] < solid["lo"][i] or point[i] > solid["hi"][i] for i in range(3)):
-            continue
         obj = solid["object"]
         inverse = obj.matrix_world.inverted()
-        origin = inverse @ Vector(point)
+        origin = inverse @ where
+        if solid["kind"] == "terrain":
+            if solid["lo"][0] <= point[0] <= solid["hi"][0] and solid["lo"][1] <= point[1] <= solid["hi"][1] and point[2] <= solid["hi"][2]:
+                up = (inverse.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
+                hit, _w, _n, _i = obj.ray_cast(origin, up, depsgraph=depsgraph)
+                if hit:
+                    return solid["top"]
+            continue
+        if any(point[i] < solid["lo"][i] - TOO_CLOSE or point[i] > solid["hi"][i] + TOO_CLOSE for i in range(3)):
+            continue
+        found, nearest, _normal, _index = obj.closest_point_on_mesh(origin, depsgraph=depsgraph)
+        if found and ((obj.matrix_world @ nearest) - where).length < TOO_CLOSE:
+            return solid["top"]
+        if any(point[i] < solid["lo"][i] or point[i] > solid["hi"][i] for i in range(3)):
+            continue
         agree = 0
         for probe in PROBES:
             direction = (inverse.to_3x3() @ probe).normalized()
-            at, crossings = origin.copy(), 0
-            for _ in range(256):
-                hit, where, _normal, _index = obj.ray_cast(at, direction, depsgraph=depsgraph)
-                if not hit:
-                    break
-                crossings += 1
-                at = where + direction * 1e-5
-            agree += crossings % 2
+            crossings = crossings_of(obj, origin, direction, depsgraph)
+            agree += 1 if crossings is None else crossings % 2
         if agree == len(PROBES):
             return solid["top"]
     return ""
@@ -613,12 +647,17 @@ def render_frame(cam, rotation, picture, scratch, samples):
     alpha = read_coverage(scratch)
     if alpha.shape != (cam["height"], cam["width"]):
         raise ValueError(f"a frame came back {alpha.shape[1]} by {alpha.shape[0]} and not {cam['width']} by {cam['height']}")
+    G.check_coverage(alpha, cam["name"])
     return G.void_stats(alpha, rotation, cam["focal_px"], cam["row"])
 
 
-def render_all(views, orbits, solids, out_dir, samples):
+def render_all(views, orbits, checks, out_dir, samples):
+    """Every picture, counted. Where each camera stands was worked out before the first render
+    (`checks`), on a scene no render had touched; it is read from there and not worked out again."""
     scene = bpy.context.scene
-    depsgraph = bpy.context.evaluated_depsgraph_get()
+    view_inside = {row["name"]: row["inside"] for row in checks["views"]}
+    orbit_inside = {row["name"]: row["inside_frames"] for row in checks["orbits"]}
+    seen_empty, can_see_sky = 0, False
     scratch = os.path.join(out_dir, "tmp_coverage.png")
     total = len(views) + sum(len(o["frames"]) for o in orbits)
     done = 0
@@ -628,20 +667,21 @@ def render_all(views, orbits, solids, out_dir, samples):
         stats = render_frame(cam, cam["rotation"], os.path.join(out_dir, file), scratch, samples)
         done += 1
         say(0.2 + 0.78 * done / max(1, total), f'view {cam["name"]} rendered')
-        view_rows.append({"name": cam["name"], "file": file, "width": cam["width"], "height": cam["height"], **stats, "inside": inside_of(cam["position"], solids, depsgraph)})
+        seen_empty += stats["sky"] + stats["void"]
+        can_see_sky = can_see_sky or G.ray_world_z(cam["rotation"], cam["focal_px"], cam["width"], cam["height"], cam["row"], cam["width"] // 2, 0) > 0
+        view_rows.append({"name": cam["name"], "file": file, "width": cam["width"], "height": cam["height"], **stats, "inside": view_inside[cam["name"]]})
     for cam in orbits:
         folder = f'orbit_{cam["name"]}'
         os.makedirs(os.path.join(out_dir, folder), exist_ok=True)
-        void_frames, inside_frames, void_pixels = [], [], 0
+        void_frames, inside_frames, void_pixels = [], orbit_inside[cam["name"]], 0
         for i, (place, rotation) in enumerate(cam["frames"]):
             scene.frame_set(i + 1)
             stats = render_frame(cam, rotation, os.path.join(out_dir, folder, f"f_{i + 1:04d}.png"), scratch, samples)
+            seen_empty += stats["sky"] + stats["void"]
+            can_see_sky = can_see_sky or G.ray_world_z(rotation, cam["focal_px"], cam["width"], cam["height"], cam["row"], cam["width"] // 2, 0) > 0
             if stats["void"] > 0:
-                void_frames.append({"frame": i + 1, "void": stats["void"], "void_share": stats["void_share"]})
+                void_frames.append({"frame": i + 1, "void": stats["void"], "void_share": round(stats["void_share"], 6)})
                 void_pixels += stats["void"]
-            inside = inside_of(place, solids, depsgraph)
-            if inside:
-                inside_frames.append({"frame": i + 1, "object": inside})
             done += 1
             say(0.2 + 0.78 * done / max(1, total), f'orbit {cam["name"]} frame {i + 1} of {len(cam["frames"])}')
         worst = max(void_frames, key=lambda f: f["void"]) if void_frames else None
@@ -649,6 +689,10 @@ def render_all(views, orbits, solids, out_dir, samples):
                            "pixels": cam["width"] * cam["height"], "void_pixels": void_pixels, "void_frames": void_frames, "worst": worst, "inside_frames": inside_frames})
     if os.path.exists(scratch):
         os.remove(scratch)
+    if can_see_sky and seen_empty == 0 and (view_rows or orbit_rows):
+        # every frame fully covered, with cameras that look above the horizon: the measurement is dead, not the set whole
+        raise ValueError("no frame of this build shows a single pixel of sky or of nothing, though its cameras look above the horizon. "
+                         "The count cannot be told from a measurement that is not working, so no verdict is given")
     return view_rows, orbit_rows
 
 
@@ -718,6 +762,8 @@ def run(args):
     bpy.context.view_layer.update()
 
     record, solids = scene_record(plan)
+    if not record["objects"]:
+        raise ValueError("the plan builds no object: everything in it is skipped or lays out nothing")
     checks = camera_checks(views, orbits, solids)
     blend = os.path.join(args.out, "set.blend")
     bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True, check_existing=False)
@@ -725,7 +771,10 @@ def run(args):
 
     view_rows, orbit_rows = [], []
     if not args.no_render:
-        view_rows, orbit_rows = render_all(views, orbits, solids, args.out, args.samples)
+        view_rows, orbit_rows = render_all(views, orbits, checks, args.out, args.samples)
+        for row in checks["orbits"]:
+            # the same list is in the orbit's own row below; a long orbit's report stays inside what AVT stores
+            row["inside_count"] = len(row.pop("inside_frames"))
     report = {
         "version": REPORT_VERSION,
         "plan_name": str(plan.get("name", ""))[:80],

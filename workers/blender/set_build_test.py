@@ -303,9 +303,10 @@ class BuildsTheMeditateTerrace(unittest.TestCase):
         self.assertLess(len(inside), 60)
         self.assertTrue(all(25 <= f["frame"] <= 70 for f in inside))
         self.assertEqual([f["frame"] for f in inside], list(range(inside[0]["frame"], inside[-1]["frame"] + 1)))
-        # and at 0.9 m it passes through the left railing's top rail, once on the way out and once on the way back
+        # and at 0.9 m it passes through the left railing's top rail, once on the way out and once on the way back:
+        # the frame inside it, and the frame either side that stands within the near plane's reach of it
         rail = [f["frame"] for f in orbit["inside_frames"] if f["object"].startswith("rail_left")]
-        self.assertEqual(rail, [17, 81])
+        self.assertEqual(rail, [16, 17, 18, 80, 81, 82])
         self.assertNotIn(1, [f["frame"] for f in orbit["inside_frames"]])
         # camera 6548's recorded place is 0.07 m behind the wall line as the record draws it: the report says so
         self.assertEqual({v["name"]: v["inside"] for v in self.report["checks"]["views"]}["6548"], "monastery")
