@@ -16,6 +16,7 @@ import {
   withInsideSet,
 } from "../../../supabase/functions/_shared/crane/move";
 import { ClipWithSong } from "./ClipWithSong";
+import { craneJobView, MAX_MISSED_READS, nextPollMs, type CraneJobRow } from "./craneJob";
 
 type KeyDraft = {
   frame: string;
@@ -423,6 +424,14 @@ export function CraneControls({
   const [sending, setSending] = useState(false);
   const [clip, setClip] = useState<string | null>(null);
   const generation = useRef(0);
+  const watching = useRef<string | null>(null);
+  const jobBox = useRef<{
+    show: (row: CraneJobRow | null, found: boolean, mine: () => boolean) => Promise<string | null>;
+    watch: (jobId: string) => Promise<void>;
+  }>({
+    show: async () => null,
+    watch: async () => {},
+  });
 
   useEffect(() => {
     const mine = ++generation.current;
@@ -446,6 +455,30 @@ export function CraneControls({
       if (generation.current !== mine || built.error) return;
       const rows = ((built.data ?? []) as unknown as (Subject3d & { created_at?: string })[]).filter((row) => row.status === "ready" && typeof row.name === "string");
       setSubjects(rows.sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""))));
+    })();
+    // This shot's latest crane job: its file when it is done, a watch when it is still going. A page that was
+    // closed during a render, or a render longer than the page waited, is picked up here.
+    setClip(null);
+    watching.current = null;
+    void (async () => {
+      try {
+        const last = await supabase
+          .from("edit_renders")
+          .select("id, status, output_bucket, output_path, error, created_at, settings")
+          .eq("project_id", projectId)
+          .eq("job_kind", "blender")
+          .eq("settings->>shot_id", shotId)
+          .eq("settings->>method_id", "meditate-crane")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (generation.current !== mine || watching.current !== null || last.error || !last.data) return;
+        const stillOpening = () => generation.current === mine && watching.current === null;
+        const running = await jobBox.current.show(last.data as CraneJobRow, true, stillOpening);
+        if (running && stillOpening()) void jobBox.current.watch(running);
+      } catch {
+        // the last job is a convenience; the box works without it
+      }
     })();
     return () => {
       generation.current += 1;
@@ -511,31 +544,80 @@ export function CraneControls({
     setNote(error ? error.message : "Saved on this shot.");
   }
 
+  /**
+   * Put a job's state on the box. Answers the job id when it is still going. `mine` says whether the caller is
+   * still the one this box listens to: it is asked again after the link is signed, because another job can be
+   * queued, or another shot opened, while that waits.
+   */
+  async function show(row: CraneJobRow | null, found: boolean, mine: () => boolean): Promise<string | null> {
+    const view = craneJobView(row, found);
+    if (view.kind === "ready") {
+      let url: string;
+      try {
+        url = await signedUrl(view.bucket as StorageBucket, view.path);
+      } catch (e) {
+        if (mine()) setNote(`The render is done, but its file could not be opened: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      }
+      if (!mine()) return null;
+      setClip(url);
+      setNote(view.note);
+    } else if (view.kind === "failed") {
+      setNote(view.note);
+    } else if (view.kind === "waiting") {
+      if (found) setNote(view.note);
+      return view.jobId;
+    }
+    return null;
+  }
+
+  /** Watch one job to its end. Only the newest watch writes to the box. */
   async function watch(jobId: string) {
-    const mine = generation.current;
-    for (let i = 0; i < 90; i++) {
-      await new Promise((r) => setTimeout(r, 4000));
-      if (generation.current !== mine) return;
-      const { data, error } = await supabase
-        .from("edit_renders")
-        .select("status, output_bucket, output_path, error")
-        .eq("id", jobId)
-        .maybeSingle();
-      if (error) {
-        setNote(error.message);
+    const generationAtStart = generation.current;
+    watching.current = jobId;
+    const mine = () => generation.current === generationAtStart && watching.current === jobId;
+    const started = Date.now();
+    let misses = 0;
+    for (;;) {
+      const wait = nextPollMs(Date.now() - started);
+      if (wait === null) {
+        setNote("Still rendering after three hours. Open this shot again to see it when it is done.");
         return;
       }
-      if (data?.status === "failed") {
-        setNote(data.error || "The Studio job failed.");
+      await new Promise((r) => setTimeout(r, wait));
+      if (!mine()) return;
+      let read: { data: unknown; error: { message: string } | null };
+      try {
+        read = await supabase
+          .from("edit_renders")
+          .select("id, status, output_bucket, output_path, error, settings")
+          .eq("id", jobId)
+          .maybeSingle();
+      } catch (e) {
+        read = { data: null, error: { message: e instanceof Error ? e.message : String(e) } };
+      }
+      if (!mine()) return;
+      if (read.error) {
+        // a dropped connection or a sleeping laptop is not the end of a render: ask again, and give up only after
+        // several misses in a row
+        misses += 1;
+        if (misses >= MAX_MISSED_READS) {
+          setNote(`Lost touch with the job (${read.error.message}). Open this shot again to see it when it is done.`);
+          return;
+        }
+        continue;
+      }
+      misses = 0;
+      if (!read.data) {
+        setNote("That job is no longer in the queue.");
         return;
       }
-      if (data?.status === "complete" && data.output_bucket && data.output_path) {
-        setClip(await signedUrl(data.output_bucket as StorageBucket, data.output_path));
-        setNote("Preview is ready. Silent review draft. Not the selected take.");
-        return;
-      }
+      if (!(await show(read.data as CraneJobRow, false, mine))) return;
     }
   }
+
+  // the opening effect reaches the two functions above through a ref, so it runs once per shot and not per render
+  jobBox.current = { show, watch };
 
   async function queue(preview: boolean) {
     const ready = currentMove();
@@ -549,6 +631,9 @@ export function CraneControls({
       return;
     }
     setSending(true);
+    // from here the box belongs to the job being queued: an older job that finishes during the save does not
+    // put its clip back
+    watching.current = "queuing";
     setClip(null);
     try {
       const { error: saveError } = await supabase.from("shots").update({ crane_json: ready.move }).eq("id", shotId);

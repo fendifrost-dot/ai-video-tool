@@ -148,6 +148,9 @@ setback alone does not bring it back). Nothing does this for the shot.
 
 **Watching a draft.** The file is silent. In the shot panel the crane's finished draft plays with the song's own stretch
 for that shot under it (`ClipWithSong.tsx`): the player runs the song beside the picture and changes neither file.
+The crane box reads the shot's latest crane job each time the shot is opened (`craneJob.ts`): a finished preview or
+full render shows there after a reload, and a job that is still going is watched to its end. Before 9 Dec 2026 the
+box stopped asking after six minutes, so a full render (T1 at 4K took 14 minutes) never appeared in it.
 
 The two models live in `AVT_MODELS_DIR` (on the Studio `~/avt_worker/models`): `selfie_multiclass_256x256.tflite` and
 `face_landmarker.task` (MediaPipe, Apache-2.0), with MediaPipe installed in `AVT_BLENDER_PYTHON`. They are not in the
