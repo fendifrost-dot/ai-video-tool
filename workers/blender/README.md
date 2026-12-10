@@ -156,6 +156,13 @@ The crane box has a group "Camera this shot was filmed with". Over the connector
   refused.
 - The ranges (focal 50 to 40000, height 0.01 to 50 m, tilt -89 to 89, scale 0.01 to 100, floor point ±1000 m) are
   checks against a slipped key. They are not limits on a shot.
+- The camera row and these seven numbers are read strictly (`plainNumber` in `craneMove.mjs`; the crane box, the
+  connector and `allowlist.mjs` all use it). A number is a finite number, or text that is a plain decimal once the
+  spaces round it are cut: a sign, digits, a fraction. `" "`, `false`, `true`, `[]`, `{}`, `"0x10"` and `"1e3"` are
+  not numbers. JavaScript's own `Number()` reads the first four as 0, 0, 1 and 0 and `"0x10"` as 16, so a row typed
+  wrong would have built the set at row 0. A row that is not a number gets the empty row's refusal; any of the
+  others gets "… must be a number". The fields that were on the crane before 10 Dec 2026 are read as they always
+  were (`Number()`), so no saved shot changes; they are not tightened here.
 - A line under the group says the numbers a job will use, each marked as the shot's or the set's own
   (`camera_note` over the connector). The job log carries the same (`This shot's own camera: …`).
 
@@ -201,6 +208,10 @@ What had assumed camera 6547, and what each does now:
   finish on, the shot's own focal length, and an empty "pixels per metre" is refused: the bands on his outline would
   be laid at the wrong width. Set the number for that camera. The finish reads the focal, the row, the tilt and the
   height from the track the set writes, so those follow the shot. The scene gain is the plate's, as before.
+  DECISION (10 Dec 2026): his size alone does not trip this refusal, though it also changes how many pixels a metre
+  of him covers. The Meditate chain finished its locked shot c16 with his size 0.9 and 1190, so that pair stays
+  runnable with the box empty. A shot with another size can set its own number; the job's note says when the finish
+  borrowed 1190. This is a choice, not something overlooked (`finishNeedsPpm` in `craneMove.mjs`).
 - **The leaves-the-set line** (`SET_HOLD` in `craneMove.mjs`) was read off 6547's still. For a shot that names its own
   focal, height or tilt no estimate is given, and the line says so. It was never a block.
 - **`projectSubject`** (in-app geometry, not called by any screen today) read fields nothing filled in. It now reads
@@ -211,6 +222,8 @@ Refused, each with its reason, before anything renders:
 | When | Where |
 |---|---|
 | The camera row is empty | the crane box and the connector at the queue; `allowlist.mjs` |
+| The camera row is there and is not a plain number (`" "`, `false`, `"0x10"`) | at the save, with the empty row's reason; `allowlist.mjs` |
+| A camera number or one of his size's four is not a plain number | at the save ("… must be a number"); `allowlist.mjs` |
 | His size has one to three of its four numbers | at the save and at the queue; `allowlist.mjs` |
 | A number is outside its range | at the save; `allowlist.mjs` |
 | The shot names a camera or his size and the worker is on the Studio's older `terrace_set2.py` | `allowlist.mjs` |
@@ -218,7 +231,9 @@ Refused, each with its reason, before anything renders:
 | A full render with the finish on, its own focal length, and no pixels per metre | at the queue; `allowlist.mjs` |
 
 Not rendered yet (HYPOTHESIS until a live run on A2): everything above is maths and unit tests. No picture has been
-made with another camera, a tilt or a scale through this tool.
+made with another camera, a tilt or a scale through this tool. In particular `tilted_card` in `terrace_set2.py`, the
+card a tilted camera gets, has never been executed by any test: `upright_card_test.py` covers the points it is given
+(`upright_card.py`), not the Blender mesh built from them.
 
 ## The aim lock on a keyframed move (fixed 10 Dec 2026)
 
@@ -316,9 +331,10 @@ lets the take's background show on his outline on a few frames (his knee, 10 fra
 clean; see WORKER-FINISH-1 in `RISK_REGISTER.md`.
 
 The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
-Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
-in CI). The others run the same way: `subject_lock_test`, `soft_edge_test`, `upright_card_test`, `detect_subject_test`.
-`subject3d_test.py` is written for pytest, which the Studio's venv does not have.
+Run the tests by hand (they are not in CI):
+`cd workers/blender && ~/.avt-venv/bin/python -W ignore -m unittest subject_lock_test crane_finish_test soft_edge_test upright_card_test subject3d_test`.
+`detect_subject_test` runs the same way. `subject3d_test.py` is plain functions that pytest also collects; its
+`load_tests` hands every one of them to unittest, so it needs no pytest (the Studio's venv has none).
 
 ## The song review copy (every crane job)
 

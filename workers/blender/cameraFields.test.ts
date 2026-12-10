@@ -63,7 +63,7 @@ describe("a shot with no camera and no size named", () => {
       for (const argv of now.commands ?? []) for (const flag of NEW_FLAGS) expect(argv, `${name}: ${flag}`).not.toContain(flag);
     }
     // the fixture covers every kind of command the planner writes
-    const all = Object.values(before).flatMap((p: any) => p.commands) as string[][];
+    const all = Object.values(before as Record<string, { commands: string[][] }>).flatMap((p) => p.commands);
     expect(new Set(terracePasses(all).map(passOf))).toEqual(new Set(["env", "depth", "fg"]));
     expect(all.some((argv) => argv.some((a) => a.endsWith("crane_launch.py")))).toBe(true);
     expect(all.some((argv) => argv.some((a) => a.endsWith("subject3d_relief.py")))).toBe(true);
@@ -246,7 +246,8 @@ describe("a shot that names its own camera", () => {
       [{ camera_height: 0 }, "camera_height must be a number from 0.01 to 50"],
       [{ camera_tilt: 681 }, "camera_tilt must be a number from -89 to 89"],
       [{ ...HIS_SIZE, fg_scale: 0 }, "fg_scale must be a number from 0.01 to 100"],
-      [{ ...HIS_SIZE, fg_pivot_z: "far" }, "fg_pivot must be a number from -1000 to 1000"],
+      [{ ...HIS_SIZE, fg_pivot_z: 5000 }, "fg_pivot must be a number from -1000 to 1000"],
+      [{ ...HIS_SIZE, fg_pivot_z: "far" }, "fg_pivot_z must be a number"],
     ];
     for (const [extra, reason] of cases) {
       const p = plan({ ...withCard, ...extra });
@@ -404,5 +405,120 @@ describe("the shot's camera in the move rules, worker and edge copy alike", () =
       const floorRow = 1852 + (1 / 2) * 3128.9;
       expect(lib.projectSubject(sized, still).row).toBeCloseTo(floorRow + 0.9 * (1500 - floorRow), 6);
     }
+  });
+});
+
+// Number() reads " ", false and [] as 0, true as 1 and "0x10" as 16. A camera row of 0 would build the set on the
+// frame's top edge. The camera row and the numbers added with it take a finite number or a plain decimal string only.
+describe("the camera row and the numbers added with it are read strictly", () => {
+  const NOT_NUMBERS: [string, unknown][] = [
+    ['" "', " "], ["false", false], ["true", true], ["[]", []], ["{}", {}], ['"0x10"', "0x10"], ['"1e3"', "1e3"],
+    ['"abc"', "abc"], ['"9 26"', "9 26"], ['"926px"', "926px"], ['"-"', "-"], ['"."', "."], ["NaN", NaN], ["Infinity", Infinity], ['"Infinity"', "Infinity"],
+  ];
+  const NUMBERS: [unknown, number][] = [["926", 926], ["926 ", 926], [" 926", 926], [926, 926], ["926.5", 926.5], ["+926", 926], ["0926", 926], ["926.", 926]];
+  const OTHERS: [string, string, string, string, number][] = [
+    // crane_json field, job input, the app's words, the worker's words, a number the field takes
+    ["cameraFocal", "camera_focal", "Camera focal length", "camera_focal", 782.225],
+    ["cameraHeight", "camera_height", "Camera height", "camera_height", 0.2713],
+    ["cameraTilt", "camera_tilt", "Camera tilt", "camera_tilt", -0.681],
+    ["fgScale", "fg_scale", "His size", "fg_scale", 0.9],
+    ["fgPivotX", "fg_pivot_x", "His size, floor point x", "fg_pivot_x", -0.0402],
+    ["fgPivotY", "fg_pivot_y", "His size, floor point y", "fg_pivot_y", -1],
+    ["fgPivotZ", "fg_pivot_z", "His size, floor point z", "fg_pivot_z", -2.5414],
+  ];
+
+  it("plainNumber: null for an empty box, NaN for what is not a number, the number otherwise", () => {
+    for (const lib of [worker, edge]) {
+      for (const empty of [undefined, null, ""]) expect(lib.plainNumber(empty)).toBeNull();
+      for (const [name, value] of NOT_NUMBERS) expect(lib.plainNumber(value), name).toBeNaN();
+      for (const [value, n] of NUMBERS) expect(lib.plainNumber(value), JSON.stringify(value)).toBe(n);
+      expect(lib.plainNumber("-0.681")).toBe(-0.681);
+      expect(lib.plainNumber(".5")).toBe(0.5);
+      expect(lib.plainNumber(0)).toBe(0);
+      expect(lib.plainNumber("0")).toBe(0);
+    }
+  });
+
+  it("a camera row that is not a number is the empty row's refusal at the save, never row 0, 1 or 16", () => {
+    for (const lib of [worker, edge]) {
+      for (const [name, value] of NOT_NUMBERS) {
+        const parsed = lib.parseCrane({ prow: value });
+        expect(parsed.ok, name).toBe(false);
+        expect(parsed.errors, name).toEqual([lib.CAMERA_ROW_EMPTY]);
+        expect(parsed.move.prow, name).toBeNull();
+        expect(lib.cameraSummary(parsed.move), name).toContain("camera row EMPTY");
+      }
+      for (const [value, n] of NUMBERS) {
+        const parsed = lib.parseCrane({ prow: value });
+        expect(parsed.ok, JSON.stringify(value)).toBe(true);
+        expect(parsed.move.prow, JSON.stringify(value)).toBe(n);
+      }
+      // a real row out of range keeps its own reason
+      expect(lib.parseCrane({ prow: 9000 }).errors).toEqual(["Camera row must be from 0 to 8000"]);
+    }
+  });
+
+  it("a camera row that is not a number is refused in the worker, and no command is planned", () => {
+    for (const [name, value] of NOT_NUMBERS) {
+      const p = plan({ ...withCard, prow: value });
+      expect(p.ok, name).toBe(false);
+      if (!p.ok) {
+        expect(p.missing, name).toEqual([worker.CAMERA_ROW_EMPTY]);
+        expect((p as { commands?: unknown }).commands, name).toBeUndefined();
+      }
+    }
+    for (const [value, n] of NUMBERS) {
+      const p = plan({ ...withCard, prow: value });
+      expect(p.ok, JSON.stringify(value)).toBe(true);
+      if (p.ok) for (const argv of terracePasses(p.commands)) expect(valueOf(argv, "--prow"), JSON.stringify(value)).toBe(String(n));
+    }
+    const far = plan({ ...withCard, prow: 9000 });
+    expect(far.ok).toBe(false);
+    if (!far.ok) expect(far.missing).toEqual(["prow must be a number from 0 to 8000"]);
+  });
+
+  it("the other new numbers say \"must be a number\", at the save in both spellings and in the worker", () => {
+    for (const [field, input, label, key] of OTHERS) {
+      for (const [name, value] of NOT_NUMBERS) {
+        for (const lib of [worker, edge]) {
+          for (const spelling of [field, input]) {
+            const parsed = lib.parseCrane({ prow: 926, [spelling]: value });
+            expect(parsed.ok, `${spelling} ${name}`).toBe(false);
+            expect(parsed.errors, `${spelling} ${name}`).toContain(`${label} must be a number`);
+            expect(parsed.move[field], `${spelling} ${name}`).toBeNull();
+          }
+        }
+        const p = plan({ ...withCard, ...CAMERA_6550, ...HIS_SIZE, [input]: value });
+        expect(p.ok, `${input} ${name}`).toBe(false);
+        if (!p.ok) expect(p.missing, `${input} ${name}`).toContain(`${key} must be a number`);
+      }
+    }
+  });
+
+  it("the other new numbers take a number, or a plain decimal with spaces round it", () => {
+    for (const [field, input, , , good] of OTHERS) {
+      for (const value of [good, String(good), ` ${good} `]) {
+        for (const lib of [worker, edge]) expect(lib.parseCrane({ prow: 926, ...CAMERA_6550, ...HIS_SIZE, [input]: value }).move[field], `${input} ${JSON.stringify(value)}`).toBe(good);
+        const p = plan({ ...withCard, ...CAMERA_6550, ...HIS_SIZE, [input]: value });
+        expect(p.ok, `${input} ${JSON.stringify(value)}`).toBe(true);
+        expect(p, `${input} ${JSON.stringify(value)}`).toEqual(plan({ ...withCard, ...CAMERA_6550, ...HIS_SIZE }));
+      }
+    }
+  });
+
+  it("a blank or false tilt or floor point is not a zero", () => {
+    // Number(" ") and Number(false) are 0, and 0 is a real tilt and a real floor point
+    for (const value of [" ", false, []]) {
+      const tilt = plan({ ...withCard, camera_tilt: value });
+      expect(tilt.ok).toBe(false);
+      if (!tilt.ok) expect(tilt.missing).toEqual(["camera_tilt must be a number"]);
+      const pivot = plan({ ...withCard, ...HIS_SIZE, fg_pivot_x: value });
+      expect(pivot.ok).toBe(false);
+      if (!pivot.ok) expect(pivot.missing).toEqual(["fg_pivot_x must be a number"]);
+    }
+    // three numbers and one box that is not a number: refused as not a number, and not dropped to "three of four"
+    const three = plan({ ...withCard, fg_scale: 0.9, fg_pivot_x: 0, fg_pivot_y: -1, fg_pivot_z: "0x10" });
+    expect(three.ok).toBe(false);
+    if (!three.ok) expect(three.missing).toEqual(["fg_pivot_z must be a number"]);
   });
 });

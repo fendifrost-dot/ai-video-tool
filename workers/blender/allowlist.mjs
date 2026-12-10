@@ -11,7 +11,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOUNDS, CAMERA_ROW_EMPTY, FINISH_CHAIN, FINISH_FIELDS, FINISH_NEEDS_PPM, HIS_SIZE_PARTIAL, finishNeedsPpm, keysArgument, normalizeEase, readSceneGain } from "./craneMove.mjs";
+import { BOUNDS, CAMERA_ROW_EMPTY, FINISH_CHAIN, FINISH_FIELDS, FINISH_NEEDS_PPM, HIS_SIZE_PARTIAL, finishNeedsPpm, keysArgument, normalizeEase, plainNumber, readSceneGain } from "./craneMove.mjs";
 
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
 
@@ -227,6 +227,21 @@ function readOptional(value, key, label, missing) {
   return needNumber(value, key, undefined, missing);
 }
 
+/**
+ * The camera row and the numbers added with it, read strictly (craneMove.mjs plainNumber): a finite number or a plain
+ * decimal string. " ", false, [] and "0x10" are not numbers here, where Number() would make them 0, 0, 0 and 16.
+ * `name` is the input's own key; `reason` is said in place of "must be a number" (the camera row's refusal).
+ */
+function readPlain(value, name, key, missing, reason) {
+  const n = plainNumber(value);
+  if (n === null) return null;
+  if (Number.isNaN(n)) {
+    missing.push(reason ?? `${name} must be a number`);
+    return null;
+  }
+  return needNumber(n, key, undefined, missing);
+}
+
 /** A finite aim is sent as written, including off the plate. A non-number is rejected. */
 function readAim(value, key, missing) {
   if (value === undefined || value === null || value === "") return null;
@@ -308,23 +323,25 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const zoomEnd = readOptional(inputs.zoom_end, "zoom_end", "zoom at the end", missing);
     const zoomRow = readAim(inputs.zoom_row, "zoom_row", missing);
     const zoomCol = readAim(inputs.zoom_col, "zoom_col", missing);
-    const prow = readOptional(inputs.prow, "prow", "camera row", missing);
+    // a row that is there and is not a number gets the empty row's refusal: it is never read as row 0
+    const prow = readPlain(inputs.prow, "prow", "prow", missing, CAMERA_ROW_EMPTY);
     // The camera row is never left to the script: its fallback (960) is no camera's measured row, and until
     // 10 Dec 2026 the aim lock used another fallback (926) beside it. One row, named by the shot, goes to every pass,
     // and the launcher reads the lock's camera off that same command line (crane_launch.py read_set_arguments).
-    if (inputs.prow === undefined || inputs.prow === null || inputs.prow === "") missing.push(CAMERA_ROW_EMPTY);
+    if (plainNumber(inputs.prow) === null) missing.push(CAMERA_ROW_EMPTY);
     // The camera this shot's take was filmed with, and his size. All optional. A number the shot left empty sends no
     // flag, and the set then uses its own (terrace_set2.py: --F 1564.45, --H 1.0, --tilt-cam 0, his card unscaled).
-    const cameraFocal = readOptional(inputs.camera_focal, "camera_focal", "camera focal length", missing);
-    const cameraHeight = readOptional(inputs.camera_height, "camera_height", "camera height", missing);
-    const cameraTilt = readOptional(inputs.camera_tilt, "camera_tilt", "camera tilt", missing);
+    const cameraFocal = readPlain(inputs.camera_focal, "camera_focal", "camera_focal", missing);
+    const cameraHeight = readPlain(inputs.camera_height, "camera_height", "camera_height", missing);
+    const cameraTilt = readPlain(inputs.camera_tilt, "camera_tilt", "camera_tilt", missing);
     const sizeParts = [
-      readOptional(inputs.fg_scale, "fg_scale", "his size", missing),
-      readOptional(inputs.fg_pivot_x, "fg_pivot", "his size, floor point x", missing),
-      readOptional(inputs.fg_pivot_y, "fg_pivot", "his size, floor point y", missing),
-      readOptional(inputs.fg_pivot_z, "fg_pivot", "his size, floor point z", missing),
+      readPlain(inputs.fg_scale, "fg_scale", "fg_scale", missing),
+      readPlain(inputs.fg_pivot_x, "fg_pivot_x", "fg_pivot", missing),
+      readPlain(inputs.fg_pivot_y, "fg_pivot_y", "fg_pivot", missing),
+      readPlain(inputs.fg_pivot_z, "fg_pivot_z", "fg_pivot", missing),
     ];
-    const sizeGiven = ["fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"].filter((key) => inputs[key] !== undefined && inputs[key] !== null && inputs[key] !== "").length;
+    // anything in the box counts as given, a non-number too: it is refused above, and never dropped as if empty
+    const sizeGiven = ["fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"].filter((key) => plainNumber(inputs[key]) !== null).length;
     // a scale with no floor point has nothing to be taken about, and none is made up
     if (sizeGiven > 0 && sizeGiven < 4) missing.push(HIS_SIZE_PARTIAL);
     const fgScale = sizeGiven === 4 && sizeParts.every((n) => n !== null) ? sizeParts.map(fmt).join(",") : null;
@@ -403,7 +420,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         if (n !== null) numbers[key] = n;
       }
       const gain = readSceneGain(finishAsked.scene_gain_rgb, missing);
-      // his pixels per metre follow the lens: on another focal length 6547's number lays the bands at the wrong width
+      // his pixels per metre follow the lens: on another focal length 6547's number lays the bands at the wrong width.
+      // His size alone does not trip this, on purpose: c16 was finished with his size 0.9 and 1190 (see finishNeedsPpm).
       if (finishNeedsPpm(cameraFocal, numbers.ppm)) missing.push(FINISH_NEEDS_PPM);
       finish = { ...FINISH_CHAIN, ...numbers, scene_gain_rgb: gain ?? [...FINISH_CHAIN.scene_gain_rgb], white_plate: [...FINISH_CHAIN.white_plate], white_source: [...FINISH_CHAIN.white_source] };
       // These two are read off a plate and a camera, not chosen. Say so when the shot set neither. Not a gate.

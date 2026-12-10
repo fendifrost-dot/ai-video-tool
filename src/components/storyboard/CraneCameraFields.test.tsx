@@ -117,4 +117,30 @@ describe("the camera a shot was filmed with, and his size", () => {
     expect(db.saved).toEqual([]);
     expect(db.queued).toEqual([]);
   });
+
+  it("reads the row and the numbers beside it as typed: 0x10 is not row 16, and nothing is saved or queued", async () => {
+    await open();
+    fillMove();
+    for (const typedRow of ["0x10", "1e3", "9 26"]) {
+      type("crane-prow", typedRow);
+      expect(screen.getByTestId("crane-camera-summary").textContent, typedRow).toContain("camera row EMPTY, so the job will not be queued");
+      expect(screen.getByTestId("crane-camera-row-empty").textContent, typedRow).toBe(CAMERA_ROW_EMPTY);
+      fireEvent.click(screen.getByTestId("crane-save"));
+      await waitFor(() => expect(screen.getByTestId("crane-note").textContent).toContain(CAMERA_ROW_EMPTY));
+    }
+    type("crane-prow", "926 ");
+    expect(screen.queryByTestId("crane-camera-row-empty")).toBeNull();
+    expect(screen.getByTestId("crane-camera-summary").textContent).toContain("camera row 926;");
+    type("crane-camera-focal", "0x10");
+    expect(screen.getByTestId("crane-camera-summary").textContent).toContain("focal 1564.45 px of 1080 (the set's own, camera 6547's)");
+    fireEvent.click(screen.getByTestId("crane-preview"));
+    await waitFor(() => expect(screen.getByTestId("crane-note").textContent).toContain("Camera focal length must be a number"));
+    expect(db.saved).toEqual([]);
+    expect(db.queued).toEqual([]);
+    type("crane-camera-focal", " 782.225 ");
+    fireEvent.click(screen.getByTestId("crane-preview"));
+    await waitFor(() => expect(db.queued.length).toBe(1));
+    expect(db.queued[0].p_inputs).toMatchObject({ prow: 926, camera_focal: 782.225 });
+    expect(db.saved[0]).toMatchObject({ prow: 926, cameraFocal: 782.225 });
+  });
 });

@@ -141,6 +141,20 @@ describe("crane mcp tools", () => {
     for (const key of ["camera_focal", "camera_height", "camera_tilt", "fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"]) expect(plain).not.toHaveProperty(key);
   });
 
+  it("does not save a camera row or a camera number that is not a plain number: false is not row 0 and 0x10 is not 16", async () => {
+    const row = { id: "shot-1", project_id: "proj-1", shot_number: 4, crane_json: null as unknown };
+    const user = fakeUser(row);
+    const base = { shot_id: "shot-1", frames: 48, pct: 200, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, plate: "set/p.png", clean: "set/c.png", layers: "set/layers" };
+    for (const prow of [" ", false, true, [], {}, "0x10", "1e3"]) {
+      await expect(runCraneTool(user, "set_shot_crane", { ...base, prow }), JSON.stringify(prow)).rejects.toThrow(/Camera row is empty/);
+    }
+    await expect(runCraneTool(user, "set_shot_crane", { ...base, prow: 926, camera_tilt: false })).rejects.toThrow(/Camera tilt must be a number/);
+    await expect(runCraneTool(user, "set_shot_crane", { ...base, prow: 926, fg_scale: 0.9, fg_pivot_x: " ", fg_pivot_y: -1, fg_pivot_z: -2.5 })).rejects.toThrow(/His size, floor point x must be a number/);
+    expect(row.crane_json).toBeNull();
+    const saved = await runCraneTool(user, "set_shot_crane", { ...base, prow: "926 " });
+    expect(saved.move.prow).toBe(926);
+  });
+
   it("reads an empty shot without filling c16", async () => {
     const user = fakeUser({ id: "shot-1", project_id: "proj-1", shot_number: 4, crane_json: null });
     const got = await runCraneTool(user, "get_shot_crane", { shot_id: "shot-1" });

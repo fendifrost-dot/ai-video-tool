@@ -264,6 +264,34 @@ function readNumber(raw, key, label, errors) {
   return n;
 }
 
+const PLAIN_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+/**
+ * The camera row and the numbers added with it (10 Dec 2026) are read strictly. Number() makes " ", false and []
+ * into 0, true into 1 and "0x10" into 16, and a row of 0 would build the set on the frame's top edge without a word.
+ * Here a number is a finite number, or a string that is a plain decimal once trimmed (a sign, digits, a fraction; no
+ * hex, no exponent). The answer is null for an empty box and NaN for anything that is not a number.
+ * The fields that were here before that date keep `num` above, so their saved shots read as they always did.
+ */
+export function plainNumber(value) {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : NaN;
+  if (typeof value !== "string") return NaN;
+  const text = value.trim();
+  return PLAIN_DECIMAL.test(text) ? Number(text) : NaN;
+}
+
+/** readNumber for a strictly read field. `reason` is said in place of "must be a number" (the camera row's). */
+function readPlain(raw, key, label, errors, reason) {
+  const n = plainNumber(raw);
+  if (n === null) return null;
+  if (Number.isNaN(n)) {
+    errors.push(reason ?? `${label} must be a number`);
+    return null;
+  }
+  return readNumber(n, key, label, errors);
+}
+
 /** The four numbers of his size, in the order terrace_set2.py --fg-scale reads them. */
 export const HIS_SIZE_FIELDS = ["fgScale", "fgPivotX", "fgPivotY", "fgPivotZ"];
 
@@ -322,6 +350,11 @@ export const FINISH_NEEDS_PPM =
  * True when the finish would borrow camera 6547's pixels per metre on a shot filmed with another lens. His pixels per
  * metre follow the focal length (half the focal is half the pixels), and the finish lays its wrap and edge bands in
  * metres through that number, so the borrowed one would lay them at the wrong width without saying so.
+ *
+ * DECISION (10 Dec 2026), not a gap: only an own focal length trips this. His size does not, though it also changes
+ * how many pixels a metre of him covers. The Meditate chain finished its locked shot c16 with his size 0.9 and 1190
+ * px per metre, so that pair is the chain's own and stays runnable with the box empty. A shot with another size can
+ * set its own pixels per metre; nothing asks for it, and the job's note says when the finish borrowed 1190.
  */
 export function finishNeedsPpm(focal, ppm) {
   return focal != null && focal !== SET_FOCAL && (ppm === undefined || ppm === null || ppm === "");
@@ -352,14 +385,15 @@ export function parseCrane(raw) {
   move.zoomCol = readNumber(src.zoomCol ?? src.zoom_col, "zoom_col", "Zoom aim column", errors);
   move.dollyZoom = src.dollyZoom === true || src.dolly_zoom === true;
   move.closeUp = src.closeUp === true || src.close_up === true;
-  move.prow = readNumber(src.prow, "prow", "Camera row", errors);
-  move.cameraFocal = readNumber(src.cameraFocal ?? src.camera_focal, "camera_focal", "Camera focal length", errors);
-  move.cameraHeight = readNumber(src.cameraHeight ?? src.camera_height, "camera_height", "Camera height", errors);
-  move.cameraTilt = readNumber(src.cameraTilt ?? src.camera_tilt, "camera_tilt", "Camera tilt", errors);
-  move.fgScale = readNumber(src.fgScale ?? src.fg_scale, "fg_scale", "His size", errors);
-  move.fgPivotX = readNumber(src.fgPivotX ?? src.fg_pivot_x, "fg_pivot", "His size, floor point x", errors);
-  move.fgPivotY = readNumber(src.fgPivotY ?? src.fg_pivot_y, "fg_pivot", "His size, floor point y", errors);
-  move.fgPivotZ = readNumber(src.fgPivotZ ?? src.fg_pivot_z, "fg_pivot", "His size, floor point z", errors);
+  // Read strictly (plainNumber): a row that is not a number is the empty row's refusal, never a row of 0.
+  move.prow = readPlain(src.prow, "prow", "Camera row", errors, CAMERA_ROW_EMPTY);
+  move.cameraFocal = readPlain(src.cameraFocal ?? src.camera_focal, "camera_focal", "Camera focal length", errors);
+  move.cameraHeight = readPlain(src.cameraHeight ?? src.camera_height, "camera_height", "Camera height", errors);
+  move.cameraTilt = readPlain(src.cameraTilt ?? src.camera_tilt, "camera_tilt", "Camera tilt", errors);
+  move.fgScale = readPlain(src.fgScale ?? src.fg_scale, "fg_scale", "His size", errors);
+  move.fgPivotX = readPlain(src.fgPivotX ?? src.fg_pivot_x, "fg_pivot", "His size, floor point x", errors);
+  move.fgPivotY = readPlain(src.fgPivotY ?? src.fg_pivot_y, "fg_pivot", "His size, floor point y", errors);
+  move.fgPivotZ = readPlain(src.fgPivotZ ?? src.fg_pivot_z, "fg_pivot", "His size, floor point z", errors);
   const sizeError = hisSizeError(move);
   if (sizeError) errors.push(sizeError);
   move.interp = typeof src.interp === "string" && src.interp.trim() ? src.interp.trim() : null;

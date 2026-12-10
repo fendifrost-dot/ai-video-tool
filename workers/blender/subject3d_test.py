@@ -1,6 +1,7 @@
 """The relief maths on drawn shapes. numpy and OpenCV only; no model, no footage.
 
-Run: python -m pytest workers/blender/subject3d_test.py
+Run: cd workers/blender && python -m unittest subject3d_test
+(pytest collects the same functions; neither CI nor the Studio's venv has pytest, so nothing here needs it.)
 """
 import os
 import sys
@@ -174,9 +175,11 @@ def test_gain_zero_leaves_the_picture_alone():
 
 
 def test_helpers_refuse_an_empty_mask():
-    import pytest
-    with pytest.raises(ValueError):
+    try:
         S.rows_of(np.zeros((10, 10), bool))
+    except ValueError:
+        return
+    raise AssertionError("an empty mask was not refused")
 
 
 def test_his_height_on_a_level_camera_is_the_old_sum_and_follows_the_focal():
@@ -225,3 +228,13 @@ def test_on_a_tilted_camera_his_depth_is_laid_by_where_each_row_meets_his_card()
     assert np.abs(tilted - level)[front].max() > 0.005
     # his head and his feet are the same heights of him either way
     assert np.isclose(share_card[top], 0.0) and np.isclose(share_card[bottom], 1.0)
+
+
+def load_tests(loader, tests, pattern):
+    """`python -m unittest subject3d_test` runs every test_ function in this file, one case each."""
+    import unittest
+    suite = unittest.TestSuite()
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            suite.addTest(unittest.FunctionTestCase(fn))
+    return suite

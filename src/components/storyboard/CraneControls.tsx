@@ -202,6 +202,14 @@ function num(value: string) {
   return value.trim() === "" ? null : Number(value);
 }
 
+/**
+ * The camera row and the numbers beside it go to the move rules as typed, so they are read strictly there
+ * (plainNumber): "0x10" is refused, where Number() would read it as 16. An empty box is still empty.
+ */
+function typed(value: string) {
+  return value.trim() === "" ? null : value;
+}
+
 function draftFrom(move: {
   frames: number | null;
   pct: number | null;
@@ -379,14 +387,14 @@ function rawFrom(draft: Draft) {
     zoomCol: num(draft.zoomCol),
     dollyZoom: draft.dollyZoom,
     closeUp: draft.closeUp,
-    prow: num(draft.prow),
-    cameraFocal: num(draft.cameraFocal),
-    cameraHeight: num(draft.cameraHeight),
-    cameraTilt: num(draft.cameraTilt),
-    fgScale: num(draft.fgScale),
-    fgPivotX: num(draft.fgPivotX),
-    fgPivotY: num(draft.fgPivotY),
-    fgPivotZ: num(draft.fgPivotZ),
+    prow: typed(draft.prow),
+    cameraFocal: typed(draft.cameraFocal),
+    cameraHeight: typed(draft.cameraHeight),
+    cameraTilt: typed(draft.cameraTilt),
+    fgScale: typed(draft.fgScale),
+    fgPivotX: typed(draft.fgPivotX),
+    fgPivotY: typed(draft.fgPivotY),
+    fgPivotZ: typed(draft.fgPivotZ),
     interp: draft.interp || null,
     softEdge: num(draft.softEdge),
     cards: draft.cards,
@@ -1044,7 +1052,7 @@ export function CraneControls({
           <NumberBox label="Lens height above the floor, metres, optional" value={draft.cameraHeight} onChange={(v) => set("cameraHeight", v)} testId="crane-camera-height" note="Empty is the set's own, 1 m." />
           <NumberBox label="Camera tilt, degrees below level, optional" value={draft.cameraTilt} onChange={(v) => set("cameraTilt", v)} testId="crane-camera-tilt" note="Empty is level. Negative looks up. This is the take's own camera, not the move's tilt." />
         </div>
-        {read.move.prow == null && draft.prow.trim() === "" && <p className="text-[11px] leading-snug text-foreground/80" data-testid="crane-camera-row-empty">{CAMERA_ROW_EMPTY}</p>}
+        {read.move.prow == null && <p className="text-[11px] leading-snug text-foreground/80" data-testid="crane-camera-row-empty">{CAMERA_ROW_EMPTY}</p>}
         <p className="pt-1 text-[11px] uppercase tracking-wide text-foreground/50">His size, optional</p>
         <p className="text-[11px] leading-snug text-foreground/55">His whole card made larger or smaller about one point of the floor, so he stays on the same spot. All four numbers, or none. No floor point is assumed.</p>
         <div className="grid gap-2 sm:grid-cols-2">
