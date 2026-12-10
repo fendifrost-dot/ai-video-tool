@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SET_BUILD_SIZES, setBuildCommand, setBuildScriptPath } from "./allowlist.mjs";
-import { ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, buildReason, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
+import { ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURE_MAX_BYTES, buildReason, fetchTexture, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
 import * as edge from "../../supabase/functions/_shared/builtSet.ts";
 
@@ -129,6 +129,11 @@ describe("the set build command", () => {
     expect(() => setBuildCommand({ blender: "Blender", planFile: "/w/plan.json", outDir: "/w" })).toThrow(/absolute blender path/);
     expect(() => setBuildCommand({ blender: "/b/Blender", planFile: "plan.json", outDir: "/w" })).toThrow(/absolute planFile path/);
     expect(() => setBuildCommand({ blender: "/b/Blender", planFile: "/w/plan.json" })).toThrow(/absolute outDir path/);
+    // the record of texture files is a third path the worker made, named only when the plan has textures
+    expect(setBuildCommand({ blender: "/b/Blender", planFile: "/w/plan.json", outDir: "/w", texturesFile: "/w/textures.json" })).toEqual([
+      "/b/Blender", "--python-exit-code", "1", "-b", "--factory-startup", "-P", setBuildScriptPath(), "--", "--plan", "/w/plan.json", "--out", "/w", "--textures", "/w/textures.json", "--pct", "50", "--samples", "16",
+    ]);
+    expect(() => setBuildCommand({ blender: "/b/Blender", planFile: "/w/plan.json", outDir: "/w", texturesFile: "textures.json" })).toThrow(/absolute texturesFile path/);
   });
 
   it("keeps the script's own sentence over Blender's last line", () => {
@@ -257,10 +262,120 @@ describe("a set build on the worker", () => {
   });
 });
 
+describe("a set build's texture files on the worker", () => {
+  const U = "3ca10935-8c3d-4479-9a0c-8bfe8050840c";
+  const P = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
+  const at = (name: string) => `${U}/${P}/textures/${name}`;
+  const link = (path: string) => `https://${HOST}/storage/v1/object/sign/project-references/${path}?token=SECRET-TOKEN`;
+  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("a picture of paving")]);
+  const PNG_FILE = Buffer.concat([PNG, Buffer.from("a picture of a normal map")]);
+  const textured = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, paving: { kind: "pbr", base_colour: at("paving_diff.jpg"), normal: at("paving_nor_gl.png"), scale: 2 } } };
+  const signed = [at("paving_diff.jpg"), at("paving_nor_gl.png")].map((path) => ({ path, signedUrl: link(path) }));
+  const texturedClaim = (textures: unknown = signed) => ({ ...claimOf({ plan: textured }), textures });
+  const storage = (files: Record<string, Buffer | number>) =>
+    vi.fn(async (url: string) => {
+      const path = decodeURIComponent(new URL(url).pathname.split("/project-references/")[1]);
+      const file = files[path];
+      return typeof file === "number" || file === undefined ? new Response("no", { status: typeof file === "number" ? file : 404 }) : new Response(file);
+    });
+
+  it("needs a signed link on this project's Storage for every file the plan names", () => {
+    expect(setBuildInputs(texturedClaim(), HOST)).toMatchObject({ ok: true, textures: signed });
+    expect(setBuildInputs(claimOf(), HOST)).toMatchObject({ ok: true, textures: [] });
+    const missing = `the claim did not sign texture file ${at("paving_nor_gl.png")} for this build. Check the file is in the project's folder in AVT, then build again from Setup.`;
+    expect(setBuildInputs(texturedClaim([signed[0]]), HOST)).toEqual({ ok: false, error: missing });
+    expect(setBuildInputs({ ...claimOf({ plan: textured }) }, HOST)).toMatchObject({ ok: false });
+    // a link that is not a signed read on this project's Storage is not a link
+    for (const bad of [`https://elsewhere.example/storage/v1/object/sign/project-references/${at("paving_nor_gl.png")}?token=t`, `http://${HOST}/storage/v1/object/sign/x`, `https://${HOST}/functions/v1/x`, "", null]) {
+      expect(setBuildInputs(texturedClaim([signed[0], { path: at("paving_nor_gl.png"), signedUrl: bad }]), HOST), String(bad)).toEqual({ ok: false, error: missing });
+    }
+    // a file the claim signed and the plan does not name is not fetched
+    expect(setBuildInputs(texturedClaim([...signed, { path: at("extra.jpg"), signedUrl: link(at("extra.jpg")) }]), HOST)).toMatchObject({ ok: true, textures: signed });
+  });
+
+  it("downloads each into the job's own folder and hands Blender the record of where", async () => {
+    const { workDir, said, base } = setup();
+    const seen: Seen & { textures?: Record<string, string>; held?: Record<string, Buffer> } = {};
+    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }] } }, seen);
+    const spawnImpl = (bin: string, args: string[], opts: { env: Record<string, string> }) => {
+      seen.textures = JSON.parse(readFileSync(args[args.indexOf("--textures") + 1], "utf8"));
+      seen.held = Object.fromEntries(Object.entries(seen.textures as Record<string, string>).map(([path, file]) => [path, readFileSync(file)]));
+      return fake(bin, args, opts);
+    };
+    const fetchImpl = storage({ [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: PNG_FILE });
+    const body = await runSetBuild(texturedClaim(), { ...base, fetchImpl: fetchImpl as never, spawnImpl: spawnImpl as never });
+
+    const real = seen.argv?.[seen.argv.indexOf("--out") + 1] as string;
+    expect(seen.argv).toEqual(setBuildCommand({ blender: base.blender, planFile: join(real, "plan.json"), outDir: real, preview: true, texturesFile: join(real, "textures.json") }));
+    // named by the worker, by what the bytes are, inside this job's folder
+    expect(seen.textures).toEqual({ [at("paving_diff.jpg")]: join(real, "textures", "tex_001.jpg"), [at("paving_nor_gl.png")]: join(real, "textures", "tex_002.png") });
+    expect(seen.held?.[at("paving_diff.jpg")].equals(JPG)).toBe(true);
+    expect(seen.held?.[at("paving_nor_gl.png")].equals(PNG_FILE)).toBe(true);
+    expect(real.startsWith(workDir) || workDir.endsWith(real.split("/").pop() as string)).toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    // no link, and no part of one, in anything the job says
+    expect(JSON.stringify(said)).not.toMatch(/token|SECRET|object\/sign/);
+    expect(said.map((s) => s.detail)).toContain("fetching 2 texture files");
+    expect(said.map((s) => s.detail)).toContain("building Meditate terrace: 343 objects, 4 views, 96 orbit frames, 2 texture files, preview size");
+    expect(edge.acceptSetBuild(body.set, textured as never)).toMatchObject({ ok: true, value: { complete: true } });
+  });
+
+  it("stops before Blender, naming the file and never its link, when one does not arrive or is not a picture", async () => {
+    const { base } = setup();
+    const spawnImpl = vi.fn();
+    const run = (files: Record<string, Buffer | number>, fetchImpl: unknown = storage(files)) =>
+      runSetBuild(texturedClaim(), { ...base, fetchImpl: fetchImpl as never, spawnImpl: spawnImpl as never }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    const nor = at("paving_nor_gl.png");
+    expect(await run({ [at("paving_diff.jpg")]: JPG })).toBe(`texture file ${nor} could not be downloaded (Storage answered 404). Check the file is in the project's folder in AVT, then build again from Setup.`);
+    expect(await run({ [at("paving_diff.jpg")]: JPG, [nor]: 400 })).toMatch(/Storage answered 400/);
+    expect(await run({ [at("paving_diff.jpg")]: JPG, [nor]: Buffer.from("<html>not a picture</html>") })).toBe(`texture file ${nor} is not a JPEG or a PNG picture. Put a JPEG or PNG at that path, then build again from Setup.`);
+    expect(await run({ [at("paving_diff.jpg")]: JPG, [nor]: Buffer.alloc(0) })).toMatch(/is not a JPEG or a PNG picture/);
+    const broken = vi.fn(async (url: string) => {
+      throw new Error(`connect ECONNRESET ${url}`);
+    });
+    const said = await run({}, broken);
+    expect(said).toBe(`texture file ${at("paving_diff.jpg")} could not be downloaded: the call to AVT's Storage did not go through. Build the set again from Setup.`);
+    expect(said).not.toMatch(/token|SECRET|https:/);
+    expect(spawnImpl).not.toHaveBeenCalled();
+  });
+
+  it("stops reading a file that is larger than a texture may be", async () => {
+    const { workDir } = setup();
+    const texture = { path: at("huge.png"), signedUrl: link(at("huge.png")) };
+    const big = Buffer.concat([PNG, Buffer.alloc(5000)]);
+    // the size Storage declares is enough to refuse it
+    const declared = vi.fn(async () => new Response(big, { headers: { "content-length": String(big.length) } }));
+    await expect(fetchTexture(texture, workDir, 1, { fetchImpl: declared as never, maxBytes: 1024 })).rejects.toThrow(`texture file ${at("huge.png")} is larger than 0 MB, the most a texture file may be. Use a smaller picture (4K is enough for a set).`);
+    // and with no declared size, the count of what arrived is
+    let pulled = 0;
+    const stream = new ReadableStream({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(400));
+        if (pulled > 50) controller.close();
+      },
+    });
+    const undeclared = vi.fn(async () => ({ ok: true, status: 200, headers: new Headers(), body: stream }));
+    await expect(fetchTexture(texture, workDir, 1, { fetchImpl: undeclared as never, maxBytes: 1024 })).rejects.toThrow(/is larger than 0 MB/);
+    expect(pulled).toBeLessThan(10);
+    expect(existsSync(join(workDir, "tex_001.png"))).toBe(false);
+    expect(TEXTURE_MAX_BYTES).toBe(32 * 1024 * 1024);
+    // a file inside the limit is written whole, with its hash
+    const ok = await fetchTexture(texture, workDir, 7, { fetchImpl: (async () => new Response(big)) as never });
+    expect(ok).toEqual({ file: join(workDir, "tex_007.png"), bytes: big.length, sha256: sha(big) });
+  });
+});
+
 describe("the worker and AVT agree", () => {
   it("on the method, the capability word and the clip rate", () => {
     expect(SET_BUILD_METHOD).toBe(edge.SET_BUILD_METHOD);
     expect(SET_BUILD_CAN).toBe(edge.SET_BUILD_CAN);
+    expect(SET_TEXTURES_CAN).toBe(edge.SET_TEXTURES_CAN);
+    expect(WORKER_CAN).toContain(SET_TEXTURES_CAN);
+    expect(TEXTURE_MAX_BYTES).toBe(edge.TEXTURE_MAX_BYTES);
     expect(ORBIT_FPS).toBe(edge.ORBIT_FPS);
     expect(WORKER_CAN).toContain(SET_BUILD_CAN);
   });

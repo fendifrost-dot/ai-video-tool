@@ -60,11 +60,12 @@ export const SET_BUILD_SIZES = Object.freeze({
 });
 
 /**
- * The one command of a set build: Blender, headless, on set_build.py. Built here from two local paths the worker
- * made itself (the plan it wrote from the claim, and this job's own folder). The job row supplies no argument.
+ * The one command of a set build: Blender, headless, on set_build.py. Built here from local paths the worker
+ * made itself (the plan it wrote from the claim, this job's own folder and, when the plan names texture files,
+ * the record of where the worker put each one). The job row supplies no argument.
  */
-export function setBuildCommand({ blender, planFile, outDir, preview = true } = {}) {
-  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["outDir", outDir]]) {
+export function setBuildCommand({ blender, planFile, outDir, preview = true, texturesFile = null } = {}) {
+  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["outDir", outDir], ...(texturesFile === null ? [] : [["texturesFile", texturesFile]])]) {
     if (typeof value !== "string" || !value.startsWith("/")) throw new Error(`the set build needs an absolute ${what} path`);
   }
   const size = preview === false ? SET_BUILD_SIZES.full : SET_BUILD_SIZES.preview;
@@ -77,6 +78,7 @@ export function setBuildCommand({ blender, planFile, outDir, preview = true } = 
     "--",
     "--plan", planFile,
     "--out", outDir,
+    ...(texturesFile === null ? [] : ["--textures", texturesFile]),
     "--pct", String(size.pct),
     "--samples", String(size.samples),
   ];

@@ -41,7 +41,17 @@ export const LIMITS = {
   pixelsTotal: 2_500_000_000,
   frameSide: [64, 4096],
   reach: 200_000,
+  textures: 64,
+  textureBytes: 32 * 1024 * 1024,
+  textureScale: [0.01, 1000],
 };
+
+/** The one bucket a plan's texture files are read from. A plan names a path inside it, never the bucket. */
+export const TEXTURE_BUCKET = "project-references";
+/** The pictures a build can read. */
+export const TEXTURE_TYPES = [".jpg", ".jpeg", ".png"];
+/** The four files a pbr material can name. base_colour is the picture; the other three are data. */
+export const TEXTURE_FIELDS = ["base_colour", "roughness_map", "normal", "displacement"];
 
 export const MATERIAL_KINDS = ["stone_flags", "whitewash", "aged_wood", "painted_wood", "cloth", "rock_snow", "metal", "plain", "pbr"];
 export const OBJECT_KINDS = ["box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group"];
@@ -109,7 +119,7 @@ const MATERIAL_FIELDS = {
   rock_snow: ["snow_colour", "snow_line", "snow_blend", "snow_slope"],
   metal: ["metallic"],
   plain: ["metallic", "emission"],
-  pbr: ["base_colour", "roughness_map", "normal", "displacement"],
+  pbr: [...TEXTURE_FIELDS, "tint", "bump"],
 };
 
 function readMaterial(mat, where, r) {
@@ -126,10 +136,53 @@ function readMaterial(mat, where, r) {
   if ("emission" in mat) r.optional(mat.emission, `${where}.emission`, { min: 0, max: 50 });
   if ("snow_line" in mat) r.optional(mat.snow_line, `${where}.snow_line`);
   if ("snow_blend" in mat) r.optional(mat.snow_blend, `${where}.snow_blend`, { above: 0 });
-  for (const key of MATERIAL_FIELDS.pbr) {
-    if (mat.kind === "pbr" && mat[key] !== undefined && !storagePathOk(mat[key])) r.fail(`${where}.${key}`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+  if (mat.kind === "pbr") {
+    for (const key of TEXTURE_FIELDS) {
+      if (mat[key] === undefined) continue;
+      if (!storagePathOk(mat[key])) r.fail(`${where}.${key}`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+      else if (!texturePathOk(mat[key])) r.fail(`${where}.${key}`, `must be a file in this project's folder of the ${TEXTURE_BUCKET} bucket, written <your user id>/<the project's id>/.../<name>, ending in ${TEXTURE_TYPES.join(", ")}`);
+    }
+    // the three data files change how the picture is lit; with no picture there is nothing for them to change
+    if (mat.base_colour === undefined) for (const key of TEXTURE_FIELDS.slice(1)) if (mat[key] !== undefined) r.fail(`${where}.${key}`, "is read only when the material also names a base_colour file");
+    if (strictNumber(mat.scale) !== null && mat.scale > 0 && (mat.scale < LIMITS.textureScale[0] || mat.scale > LIMITS.textureScale[1])) r.fail(`${where}.scale`, `must be between ${LIMITS.textureScale[0]} and ${LIMITS.textureScale[1]} for a pbr material: the metres one repeat of the picture covers`);
+    r.colour(mat.tint, `${where}.tint`);
+    r.optional(mat.bump, `${where}.bump`, { min: 0, max: 2 });
   }
   return mat;
+}
+
+/** A texture file's path: inside a user's folder and a project's folder, and a picture by its ending. Pure. */
+export function texturePathOk(path) {
+  if (!storagePathOk(path)) return false;
+  if (path.split("/").length < 3) return false;
+  const lower = path.toLowerCase();
+  return TEXTURE_TYPES.some((ending) => lower.endsWith(ending) && lower.length > ending.length && !lower.endsWith(`/${ending}`));
+}
+
+/**
+ * Every texture file a plan's pbr materials name, each once, in the plan's own order. Pure: reads only the plan.
+ * A path that is not a texture path is left out; validatePlan is what refuses it.
+ */
+export function texturePaths(plan) {
+  const seen = new Set();
+  const materials = isRecord(plan?.materials) ? plan.materials : {};
+  for (const mat of Object.values(materials)) {
+    if (!isRecord(mat) || mat.kind !== "pbr") continue;
+    for (const key of TEXTURE_FIELDS) if (texturePathOk(mat[key])) seen.add(mat[key]);
+  }
+  return [...seen];
+}
+
+/**
+ * Whether a texture file lies in this user's folder for this project. The build reads no other file: AVT signs a
+ * texture for the worker only when this is true of it (edit-render-worker-api, on the job's own user and
+ * project). The two ids are matched letter for letter: Storage tells upper case from lower, so a folder written
+ * in another case is another folder.
+ */
+export function textureOwnedBy(path, userId, projectId) {
+  if (!texturePathOk(path) || typeof userId !== "string" || typeof projectId !== "string" || !userId || !projectId) return false;
+  const [user, project] = path.split("/");
+  return user === userId && project === projectId;
 }
 
 /** A path inside AVT's Storage, and nothing that could leave it. */
@@ -411,7 +464,7 @@ function readCamera(view, where, r, names, isOrbit) {
 export function validatePlan(plan) {
   const errors = [];
   const r = makeReader(errors);
-  const counts = { objects: 0, instances: 0, materials: 0, views: 0, orbits: 0, orbitFrames: 0 };
+  const counts = { objects: 0, instances: 0, materials: 0, textures: 0, views: 0, orbits: 0, orbitFrames: 0 };
   if (!isRecord(plan)) return { ok: false, errors: ["The plan must be a JSON record: { \"version\": 1, \"name\": ..., \"materials\": ..., \"objects\": ..., \"sky\": ..., \"ground\": ... }."], counts };
   let chars = 0;
   try {
@@ -442,6 +495,8 @@ export function validatePlan(plan) {
       readMaterial(plan.materials[name], `materials.${name}`, r);
     }
     counts.materials = materials.size;
+    counts.textures = texturePaths(plan).length;
+    if (counts.textures > LIMITS.textures) r.fail("materials", `name ${counts.textures} texture files; ${LIMITS.textures} is the most one build reads. Let materials share a file, or texture fewer materials`);
   }
 
   const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0, buildable: 0 };
@@ -629,7 +684,9 @@ export function voidVerdict(report) {
   const skipped = Array.isArray(report?.skipped) ? report.skipped.length : 0;
   if (skipped > 0) lines.push(`${skipped} ${skipped === 1 ? "object was" : "objects were"} not built: ${report.skipped.slice(0, 4).map((s) => `${String(s?.name ?? "").slice(0, 40)} (${String(s?.why ?? "").slice(0, 80)})`).join("; ")}.`);
   const flat = Array.isArray(report?.flat_materials) ? report.flat_materials.length : 0;
-  if (flat > 0) lines.push(`${flat} ${flat === 1 ? "material is" : "materials are"} drawn as a flat colour: ${report.flat_materials.slice(0, 4).map((m) => String(m?.name ?? "").slice(0, 40)).join(", ")}. Texture files are not loaded yet.`);
+  if (flat > 0) lines.push(`${flat} ${flat === 1 ? "material is" : "materials are"} drawn as a flat colour: ${report.flat_materials.slice(0, 4).map((m) => String(m?.name ?? "").slice(0, 40)).join(", ")}. A pbr material is textured once it names a base_colour file.`);
+  const textured = Array.isArray(report?.textured_materials) ? report.textured_materials.length : 0;
+  if (textured > 0) lines.push(`${textured} ${textured === 1 ? "material is" : "materials are"} drawn from picture files: ${report.textured_materials.slice(0, 6).map((m) => String(m?.name ?? "").slice(0, 40)).join(", ")}${textured > 6 ? " and others" : ""}.`);
   if (unread > 0) lines.push(`${unread} ${unread === 1 ? "picture has" : "pictures have"} no count in the report.`);
   if (frames === 0) {
     return { complete: null, words: "Nothing was rendered, so nothing was measured. Add a view or an orbit to the plan and build again.", lines, voidPixels: 0, frames: 0 };

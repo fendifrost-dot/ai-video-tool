@@ -29,7 +29,11 @@
 // `complete` takes { set } (the report's counts, checked against the plan), files the stills and clips as project
 // assets and writes blend_path, the report and complete or incomplete on the row. Incomplete means a rendered frame
 // shows void (a pixel where the camera saw no object and no sky) or was taken from inside an object. A failed build
-// marks that row failed too.
+// marks that row failed too. A plan's pbr materials name TEXTURE FILES by their path in the project-references
+// bucket: the claim signs a read link for each, and only for a path inside the job's own user's folder for the
+// job's own project (<user id>/<project id>/...), at most 64 a plan; any other path, or a file that is not there,
+// stops the job and is named. A set whose plan names textures is filed only when the report says each was drawn
+// from its files.
 // A CRANE job (method "meditate-crane", _shared/craneSong.ts) is also handed the project's song, signed for this one
 // claim, with its shot's start on the song, and a second upload URL. The worker lays the song under a copy of the same
 // pictures. The silent file stays the job's output. `complete` files the copy as a second asset when the worker sends
@@ -64,7 +68,22 @@ import {
   totalBytesOf,
   type Subject3dInput,
 } from "../_shared/subject3d.ts";
-import { ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, acceptSetBuild, isSetBuild, setAlreadyFiled, setBuildJob, setBuildPaths, setBuildSummary, setMatchesJob } from "../_shared/builtSet.ts";
+import {
+  ORBIT_FPS,
+  SET_BUILD_CAN,
+  SET_BUILD_METHOD,
+  SET_TEXTURES_CAN,
+  TEXTURE_BUCKET,
+  TEXTURE_MAX_BYTES,
+  acceptSetBuild,
+  isSetBuild,
+  setAlreadyFiled,
+  setBuildJob,
+  setBuildPaths,
+  setBuildSummary,
+  setMatchesJob,
+  setTextureFiles,
+} from "../_shared/builtSet.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -404,6 +423,24 @@ serve(async (req) => {
       if (setErr) return await stop(`the set could not be read (${setErr.message}). Build it again.`);
       const bound = setMatchesJob(set, row.id, named);
       if (!bound.ok) return await stop(bound.error);
+      // TEXTURE FILES. A pbr material names picture files by their path in Storage. This function signs with the
+      // service role, so it is the only thing standing between a plan and any file in the bucket: a texture is
+      // signed only when its path lies in this job's own user's folder for this job's own project
+      // (setTextureFiles, on the job row's user and project). The link is read-only, for that one file, and
+      // lasts as long as the other inputs' links do. A file that is not there stops the build and is named.
+      const wanted = setTextureFiles(bound.plan, { userId: row.user_id, projectId: jobProject });
+      if (!wanted.ok) return await stop(wanted.error);
+      if (wanted.paths.length > 0 && !(Array.isArray(body.can) && body.can.includes(SET_TEXTURES_CAN))) {
+        return await stop("This set's plan names texture files and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then build the set again.");
+      }
+      const textures: { path: string; signedUrl: string }[] = [];
+      for (const path of wanted.paths) {
+        const { data, error } = await db.storage.from(TEXTURE_BUCKET).createSignedUrl(path, SIGN_TTL_SECONDS);
+        if (error || !data?.signedUrl) {
+          return await stop(`texture file ${path} was not found in the ${TEXTURE_BUCKET} bucket. Put the file in the project's folder at that path, then build the set again.`);
+        }
+        textures.push({ path, signedUrl: data.signedUrl });
+      }
       const paths = setBuildPaths(row.user_id, jobProject, named.setId, row.id, bound.plan);
       const sign = async (path: string) => {
         const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
@@ -440,6 +477,8 @@ serve(async (req) => {
         upload: null,
         set: { id: named.setId, name: bound.name, plan: bound.plan, planRevision: named.planRevision, preview: named.preview },
         uploads: { blend: blendUp, report: reportUp, views: viewUps, orbits: orbitUps },
+        textures,
+        textureMaxBytes: TEXTURE_MAX_BYTES,
       });
     }
 

@@ -3,7 +3,7 @@
 // object, so a camera can stand anywhere. set_plan_save checks a plan and stores it through the owner's door (SQL
 // save_built_set_plan); set_plan_get reads what is stored; queue_set_build calls the owner's door (SQL
 // queue_set_build): a set id and a size, no path, no command. No tool here changes a take, a shot, a cut or the song.
-import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
+import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, TEXTURE_BUCKET, texturePaths, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 20;
@@ -13,7 +13,7 @@ export const BUILT_SET_TOOLS = [
   {
     name: "set_plan_save",
     description:
-      `Store the plan of a built set: a set modelled as real geometry from a stored plan. $0. Nothing is built or rendered by this call. The plan is JSON, format version ${PLAN_VERSION}, in metres with Z up: materials (kinds ${MATERIAL_KINDS.join(", ")}), objects (kinds ${OBJECT_KINDS.join(", ")}), sky (a sun, and two colours or kind "physical"), an optional look (film, contrast, exposure, bounce), ground, views (named camera positions, each rendered as a check still) and orbits (a camera circling a point, rendered as a check clip). The whole format, every field and its default, is in workers/blender/README.md under "A built set". The plan is checked here before it is stored; a plan that does not pass comes back with plain sentences that name each field at fault, and nothing is stored. Leave set_id out to make a new set; give it to save a new revision of that set's plan (plan_revision goes up by one, and the set reads "draft" until it is built again). A plan cannot be saved while that set is being built. Kinds mesh (a GLB file) and pbr (texture files) are accepted by the format and not loaded by the build yet: the build report says which objects it left out. Then queue_set_build.`,
+      `Store the plan of a built set: a set modelled as real geometry from a stored plan. $0. Nothing is built or rendered by this call. The plan is JSON, format version ${PLAN_VERSION}, in metres with Z up: materials (kinds ${MATERIAL_KINDS.join(", ")}), objects (kinds ${OBJECT_KINDS.join(", ")}), sky (a sun, and two colours or kind "physical"), an optional look (film, contrast, exposure, bounce), ground, views (named camera positions, each rendered as a check still) and orbits (a camera circling a point, rendered as a check clip). The whole format, every field and its default, is in workers/blender/README.md under "A built set". The plan is checked here before it is stored; a plan that does not pass comes back with plain sentences that name each field at fault, and nothing is stored. Leave set_id out to make a new set; give it to save a new revision of that set's plan (plan_revision goes up by one, and the set reads "draft" until it is built again). A plan cannot be saved while that set is being built. A pbr material is drawn from picture files: it names base_colour and, optionally, roughness_map, normal (an OpenGL normal map) and displacement, each a JPEG or PNG in the ${TEXTURE_BUCKET} bucket, written in the plan as its path there with no bucket name: <your user id>/<project_id>/textures/<name>.jpg. Its scale is the metres one repeat of the picture covers; tint multiplies the picture and bump (0 to 2) sets how strong the relief is. Upload the files first (avt_upload_asset, bucket ${TEXTURE_BUCKET}). A build reads only files in this project's own folder, at most ${LIMITS.textures} files a plan and ${Math.round(LIMITS.textureBytes / (1024 * 1024))} MB each, and a file that is missing or is not a picture fails the build by name: no flat colour stands in. A pbr material that names no file is drawn as its flat colour and the report says so. Kind mesh (a GLB file) is accepted by the format and not loaded by the build yet: the build report says which objects it left out. Then queue_set_build.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -133,6 +133,12 @@ export async function runBuiltSetTool(user: any, name: string, args: Record<stri
       const shown = checked.errors.slice(0, ERRORS_SHOWN);
       const more = checked.errors.length - shown.length;
       throw new Error(`The plan was not stored. ${shown.join(" ")}${more > 0 ? ` And ${more} more.` : ""}`);
+    }
+    // Said here so it is not first heard from a failed build. What a build may read is decided when the worker
+    // claims the job, on the job's own user and project (edit-render-worker-api); this is only the early word.
+    const elsewhere = (texturePaths(plan) as string[]).filter((path) => path.split("/")[1] !== projectId);
+    if (elsewhere.length > 0) {
+      throw new Error(`The plan was not stored. Texture file ${elsewhere[0]} is not in this project's folder: a build reads only files written <your user id>/${projectId}/... in the ${TEXTURE_BUCKET} bucket.`);
     }
     const { data, error } = await user.rpc("save_built_set_plan", { p_project_id: projectId, p_set_id: setId, p_name: setName, p_plan: plan });
     if (error) throw new Error(error.message);

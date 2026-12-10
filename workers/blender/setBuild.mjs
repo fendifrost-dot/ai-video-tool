@@ -7,23 +7,36 @@
 // each orbit's frames into a silent check clip, and uploads the scene, the report, the stills and the clips. The
 // job row cannot add an argument, a path or a size. What comes back for `complete` is the report and each file's
 // hash and size; AVT checks the counts against the plan and decides whether the set is complete.
+//
+// TEXTURE FILES. A pbr material names picture files by their path in AVT's Storage. AVT signs a read link for
+// each, and only for files in this job's own user's folder for this job's own project (edit-render-worker-api).
+// This module downloads each into this job's folder (at most LIMITS.textures files of LIMITS.textureBytes each,
+// JPEG or PNG by their first bytes) and hands the build a record of path to local file. A link is never written
+// to a log, a progress line or an error. A file that does not arrive stops the job and is named: the build draws
+// no flat colour in its place.
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { setBuildCommand } from "./allowlist.mjs";
-import { validatePlan } from "./setPlan.mjs";
+import { LIMITS, texturePaths, validatePlan } from "./setPlan.mjs";
 import { buildEnv, lastReason, readBuildResult, readProgressLine, uploadUrlOk } from "./subject3d.mjs";
-import { repoRoot, storageHostOf } from "./takeSync.mjs";
+import { repoRoot, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 
 export const SET_BUILD_METHOD = "set-build";
 /** Said in `can` with every claim: AVT hands a set build only to a worker whose code has this file. */
 export const SET_BUILD_CAN = "set_build";
+/** Said in `can` too: this worker downloads a plan's texture files. AVT hands a textured plan to no other. */
+export const SET_TEXTURES_CAN = "set_textures";
 export const SET_BUILD_TIMEOUT_MS = 90 * 60 * 1000;
+export const TEXTURE_MAX_BYTES = LIMITS.textureBytes;
+export const TEXTURE_TIMEOUT_MS = 10 * 60 * 1000;
 export const ORBIT_FPS = 24;
 export const REPORT_MAX_BYTES = 4 * 1024 * 1024;
 const PROGRESS_EVERY_MS = 2000;
 const REASON_MAX_CHARS = 500;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
 
 const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const plain = (text, max) => String(text ?? "").replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
@@ -57,7 +70,63 @@ export function setBuildInputs(claim, storageHost = null) {
   const views = named(set.plan.views ?? [], ups?.views, "view");
   const orbits = named(set.plan.orbits ?? [], ups?.orbits, "orbit");
   if (!views || !orbits) return { ok: false, error: "the claim did not sign a place in this project's Storage for every view's still and every orbit's clip. Build it again from Setup." };
-  return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits } };
+  // every texture file the plan names, and no other: what the claim signed beyond the plan is not fetched
+  const signed = new Map((Array.isArray(claim?.textures) ? claim.textures : []).filter(isRecord).map((t) => [t.path, t.signedUrl]));
+  const textures = [];
+  for (const path of texturePaths(set.plan)) {
+    const url = signed.get(path);
+    if (!signedUrlOk(url, storageHost)) return { ok: false, error: `the claim did not sign texture file ${path} for this build. Check the file is in the project's folder in AVT, then build again from Setup.` };
+    textures.push({ path, signedUrl: url });
+  }
+  return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits }, textures };
+}
+
+/**
+ * One texture file, downloaded from its signed link into `dir`. Returns { file, bytes, sha256 }. The file is
+ * named by this function (tex_<n> and the kind its first bytes say it is), never by the plan. It stops reading at
+ * `maxBytes`. Throws with a plain sentence that names the texture's Storage path and never its link.
+ */
+export async function fetchTexture(texture, dir, index, { fetchImpl = fetch, maxBytes = TEXTURE_MAX_BYTES, timeoutMs = TEXTURE_TIMEOUT_MS } = {}) {
+  const fail = (why) => new Error(`texture file ${texture.path} ${why}`);
+  const size = `${Math.round(maxBytes / (1024 * 1024))} MB`;
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), timeoutMs);
+  if (typeof timer.unref === "function") timer.unref();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    let res;
+    try {
+      res = await fetchImpl(texture.signedUrl, { signal: stop.signal });
+    } catch {
+      // the error's own words can carry the link: they are not repeated
+      throw fail("could not be downloaded: the call to AVT's Storage did not go through. Build the set again from Setup.");
+    }
+    if (!res.ok) throw fail(`could not be downloaded (Storage answered ${res.status}). Check the file is in the project's folder in AVT, then build again from Setup.`);
+    const declared = Number(res.headers?.get?.("content-length"));
+    if (Number.isFinite(declared) && declared > maxBytes) throw fail(`is larger than ${size}, the most a texture file may be. Use a smaller picture (4K is enough for a set).`);
+    try {
+      for await (const chunk of res.body ?? []) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          stop.abort();
+          throw fail(`is larger than ${size}, the most a texture file may be. Use a smaller picture (4K is enough for a set).`);
+        }
+        chunks.push(Buffer.from(chunk));
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith("texture file ")) throw e;
+      throw fail("stopped arriving part way through its download. Build the set again from Setup.");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+  const data = Buffer.concat(chunks);
+  const kind = data.subarray(0, 8).equals(PNG) ? "png" : data.subarray(0, 3).equals(JPEG) ? "jpg" : null;
+  if (!kind) throw fail("is not a JPEG or a PNG picture. Put a JPEG or PNG at that path, then build again from Setup.");
+  const file = join(dir, `tex_${String(index).padStart(3, "0")}.${kind}`);
+  writeFileSync(file, data);
+  return { file, bytes, sha256: createHash("sha256").update(data).digest("hex") };
 }
 
 function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS } = {}) {
@@ -150,6 +219,7 @@ export async function runSetBuild(
     ffmpeg = process.env.AVT_FFMPEG || "ffmpeg",
     workDir,
     spawnImpl = spawn,
+    fetchImpl = fetch,
     storageHost = storageHostOf(),
     uploadFile = null,
     reviewArgv = null,
@@ -175,8 +245,21 @@ export async function runSetBuild(
   const planFile = join(root, "plan.json");
   writeFileSync(planFile, `${JSON.stringify(handed.plan)}\n`);
 
+  // the texture files first: a file that is missing stops the job here, before a long build
+  let texturesFile = null;
+  if (handed.textures.length > 0) {
+    await say("progress", { detail: `fetching ${handed.textures.length} texture ${handed.textures.length === 1 ? "file" : "files"}`, progress: 0.01 });
+    const dir = join(root, "textures");
+    mkdirSync(dir, { recursive: true });
+    const local = {};
+    for (let i = 0; i < handed.textures.length; i++) local[handed.textures[i].path] = (await fetchTexture(handed.textures[i], dir, i + 1, { fetchImpl })).file;
+    texturesFile = join(root, "textures.json");
+    writeFileSync(texturesFile, `${JSON.stringify(local)}\n`);
+  }
+
   const size = handed.preview ? "preview size" : "full size";
-  await say("progress", { detail: `building ${handed.name || "the set"}: ${handed.counts.instances} objects, ${handed.counts.views} views, ${handed.counts.orbitFrames} orbit frames, ${size}`, progress: 0.02 });
+  const pictures = handed.textures.length > 0 ? `, ${handed.textures.length} texture ${handed.textures.length === 1 ? "file" : "files"}` : "";
+  await say("progress", { detail: `building ${handed.name || "the set"}: ${handed.counts.instances} objects, ${handed.counts.views} views, ${handed.counts.orbitFrames} orbit frames${pictures}, ${size}`, progress: 0.02 });
   // The script's own 0..1 is the middle of the job: the clips and the uploads come after it.
   const sent = [];
   let lastSent = -Infinity;
@@ -186,7 +269,7 @@ export async function runSetBuild(
     lastSent = at;
     sent.push(Promise.resolve(say("progress", { detail: words || "building", progress: 0.02 + 0.8 * progress })).catch(() => {}));
   };
-  const argv = setBuildCommand({ blender, planFile, outDir: root, preview: handed.preview });
+  const argv = setBuildCommand({ blender, planFile, outDir: root, preview: handed.preview, texturesFile });
   const ran = await runBlender(argv, { spawnImpl, env: buildEnv(env, { ffmpeg, tmp }), onProgress, timeoutMs: buildTimeoutMs });
   // a progress line still on its way must land before `complete`, or it would set the finished job back
   await Promise.all(sent);
