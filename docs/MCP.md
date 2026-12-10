@@ -39,7 +39,7 @@ App menus move; if a step above does not match, the app needs: an MCP server URL
 | `avt_upload_asset` | `signed_url`, `tus` (resumable, up to 4 GB), `base64`, `finalize`, `verify` (sha256 compare; never deletes) |
 | `avt_asset_list`, `avt_asset_tag`, `avt_asset_supersede`, `avt_asset_describe` | list, tag, demote onto a new version, set media metadata |
 | `avt_asset_attach_license`, `avt_asset_get_license`, `avt_asset_delete_guard` | license a stock/element asset; report the lock. The guard does not delete |
-| `avt_skill_list`, `avt_skill_get`, `avt_skill_draft`, `avt_skill_publish`, `avt_skill_pin`, `avt_skill_pin_get` | skill catalog. Publish needs a passing validation. A stored skill does not run |
+| `avt_skill_list`, `avt_skill_get`, `avt_skill_draft`, `avt_skill_audit_read`, `avt_skill_audit_record`, `avt_skill_approve`, `avt_skill_publish`, `avt_skill_pin`, `avt_skill_pin_get` | skill catalog. A new draft names the real jobs and assets. Publish needs a passing validation, a passing audit by a different agent, and Fendi's approval. A stored skill does not run |
 | `avt_effect_list`, `avt_effect_get`, `avt_effect_draft`, `avt_effect_publish` | effect versions: code ref, params schema, preview |
 | `avt_validation_record`, `avt_validation_list`, `avt_validation_get` | pass/fail of a skill or effect on a named worker |
 | `avt_shot_list_get`, `avt_shot_list_save`, `avt_shot_list_apply`, `avt_beat_grid_get`, `avt_beat_grid_save`, `avt_project_rules_get`, `avt_project_rules_save` | versioned documents stored as assets. `avt_shot_list_apply` upserts one board shot per slot into a named variation and archives the previous variation (rows kept). $0 |

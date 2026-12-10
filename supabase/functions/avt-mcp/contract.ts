@@ -10,7 +10,7 @@ import { TAKE_SYNC_TOOLS } from "./takeSyncHandlers.ts";
 import { SUBJECT_3D_TOOLS } from "./subject3dHandlers.ts";
 
 export const SERVER_NAME = "avt";
-export const SERVER_VERSION = "1.12.0";
+export const SERVER_VERSION = "1.13.0";
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export const INSTRUCTIONS = [
@@ -25,6 +25,7 @@ export const INSTRUCTIONS = [
   "avt_shot_list_apply writes one board shot per slot into a named variation and archives the previous variation with a superseded note. It does not delete rows and it does not generate.",
   "Crane on a shot: get_shot_crane, set_shot_crane, queue_crane_preview, queue_crane_render. Each shot starts empty. There is no preset. A deep push to a close-up is allowed. Softness from a small plate is a note, not a block. $0.",
   "set_shot_crane tool list schema: 2026-12-09e.",
+  "A new production skill is published only after evidence of the real jobs, a passing validation, a passing method audit by a different agent, and Fendi's approval. Skill audit schema: 2026-12-10a.",
 ].join("\n");
 
 // ---------------------------------------------------------------------------------------------------- credentials
@@ -98,7 +99,7 @@ export function toolText(value: unknown, isError = false) {
 /** Never reachable from the generic tools: credentials. */
 export const HIDDEN_TABLES = new Set(["batch_credentials", "batch_credential_mints"]);
 /** Readable, never writable from the generic tools: server-side configuration. */
-export const READ_ONLY_TABLES = new Set(["provider_capabilities", "job_runner_config", "generation_feasibility", "mcp_upload_events", "mcp_write_events"]);
+export const READ_ONLY_TABLES = new Set(["provider_capabilities", "job_runner_config", "generation_feasibility", "mcp_upload_events", "mcp_write_events", "skill_method_audits", "skill_method_approvals"]);
 /** RPCs an AI may call. claim_provider_jobs belongs to the job runner, not to a client. */
 export const RPC_ALLOWED = new Set(["duplicate_variation", "lyric_lines_in_window"]);
 
@@ -114,11 +115,13 @@ export const TABLE_NOTES: Record<string, string> = {
   mcp_upload_events: "append-only ledger of avt_upload_asset calls (record_mcp_upload). Readable here, not writable",
   mcp_write_events: "append-only ledger of catalog and asset write tools (record_mcp_write). Readable here, not writable",
   production_skills: "a production skill (transitions, blender, QC). Versions live on production_skill_versions. Storing a skill does not run it",
-  production_skill_versions: "one immutable published version of a skill: instructions, tools, dependencies, changelog. is_current moves only on publish",
+  production_skill_versions: "one version of a skill. The body cannot be edited; a change is a new draft. Publish needs a passing validation, a passing method audit by someone else, and Fendi's approval. Versions published before that gate stay published.",
   project_skill_pins: "the skill version a project is pinned to",
   effect_presets: "one version of an effect: code_ref, params schema, defaults, preview asset, skill version",
   asset_licenses: "license or source record for a stock or element asset. Required when project_assets.origin is element or stock",
   skill_validations: "a pass/fail of a skill or effect version on a named worker, with tool versions and a QC asset",
+  skill_method_audits: "a second agent's comparison of a skill draft to the recorded job settings. The author cannot write this. Read only here; avt_skill_audit_record writes it",
+  skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author and the auditor cannot write this",
   provider_jobs: "every generation job: status, request/response payloads, cost, result_asset_id",
   writer_runs: "treatment-writer runs and their evidence",
   lyric_lines: "the song's lyric lines on the song clock",
@@ -1007,7 +1010,7 @@ export const TOOLS = [
   },
   {
     name: "avt_skill_draft",
-    description: "Create the next draft version of a skill (the skill row is created on first use of the slug). Published versions stay immutable. Does not change which version is current. $0. Audited.",
+    description: "Create the next draft version of a skill (the skill row is created on first use of the slug). The draft must name the real render or job ids and the asset ids that produced the result, plus method_settings (the method, not per-shot creative numbers). free_settings names the creative keys that stay per shot and are not compared. A version cannot be edited; log another draft and its audit and approval start over. Does not publish. $0. Audited.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1021,13 +1024,53 @@ export const TOOLS = [
         changelog: { type: "string" },
         preview_asset_id: { type: "string" },
         test_result_asset_id: { type: "string" },
+        evidence: {
+          type: "object",
+          description: "{render_ids?: uuid[], job_ids?: uuid[], asset_ids: uuid[]}. At least one render or job, and at least one asset.",
+        },
+        method_settings: { type: "object", description: "Flat method settings that must match the recorded jobs. Not per-shot creative numbers." },
+        free_settings: { type: "array", items: { type: "string" }, description: "Creative per-shot setting names. Shown beside the jobs and not compared." },
       },
-      required: ["slug", "name", "instructions", "supported_tools"],
+      required: ["slug", "name", "instructions", "supported_tools", "evidence", "method_settings"],
+    },
+  },
+  {
+    name: "avt_skill_audit_read",
+    description: "The skill draft beside the recorded settings, logs, and assets of its evidence jobs. Use this to compare the draft to the work, not to the author's description. Creative keys in free_settings are marked as not compared. Read only. $0.",
+    inputSchema: { type: "object", properties: { version_id: { type: "string" } }, required: ["version_id"] },
+  },
+  {
+    name: "avt_skill_audit_record",
+    description: "Record a pass or fail after comparing this exact draft to the recorded jobs. The agent that logged the draft is refused. A pass is refused when method_settings differ from or are missing on those jobs, or when the diff itself lists a difference. summary is plain words for Fendi. Stores matched, differed, missing, and the computed diff. Does not publish. $0. Audited.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        version_id: { type: "string" },
+        result: { type: "string", enum: ["pass", "fail"] },
+        matched: { type: "array", items: { type: "object" }, description: "[{item, detail?}]. Required on a pass." },
+        differed: { type: "array", items: { type: "object" }, description: "[{item, draft, recorded}]. Must be empty on a pass." },
+        missing: { type: "array", items: { type: "object" }, description: "[{item, detail?}]. Must be empty on a pass." },
+        summary: { type: "string", description: "Plain words for Fendi, at least a short sentence." },
+      },
+      required: ["version_id", "result", "summary"],
+    },
+  },
+  {
+    name: "avt_skill_approve",
+    description: "Approve one audited skill version. A designated approver agent does this only with fendi_words (his exact instruction) and instructed_at (when he said it). The agent that logged the draft is refused. The agent that audited it is refused. Fendi can approve in the app without this tool. Does not publish. $0. Audited.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        version_id: { type: "string" },
+        fendi_words: { type: "string" },
+        instructed_at: { type: "string", description: "ISO time he gave the instruction." },
+      },
+      required: ["version_id", "fendi_words", "instructed_at"],
     },
   },
   {
     name: "avt_skill_publish",
-    description: "Make a draft the current published version. Refuses without a passing skill_validations row for that version (effect_preset_id null). Published body stays immutable. $0. Audited.",
+    description: "Make a draft the current published version. Refuses unless this exact version has a passing validation, a passing method audit by someone other than the author, and Fendi's approval. Versions published before audits existed stay published. The body stays immutable. $0. Audited.",
     inputSchema: { type: "object", properties: { version_id: { type: "string" } }, required: ["version_id"] },
   },
   {

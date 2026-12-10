@@ -35,7 +35,7 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 | Look, effects, grade | `avt_style_plan`, `avt_style_library_*`, `avt_effect_*`, `scripts/vfx/library.py`, `scripts/edit/transitions.py`, `grade_to_bank.py`, `lens_look.py` |
 | Edit, review, render | `avt_edit_save/render/lock`, Review page, Timeline page, `beat_to_cut.py`, `review_reel.py`, `make-scrub-proxy-proxy` |
 | Filing, versions, locks | `avt_upload_asset`, `avt_file_asset`, `avt_asset_tag/supersede`, `avt_edit_lock` |
-| Reuse | `avt_skill_*` (pin a proven chain), `avt_validation_record`, `avt_worker_register/check` |
+| Reuse | `avt_skill_*` (a proven chain is published only after a validation, an independent audit, and Fendi's approval, then pinned), `avt_validation_record`, `avt_worker_register/check` |
 
 ## Problems found while cataloguing (8 Dec 2026)
 

@@ -154,7 +154,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `avt_file_asset` | Insert an asset and make it the shot's primary in one transaction (only on his word) | MCP:787 |
 | `avt_delete_object` | Delete a storage object; refuses a locked asset | MCP:817 |
 | `avt_asset_list/_tag/_supersede/_describe/_attach_license/_get_license/_delete_guard` | Tags (locked, superseded, review, approved), versions, metadata, licenses | MCP:869-947 |
-| `avt_skill_list/_get/_draft/_publish/_pin/_pin_get` | Versioned production skills; publish needs a passing validation; pin a version on a project | MCP:952-999 |
+| `avt_skill_list/_get/_draft/_audit_read/_audit_record/_approve/_publish/_pin/_pin_get` | Versioned production skills. Publish needs a passing validation, a passing audit by someone other than the author, and Fendi's approval. Pin a version on a project | MCP skill tools |
 | `avt_validation_record/_list/_get` | Pass/fail of a skill or effect on a named worker | MCP:1040-1067 |
 | `avt_job_submit/_status/_logs/_outputs/_cancel/_list` | Render jobs: edit, vfx, qc, blender, beat_cut, putback | `jobContract.ts:140-179` |
 | `avt_worker_register/_list/_check`, `avt_cache_report` | Worker manifest; tool versions vs a skill's needs; cache eviction that never evicts originals or locked masters | `jobContract.ts:188-218` |

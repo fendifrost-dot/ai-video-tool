@@ -78,6 +78,8 @@ describe("tables", () => {
     expect(tableAccess("shots", KNOWN_TABLES)).toBe("write");
     expect(tableAccess("provider_capabilities", KNOWN_TABLES)).toBe("read");
     expect(tableAccess("mcp_upload_events", KNOWN_TABLES)).toBe("read");
+    expect(tableAccess("skill_method_audits", KNOWN_TABLES)).toBe("read");
+    expect(tableAccess("skill_method_approvals", KNOWN_TABLES)).toBe("read");
     expect(tableAccess("batch_credentials", KNOWN_TABLES)).toBeNull();
     expect(tableAccess("pg_user", KNOWN_TABLES)).toBeNull();
   });
@@ -118,8 +120,8 @@ describe("functions", () => {
   it("offers no budget, cap or ledger tool", () => {
     expect(TOOLS.map((t) => t.name).filter((n) => /budget|spend|cap/.test(n))).toEqual([]);
     expect(TOOLS.find((t) => t.name === "avt_call")!.inputSchema.properties).not.toHaveProperty("budget_id");
-    expect(TOOLS).toHaveLength(86);
-    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_override_request", "avt_override_approve", "avt_skill_check_record"]));
+    expect(TOOLS).toHaveLength(89);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_override_request", "avt_override_approve", "avt_skill_check_record", "avt_skill_audit_read", "avt_skill_audit_record", "avt_skill_approve"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["get_shot_crane", "set_shot_crane", "queue_crane_preview", "queue_crane_render"]));
     expect(TOOLS.map((t) => t.name)).not.toEqual(expect.arrayContaining(["list_crane_presets", "save_crane_preset"]));
   });

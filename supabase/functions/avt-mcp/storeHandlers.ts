@@ -21,6 +21,8 @@ import {
   planListFilters,
   planPublish,
   planShotListApply,
+  planSkillApprove,
+  planSkillAudit,
   planSkillDraft,
   planSupersede,
   planValidation,
@@ -28,6 +30,13 @@ import {
   type AssetTag,
   type BoardShotRef,
 } from "./storeContract.ts";
+import {
+  evidenceReady,
+  methodDiff,
+  skillBodySha,
+  skillBodyText,
+  type SkillEvidence,
+} from "../_shared/skillMethodReview.ts";
 
 type Row = Record<string, unknown>;
 type DbResult<T> = { data: T; error: { message: string } | null };
@@ -206,9 +215,98 @@ async function skillGet(ctx: Ctx, args: Record<string, unknown>) {
   return { skill, versions: versions ?? [] };
 }
 
+async function actorLabel(ctx: Ctx): Promise<string> {
+  const found = await ctx.db.from("batch_credentials").select("label").eq("id", ctx.credentialId).maybeSingle();
+  if (found.error || !found.data || typeof found.data.label !== "string" || found.data.label.length === 0) return ctx.credentialId;
+  return found.data.label;
+}
+
+async function requireEvidenceRows(ctx: Ctx, evidence: SkillEvidence) {
+  for (const id of evidence.render_ids) {
+    const row = bang(await ctx.db.from("edit_renders").select("id").eq("id", id).eq("user_id", ctx.userId).maybeSingle(), "read failed");
+    if (!row) throw new Error("An evidence render was not found.");
+  }
+  for (const id of evidence.job_ids) {
+    const row = bang(await ctx.db.from("provider_jobs").select("id").eq("id", id).eq("user_id", ctx.userId).maybeSingle(), "read failed");
+    if (!row) throw new Error("An evidence job was not found.");
+  }
+  for (const id of evidence.asset_ids) {
+    const row = bang(await ctx.db.from("project_assets").select("id").eq("id", id).eq("user_id", ctx.userId).maybeSingle(), "read failed");
+    if (!row) throw new Error("An evidence asset was not found.");
+  }
+}
+
+function asEvidence(raw: unknown): SkillEvidence {
+  const row = (raw && typeof raw === "object" ? raw : {}) as Partial<SkillEvidence>;
+  return {
+    render_ids: Array.isArray(row.render_ids) ? row.render_ids.filter((id): id is string => typeof id === "string") : [],
+    job_ids: Array.isArray(row.job_ids) ? row.job_ids.filter((id): id is string => typeof id === "string") : [],
+    asset_ids: Array.isArray(row.asset_ids) ? row.asset_ids.filter((id): id is string => typeof id === "string") : [],
+  };
+}
+
+function asSettings(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") out[key] = String(value);
+  }
+  return out;
+}
+
+function asStringList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
+}
+
+type EvidenceRecord = { kind: "render" | "job"; id: string; status: string | null; settings: Record<string, unknown>; log_excerpt: string; asset_ids: string[] };
+
+async function recordedEvidence(ctx: Ctx, evidence: SkillEvidence): Promise<{ records: EvidenceRecord[]; assets: Row[] }> {
+  const records: EvidenceRecord[] = [];
+  for (const id of evidence.render_ids) {
+    const row = await owned(ctx, "edit_renders", id);
+    const inputs = asStringList(row.input_asset_ids);
+    const outputs = asStringList(row.output_asset_ids);
+    if (typeof row.output_asset_id === "string") outputs.push(row.output_asset_id);
+    const log = typeof row.log_text === "string" ? row.log_text : "";
+    records.push({
+      kind: "render",
+      id,
+      status: typeof row.status === "string" ? row.status : null,
+      settings: (row.settings && typeof row.settings === "object" ? row.settings : {}) as Record<string, unknown>,
+      log_excerpt: log.slice(0, 2000),
+      asset_ids: [...new Set([...inputs, ...outputs])],
+    });
+  }
+  for (const id of evidence.job_ids) {
+    const row = await owned(ctx, "provider_jobs", id);
+    const assets = typeof row.result_asset_id === "string" ? [row.result_asset_id] : [];
+    const log = typeof row.error_text === "string" ? row.error_text : "";
+    records.push({
+      kind: "job",
+      id,
+      status: typeof row.status === "string" ? row.status : null,
+      settings: (row.request_payload_json && typeof row.request_payload_json === "object" ? row.request_payload_json : {}) as Record<string, unknown>,
+      log_excerpt: log.slice(0, 2000),
+      asset_ids: assets,
+    });
+  }
+  const assets: Row[] = [];
+  for (const id of evidence.asset_ids) {
+    const row = await owned(ctx, "project_assets", id);
+    assets.push({
+      id: row.id,
+      origin: row.origin ?? null,
+      tags: row.tags ?? [],
+      linked_to: records.filter((record) => record.asset_ids.includes(id)).map((record) => record.id),
+    });
+  }
+  return { records, assets };
+}
+
 async function skillDraft(ctx: Ctx, args: Record<string, unknown>) {
   const plan = planSkillDraft(args);
   if (!plan.ok) throw new Error(plan.error);
+  await requireEvidenceRows(ctx, plan.value.evidence);
   let skill = bang(await ctx.db.from("production_skills").select("*").eq("user_id", ctx.userId).eq("slug", plan.value.slug).maybeSingle(), "read failed") as Row | null;
   if (!skill) {
     skill = bang(
@@ -221,6 +319,16 @@ async function skillDraft(ctx: Ctx, args: Record<string, unknown>) {
     "read failed",
   ) as Row[] | null;
   const versionNumber = ((prior?.[0]?.version_number as number | undefined) ?? 0) + 1;
+  const authorLabel = await actorLabel(ctx);
+  const bodySha = await skillBodySha(skillBodyText({
+    instructions: plan.value.instructions,
+    supported_tools: plan.value.supported_tools,
+    dependencies: plan.value.dependencies,
+    examples: plan.value.examples,
+    evidence: plan.value.evidence,
+    method_settings: plan.value.method_settings,
+    free_settings: plan.value.free_settings,
+  }));
   const version = bang(
     await ctx.db.from("production_skill_versions").insert({
       skill_id: skill.id,
@@ -235,7 +343,15 @@ async function skillDraft(ctx: Ctx, args: Record<string, unknown>) {
       changelog: plan.value.changelog,
       preview_asset_id: plan.value.preview_asset_id,
       test_result_asset_id: plan.value.test_result_asset_id,
-    }).select("id, version_number, status, is_current").single(),
+      evidence: plan.value.evidence,
+      method_settings: plan.value.method_settings,
+      free_settings: plan.value.free_settings,
+      author_id: ctx.credentialId,
+      author_label: authorLabel,
+      published_before_audit: false,
+      parameter_schema: { locked: plan.value.method_settings, free: plan.value.free_settings, required_checks: [] },
+      body_sha: bodySha,
+    }).select("id, version_number, status, is_current, body_sha, author_id").single(),
     "insert failed",
   ) as Row;
   const logged = await audit(ctx, { tool: "avt_skill_draft", action: "draft", subject_table: "production_skill_versions", subject_id: version.id as string, summary: { slug: plan.value.slug, version_number: versionNumber } });
@@ -249,14 +365,143 @@ async function skillPublish(ctx: Ctx, args: Record<string, unknown>) {
     await ctx.db.from("skill_validations").select("result, effect_preset_id").eq("skill_version_id", version.id).eq("user_id", ctx.userId),
     "read failed",
   ) ?? []) as { result: string; effect_preset_id: string | null }[];
+  const audits = (bang(
+    await ctx.db.from("skill_method_audits").select("id, result, auditor_id, body_sha, created_at").eq("skill_version_id", version.id).eq("user_id", ctx.userId),
+    "read failed",
+  ) ?? []) as { id: string; result: string; auditor_id: string; body_sha: string; created_at?: string }[];
+  const approvals = (bang(
+    await ctx.db.from("skill_method_approvals").select("approver_id, body_sha, audit_id").eq("skill_version_id", version.id).eq("user_id", ctx.userId),
+    "read failed",
+  ) ?? []) as { approver_id: string; body_sha: string; audit_id?: string }[];
   const plan = planPublish(
-    { id: version.id as string, status: version.status as string, is_current: version.is_current === true },
+    {
+      id: version.id as string,
+      status: version.status as string,
+      is_current: version.is_current === true,
+      published_before_audit: version.published_before_audit === true,
+      author_id: typeof version.author_id === "string" ? version.author_id : null,
+      body_sha: typeof version.body_sha === "string" ? version.body_sha : null,
+      evidence: asEvidence(version.evidence),
+    },
     validations.filter((v) => v.effect_preset_id == null),
+    audits,
+    approvals,
   );
   if (!plan.ok) throw new Error(plan.error);
   const published = bang(await ctx.db.rpc("publish_skill_version", { p_version_id: version.id }), "publish failed");
   const logged = await audit(ctx, { tool: "avt_skill_publish", action: "publish", subject_table: "production_skill_versions", subject_id: version.id as string, summary: { result: published } });
   return { ...(published as object), ...logged };
+}
+
+async function skillAuditRead(ctx: Ctx, args: Record<string, unknown>) {
+  if (!isUuid(args.version_id)) throw new Error("version_id must be a uuid");
+  const version = await owned(ctx, "production_skill_versions", args.version_id);
+  const evidence = asEvidence(version.evidence);
+  const methodSettings = asSettings(version.method_settings);
+  const freeSettings = asStringList(version.free_settings);
+  const recorded = evidenceReady(evidence) ? await recordedEvidence(ctx, evidence) : { records: [], assets: [] };
+  const computed = methodDiff(methodSettings, recorded.records);
+  const creative = freeSettings.map((key) => ({
+    key,
+    compared: false,
+    values: recorded.records.map((record) => ({ id: record.id, value: (record.settings as Record<string, unknown>)[key] ?? null })),
+  }));
+  return {
+    version_id: version.id,
+    author_id: version.author_id ?? null,
+    author_label: version.author_label ?? null,
+    body_sha: version.body_sha ?? null,
+    status: version.status,
+    published_before_audit: version.published_before_audit === true,
+    draft: {
+      instructions: version.instructions ?? "",
+      supported_tools: version.supported_tools ?? [],
+      dependencies: version.dependencies ?? [],
+      examples: version.examples ?? [],
+      method_settings: methodSettings,
+      free_settings: freeSettings,
+      evidence,
+    },
+    recorded: recorded.records,
+    assets: recorded.assets,
+    computed_diff: computed,
+    creative_not_compared: creative,
+  };
+}
+
+async function skillAuditRecord(ctx: Ctx, args: Record<string, unknown>) {
+  if (!isUuid(args.version_id)) throw new Error("version_id must be a uuid");
+  const version = await owned(ctx, "production_skill_versions", args.version_id);
+  const evidence = asEvidence(version.evidence);
+  const recorded = evidenceReady(evidence) ? await recordedEvidence(ctx, evidence) : { records: [], assets: [] };
+  const computed = methodDiff(asSettings(version.method_settings), recorded.records);
+  const plan = planSkillAudit({
+    authorId: typeof version.author_id === "string" ? version.author_id : null,
+    auditorId: ctx.credentialId,
+    result: args.result,
+    summary: args.summary,
+    matched: args.matched,
+    differed: args.differed,
+    missing: args.missing,
+    computed,
+    evidenceReady: evidenceReady(evidence),
+  });
+  if (!plan.ok) throw new Error(plan.error);
+  const recordedAudit = bang(await ctx.db.rpc("record_skill_method_audit", {
+    p_version_id: version.id,
+    p_result: plan.value.result,
+    p_matched: plan.value.matched,
+    p_differed: plan.value.differed,
+    p_missing: plan.value.missing,
+    p_summary: plan.value.summary,
+  }), "audit failed") as Row;
+  const logged = await audit(ctx, { tool: "avt_skill_audit_record", action: "audit", subject_table: "skill_method_audits", subject_id: String(recordedAudit.id ?? version.id), summary: { result: plan.value.result, version_id: version.id } });
+  return { ...recordedAudit, status: plan.value.status, computed_diff: computed, ...logged };
+}
+
+async function skillApprove(ctx: Ctx, args: Record<string, unknown>) {
+  if (!isUuid(args.version_id)) throw new Error("version_id must be a uuid");
+  const version = await owned(ctx, "production_skill_versions", args.version_id);
+  const audits = (bang(
+    await ctx.db.from("skill_method_audits").select("id, result, auditor_id, body_sha, created_at").eq("skill_version_id", version.id).eq("user_id", ctx.userId),
+    "read failed",
+  ) ?? []) as { id: string; result: string; auditor_id: string; body_sha: string; created_at?: string }[];
+  const sha = typeof version.body_sha === "string" ? version.body_sha : "";
+  const matching = audits.filter((row) => row.body_sha === sha);
+  const latest = matching.every((row) => typeof row.created_at === "string")
+    ? [...matching].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))).at(-1) ?? null
+    : matching.at(-1) ?? null;
+  const approvals = (bang(
+    await ctx.db.from("skill_method_approvals").select("id, audit_id, display").eq("skill_version_id", version.id).eq("user_id", ctx.userId),
+    "read failed",
+  ) ?? []) as { id: string; audit_id?: string; display?: string }[];
+  const existing = latest ? approvals.find((row) => row.audit_id === latest.id) : undefined;
+  const designated = (bang(
+    await ctx.db.from("skill_approvers").select("credential_id").eq("owner_user_id", ctx.userId).eq("credential_id", ctx.credentialId),
+    "read failed",
+  ) ?? []) as { credential_id: string }[];
+  const plan = planSkillApprove({
+    authorId: typeof version.author_id === "string" ? version.author_id : null,
+    auditorId: latest?.auditor_id ?? null,
+    approverId: ctx.credentialId,
+    agent: true,
+    designated: designated.length > 0,
+    fendiWords: args.fendi_words,
+    instructedAt: args.instructed_at,
+    auditPass: latest?.result === "pass",
+    sameVersion: latest !== null,
+    already: Boolean(existing),
+    approverLabel: await actorLabel(ctx),
+  });
+  if (!plan.ok) throw new Error(plan.error);
+  if (plan.value.already) return { id: existing?.id ?? null, already: true, display: existing?.display ?? plan.value.display, status: version.status };
+  const approved = bang(await ctx.db.rpc("approve_skill_method", {
+    p_version_id: version.id,
+    p_fendi_words: plan.value.fendiWords,
+    p_instructed_at: plan.value.instructedAt,
+  }), "approve failed") as Row;
+  const logged = await audit(ctx, { tool: "avt_skill_approve", action: "approve", subject_table: "skill_method_approvals", subject_id: String(approved.id ?? version.id), summary: { display: plan.value.display } });
+  return { ...approved, display: plan.value.display, status: "approved", ...logged };
 }
 
 async function skillPin(ctx: Ctx, args: Record<string, unknown>) {
@@ -777,6 +1022,9 @@ const HANDLERS: Record<string, (ctx: Ctx, args: Record<string, unknown>) => Prom
   avt_skill_get: skillGet,
   avt_skill_draft: skillDraft,
   avt_skill_publish: skillPublish,
+  avt_skill_audit_read: skillAuditRead,
+  avt_skill_audit_record: skillAuditRecord,
+  avt_skill_approve: skillApprove,
   avt_skill_pin: skillPin,
   avt_skill_pin_get: skillPinGet,
   avt_effect_list: effectList,

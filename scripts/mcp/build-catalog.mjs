@@ -30,6 +30,8 @@ const EXTRA_TABLES = [
   "effect_presets",
   "asset_licenses",
   "skill_validations",
+  "skill_method_audits",
+  "skill_method_approvals",
   "style_learn_profiles",
   "style_learn_effects",
   "subjects_3d",
