@@ -17,8 +17,10 @@ one. It does not change the move.
 A keyframed move writes the lens shift as curves. Blender reads a curve again
 when the frame renders, so a shift set by hand was thrown away and the picture
 came out unlocked while the log said the aim was held (Meditate T1 and B1,
-10 Dec 2026). With a lock on, the shift's curves are sampled once and removed,
-and the move's own shift is set by hand on each frame change.
+10 Dec 2026). With a lock on, the shift's curves are sampled once and removed.
+Before a frame renders the move's own shift goes on the camera, the unlocked
+aim is measured there, and the lock's shift replaces it. The rendered frame
+keeps that shift until the frame number changes.
 """
 import json
 import os
@@ -398,18 +400,17 @@ def shift_curves(data):
     if action is None:
         return []
     owners = []
-    legacy = getattr(action, "fcurves", None)
-    if legacy is not None:
-        owners.append(legacy)
+    layers = getattr(action, "layers", None) or []
     slot = getattr(anim, "action_slot", None)
-    for layer in getattr(action, "layers", None) or []:
+    for layer in layers:
         for strip in getattr(layer, "strips", None) or []:
-            try:
-                bag = strip.channelbag(slot) if slot is not None else None
-            except Exception:
-                bag = None
+            bag = strip.channelbag(slot) if slot is not None else None
             if bag is not None:
                 owners.append(bag.fcurves)
+    # A build with both lists holds the same curves in each: read one.
+    legacy = getattr(action, "fcurves", None)
+    if not layers and legacy is not None:
+        owners.append(legacy)
     found = []
     for owner in owners:
         for curve in list(owner):
@@ -434,6 +435,7 @@ def take_over_shift(data, first, last):
             lo = min(lo, int(point.co[0]))
             hi = max(hi, int(point.co[0]))
     table = {}
+    # Every frame is sampled before a curve is removed, so a failed removal leaves a whole table.
     for frame in range(lo, hi + 1):
         now = dict(held)
         for _, curve in found:
@@ -442,6 +444,28 @@ def take_over_shift(data, first, last):
     for owner, curve in found:
         owner.remove(curve)
     return table
+
+
+def own_shift(state, frame, current):
+    """The move's own lens shift on this frame, with any lock shift from an earlier frame taken off.
+
+    Keyed move: the sampled table. Other moves: the set script's value. The script either never
+    writes the shift again (so what is on the camera is the last lock's, and the move's own is the
+    one remembered) or writes it fresh each frame (so what is on the camera is the move's own).
+    """
+    if state.get("shift") is not None:
+        return shift_at(state["shift"], frame)
+    if state.get("left") is not None and tuple(current) == tuple(state["left"]):
+        return state["own"]
+    return tuple(current)
+
+
+def last_lock_frame(lock):
+    """The last frame the lock is in effect on, or None when it has no end."""
+    keys = lock.get("keys") or []
+    if keys:
+        return max(int(key["frame"]) for key in keys)
+    return lock.get("to")
 
 
 def shift_at(table, frame):
@@ -470,6 +494,10 @@ def hold_shift_by_hand(scene, state):
     def frame_changed(sc, *_):
         if state.get("rendering") or sc.camera is None or state.get("shift") is None:
             return
+        # The frame that was just rendered keeps the shift it was rendered with, so what the set
+        # script measures after the render is the picture. A new frame gets the move's own shift.
+        if state.get("held") == sc.frame_current:
+            return
         sc.camera.data.shift_x, sc.camera.data.shift_y = shift_at(state["shift"], sc.frame_current)
 
     def render_done(*_):
@@ -487,7 +515,7 @@ def install(wanted, lock):
     original = bpy.ops.render.render
     skip_dir = os.path.join(bpy.app.tempdir or "/tmp", "crane_skip")
     os.makedirs(skip_dir, exist_ok=True)
-    state = {"world": None, "prev": None, "prior": None, "logged": set()}
+    state = {"world": None, "prev": None, "prior": None, "logged": set(), "own": None, "left": None, "held": None}
 
     def render(*args, **kwargs):
         return call_render(original, bpy.context.scene, wanted, args, kwargs)
@@ -505,22 +533,27 @@ def install(wanted, lock):
         if cam is None or lock is None:
             return
         if "shift" not in state:
-            note = hold_shift_by_hand(scene, state)
+            try:
+                note = hold_shift_by_hand(scene, state)
+            except Exception as error:
+                lock_fail(f"the keyed lens shift could not be taken over, so the aim lock would not reach the picture: {error}")
             if note:
                 print(note, flush=True)
-        state["rendering"] = True
+            elif lock.get("keyed"):
+                lock_fail("the move has keyframes and no keyed lens shift was found, so the aim lock would not reach the picture")
         if state["shift"] is not None:
-            cam.data.shift_x, cam.data.shift_y = shift_at(state["shift"], scene.frame_current)
+            state["rendering"] = True
         if state["world"] is None:
             state["world"] = build_world_point(scene, lock)
         world = state["world"]
         from bpy_extras.object_utils import world_to_camera_view
-        # The move's own aim this frame, with the lock's shift taken off.
-        saved = (cam.data.shift_x, cam.data.shift_y)
-        cam.data.shift_x = 0.0
-        cam.data.shift_y = 0.0
+        # The move's own aim this frame: its own lens shift, with no lock shift on it.
+        own = own_shift(state, scene.frame_current, (cam.data.shift_x, cam.data.shift_y))
+        state["own"] = own
+        state["left"] = None
+        state["held"] = None
+        cam.data.shift_x, cam.data.shift_y = own
         seen = world_to_camera_view(scene, cam, world)
-        cam.data.shift_x, cam.data.shift_y = saved
         unlocked = (seen.x, seen.y)
         # A second render_pre on the same frame must use the same previous frame.
         if state["prev"] and state["prev"]["frame"] == scene.frame_current:
@@ -534,9 +567,11 @@ def install(wanted, lock):
         if goal is None:
             return
         solve_shift(cam, scene, world, goal)
+        state["left"] = (cam.data.shift_x, cam.data.shift_y)
+        state["held"] = scene.frame_current
         placed = world_to_camera_view(scene, cam, world)
         frame = scene.frame_current
-        if (frame in LOG_FRAMES or frame == lock.get("to")) and frame not in state["logged"]:
+        if (frame in LOG_FRAMES or frame == last_lock_frame(lock)) and frame not in state["logged"]:
             state["logged"].add(frame)
             print(view_line(frame, placed.x, 1.0 - placed.y), flush=True)
 
@@ -558,6 +593,7 @@ def main():
         lock["prow"] = peek_option(rest, "--prow")
         lock["fg_scale"] = peek_option(rest, "--fg-scale")
         lock["fg_fold"] = peek_option(rest, "--fg-fold")
+        lock["keyed"] = "--keys" in rest
         if len(rest) >= 3:
             lock["out"] = rest[2]
     sys.argv = ["blender", "--", *rest]

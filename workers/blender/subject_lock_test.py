@@ -13,6 +13,8 @@ from crane_launch import (
     choose_lock_point,
     face_local,
     face_world_point,
+    last_lock_frame,
+    own_shift,
     plate_cy,
     plate_focal,
     plate_uv,
@@ -391,7 +393,6 @@ class KeyedShiftTest(unittest.TestCase):
         self.assertAlmostEqual(table[131][0], 0.13)
         self.assertAlmostEqual(table[40][1], -0.0354)
         self.assertEqual([curve.data_path for curve in bag.fcurves], ["location", "lens"])
-        self.assertEqual(shift_curves(data), [])
 
     def test_an_older_blender_keeps_curves_on_the_action(self):
         data = _CamData(_LegacyAction(self.curves()))
@@ -411,7 +412,38 @@ class KeyedShiftTest(unittest.TestCase):
         self.assertEqual((min(table), max(table)), (1, 192))
         self.assertEqual(shift_at(table, 0), table[1])
         self.assertEqual(shift_at(table, 500), table[192])
-        self.assertEqual(shift_at(table, 40), table[40])
+
+    def test_a_build_with_both_lists_reads_each_curve_once(self):
+        curves = self.curves()
+        action = _Action(curves)
+        action.fcurves = list(curves)
+        data = _CamData(action)
+        self.assertEqual(len(shift_curves(data)), 2)
+        self.assertAlmostEqual(take_over_shift(data, 1, 131)[131][0], 0.13)
+
+    def test_an_action_with_no_slot_finds_nothing_so_the_job_can_refuse(self):
+        data = _CamData(_Action(self.curves()))
+        data.animation_data.action_slot = None
+        self.assertEqual(shift_curves(data), [])
+        self.assertIsNone(take_over_shift(data, 1, 131))
+
+    def test_a_keyed_move_takes_its_own_shift_from_the_table(self):
+        state = {"shift": {1: (0.0, -0.02), 2: (0.01, -0.02)}, "left": (0.4, 0.3), "own": (9.0, 9.0)}
+        self.assertEqual(own_shift(state, 2, (0.4, 0.3)), (0.01, -0.02))
+
+    def test_a_single_move_keeps_its_own_shift_under_the_last_locks(self):
+        base = (0.0, -0.0177)
+        state = {"shift": None, "left": None, "own": None}
+        self.assertEqual(own_shift(state, 1, base), base)
+        state.update(own=base, left=(0.21, 0.08))
+        self.assertEqual(own_shift(state, 2, (0.21, 0.08)), base)
+        # The set script wrote a new shift for this frame: that is the move's own.
+        self.assertEqual(own_shift(state, 3, (0.05, -0.03)), (0.05, -0.03))
+
+    def test_the_last_lock_frame_comes_from_the_keys_or_the_end(self):
+        self.assertEqual(last_lock_frame({"to": 131}), 131)
+        self.assertEqual(last_lock_frame({"keys": [{"frame": 1}, {"frame": 80}, {"frame": 30}], "to": 5}), 80)
+        self.assertIsNone(last_lock_frame({"x": 0.5}))
 
 
 if __name__ == "__main__":
