@@ -17,8 +17,10 @@ shot has to say before it is built), `docs/capability/GAPS.md` (what the tools c
 
 ## 0. Rules that never bend
 
-1. **His mouth on lyrics is his real footage.** A generated him never moves his mouth. No lip-sync, no face-altering
-   pass. `docs/SHOT_RULES.md` 1–7 are checked on every shot with him before it is posted, and the post says so.
+1. **His mouth on lyrics is his real footage** wherever a take exists. The lip-sync tool that failed (`lipsync-shot`,
+   17 Oct 2026) stays out; Scenario's lip sync and the face put-back on a generated performance shot are in use
+   (Fendi, 10 Dec 2026: the rule names the tool, `docs/_shared/HARD_RULES.md`, likeness point 2). B-roll of him keeps
+   his mouth at rest. `docs/SHOT_RULES.md` 1–7 are checked on every shot with him before it is posted, and the post says so.
 2. **His face is his.** A clothing swap on footage ends with the put-back (proof 0). Whole-frame redraws are intermediates.
 3. **Lovable-managed backend only.** No `supabase` CLI, no dashboard, no service role. AVT MCP tools or the app.
 4. **Money.** Dry-run first, say the cost, record every paid call in the project ledger in the same commit.

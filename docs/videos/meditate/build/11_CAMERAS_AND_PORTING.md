@@ -2,6 +2,13 @@
 
 All four takes are 2160x3840, 24 fps. Song sync: frame K of the MOV = song frame + offset.
 
+**The four cameras are four run-throughs, not one performance seen from four sides** (VERIFIED, 10 Dec 2026, the
+recording times inside the files on the T7, one iPhone 14): 6547 at 5:36:21 PM CT, 6548 at 5:40:49, 6549 at 5:45:13,
+6550 at 5:49:33, all 26 Nov 2026, 183 to 215 s each. His mouth is on the song in every one; his head, hands and body
+at a given song time differ from take to take. No moment of the song exists from two angles at once. A camera move
+that stays near one take's angle uses that take; a move that crosses from one take's angle to another's changes
+run-through on the way (a cut on the beat, or a generated in-between he judges).
+
 | Camera | Offset | Solved (`T7/terrace/cams_solved.json`) | Set numbers used (T7H:791-795) | Move in `cam_cfg.json` (rise/push/side/tilt) | Status |
 |---|---|---|---|---|---|
 | 6547 | +435 | height 0.999, tilt 1.215, rms 0.30; `shot1b/cam/vps_6547_solved.json` | F 1564.45, H 1.0, tilt-cam 0, prow 926 | (c16: 0.30/0.22/0.05/-6) | **full chain, locked shots C1, B6** |

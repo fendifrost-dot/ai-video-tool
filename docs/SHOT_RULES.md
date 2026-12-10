@@ -15,6 +15,9 @@ Rules 3 to 6 below are cases of this one.
 1. **His mouth on the lyrics is his real footage, always.** A performance shot is a real take, synced on the song. A
    generated him never moves his mouth (no lip-sync pass, no "mouth in sync" render). A generated him is only ever at
    rest, in b-roll (`docs/recipes/BROLL_WITH_HIM_STILL_MOUTH.md`).
+   *Scoped by Fendi, 10 Dec 2026:* the lip-sync ban is the tool that failed (`lipsync-shot`, 17 Oct 2026), "not a vague
+   rule"; Scenario's lip sync and the face put-back on a generated performance shot are in use
+   (`docs/_shared/HARD_RULES.md`, likeness point 2).
 2. **His face stays his.** A clothing swap on real footage ends with the face put-back (proof 0), never with the
    whole-frame redraw (`docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md`).
 3. **He is never cut into a picture.** A still plate behind him with nothing moving but him reads as a paste-up

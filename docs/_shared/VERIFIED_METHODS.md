@@ -289,13 +289,13 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 
 ## Lip-sync
 
-### Generated lip-sync is not a method
+### The lip-sync tool that failed is not a method
 
 | | |
 |---|---|
-| Status | Rejected. [`HARD_RULES.md`](HARD_RULES.md): a mouth generated from audio stays out. Amended 25 Nov 2026 only for a redraw that is judged by the result. That redraw is [Alter](#alter-action), driven by his take, not by the song. |
-| Don't | Invent mouth shapes from a still plus the song. METHOD A (Seedance video-to-video "lip-sync hold") until he says go in his own words. The 28 Nov public X example is not a test on his footage. Call the Alter pass "lip-sync" and then lay his face back on it. |
-| Where a mouth is allowed | His real take, or recipe F with the mouth at rest. `mouth_scan.py` on every generated clip of him. A talking lookalike is a reject (c013). |
+| Status | Rejected: `lipsync-shot` (`fal-ai/sync-lipsync/v2`, a mouth repainted from the song's audio). Fendi, 17 Oct 2026: "a lot of the lip sync footage alters my face and looks crazy" (all 21 clips marked unusable). Amended 25 Nov 2026: a redraw is judged by the result. **Scoped by Fendi, 10 Dec 2026, about 7:30 AM CT, chat with Claude:** "My lip rule should be specifically to lip sync tool that doesn't work not a vague rule. We use scenario lip sync which works and face put back on generated performance shots already". So the rejection is of that tool, not of every lip sync: [Scenario Alter Swap](#scenario-alter-swap) and the face put-back on a generated performance shot are in use. |
+| Don't | Run `lipsync-shot`. Invent mouth shapes from a still plus the song with that tool. Read this row as a ban on Scenario's lip sync or on a generated performance shot with his face put back. METHOD A (Seedance video-to-video "lip-sync hold") until he says go in his own words. The 28 Nov public X example is not a test on his footage. Call the Alter pass "lip-sync" and then lay his face back on it. |
+| Where a mouth is allowed | His real take. Recipe F with the mouth at rest. A generated performance shot through Scenario's lip sync or with his face put back, judged by him on a draft. `mouth_scan.py` on every generated clip of him that is meant to be at rest. A talking lookalike is a reject (c013). |
 
 <a id="upscale"></a>
 
@@ -392,6 +392,7 @@ He set the direction. No result has been approved. Do not file a grade, a LUT, a
 | Where | Chat with Claude. |
 | Assets | None. The arc test on Meditate shot B1 (AVT job `1399e6ea`, a $0 preview) is the evidence of the limit of what exists today. It is not an approved result. |
 | Steps and settings | The whole set modelled as real geometry that is usable from any camera position. For Meditate that is the entire palace and terrace. The performer as a real 3D character. Camera motion and character motion in the scene. Generation only for what still needs it afterwards. No result has been approved and no method has been chosen. What the build needs from him (a scan, a shoot, a paid generation) is said up front, before he plans on it. |
+| The performer, his words | 10 Dec 2026, about 7:30 AM CT, chat with Claude, on the agent's offer of a multi-phone reshoot or a scan: "I feel like what you are trying to do is unnecessary when you have me already at every angle and my performance is already done. I can't perform the song at the back of my head so what is the dilemma. You have me from the front and both sides and you have footage of my back side as well as images so what is the problem. A rescan would be me exactly wouldn't it?" So the performer is built from the footage and pictures that exist; no reshoot is asked of him. A scan is not required; it stays his to offer. The limit that is real: his four cameras are four run-throughs filmed one after another ([`../videos/meditate/build/11_CAMERAS_AND_PORTING.md`](../videos/meditate/build/11_CAMERAS_AND_PORTING.md)). No result approved. |
 | Don'ts | Do not call a single view with depth "3D". Do not post a halfway render as progress. Do not treat the front-view relief ([`subject-3d-on-crane`](#subject-3d-on-crane)) or the still-on-depth set (`terrace_set2.py`) as this. |
 | Proof | This record and the PR that adds it. The rule: [`HARD_RULES.md`](HARD_RULES.md), "Full 3D means full 3D". The gap: [`../capability/GAPS.md`](../capability/GAPS.md), G8. |
 
@@ -427,5 +428,5 @@ Kept wording, and why. The longer table is the PR that added this file.
 | Photoreal stills | Meditate: Gemini in his browser, on his plan. Elsewhere: `world-still-proxy` with `gemini-nano-banana-2.1` named, until that video's map says otherwise. | Both sentences are his, and both are dated in files that were current on 8 Dec. The map is the override he asked for the same day. |
 | A generated him on a lyric | Recipe F, mouth at rest, or his real take. | 5 Nov mouth rule. The 17 Oct montage step that re-shot him in sync is the older row, and that page already marks it superseded. |
 | Grok | Realism: not the tool. Fantasy, VR, surreal: the tool. | His 8 Dec words. The May 2026 API status page and the "no Grok on anything that ships" line are older. |
-| Lip-sync | Out, when the mouth is invented from audio. Scenario Swap keeps a mouth-sync check (0.90 against a 0.60 mark on the sweater test). The action redraw is take-driven, and laying his face back on that redraw failed on 27 Nov. | A generated mouth from the song is still banned. The two redraws are not the same job. |
+| Lip-sync | Out: the tool that failed, `lipsync-shot` (`fal-ai/sync-lipsync/v2`, 17 Oct). In use: Scenario's lip sync (mouth-sync check, 0.90 against a 0.60 mark on the sweater test) and the face put-back on a generated performance shot. Laying his face back on the 27 Nov action redraw failed on that draft. | His words of 10 Dec: the rule is that tool, "not a vague rule". Any other lip-sync tool is untested, not banned (the agent's reading). |
 | Ledger for a paid call | The ledger named on that video's record. Append a row. | One ledger per video. The recipes index used to send every call to the YSL ledger. |
