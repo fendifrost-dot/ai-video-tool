@@ -314,6 +314,9 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, withHim: true } })).toEqual(rapping);
     // a performance shot with his mouth asked at rest: he is in it and does not rap
     expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual(atRest);
+    // the same asked with the montage's own field, beside continuous
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "still", continuous: { action: ACTION } })).toEqual(atRest);
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "silent", continuous: { action: ACTION } })).toEqual(rapping);
     // him put into a shot that is not a performance shot: b-roll with him, mouth at rest
     expect(await said(place({}, { withHim: true }))).toEqual(atRest);
     expect(await said(place({}, { withHim: true, mouth: "still" }))).toEqual(atRest);
