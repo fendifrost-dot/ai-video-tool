@@ -72,6 +72,28 @@ class SoftEdgeTest(unittest.TestCase):
         self.assertTrue((out[reach] < 400.0).all())
         self.assertEqual(float(out[0, 0]), 400.0)  # far outside the band nothing changes
 
+    def test_no_cell_is_dropped_or_drawn_twice(self):
+        # the set's rule (terrace_set2.py grid_mesh): a cell is drawn when all four corners are in its mask; the band
+        # leaves out the cells whose four corners are all in `solid`
+        mask = stairs() | (np.mgrid[0:80, 0:120][1] % 17 == 3)  # with thin uprights, as flag poles are
+        depth = np.where(mask, 5.0, 400.0).astype(np.float32)
+        for sigma, step in ((0.5, 1), (1.0, 1), (1.0, 2), (6.0, 2), (2.0, 3)):
+            _, solid, reach, _ = S.plan(mask, depth, sigma, step)
+            ys = np.arange(0, mask.shape[0], step)
+            xs = np.arange(0, mask.shape[1], step)
+            four = lambda m: (lambda c: c[:-1, :-1] & c[1:, :-1] & c[1:, 1:] & c[:-1, 1:])(m[np.ix_(ys, xs)])
+            opaque, band, old = four(solid), four(reach) & ~four(solid), four(mask)
+            self.assertFalse((opaque & band).any())
+            self.assertTrue((opaque | band)[old].all(), f"a hard-cut cell is drawn by neither mesh at {sigma}, {step}")
+
+    def test_thin_things_fade_and_the_readme_says_by_how_much(self):
+        line = np.zeros((21, 21), bool)
+        line[:, 10] = True
+        self.assertAlmostEqual(float(S.blur(line, 1.0)[10, 10]), 0.40, delta=0.02)
+        bar = np.zeros((21, 21), bool)
+        bar[:, 9:12] = True
+        self.assertAlmostEqual(float(S.blur(bar, 1.0)[10, 10]), 0.87, delta=0.02)
+
     def test_grow(self):
         m = np.zeros((9, 9), bool)
         m[4, 4] = True

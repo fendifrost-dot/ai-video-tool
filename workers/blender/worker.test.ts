@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv } from "./worker.mjs";
+import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -316,5 +316,13 @@ describe("the 3D subject handed over with a crane claim", () => {
     expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.slice(1), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
     expect(() => subject3dFileFor({ subject3d: { id, profile: { front: side.map(() => 99), back: side } } }, { subject3d: { id } }, "/nowhere", never)).toThrow("AVT did not hand it over");
     expect(() => subject3dFileFor({ subject3d: { id: "1b0b0b0b-0b0b-4b0b-8b0b-0b0b0b0b0b0b", profile } }, { subject3d: { id } }, "/nowhere", never)).toThrow("a different 3D subject");
+  });
+});
+
+describe("the set's soft-edge line", () => {
+  it("is picked out of Blender's output for the job log, and nothing else is", () => {
+    const out = "Blender 5.3\nterrace_relief faces 10 of 20\nSOFT_EDGE 1.0 px: the band is 27352 still pixels of 4227072\nsoft edge lower case is not it\nrendered 192 frames";
+    expect(softEdgeLines(out)).toEqual(["SOFT_EDGE 1.0 px: the band is 27352 still pixels of 4227072"]);
+    expect(softEdgeLines(undefined)).toEqual([]);
   });
 });

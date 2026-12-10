@@ -286,6 +286,14 @@ export function scratchDir() {
   return mkdtempSync(join(root, "avt-blender-"));
 }
 
+/** The set's own line about the soft edge it drew, for the job log. */
+export function softEdgeLines(text) {
+  return String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("SOFT_EDGE"));
+}
+
 export function lockViewLines(text) {
   return String(text ?? "")
     .split(/\r?\n/)
@@ -449,6 +457,7 @@ export async function pollOnce({
       if (ran?.stderr) blenderErr = ran.stderr;
       // the relief step says what it measured on this shot's frames: his height, and how far his depth reaches
       if (argv[2] === reliefScriptPath()) await say("subject3d", { detail: tailLines(ran?.stdout ?? "", 1).slice(0, 400) });
+      for (const line of softEdgeLines(ran?.stdout)) await say("soft_edge", { detail: line.slice(0, 300) });
       for (const line of lockViewLines(ran?.stdout)) {
         if (line.startsWith("LOCK_FAIL")) throw new Error(line);
         await say("lock", { detail: line });

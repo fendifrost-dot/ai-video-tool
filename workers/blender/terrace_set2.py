@@ -71,9 +71,11 @@ def grid_mesh(nm, step, depth, msk, mat, jump=1.10, skirt=False, leave=None):
         qs = q[inm & ~ok]; dmin = d.reshape(-1)[qs].min(1); xs_ = x[gy, gx].reshape(-1)[qs]; ys_ = y[gy, gx].reshape(-1)[qs]; vs = np.stack([xs_ * dmin[:, None], -ys_ * dmin[:, None], -np.repeat(dmin[:, None], 4, 1)], -1).reshape(-1, 3)
         ms = bpy.data.meshes.new(nm + "_skirt"); ms.from_pydata(vs.tolist(), [], np.arange(len(vs)).reshape(-1, 4).tolist()); uvs = ms.uv_layers.new(name="uv"); gi = qs.reshape(-1)
         uvs.data.foreach_set("uv", np.stack([(gx.reshape(-1)[gi] + 0.5) / PW, 1.0 - (gy.reshape(-1)[gi] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); ms.materials.append(mat); so = bpy.data.objects.new(nm + "_skirt", ms); sc.collection.objects.link(so); so.parent = cam0; print(nm, "skirt cells", len(qs), flush=True)
-    q = q[ok]
+    q = q[ok]; gxf, gyf = gx.reshape(-1), gy.reshape(-1)
+    if leave is not None:          # a thin band: keep only the points its cells use, not the whole grid
+        used, inv = np.unique(q, return_inverse=True); verts = verts[used]; gxf, gyf = gxf[used], gyf[used]; q = inv.reshape(-1, 4)
     me = bpy.data.meshes.new(nm); me.from_pydata(verts.tolist(), [], q.tolist()); uv = me.uv_layers.new(name="uv"); li = np.array([l.vertex_index for l in me.loops])
-    uv.data.foreach_set("uv", np.stack([(gx.reshape(-1)[li] + 0.5) / PW, 1.0 - (gy.reshape(-1)[li] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); me.materials.append(mat); ob = bpy.data.objects.new(nm, me); sc.collection.objects.link(ob); print(nm, "faces", len(q), "of", ok.size, flush=True); return ob
+    uv.data.foreach_set("uv", np.stack([(gxf[li] + 0.5) / PW, 1.0 - (gyf[li] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); me.materials.append(mat); ob = bpy.data.objects.new(nm, me); sc.collection.objects.link(ob); print(nm, "faces", len(q), "of", ok.size, flush=True); return ob
 cam0 = bpy.data.objects.new("plate_cam", None); sc.collection.objects.link(cam0); cam0.location = (0, 0, H); cam0.rotation_euler = (math.radians(90) - T, 0, math.radians(180))
 if opt.get("--noseq") == "1": pl_seq, far_seq = pl, cl
 else: pl_seq = load(LAY + "/plate/p_0001.jpg"); pl_seq.source = "SEQUENCE"; far_seq = load(LAY + "/far/c_0001.jpg"); far_seq.source = "SEQUENCE"
@@ -90,18 +92,20 @@ if SOFT > 0:
     st_ = int(g("--step", 2)); al_, solid_, reach_, De_ = _se.plan(keep, Dm, SOFT, st_)
     grid_mesh("terrace_relief", st_, Dm, solid_, emis("plate", pl_seq), skirt=True).parent = cam0
     ai_ = bpy.data.images.new("soft_edge", PW, PH, alpha=False, float_buffer=True); ai_.colorspace_settings.name = "Non-Color"
-    ai_.pixels.foreach_set(np.repeat(al_[::-1, :, None], 4, 2).astype(np.float32).ravel()); ai_.update()          # Blender's first row is the bottom one
+    px_ = np.repeat(al_[::-1, :, None], 4, 2).astype(np.float32); px_[..., 3] = 1.0          # Blender's first row is the bottom one; the mask is the picture's COLOUR, its own alpha stays 1
+    ai_.pixels.foreach_set(px_.ravel()); ai_.update()
     mE = emis("plate_edge", pl_seq); nt = mE.node_tree; eE = [n_ for n_ in nt.nodes if n_.type == "EMISSION"][0]; oE = [n_ for n_ in nt.nodes if n_.type == "OUTPUT_MATERIAL"][0]
     for l_ in list(oE.inputs["Surface"].links): nt.links.remove(l_)
     tA = nt.nodes.new("ShaderNodeTexImage"); tA.image = ai_; tA.extension = "EXTEND"; tA.interpolation = "Cubic"; trE = nt.nodes.new("ShaderNodeBsdfTransparent"); mxE = nt.nodes.new("ShaderNodeMixShader")
     nt.links.new(tA.outputs["Color"], mxE.inputs[0]); nt.links.new(trE.outputs[0], mxE.inputs[1]); nt.links.new(eE.outputs[0], mxE.inputs[2]); nt.links.new(mxE.outputs[0], oE.inputs["Surface"])
-    try: mE.surface_render_method = "BLENDED"
-    except Exception as e_: print("render method not set:", e_)
+    mE.surface_render_method = "BLENDED"          # no try: a band that cannot blend would render as a wider hard cut, so the job stops here
     grid_mesh("terrace_edge", st_, De_, reach_, mE, skirt=True, leave=solid_).parent = cam0
-    # Blended surfaces are drawn far to near by their object's origin. The band's origin is put 250 m down the lens so it is
-    # drawn before the racks card and his card (both nearer); its points do not move.
+    # Blended surfaces are drawn far to near by their object's origin, and write no depth. The band's origin is put 250 m
+    # down the lens so it is drawn before the racks card and his card; its points do not move. That is right wherever a
+    # card stands in front of the outline. Where a part of the terrace is NEARER than a card behind it, the card is drawn
+    # over the band's strip there and that stretch of outline stays hard (a few pixels; README, limits).
     for ob_ in [o_ for o_ in sc.objects if o_.name in ("terrace_edge", "terrace_edge_skirt")]: ob_.data.transform(Matrix.Translation((0.0, 0.0, 250.0))); ob_.location = (0.0, 0.0, -250.0)
-    print(f"soft edge {SOFT} px: the band is {int((reach_ & ~solid_).sum())} still pixels of {PW * PH}", flush=True)
+    print(f"SOFT_EDGE {SOFT} px: the band is {int((reach_ & ~solid_).sum())} still pixels of {PW * PH}", flush=True)
 else:
     grid_mesh("terrace_relief", int(g("--step", 2)), Dm, keep, emis("plate", pl_seq), skirt=True).parent = cam0          # 2 px: at 3 px a monk's outline was stair-stepped
 if os.path.exists(LAY + "/behind.png"):                          # the sheet behind the monks who sit in front of the line: railing above the line, floor below it

@@ -14,7 +14,7 @@ other How can we get a consistent scene if we don't use the scene we built".
 - Options: `--F --H --tilt-cam --prow --cards pic:s --frames --rise --push --side --tilt --pan --pct --interp
   --zoom0/--zoom1 --zoom-row/--zoom-col --ease --t0/--t1 --keys --mblur --samples --pass env|fg|depth|previz --fg-dir
   --fg-s --fg-fold --fg-foot --fg-scale --fg-interp --filter --track --step --only --soft-edge` (`terrace_set2.py:99-270`).
-- `--soft-edge S` (9 Dec 2026, OBSERVED, not judged by him): the set's outline against the far card drawn soft, S in
+- `--soft-edge S` (9 Dec 2026, HYPOTHESIS until its first render is looked at; not judged by him): the set's outline against the far card drawn soft, S in
   pixels of the still; absent or 0 is the hard cut every locked shot was rendered with. For a close lens zoom, where
   the hard cut is a 3 px staircase in 4K. Per shot, in the crane box. [`workers/blender/README.md`](../../../../workers/blender/README.md).
 - Render: EEVEE, 1080x1920 at `--pct` (**200 = 4K** for every shot that ships), 16 TAA samples, Standard view,

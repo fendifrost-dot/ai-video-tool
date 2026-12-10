@@ -182,7 +182,7 @@ export function cameraMoveArgs(argv) {
   const dash = argv.indexOf("--");
   const rest = dash >= 0 ? argv.slice(dash + 1) : argv.slice();
   const tokens = rest.slice(4);
-  const skip = new Set(["--pass", "--fg-dir", "--fg-s", "--fg-relief", "--fg-relief-gain", "--fg-relief-keys"]);
+  const skip = new Set(["--pass", "--fg-dir", "--fg-s", "--fg-relief", "--fg-relief-gain", "--fg-relief-keys", "--soft-edge"]);
   const kept = [];
   let i = 0;
   while (i < tokens.length) {

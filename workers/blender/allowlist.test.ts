@@ -335,6 +335,8 @@ describe("blender allowlist", () => {
     const envCmd = plan.commands.find((argv) => argv[argv.indexOf("--pass") + 1] === "env");
     expect(fgCmd?.join(" ")).not.toContain("--soft-edge");
     expect(envCmd?.join(" ")).toContain("--soft-edge 1");
+    // the soft edge is not part of the camera move: his card and the scene still move alike
+    expect(cameraMoveArgs(envCmd ?? [])).toEqual(cameraMoveArgs(fgCmd ?? []));
   });
 
   it("rebuilds the c16 command from the regression fixture, including step 1, and not as a default", () => {
