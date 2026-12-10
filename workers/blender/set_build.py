@@ -1361,16 +1361,48 @@ def read_textures(path):
     return record
 
 
-def run(args):
-    started = time.time()
-    with open(args.plan) as fh:
-        plan = json.load(fh)
+def check_whole_plan(plan):
+    """The plan's shape, and the three records every build reads. Returns (nodes, instances)."""
     nodes, instances = G.check_plan(plan)
     for key in ("materials", "sky", "ground"):
         if not isinstance(plan.get(key), dict):
             raise ValueError(f"the plan has no {key}")
     if not isinstance(plan["sky"].get("sun"), dict):
         raise ValueError("the plan's sky has no sun")
+    return nodes, instances
+
+
+def build_set(plan, pictures, out, progress=say):
+    """Everything a plan lays out, built into an emptied scene: its materials, its objects, its ground, its sky
+    and its sun. No camera and no render. Returns (the builder, the haze's colour or None). A shot guide
+    (shot_guide.py) builds its set through here, so a guide and a set build draw one plan the same way."""
+    clear_scene()
+    builder = SetBuilder(plan, pictures)
+    sky = plan["sky"]
+    if sky.get("haze") is not None and not isinstance(sky["haze"], dict):
+        raise ValueError("sky.haze is not a record")
+    if sky["sun"].get("glow") is not None and not isinstance(sky["sun"]["glow"], dict):
+        raise ValueError("sky.sun.glow is not a record")
+    # the haze's one colour, worked out here once: every material is handed the same plain value
+    hazed = haze_colour(sky, os.path.join(out, "tmp_sky.exr")) if sky.get("haze") is not None else None
+    air = (sky["haze"], hazed[0]) if hazed else None
+    for name, spec in plan["materials"].items():
+        builder.materials[name] = make_material(name, spec, builder.flat_materials, builder.pictures, builder.textured_materials, air)
+    progress(0.04, f"{len(builder.materials)} materials made, {len(builder.textured_materials)} of them from {len(builder.pictures.read)} picture files")
+    top_level = plan["objects"]
+    for i, node in enumerate(top_level):
+        builder.build(node, Matrix.Identity(4))
+        progress(0.04 + 0.1 * (i + 1) / len(top_level), f'{node.get("name")} built')
+    builder.ground(plan["ground"])
+    build_sky(plan["sky"])
+    return builder, hazed
+
+
+def run(args):
+    started = time.time()
+    with open(args.plan) as fh:
+        plan = json.load(fh)
+    nodes, instances = check_whole_plan(plan)
     if not 10 <= args.pct <= 200:
         raise ValueError("--pct must be between 10 and 200")
     if not 1 <= args.samples <= 256:
@@ -1378,25 +1410,8 @@ def run(args):
     os.makedirs(args.out, exist_ok=True)
 
     say(0.01, f"building {instances} objects from {nodes} in the plan")
-    clear_scene()
-    builder = SetBuilder(plan, Pictures(read_textures(args.textures)))
+    builder, hazed = build_set(plan, Pictures(read_textures(args.textures)), args.out)
     sky = plan["sky"]
-    if sky.get("haze") is not None and not isinstance(sky["haze"], dict):
-        raise ValueError("sky.haze is not a record")
-    if sky["sun"].get("glow") is not None and not isinstance(sky["sun"]["glow"], dict):
-        raise ValueError("sky.sun.glow is not a record")
-    # the haze's one colour, worked out here once: every material is handed the same plain value
-    hazed = haze_colour(sky, os.path.join(args.out, "tmp_sky.exr")) if sky.get("haze") is not None else None
-    air = (sky["haze"], hazed[0]) if hazed else None
-    for name, spec in plan["materials"].items():
-        builder.materials[name] = make_material(name, spec, builder.flat_materials, builder.pictures, builder.textured_materials, air)
-    say(0.04, f"{len(builder.materials)} materials made, {len(builder.textured_materials)} of them from {len(builder.pictures.read)} picture files")
-    top_level = plan["objects"]
-    for i, node in enumerate(top_level):
-        builder.build(node, Matrix.Identity(4))
-        say(0.04 + 0.1 * (i + 1) / len(top_level), f'{node.get("name")} built')
-    builder.ground(plan["ground"])
-    build_sky(plan["sky"])
     views, orbits = build_cameras(plan, args.pct)
     scene = bpy.context.scene
     scene.frame_start = 1

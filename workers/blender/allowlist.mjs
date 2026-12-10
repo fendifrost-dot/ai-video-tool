@@ -84,6 +84,43 @@ export function setBuildCommand({ blender, planFile, outDir, preview = true, tex
   ];
 }
 
+/** The script that renders one shot's guide clip from a built set's plan (method "shot-guide"). It ships with AVT. */
+export function shotGuideScriptPath() {
+  try {
+    return fileURLToPath(new URL("./shot_guide.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/shot_guide.py");
+  }
+}
+
+/** The samples a guide's frames are rendered with. The job row cannot name a sample count, an engine or a device. */
+export const SHOT_GUIDE_SAMPLES = 16;
+
+/**
+ * The one command of a shot guide: Blender, headless, on shot_guide.py. Built here from local paths the worker
+ * made itself (the plan and the guide it wrote from the claim, this job's own folder and, when the guide has a
+ * take card, the record of which folder each card's frames are in). The job row supplies no argument, and the
+ * frame's size comes from the guide, which names one of two fixed sizes.
+ */
+export function shotGuideCommand({ blender, planFile, guideFile, outDir, cardsFile = null } = {}) {
+  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["guideFile", guideFile], ["outDir", outDir], ...(cardsFile === null ? [] : [["cardsFile", cardsFile]])]) {
+    if (typeof value !== "string" || !value.startsWith("/")) throw new Error(`the shot guide needs an absolute ${what} path`);
+  }
+  return [
+    blender,
+    "--python-exit-code", "1",
+    "-b",
+    "--factory-startup",
+    "-P", shotGuideScriptPath(),
+    "--",
+    "--plan", planFile,
+    "--guide", guideFile,
+    "--out", outDir,
+    ...(cardsFile === null ? [] : ["--cards", cardsFile]),
+    "--samples", String(SHOT_GUIDE_SAMPLES),
+  ];
+}
+
 /** The plate point his pass follows so it writes track.json: his distance and the lens zoom on every frame. */
 export const FINISH_TRACK_POINT = "540,1300";
 
@@ -192,6 +229,15 @@ function resolveStudioOrScratch(root, scratch, rel, label, missing, exists, note
   const tried = [underRoot, underScratch, onT7 ? mirror : null].filter(Boolean).join(", ");
   missing.push(`${label} is not under the Studio root or the scratch dir (${tried})`);
   return null;
+}
+
+/**
+ * The folder a take card's frames are in: found the way a crane job finds his card (fg_dir), and nowhere else.
+ * Under the Studio root, or under this job's scratch dir, or (for a path on the T7) under the worker's mirror.
+ * Returns the folder, or null with one line in `missing`.
+ */
+export function takeFolder(root, scratch, rel, label, missing, exists, notes = []) {
+  return resolveStudioOrScratch(root, scratch, rel, label, missing, exists, notes);
 }
 
 function needPath(root, rel, label, missing) {

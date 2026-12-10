@@ -36,6 +36,7 @@ const EXTRA_TABLES = [
   "style_learn_effects",
   "subjects_3d",
   "built_sets",
+  "shot_guides",
 ];
 const HEADER_MAX = 3000;
 const TYPE_MAX = 4000;
