@@ -191,12 +191,18 @@ What it is not:
 
 Colour of the files (9 Dec 2026). Every review file the worker encodes, and the finished file, is BT.709 and
 carries that tag (`REVIEW_COLOUR_FILTER` in `worker.mjs`, the same filter in `film_grain.py`). Before this the
-encodes named no matrix: ffmpeg wrote BT.601 with no tag, and a browser assumes BT.709 for an untagged file of 4K
-size. VERIFIED on T1, frame 1, a flat patch of his robe: his card reads 23 green of 255, the untagged file decoded
-as a browser decodes it reads 27 to 28, the tagged file reads 22 to 23 either way. His mid-tones moved by about 3%
-(80 to 83 green, 113 to 117 red). It was the file's label, not his pixels: a small preview was decoded right, since a
-browser assumes BT.601 at that size. OBSERVED: the Studio's own finished files of the rap shots (`A1_terrace_d1.mp4`)
-are untagged at 4K too, the same script; they are locked and are not touched.
+encodes named no matrix: ffmpeg wrote BT.601 with no tag, and a browser assumes BT.709 for an untagged file about
+720 px high or more. That is every full-size review and every default preview (540x960) made before this change.
+VERIFIED on T1, frame 1, a flat patch of his robe, ffmpeg decodes: his card reads 23 green of 255; the untagged
+file from job `6392fca2` decoded with the BT.709 matrix reads 27 to 28; a file made by hand with the fixed encoders
+from a few frames of that job (a check, not kept) reads 22 to 23 whether its tag is honoured or BT.709 is forced.
+His mid-tones moved by about 3% (80 to 83 green, 113 to 117 red). The reviewer of the change read the same in
+Chromium 156 on a flat colour: 23 green shows as 27 untagged at 540x960 and as 24 tagged. It was the file's label,
+not his pixels. His card is laid over the set in RGB (`overlay=format=rgb`), so the filter does the only RGB to
+YUV step; on T1's frames that file is identical to the one `format=auto` made (difference 0).
+OBSERVED: the Studio's own finished files of the rap shots (`A1_terrace_d1.mp4`) are untagged at 4K too, the same
+script. They are locked and are not touched, so in a browser a locked shot keeps the shift he approved it under
+and a shot finished here does not: side by side they differ by about that 3%. Whether to match is his call.
 
 First run at 4K (T1, job `6392fca2`, 9 Dec 2026): 37 minutes for the whole job against 14 unfinished, free disk 83
 to 79 GB, 3.8 GB left in the job folder. The far scene's blur was held at the 6 px ceiling on 120 of 192 frames.

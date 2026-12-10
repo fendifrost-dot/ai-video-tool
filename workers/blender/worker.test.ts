@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync as makeDir, mkdtempSync as makeTempDir, rmSync as removeDir } from "node:fs";
+import { tmpdir as osTmp } from "node:os";
+import { join as joinPath } from "node:path";
 import { REVIEW_COLOUR_FILTER, WORKER_CAN, findReviewFrames, overlayReviewArgv, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
 
 const craneInputs = {
@@ -296,7 +300,7 @@ describe("silent review", () => {
     const frames = silentReviewArgv("ffmpeg", { kind: "png", dir: "/tmp/frames", pattern: "f_%04d.png", start: 1 }, "/tmp/review.mp4");
     expect(frames[frames.indexOf("-vf") + 1]).toBe(REVIEW_COLOUR_FILTER);
     const over = overlayReviewArgv("ffmpeg", "/tmp/env", "/tmp/fg", "/tmp/review.mp4");
-    expect(over[over.indexOf("-filter_complex") + 1]).toBe(`[0:v][1:v]overlay=format=auto,${REVIEW_COLOUR_FILTER}`);
+    expect(over[over.indexOf("-filter_complex") + 1]).toBe(`[0:v][1:v]overlay=format=rgb,${REVIEW_COLOUR_FILTER}`);
     for (const argv of [frames, over]) {
       expect(argv[argv.indexOf("-colorspace") + 1]).toBe("bt709");
       expect(argv[argv.indexOf("-color_range") + 1]).toBe("tv");
@@ -304,6 +308,39 @@ describe("silent review", () => {
     }
     expect(REVIEW_COLOUR_FILTER).toContain("out_color_matrix=bt709");
     expect(silentReviewArgv("ffmpeg", { kind: "mp4", file: "/tmp/finished.mp4" }, "/tmp/review.mp4")).toEqual(["ffmpeg", "-y", "-i", "/tmp/finished.mp4", "-an", "-c:v", "copy", "/tmp/review.mp4"]);
+  });
+
+  // Runs the real encoders on 16-bit frames (what Blender writes). Skipped where ffmpeg is not installed.
+  const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+  it.skipIf(!hasFfmpeg)("keeps his colour through both encodes of 16-bit frames, whichever matrix the player uses", () => {
+    const dir = makeTempDir(joinPath(osTmp(), "avt-review-colour-"));
+    try {
+      const robe = [69, 23, 30]; // red, green, blue: his dark red robe on T1
+      const make = (name: string, colour: string, fmt: string) => {
+        makeDir(joinPath(dir, name));
+        execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `color=c=${colour}:s=64x96:r=24`, "-frames:v", "2", "-pix_fmt", fmt, joinPath(dir, name, "f_%04d.png")]);
+      };
+      make("env", "0x808080", "rgb48be");
+      make("fg", "0x45171E", "rgba64be");
+      const read = (file: string, matrix: string) => {
+        const raw = execFileSync("ffmpeg", ["-v", "error", "-i", file, "-frames:v", "1", "-vf", `scale=in_color_matrix=${matrix}:flags=accurate_rnd+full_chroma_int+bicubic`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+        const at = (48 * 64 + 32) * 3;
+        return [raw[at], raw[at + 1], raw[at + 2]];
+      };
+      const run = (argv: string[]) => execFileSync(argv[0], ["-v", "error", ...argv.slice(1)]);
+      const over = joinPath(dir, "over.mp4");
+      run(overlayReviewArgv("ffmpeg", joinPath(dir, "env"), joinPath(dir, "fg"), over));
+      const plain = joinPath(dir, "plain.mp4");
+      run(silentReviewArgv("ffmpeg", { kind: "png", dir: joinPath(dir, "fg"), pattern: "f_%04d.png", start: 1 }, plain));
+      for (const file of [over, plain]) {
+        for (const matrix of ["auto", "bt709"]) {
+          const got = read(file, matrix);
+          got.forEach((v, i) => expect(Math.abs(v - robe[i]), `${file} ${matrix} ${got}`).toBeLessThanOrEqual(2));
+        }
+      }
+    } finally {
+      removeDir(dir, { recursive: true, force: true });
+    }
   });
 
   it("holds every fourth frame so 192 frames last 8 seconds", () => {
