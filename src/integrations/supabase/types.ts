@@ -1839,16 +1839,23 @@ export type Database = {
       }
       production_skill_versions: {
         Row: {
+          author_id: string | null
+          author_label: string | null
+          body_sha: string | null
           changelog: string
           created_at: string
           dependencies: NonNullable<Json>
+          evidence: NonNullable<Json>
           examples: NonNullable<Json>
+          free_settings: NonNullable<Json>
           id: string
           instructions: string
           is_current: boolean
+          method_settings: NonNullable<Json>
           parameter_schema: NonNullable<Json>
           preview_asset_id: string | null
           published_at: string | null
+          published_before_audit: boolean
           skill_id: string
           status: string
           supported_tools: NonNullable<Json>
@@ -1859,16 +1866,23 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          author_id?: string | null
+          author_label?: string | null
+          body_sha?: string | null
           changelog?: string
           created_at?: string
           dependencies?: NonNullable<Json>
+          evidence?: NonNullable<Json>
           examples?: NonNullable<Json>
+          free_settings?: NonNullable<Json>
           id?: string
           instructions: string
           is_current?: boolean
+          method_settings?: NonNullable<Json>
           parameter_schema?: NonNullable<Json>
           preview_asset_id?: string | null
           published_at?: string | null
+          published_before_audit?: boolean
           skill_id: string
           status?: string
           supported_tools?: NonNullable<Json>
@@ -1878,16 +1892,23 @@ export type Database = {
           version_number: number
         }
         Update: {
+          author_id?: string | null
+          author_label?: string | null
+          body_sha?: string | null
           changelog?: string
           created_at?: string
           dependencies?: NonNullable<Json>
+          evidence?: NonNullable<Json>
           examples?: NonNullable<Json>
+          free_settings?: NonNullable<Json>
           id?: string
           instructions?: string
           is_current?: boolean
+          method_settings?: NonNullable<Json>
           parameter_schema?: NonNullable<Json>
           preview_asset_id?: string | null
           published_at?: string | null
+          published_before_audit?: boolean
           skill_id?: string
           status?: string
           supported_tools?: NonNullable<Json>
@@ -3010,6 +3031,121 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      skill_method_approvals: {
+        Row: {
+          approver_id: string
+          approver_label: string
+          audit_id: string
+          body_sha: string
+          created_at: string
+          display: string
+          fendi_words: string | null
+          id: string
+          instructed_at: string | null
+          skill_version_id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          approver_id: string
+          approver_label: string
+          audit_id: string
+          body_sha: string
+          created_at?: string
+          display: string
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          skill_version_id: string
+          user_id: string
+        }
+        Update: {
+          approver_id?: string
+          approver_label?: string
+          audit_id?: string
+          body_sha?: string
+          created_at?: string
+          display?: string
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          skill_version_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "skill_method_approvals_audit_id_fkey"
+            columns: ["audit_id"]
+            isOneToOne: false
+            referencedRelation: "skill_method_audits"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_method_approvals_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      skill_method_audits: {
+        Row: {
+          auditor_id: string
+          auditor_label: string
+          body_sha: string
+          computed: NonNullable<Json>
+          created_at: string
+          differed: NonNullable<Json>
+          id: string
+          matched: NonNullable<Json>
+          missing: NonNullable<Json>
+          result: string
+          skill_version_id: string
+          summary: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          auditor_id: string
+          auditor_label: string
+          body_sha: string
+          computed?: NonNullable<Json>
+          created_at?: string
+          differed?: NonNullable<Json>
+          id?: string
+          matched?: NonNullable<Json>
+          missing?: NonNullable<Json>
+          result: string
+          skill_version_id: string
+          summary: string
+          user_id: string
+        }
+        Update: {
+          auditor_id?: string
+          auditor_label?: string
+          body_sha?: string
+          computed?: NonNullable<Json>
+          created_at?: string
+          differed?: NonNullable<Json>
+          id?: string
+          matched?: NonNullable<Json>
+          missing?: NonNullable<Json>
+          result?: string
+          skill_version_id?: string
+          summary?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "skill_method_audits_skill_version_id_fkey"
+            columns: ["skill_version_id"]
+            isOneToOne: false
+            referencedRelation: "production_skill_versions"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       skill_override_requests: {
         Row: {
@@ -4320,6 +4456,14 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      approve_skill_method: {
+        Args: {
+          p_fendi_words: string
+          p_instructed_at: string
+          p_version_id: string
+        }
+        Returns: Json
+      }
       approve_skill_override: {
         Args: {
           p_fendi_words: string
@@ -4338,8 +4482,28 @@ export type Database = {
         }
         Returns: string
       }
+      avt_lookup_setting: {
+        Args: { p_key: string; p_settings: Json }
+        Returns: string
+      }
+      avt_method_diff: {
+        Args: { p_method: Json; p_records: Json }
+        Returns: Json
+      }
       avt_request_credential: {
         Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      avt_skill_body_sha: {
+        Args: {
+          p_dependencies: Json
+          p_evidence: Json
+          p_examples: Json
+          p_free_settings: Json
+          p_instructions: string
+          p_method_settings: Json
+          p_supported_tools: Json
+        }
         Returns: string
       }
       avt_skill_task: { Args: { p_settings: Json }; Returns: string }
@@ -4603,6 +4767,17 @@ export type Database = {
           p_skill_version_id: string
         }
         Returns: string
+      }
+      record_skill_method_audit: {
+        Args: {
+          p_differed: Json
+          p_matched: Json
+          p_missing: Json
+          p_result: string
+          p_summary: string
+          p_version_id: string
+        }
+        Returns: Json
       }
       register_edit_worker: {
         Args: {
