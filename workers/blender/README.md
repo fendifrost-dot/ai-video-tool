@@ -1040,7 +1040,14 @@ frame: see "A take card" below.
 when the worker claims the job (from the stored row), and again on the worker (`shotGuide.mjs`, copied word for word
 to `supabase/functions/_shared/shotGuide.ts`; `guide_geometry.py check_guide` holds the same limits inside Blender).
 A spec that does not pass comes back as plain sentences that name each field. An unknown field is refused, wherever
-it is. Every save raises `spec_revision` by one. There is no screen for a guide yet (see "Not yet").
+it is. Every save raises `spec_revision` by one.
+
+**The screen** is the "Shot guides" card on the project's Setup page, under "Built set"
+(`src/components/setup/ShotGuideCard.tsx`). It lists the project's guides, checks a pasted spec with this same
+validator as it is typed, says before a save when a take card's take or matte is not a video of the project,
+stores through `save_shot_guide`, queues through `queue_shot_guide`, plays the review clip (the song copy when the
+render filed one, else the silent clip) and lists what the report warns about. It adds no rule to a move. It has
+not been used signed in on the live app (see "Not yet").
 
 **Render it** (`queue_shot_guide`). The job row names the guide, its spec revision, the shot, the set and the plan
 revision, and nothing that is trusted.
@@ -1423,7 +1430,10 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
 
 ### Not yet
 
-- No screen. A guide is saved, queued and read through the MCP tools. The shot screen does not show one.
+- The screen is one card on Setup ("Shot guides", under "Built set"). The spec is pasted as JSON: there is no
+  picker for the shot, the set or a take, and no drawing of the move. The shot screen does not show a guide. The
+  card does not show the three stills or the per-frame rows; those are read with `shot_guide_get`. The card has
+  been tested against a stand-in for the database only: nobody has saved or rendered a guide from it signed in.
 - The Seedance send from a guide. The paid step is not built here, and no generation has been made from a guide.
 - A stand-in's limbs do not animate, and it slides along its path without walking.
 - A take card is one flat view. The performer as a 3D character is gap G8.
