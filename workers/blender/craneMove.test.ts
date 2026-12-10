@@ -163,6 +163,17 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.parseCrane({ subject3d_head_blend: 0 }).errors.join(" ")).toContain("How far his head eases into his chest must be from 0.02 to 0.5");
     }
   });
+  it("sends the soft edge only when the shot names an amount above 0, in the worker and the edge function alike", () => {
+    for (const lib of [worker, edge]) {
+      expect(lib.jobInputs(lib.parseCrane({}).move).soft_edge).toBeUndefined();
+      expect(lib.jobInputs(lib.parseCrane({ soft_edge: 0 }).move).soft_edge).toBeUndefined();
+      expect(lib.jobInputs(lib.parseCrane({ soft_edge: 1.2 }).move).soft_edge).toBe(1.2);
+      expect(lib.jobInputs(lib.parseCrane({ softEdge: 0.8 }).move, { preview: true }).soft_edge).toBe(0.8);
+      expect(lib.parseCrane({ soft_edge: 7 }).errors.join(" ")).toContain("Soft edge on the set's outline must be from 0 to 6");
+      // saved and read back, the amount stays on the shot
+      expect(lib.parseCrane(lib.parseCrane({ soft_edge: 1.2 }).move).move.softEdge).toBe(1.2);
+    }
+  });
   it("keeps the 3D subject's keyed depth when another shot's end speed is carried in", () => {
     for (const lib of [edge, worker]) {
       const source = lib.parseCrane({ frames: 48, rise: 0.4, push: 0.2, side: 0, tilt: -2, pan: 4, ease: "linear" }).move;

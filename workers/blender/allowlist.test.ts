@@ -293,6 +293,52 @@ describe("blender allowlist", () => {
     expect(joined).toContain("--step 1");
   });
 
+  it("draws the set's outline soft only when the shot names an amount above 0", () => {
+    const planWith = (extra: Record<string, unknown>, exists = craneExists) =>
+      planCommands("meditate-crane", { root: "/studio", blender: "blender", python: "python3", outDir: "/tmp/out", settings: { ...craneSettings, ...extra }, exists });
+    for (const off of [{}, { soft_edge: 0 }, { soft_edge: "" }, { soft_edge: null }]) {
+      const plan = planWith(off);
+      expect(plan.ok).toBe(true);
+      if (!plan.ok) return;
+      expect(plan.commands.map((argv) => argv.join(" ")).join(" ")).not.toContain("--soft-edge");
+    }
+    const on = planWith({ soft_edge: 1.2, passes: ["env", "depth"] });
+    expect(on.ok).toBe(true);
+    if (!on.ok) return;
+    expect(on.commands).toHaveLength(2);
+    // the scene and its depth are cut the same way, so the depth of field sees the same outline
+    for (const argv of on.commands) expect(argv.join(" ")).toContain("--soft-edge 1.2");
+    // nothing but the outline changes: the same command with the flag taken out is the hard-cut command
+    const hard = planWith({ passes: ["env", "depth"] });
+    if (!hard.ok) return;
+    const without = (argv: string[]) => argv.filter((part, i) => part !== "--soft-edge" && argv[i - 1] !== "--soft-edge");
+    expect(on.commands.map(without)).toEqual(hard.commands);
+    expect(planWith({ soft_edge: 9 }).ok).toBe(false);
+    expect(planWith({ soft_edge: -1 }).ok).toBe(false);
+    // an older copy of the set would ignore the flag and render the hard cut without a word
+    const repoSet = repoTerracePath();
+    const old = planWith({ soft_edge: 1 }, (path: string) => path !== repoSet && (craneExists(path) || path === "/studio/STUDIO/terrace/terrace_set2.py"));
+    expect(old.ok).toBe(false);
+    if (!old.ok) expect(old.error).toContain("The soft edge needs AVT's own terrace_set2.py");
+  });
+
+  it("does not put the soft edge on his card's pass", () => {
+    const fgDir = "terrace/c16/fg";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio", blender: "blender", python: "python3", outDir: "/tmp/out",
+      settings: { ...craneSettings, soft_edge: 1, fg_dir: fgDir, fg_distance: 2.2461, preview: true },
+      exists: (path: string) => craneExists(path) || path === `/studio/${fgDir}`,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    const fgCmd = plan.commands.find((argv) => argv[argv.indexOf("--pass") + 1] === "fg");
+    const envCmd = plan.commands.find((argv) => argv[argv.indexOf("--pass") + 1] === "env");
+    expect(fgCmd?.join(" ")).not.toContain("--soft-edge");
+    expect(envCmd?.join(" ")).toContain("--soft-edge 1");
+    // the soft edge is not part of the camera move: his card and the scene still move alike
+    expect(cameraMoveArgs(envCmd ?? [])).toEqual(cameraMoveArgs(fgCmd ?? []));
+  });
+
   it("rebuilds the c16 command from the regression fixture, including step 1, and not as a default", () => {
     const card = C16_REGRESSION_INPUTS.cards;
     const plan = planCommands("meditate-crane", {
@@ -713,7 +759,7 @@ function terraceCli() {
       "F", "H", "tilt-cam", "prow", "cards", "frames", "rise", "push", "side", "tilt", "pan", "pct", "interp",
       "zoom0", "zoom1", "zoom-row", "zoom-col", "ease", "t0", "t1", "keys", "mblur", "samples", "pass",
       "fg-dir", "fg-s", "fg-fold", "fg-foot", "fg-scale", "fg-interp", "fg-relief", "fg-relief-gain", "fg-relief-keys",
-      "filter", "track", "step", "only", "frames-list",
+      "filter", "track", "step", "only", "frames-list", "soft-edge",
       "layers",
     ]),
     passChoices: new Set(["env", "fg", "depth", "previz"]),

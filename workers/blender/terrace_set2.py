@@ -5,6 +5,7 @@ usage: blender -b --factory-startup -P terrace_set2.py -- <plate.jpg> <clean.jpg
         --F 1564.45 --H 0.68 --tilt-cam 13.9 [--prow 960] [--cards a.png:2.76,b.png:4.6] [--frames 192] [--only N]
         [--rise 0.1] [--push 0.14] [--side 0.08] [--tilt -1.0] [--pan 0] [--pct 100] [--noseq 1] [--zoom0 1.12 --zoom1 1.07]
         [--fg-dir DIR --fg-s 2.246] [--fg-relief relief.npy --fg-relief-gain 1.0 --fg-relief-keys "1:0,96:1"]
+        [--soft-edge 1.0]   (the set's outline drawn soft, in still pixels; 0 or absent = the hard cut)
 Geometry (camera axes: x right, y DOWN in the picture, depth d along the lens axis; the lens axis dips --tilt-cam):
   a floor pixel   d = H / (y cos t + sin t)                      (the floor is the plane H below the lens)
   a standing one  stands upright at the HORIZONTAL distance s of the floor under it: d = s / (cos t - y sin t)
@@ -57,10 +58,12 @@ def emis(nm, img, ext="EXTEND"):
     m = bpy.data.materials.new(nm); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); o_ = nt.nodes.new("ShaderNodeOutputMaterial"); e = nt.nodes.new("ShaderNodeEmission"); t = nt.nodes.new("ShaderNodeTexImage"); t.image = img; t.extension = ext; t.interpolation = opt.get("--interp", "Linear")
     if img.source == "SEQUENCE": t.image_user.frame_duration = int(g("--frames", 192)); t.image_user.frame_start = 1; t.image_user.frame_offset = 0; t.image_user.use_auto_refresh = True
     nt.links.new(t.outputs["Color"], e.inputs["Color"]); nt.links.new(e.outputs[0], o_.inputs["Surface"]); return m
-def grid_mesh(nm, step, depth, msk, mat, jump=1.10, skirt=False):
+def grid_mesh(nm, step, depth, msk, mat, jump=1.10, skirt=False, leave=None):
     ys = np.arange(0, PH, step); xs = np.arange(0, PW, step); gy, gx = np.meshgrid(ys, xs, indexing="ij"); d = depth[gy, gx]; mk = msk[gy, gx]
     verts = np.stack([x[gy, gx] * d, -y[gy, gx] * d, -d], -1).reshape(-1, 3); ny, nx = gy.shape; ii = np.arange(ny * nx).reshape(ny, nx)
-    q = np.stack([ii[:-1, :-1], ii[1:, :-1], ii[1:, 1:], ii[:-1, 1:]], -1).reshape(-1, 4); dq = d.reshape(-1)[q]; inm = mk.reshape(-1)[q].all(1); ok = inm & (dq.max(1) / dq.min(1) < jump)
+    q = np.stack([ii[:-1, :-1], ii[1:, :-1], ii[1:, 1:], ii[:-1, 1:]], -1).reshape(-1, 4); dq = d.reshape(-1)[q]; inm = mk.reshape(-1)[q].all(1)
+    if leave is not None: inm &= ~leave[gy, gx].reshape(-1)[q].all(1)          # cells wholly inside `leave` are drawn by another mesh
+    ok = inm & (dq.max(1) / dq.min(1) < jump)
     if skirt and (inm & ~ok).any():
         # 28 Nov: where a near thing (a monk) meets a farther one inside the layer, the cell between them was left out and a
         # 2 px bright line of whatever lies behind showed round him. Those cells are now drawn as a skirt of the NEARER thing:
@@ -68,13 +71,43 @@ def grid_mesh(nm, step, depth, msk, mat, jump=1.10, skirt=False):
         qs = q[inm & ~ok]; dmin = d.reshape(-1)[qs].min(1); xs_ = x[gy, gx].reshape(-1)[qs]; ys_ = y[gy, gx].reshape(-1)[qs]; vs = np.stack([xs_ * dmin[:, None], -ys_ * dmin[:, None], -np.repeat(dmin[:, None], 4, 1)], -1).reshape(-1, 3)
         ms = bpy.data.meshes.new(nm + "_skirt"); ms.from_pydata(vs.tolist(), [], np.arange(len(vs)).reshape(-1, 4).tolist()); uvs = ms.uv_layers.new(name="uv"); gi = qs.reshape(-1)
         uvs.data.foreach_set("uv", np.stack([(gx.reshape(-1)[gi] + 0.5) / PW, 1.0 - (gy.reshape(-1)[gi] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); ms.materials.append(mat); so = bpy.data.objects.new(nm + "_skirt", ms); sc.collection.objects.link(so); so.parent = cam0; print(nm, "skirt cells", len(qs), flush=True)
-    q = q[ok]
+    q = q[ok]; gxf, gyf = gx.reshape(-1), gy.reshape(-1)
+    if leave is not None:          # a thin band: keep only the points its cells use, not the whole grid
+        used, inv = np.unique(q, return_inverse=True); verts = verts[used]; gxf, gyf = gxf[used], gyf[used]; q = inv.reshape(-1, 4)
     me = bpy.data.meshes.new(nm); me.from_pydata(verts.tolist(), [], q.tolist()); uv = me.uv_layers.new(name="uv"); li = np.array([l.vertex_index for l in me.loops])
-    uv.data.foreach_set("uv", np.stack([(gx.reshape(-1)[li] + 0.5) / PW, 1.0 - (gy.reshape(-1)[li] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); me.materials.append(mat); ob = bpy.data.objects.new(nm, me); sc.collection.objects.link(ob); print(nm, "faces", len(q), "of", ok.size, flush=True); return ob
+    uv.data.foreach_set("uv", np.stack([(gxf[li] + 0.5) / PW, 1.0 - (gyf[li] + 0.5) / PH], -1).reshape(-1).astype(np.float32)); me.materials.append(mat); ob = bpy.data.objects.new(nm, me); sc.collection.objects.link(ob); print(nm, "faces", len(q), "of", ok.size, flush=True); return ob
 cam0 = bpy.data.objects.new("plate_cam", None); sc.collection.objects.link(cam0); cam0.location = (0, 0, H); cam0.rotation_euler = (math.radians(90) - T, 0, math.radians(180))
 if opt.get("--noseq") == "1": pl_seq, far_seq = pl, cl
 else: pl_seq = load(LAY + "/plate/p_0001.jpg"); pl_seq.source = "SEQUENCE"; far_seq = load(LAY + "/far/c_0001.jpg"); far_seq.source = "SEQUENCE"
-grid_mesh("terrace_relief", int(g("--step", 2)), Dm, keep, emis("plate", pl_seq), skirt=True).parent = cam0          # 2 px: at 3 px a monk's outline was stair-stepped
+# --soft-edge S (9 Dec 2026, Meditate T1, Fendi on a 2x lens zoom: "pixelation above my head"): the set's outline against the far
+# card is a hard on/off cut on the still's own grid (1536 px wide), so at a 2x zoom in 4K every step of it is about 3 px tall.
+# With S > 0 the outline is drawn soft: the cut-out mask is blurred by S still pixels (soft_edge.py), the cells that are
+# wholly inside stay the same opaque relief, and a thin band round the outline is drawn with the blurred mask as its alpha,
+# standing at the distance of the nearest thing inside. Default 0 = the hard cut, the same meshes as before.
+SOFT = g("--soft-edge", 0.0)
+if SOFT > 0:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import soft_edge as _se
+    from mathutils import Matrix
+    st_ = int(g("--step", 2)); al_, solid_, reach_, De_ = _se.plan(keep, Dm, SOFT, st_)
+    grid_mesh("terrace_relief", st_, Dm, solid_, emis("plate", pl_seq), skirt=True).parent = cam0
+    ai_ = bpy.data.images.new("soft_edge", PW, PH, alpha=False, float_buffer=True); ai_.colorspace_settings.name = "Non-Color"
+    px_ = np.repeat(al_[::-1, :, None], 4, 2).astype(np.float32); px_[..., 3] = 1.0          # Blender's first row is the bottom one; the mask is the picture's COLOUR, its own alpha stays 1
+    ai_.pixels.foreach_set(px_.ravel()); ai_.update()
+    mE = emis("plate_edge", pl_seq); nt = mE.node_tree; eE = [n_ for n_ in nt.nodes if n_.type == "EMISSION"][0]; oE = [n_ for n_ in nt.nodes if n_.type == "OUTPUT_MATERIAL"][0]
+    for l_ in list(oE.inputs["Surface"].links): nt.links.remove(l_)
+    tA = nt.nodes.new("ShaderNodeTexImage"); tA.image = ai_; tA.extension = "EXTEND"; tA.interpolation = "Cubic"; trE = nt.nodes.new("ShaderNodeBsdfTransparent"); mxE = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(tA.outputs["Color"], mxE.inputs[0]); nt.links.new(trE.outputs[0], mxE.inputs[1]); nt.links.new(eE.outputs[0], mxE.inputs[2]); nt.links.new(mxE.outputs[0], oE.inputs["Surface"])
+    mE.surface_render_method = "BLENDED"          # no try: a band that cannot blend would render as a wider hard cut, so the job stops here
+    grid_mesh("terrace_edge", st_, De_, reach_, mE, skirt=True, leave=solid_).parent = cam0
+    # Blended surfaces are drawn far to near by their object's origin, and write no depth. The band's origin is put 250 m
+    # down the lens so it is drawn before the racks card and his card; its points do not move. That is right wherever a
+    # card stands in front of the outline. Where a part of the terrace is NEARER than a card behind it, the card is drawn
+    # over the band's strip there and that stretch of outline stays hard (a few pixels; README, limits).
+    for ob_ in [o_ for o_ in sc.objects if o_.name in ("terrace_edge", "terrace_edge_skirt")]: ob_.data.transform(Matrix.Translation((0.0, 0.0, 250.0))); ob_.location = (0.0, 0.0, -250.0)
+    print(f"SOFT_EDGE {SOFT} px: the band is {int((reach_ & ~solid_).sum())} still pixels of {PW * PH}", flush=True)
+else:
+    grid_mesh("terrace_relief", int(g("--step", 2)), Dm, keep, emis("plate", pl_seq), skirt=True).parent = cam0          # 2 px: at 3 px a monk's outline was stair-stepped
 if os.path.exists(LAY + "/behind.png"):                          # the sheet behind the monks who sit in front of the line: railing above the line, floor below it
     bh = mask(LAY + "/behind.png"); Db = np.where(vv >= frow[None, :], plane, np.broadcast_to(line_s[None, :], (PH, PW)) / hf).astype(np.float32) * 1.004
     grid_mesh("behind_front", int(g("--step", 2)), np.clip(Db, 0.12, 400.0), bh, emis("plate_behind", load(LAY + "/plate_behind.jpg")), jump=9.9).parent = cam0

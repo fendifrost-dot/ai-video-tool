@@ -50,6 +50,7 @@ type Draft = {
   closeUp: boolean;
   prow: string;
   interp: string;
+  softEdge: string;
   cards: string;
   cardsDistance: string;
   fgDir: string;
@@ -114,6 +115,7 @@ function blankDraft(): Draft {
     closeUp: false,
     prow: "",
     interp: "",
+    softEdge: "",
     cards: "",
     cardsDistance: "",
     fgDir: "",
@@ -179,6 +181,7 @@ function draftFrom(move: {
   closeUp: boolean;
   prow: number | null;
   interp: string | null;
+  softEdge: number | null;
   cards: string | null;
   cardsDistance: number | null;
   fgDir: string | null;
@@ -237,6 +240,7 @@ function draftFrom(move: {
     closeUp: move.closeUp,
     prow: text(move.prow),
     interp: move.interp ?? "",
+    softEdge: text(move.softEdge),
     cards: move.cards ?? "",
     cardsDistance: text(move.cardsDistance),
     fgDir: move.fgDir ?? "",
@@ -305,6 +309,7 @@ function rawFrom(draft: Draft) {
     closeUp: draft.closeUp,
     prow: num(draft.prow),
     interp: draft.interp || null,
+    softEdge: num(draft.softEdge),
     cards: draft.cards,
     cardsDistance: num(draft.cardsDistance),
     fgDir: draft.fgDir,
@@ -909,6 +914,7 @@ export function CraneControls({
               <option value="Closest">Closest</option>
             </select>
           </label>
+          <Field label="Soft edge on the set's outline (set pixels, empty = hard cut)" value={draft.softEdge} onChange={(v) => set("softEdge", v)} min={BOUNDS.soft_edge[0]} max={BOUNDS.soft_edge[1]} step={0.1} testId="crane-soft-edge" />
           <label className="block space-y-1 sm:col-span-2">
             <span className="uppercase tracking-wide text-foreground/50">Card picture, under the Studio root</span>
             <input className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.cards} aria-label="Card picture, under the Studio root" data-testid="crane-cards" onChange={(e) => set("cards", e.target.value)} />

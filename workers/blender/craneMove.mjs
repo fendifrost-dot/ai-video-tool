@@ -26,6 +26,8 @@ export const BOUNDS = {
   prow: [0, 8000],
   cards_distance: [0.1, 400],
   step: [1, 24],
+  // The set's outline drawn soft, in pixels of the set's still. Empty or 0 is the hard cut.
+  soft_edge: [0, 6],
   fg_distance: [0.1, 40],
   // The 3D subject. depth scales his measured depth: 0 is the flat card, 1 is as measured.
   relief_depth: [0, 3],
@@ -64,6 +66,7 @@ export function blankCrane() {
     closeUp: false,
     prow: null,
     interp: null,
+    softEdge: null,
     cards: null,
     cardsDistance: null,
     fgDir: null,
@@ -199,6 +202,8 @@ export function parseCrane(raw) {
     errors.push("resampling must be Cubic, Linear, or Closest");
     move.interp = null;
   }
+  move.softEdge = readNumber(src.softEdge ?? src.soft_edge, "soft_edge", "Soft edge on the set's outline", errors);
+  if (move.softEdge === 0) move.softEdge = null;
   move.cards = typeof src.cards === "string" ? src.cards.trim() : null;
   if (move.cards === "") move.cards = null;
   move.cardsDistance = readNumber(src.cardsDistance ?? src.cards_distance, "cards_distance", "How far the card is", errors);
@@ -688,6 +693,7 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(lock ? { subject_lock: true, lock: lock } : {}),
     ...(move.prow != null ? { prow: move.prow } : {}),
     ...(move.interp ? { interp: move.interp } : {}),
+    ...(move.softEdge != null ? { soft_edge: move.softEdge } : {}),
     ...(move.cards ? { cards: move.cards, ...(move.cardsDistance != null ? { cards_distance: move.cardsDistance } : {}) } : {}),
     ...(move.subjectAuto ? { subject_auto: true } : {}),
     ...(move.fgDir ? { fg_dir: move.fgDir, ...(move.fgDistance != null ? { fg_distance: move.fgDistance } : {}) } : {}),
