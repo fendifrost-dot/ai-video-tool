@@ -121,6 +121,8 @@ describe("making the copy, fail soft", () => {
     expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: null })).toMatchObject({ duration: 8 });
     expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: Number.NaN })).toMatchObject({ duration: 8 });
     expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: 0 })).toMatchObject({ duration: 8 });
+    // a reading far from frames / fps is a bad probe: the song is not laid to its end under an 8 second clip
+    expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: 3600 })).toMatchObject({ duration: 8 });
   });
 
   it("a copy with no sound, or one that cannot be checked, is removed and never passed on", async () => {

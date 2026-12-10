@@ -50,7 +50,11 @@ export function songWindow({ startSeconds, frames, fps = 24, reviewSeconds = nul
   if (typeof startSeconds !== "number" || !Number.isFinite(startSeconds) || startSeconds < 0) return { ok: false, why: "the shot's start on the song does not read as a time" };
   if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 1) return { ok: false, why: "the clip's picture count does not read" };
   if (typeof fps !== "number" || !Number.isFinite(fps) || fps <= 0) return { ok: false, why: "the clip's frame rate does not read" };
-  const duration = typeof reviewSeconds === "number" && Number.isFinite(reviewSeconds) && reviewSeconds > 0 ? reviewSeconds : frames / fps;
+  // the file's own length is believed only near frames / fps: a held last frame adds a fraction of a second, and a
+  // reading far from it is a bad probe, not a longer clip
+  const planned = frames / fps;
+  const read = typeof reviewSeconds === "number" && Number.isFinite(reviewSeconds) && reviewSeconds > 0 && Math.abs(reviewSeconds - planned) <= 1;
+  const duration = read ? reviewSeconds : planned;
   return { ok: true, start: startSeconds, duration, end: startSeconds + duration, frames, fps };
 }
 

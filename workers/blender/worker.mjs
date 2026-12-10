@@ -359,7 +359,7 @@ export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
 /** The promise's value, or `late()`'s when it has not settled in time. The late promise is left to finish alone. */
 export function withinDeadline(promise, ms, late) {
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(late()), ms);
+    const timer = setTimeout(() => resolve(Promise.resolve().then(late).catch(() => null)), ms);
     if (typeof timer.unref === "function") timer.unref();
     promise.then(
       (value) => {
