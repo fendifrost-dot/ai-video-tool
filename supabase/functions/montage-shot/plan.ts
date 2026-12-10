@@ -803,6 +803,9 @@ const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
  * the framing, where each figure is and how it travels) and the place's still as @Image1 (the look). Filed on the
  * shot unselected, as a clip, like a continuous take without him. The guide's seconds are billed as a video input.
  */
+/** How much of a caller's own value a refusal repeats back. */
+const ECHO_MAX = 40;
+
 export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } | Refusal {
   const { shot, plate, guide } = input;
   if (typeof input.action !== "string" || !input.action.trim())
@@ -827,12 +830,12 @@ export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } 
   if (!GUIDE_RESOLUTIONS.includes(resolution as GuideResolution))
     return refuse(400, "bad_resolution", `resolution is "480p", "720p" (the default) or "1080p"`);
   const size = resolution as GuideResolution;
-  if (input.seconds !== undefined && input.seconds !== null && !(typeof input.seconds === "number" && Number.isFinite(input.seconds)))
-    return refuse(
-      400,
-      "bad_seconds",
-      `seconds is a number (${GUIDE_MIN_SECONDS} to ${GUIDE_MAX_SECONDS}), or left out for the guide's own length; ${typeof input.seconds === "number" ? String(input.seconds) : JSON.stringify(input.seconds)} is not one. Nothing was sent.`,
-    );
+  if (input.seconds !== undefined && input.seconds !== null && !(typeof input.seconds === "number" && Number.isFinite(input.seconds))) {
+    // the caller's value is echoed so he sees what was read, but never whole: it can be any length
+    const given = typeof input.seconds === "number" ? String(input.seconds) : (JSON.stringify(input.seconds) ?? String(input.seconds));
+    const shown = given.length > ECHO_MAX ? `${given.slice(0, ECHO_MAX)}…` : given;
+    return refuse(400, "bad_seconds", `seconds is a number (${GUIDE_MIN_SECONDS} to ${GUIDE_MAX_SECONDS}), or left out for the guide's own length; ${shown} is not one. Nothing was sent.`);
+  }
   const named = typeof input.seconds === "number";
   const asked = named ? Math.round(input.seconds as number) : guideSeconds;
   const seconds = Math.min(GUIDE_MAX_SECONDS, Math.max(GUIDE_MIN_SECONDS, asked));

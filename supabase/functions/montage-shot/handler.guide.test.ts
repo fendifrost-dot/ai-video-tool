@@ -25,7 +25,12 @@ import {
   USER,
   seed,
 } from "./testWorld.ts";
-import { GUIDE_UNPROVEN, GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER, GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER } from "./guide.ts";
+import {
+  GUIDE_UNPROVEN,
+  GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER,
+  GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER,
+  GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER,
+} from "./guide.ts";
 import { COLD_HOUR } from "../_shared/continuousPrompt.ts";
 
 let handler: Handler;
@@ -300,6 +305,7 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     expect(await ask(place({}, { action: "a".repeat(1201) }))).toEqual([400, "line_too_long"]);
     expect(await ask(place({}, { resolution: "4k" }))).toEqual([400, "bad_resolution"]);
     expect(await ask(place({}, { seconds: "9" }))).toEqual([400, "bad_seconds"]);
+    expect(await ask(place({}, { seconds: "9".repeat(100_000) }))).toEqual([400, "bad_seconds"]);
     expect([w.signed, w.writes, w.sent]).toEqual([[], [], []]);
     expect(told).toMatchSnapshot();
   });
@@ -317,8 +323,13 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     // the same asked with the montage's own field, beside continuous
     expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "still", continuous: { action: ACTION } })).toEqual(atRest);
     expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "silent", continuous: { action: ACTION } })).toEqual(rapping);
-    // him put into a shot that is not a performance shot: b-roll with him, mouth at rest
-    expect(await said(place({}, { withHim: true }))).toEqual(atRest);
+    // him put into a shot that is not a performance shot, nothing said of his mouth: the call does not settle it
+    // (without a guide this same call has him rap the lyric lines), so both values are named and neither is picked
+    const unsaid = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER };
+    expect(await said(place({}, { withHim: true }))).toEqual(unsaid);
+    expect(unsaid.detail).toContain("performance: true if he raps in it, performance: false if his mouth is at rest in it");
+    expect(unsaid.detail).toContain("neither is picked here");
+    // the same with his mouth asked at rest: the call says it
     expect(await said(place({}, { withHim: true, mouth: "still" }))).toEqual(atRest);
     // a silent reference clip of him
     expect(await said(place({ reference: { assetId: SILENT } }))).toEqual(atRest);

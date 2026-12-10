@@ -321,9 +321,9 @@ serve(async (req) => {
   // in words, before any lookup (guide.ts), and the clip is read as the caller, by id and project
   let guide: GuideFacts | null = null;
   if (body.guide !== undefined && body.guide !== null) {
-    // he raps only in a performance shot whose mouth was not asked at rest
-    const mouthAtRest = mouthStill || body.mouth === "still" || (!!shotType && shotType !== "performance");
-    const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference, mouthAtRest });
+    // his mouth is at rest only where the call says so; a shot type alone does not say it
+    const mouthAtRest = mouthStill || body.mouth === "still";
+    const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference, mouthAtRest, performanceShot: shotType === "performance" });
     if (no) return json(no.status, { ok: false, error: no.error, detail: no.detail });
     const found = await guideClipOf(
       async (id, pid) => {

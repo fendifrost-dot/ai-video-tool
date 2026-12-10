@@ -187,6 +187,10 @@ exports[`montage-shot with a guide: a shot he is not in > refusals, each in word
     "detail": "seconds is a number (4 to 15), or left out for the guide's own length; "9" is not one. Nothing was sent.",
     "status": 400,
   },
+  "19 bad_seconds": {
+    "detail": "seconds is a number (4 to 15), or left out for the guide's own length; "999999999999999999999999999999999999999… is not one. Nothing was sent.",
+    "status": 400,
+  },
   "2 guide_not_found": {
     "detail": "no asset of this project has that id",
     "status": 404,
@@ -208,15 +212,15 @@ exports[`montage-shot with a guide: a shot he is not in > refusals, each in word
     "status": 422,
   },
   "7 guide_with_him_goes_to_alter": {
-    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", or a silent reference clip). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
   "8 guide_with_him_goes_to_alter": {
-    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and say performance for his mouth in the guide's take: performance: true if he raps in it, performance: false if his mouth is at rest in it. This call puts him in a shot that is not a performance shot and says nothing of his mouth, so neither is picked here. The wrong one costs: performance: false on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off; performance: true on a mouth at rest puts both on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
   "9 guide_with_him_goes_to_alter": {
-    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
+    "detail": "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", or a silent reference clip). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.",
     "status": 422,
   },
 }

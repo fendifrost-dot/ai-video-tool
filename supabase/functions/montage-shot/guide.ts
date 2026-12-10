@@ -82,7 +82,7 @@ export async function guideClipOf(read: GuideRead, projectId: string, guide: unk
  *
  * ALTER's `performance` is about his MOUTH, not about his being in the shot: true only when he raps in it (the mouth
  * rule goes in the prompt and the mouth gate judges the draft); false when his mouth is at rest. So the answer names
- * the one this call asked for.
+ * the one this call asked for, and names both when the call does not say.
  */
 export const GUIDE_NEEDS_CONTINUOUS =
   "a guide goes with continuous: { action } — one take that follows the guide's one camera path. A montage cuts between angles, so it cannot follow one. Nothing was sent.";
@@ -93,9 +93,16 @@ const ALTER_TAIL =
 /** He raps in the shot this call asked for. */
 export const GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER =
   `${ALTER_HEAD}performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.)${ALTER_TAIL}`;
-/** He is in the shot this call asked for with his mouth at rest: mouth: "still", a silent reference clip, or a shot that is not a performance shot. */
+/** He is in the shot this call asked for with his mouth at rest: mouth: "still", or a silent reference clip. */
 export const GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER =
-  `${ALTER_HEAD}performance: false, because this call has him in the shot with his mouth at rest (mouth: \"still\", a silent reference clip, or a shot that is not a performance shot). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move.${ALTER_TAIL}`;
+  `${ALTER_HEAD}performance: false, because this call has him in the shot with his mouth at rest (mouth: \"still\", or a silent reference clip). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move.${ALTER_TAIL}`;
+/**
+ * He is put into a shot that is not a performance shot, and the call says nothing of his mouth. The call does not
+ * settle it (the same call without a guide has him rap the lyric lines), so neither value is picked: both are named,
+ * with which is which, and what the wrong one costs.
+ */
+export const GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER =
+  `${ALTER_HEAD}say performance for his mouth in the guide's take: performance: true if he raps in it, performance: false if his mouth is at rest in it. This call puts him in a shot that is not a performance shot and says nothing of his mouth, so neither is picked here. The wrong one costs: performance: false on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off; performance: true on a mouth at rest puts both on a mouth that does not move.${ALTER_TAIL}`;
 
 /** What no test in this repo can show: each is learned on the first paid draft, and said in every dry run until then. */
 export const GUIDE_UNPROVEN: readonly string[] = [
@@ -130,13 +137,22 @@ export function guidePreflight(callerMethod: unknown, given: unknown, deviations
 
 /**
  * Whether a guide may be sent with this call, before any lookup. `withHim`: the call puts him in the shot.
- * `mouthAtRest`: his mouth is at rest in it (mouth: "still", or the shot is not a performance shot: b-roll with him
- * never has him rapping). A reference clip is a silent clip of him, so it too is him with his mouth at rest.
+ * `mouthAtRest`: the call asks for his mouth at rest (mouth: "still"). A reference clip is a silent clip of him, so
+ * it too is him with his mouth at rest. `performanceShot`: the shot row is a performance shot, where he raps unless
+ * the call says otherwise. Him in any other shot with nothing said of his mouth is not settled by the call, and the
+ * answer picks neither value.
  */
-export function guideRefusal(input: { continuous: boolean; withHim: boolean; reference: boolean; mouthAtRest: boolean }): Refusal | null {
+export function guideRefusal(input: { continuous: boolean; withHim: boolean; reference: boolean; mouthAtRest: boolean; performanceShot: boolean }): Refusal | null {
   if (!input.continuous) return refuse(400, "guide_needs_continuous", GUIDE_NEEDS_CONTINUOUS);
-  if (input.withHim || input.reference)
-    return refuse(422, "guide_with_him_goes_to_alter", input.mouthAtRest || input.reference ? GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER : GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER);
+  if (input.withHim || input.reference) {
+    const said =
+      input.mouthAtRest || input.reference
+        ? GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER
+        : input.performanceShot
+          ? GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER
+          : GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER;
+    return refuse(422, "guide_with_him_goes_to_alter", said);
+  }
   return null;
 }
 

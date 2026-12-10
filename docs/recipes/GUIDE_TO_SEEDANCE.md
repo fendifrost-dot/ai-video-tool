@@ -19,15 +19,20 @@ from that asset's id).
 |---|---|---|
 | He is not in it: the place, a fight, people from stand-ins | `montage-shot` with `guide` (Seedance 2.5 reference-to-video; the guide is the one reference video) | [Guide to Seedance](#guide-to-seedance) |
 | He is in it and **raps** (his real take is on its card in the guide) | ALTER, preset `new-location`, **`performance: true`**, the guide clip as the clip that is edited (Seedance 2.5 video edit). The mouth rule goes in the prompt and the mouth gate judges the draft | [Guide to ALTER](#guide-to-alter-performance-shots) |
-| He is in it with his **mouth at rest** (b-roll with him: a silent stretch of his footage is on the card) | ALTER, preset `new-location`, **`performance: false`**, the guide clip as the clip that is edited. No mouth rule, no mouth gate; his face is still judged | [Guide to ALTER](#guide-to-alter-performance-shots) |
+| He is in it with his **mouth at rest** (a silent stretch of his footage is on the card) | ALTER, preset `new-location`, **`performance: false`**, the guide clip as the clip that is edited. No mouth rule, no mouth gate; his face is still judged | [Guide to ALTER](#guide-to-alter-performance-shots) |
+| He is in a shot that is **not a performance shot**, and nothing says what his mouth does | ALTER, preset `new-location`. **Look at the take on the guide's card**: `performance: true` if he raps in it, `performance: false` if his mouth is at rest. The shot type does not decide it | [Guide to ALTER](#guide-to-alter-performance-shots) |
 
 A shot he is in, given a `guide` on `montage-shot`, is refused in words and pointed at ALTER
 (`guide_with_him_goes_to_alter`). The answer names the `performance` value the call asked for: `true` when the call
 has him rapping (a performance shot, nothing said about his mouth), `false` when it has his mouth at rest
-(`mouth: "still"`, a silent `reference` clip, or him put into a shot that is not a performance shot).
-`performance` is about his mouth, not about his being in the shot: `performance: true` on a mouth at rest would put
-the rapping mouth rule and the mouth gate on a mouth that does not move. How he appears in a generated shot already
-has a method in AVT, so no second one was built.
+(`mouth: "still"`, or a silent `reference` clip). When the call puts him in a shot that is not a performance shot and
+says nothing of his mouth (`withHim: true`), the answer names **both** values with which is which, and picks
+neither: the same call without a guide has him rap the lyric lines, and the mouth at rest of recipe F comes from a
+silent reference, not from the shot type.
+`performance` is about his mouth, not about his being in the shot. The wrong value costs either way:
+`performance: false` on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off;
+`performance: true` on a mouth at rest puts both on a mouth that does not move. How he appears in a generated shot
+already has a method in AVT, so no second one was built.
 
 <a id="guide-to-seedance"></a>
 
@@ -130,14 +135,14 @@ The `provider_jobs` row is written before the spend. `request_payload_json.setti
 | Answer | When |
 |---|---|
 | `guide_needs_continuous` (400) | a guide without `continuous` |
-| `guide_with_him_goes_to_alter` (422) | a guide on a shot he is in (a performance shot without `withHim: false`, or `withHim: true`), or with `reference`. The words name `performance: true` when the call has him rapping, `performance: false` when it has his mouth at rest |
+| `guide_with_him_goes_to_alter` (422) | a guide on a shot he is in (a performance shot without `withHim: false`, or `withHim: true`), or with `reference`. The words name `performance: true` when the call has him rapping, `performance: false` when it has his mouth at rest, and both, picking neither, when he is put into a shot that is not a performance shot with nothing said of his mouth |
 | `bad_guide` (400) | `guide` is not `{ assetId }` with an asset id (`false`, `""` and `{}` included) |
 | `guide_not_found` (404) | no asset of this project has that id. Someone else's asset answers the same |
 | `guide_not_video` (422) | a picture, or any file that is not a video |
 | `guide_rejected` (422) | the clip is marked rejected |
 | `guide_length_unknown` (422) | no length on the clip's record |
 | `guide_too_long` (422) | longer than 15 s: every second of the guide is billed |
-| `missing_action`, `line_too_long`, `bad_resolution`, `bad_seconds` (400) | the words, the size, or `seconds` given as text |
+| `missing_action`, `line_too_long`, `bad_resolution`, `bad_seconds` (400) | the words, the size, or `seconds` given as text (the value is repeated back cut to 40 characters) |
 
 The guide is read as the caller, by id and project, the way `reference.assetId` is.
 
@@ -162,7 +167,7 @@ appears: the proven method, not a new one"), used unchanged.
   rule and the mouth gate judges the draft. `performance: false` when he is in the shot with his mouth at rest: no
   mouth rule, no mouth gate, and `mouth_scan.py` checks the result is at rest. His face is judged either way. A pass
   with `performance: false` has not been run on his footage either. **Say `performance: false` in the call**: left
-  out, the planner reads it as `true`.
+  out, the planner reads it as `true`. The shot's type does not decide it: look at the take on the guide's card.
 - His face and mouth in the result are a redraw that follows his take. It is not a mouth made from audio, and
   `lipsync-shot` is not part of this ([`../rules/LIP_SYNC.md`](../rules/LIP_SYNC.md)).
 - **The mouth score is valid only when his face is about 96 pixels wide or more in the draft.** The 0.65 line was
