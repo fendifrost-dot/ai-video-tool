@@ -10,7 +10,7 @@ Versioned production documents live as `project_assets` rows in Supabase (`qoyxg
 
 `scripts/asset-store/beat_grid.py` builds a beat grid from a wav. The default detector is the standard library. librosa is used when it is installed. ffmpeg decodes anything that is not a wav. The script prints JSON. It does not upload and it does not delete. Store the JSON with `avt_beat_grid_save`.
 
-Review previews in the rules file are 1080×1920, SAR 1:1. Face, mouth, and likeness fields are fixed: real pixels, no mouth alteration, no generated likeness.
+Review previews in the rules file are 1080×1920, SAR 1:1. The face field is fixed: real pixels. The mouth and likeness fields take the first wording (`no_alteration`, `no_generated_likeness`) or the owner's scope of 10 Dec 2026 (`failed_lip_sync_tool_out`, `his_sources_judged_by_him`). `standing_rules` holds his rules in his own words; a save that leaves it out while rules are stored is refused ([`docs/rules/`](../../docs/rules/README.md)).
 
 Camera originals stay on the T7. Nothing in this folder deletes a T7 path.
 

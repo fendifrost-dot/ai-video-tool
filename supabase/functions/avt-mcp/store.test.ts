@@ -718,6 +718,41 @@ describe("store handlers", () => {
     });
     const rules = await run(mem, "avt_project_rules_get", { project_id: PROJECT }) as { document: { preview: { width: number } } };
     expect(rules.document.preview.width).toBe(1080);
+    // standing rules: stored and read back whole; a save that leaves them out is refused; [] clears them on purpose
+    const lipRule = {
+      id: "lip-sync",
+      title: "Lip sync: the rule names the tool that failed",
+      rule: "The lip-sync tool that failed stays out.",
+      out: ["lipsync-shot (fal-ai/sync-lipsync/v2)"],
+      in_use: ["Scenario lip sync", "Face put-back on a generated performance shot"],
+      his_words: "My lip rule should be specifically to lip sync tool that doesn't work not a vague rule.",
+      said_on: "2026-12-10",
+      page: "docs/rules/LIP_SYNC.md",
+    };
+    const scoped = {
+      format: "avt.project_rules",
+      format_version: 1,
+      face: "real_pixels_only",
+      mouth: "failed_lip_sync_tool_out",
+      likeness: "his_sources_judged_by_him",
+      preview: { width: 1080, height: 1920, sar: "1:1" },
+      locked_looks: [],
+      plates: [],
+      allowed_black_windows: [],
+    };
+    await run(mem, "avt_project_rules_save", { project_id: PROJECT, document: { ...scoped, standing_rules: [lipRule] } });
+    const withRule = await run(mem, "avt_project_rules_get", { project_id: PROJECT }) as { document: { mouth: string; likeness: string; standing_rules: unknown[] } };
+    expect(withRule.document.mouth).toBe("failed_lip_sync_tool_out");
+    expect(withRule.document.likeness).toBe("his_sources_judged_by_him");
+    expect(withRule.document.standing_rules).toEqual([lipRule]);
+    await expect(run(mem, "avt_project_rules_save", { project_id: PROJECT, document: scoped })).rejects.toThrow(/holds 1 standing rule \(lip-sync\).*leaves standing_rules out/);
+    const stillThere = await run(mem, "avt_project_rules_get", { project_id: PROJECT }) as { document: { standing_rules: unknown[] } };
+    expect(stillThere.document.standing_rules).toEqual([lipRule]);
+    await expect(run(mem, "avt_project_rules_save", { project_id: PROJECT, document: { ...scoped, standing_rules: [{ ...lipRule, his_words: "" }] } })).rejects.toThrow(/needs his words/);
+    await run(mem, "avt_project_rules_save", { project_id: PROJECT, document: { ...scoped, standing_rules: [] } });
+    const cleared = await run(mem, "avt_project_rules_get", { project_id: PROJECT }) as { document: { standing_rules: unknown[] } };
+    expect(cleared.document.standing_rules).toEqual([]);
+    await run(mem, "avt_project_rules_save", { project_id: PROJECT, document: scoped });
     await expect(run(mem, "avt_project_rules_save", { project_id: PROJECT, document: { format: "avt.project_rules", format_version: 1, face: "generated", mouth: "no_alteration", likeness: "no_generated_likeness", preview: REVIEW_PREVIEW, locked_looks: [], plates: [], allowed_black_windows: [] } })).rejects.toThrow(/real_pixels_only/);
     const grade = { contrast: 1, saturation: 1, grain: 0, vignette: 0, lift: 0, gamma: 1, gain: 1 };
     const style = {

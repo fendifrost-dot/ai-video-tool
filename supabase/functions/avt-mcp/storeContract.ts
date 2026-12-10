@@ -580,6 +580,18 @@ export function planFormatSave(kind: "shot_list" | "beat_grid" | "project_rules"
   return { ok: true, value: { format: FORMAT_PROJECT_RULES, project_id: args.project_id, document: parsed.value } };
 }
 
+/**
+ * A save replaces the whole rules document. One that leaves `standing_rules` out while the stored document
+ * holds some would erase the owner's rules without a word, so it is refused. Clearing them is said: `[]`.
+ */
+export function keepsStandingRules(stored: unknown, incoming: unknown): StoreResult<true> {
+  const held = stored && typeof stored === "object" ? (stored as Record<string, unknown>).standing_rules : undefined;
+  if (!Array.isArray(held) || held.length === 0) return { ok: true, value: true };
+  if (incoming && typeof incoming === "object" && "standing_rules" in (incoming as Record<string, unknown>)) return { ok: true, value: true };
+  const ids = held.map((rule) => (rule && typeof rule === "object" ? String((rule as Record<string, unknown>).id) : "?")).join(", ");
+  return fail(`this project holds ${held.length} standing rule${held.length === 1 ? "" : "s"} (${ids}) and the document leaves standing_rules out. A save replaces the whole document: read it with avt_project_rules_get and send standing_rules too, or send [] to clear them on purpose`);
+}
+
 export type LockClip = { id: string; locked: boolean };
 
 export function planEditLock(args: Record<string, unknown>): StoreResult<{

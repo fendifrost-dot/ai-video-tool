@@ -252,7 +252,15 @@ function ruleText(value: unknown, max: number): value is string {
 }
 
 function ruleItems(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length <= STANDING_RULE_LIMITS.items && value.every((x) => ruleText(x, STANDING_RULE_LIMITS.item));
+  return Array.isArray(value) && value.length <= STANDING_RULE_LIMITS.items && value.every((x) => ruleText(x, STANDING_RULE_LIMITS.item)) &&
+    new Set(value).size === value.length;
+}
+
+/** A day that exists: 2026-02-30 is refused, where Date.parse alone would roll it over to March. */
+function ruleDay(value: unknown): value is string {
+  if (typeof value !== "string" || !RULE_DAY.test(value)) return false;
+  const at = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
 }
 
 /** A standing rule that is present must be whole: a broken one fails the save, it is never dropped silently. */
@@ -270,11 +278,11 @@ export function parseStandingRules(raw: unknown): FormatResult<StandingRule[]> {
     seen.add(row.id);
     if (!ruleText(row.title, STANDING_RULE_LIMITS.title)) return fail(`${at} needs a title of at most ${STANDING_RULE_LIMITS.title} characters`);
     if (!ruleText(row.rule, STANDING_RULE_LIMITS.text)) return fail(`${at} needs the rule in at most ${STANDING_RULE_LIMITS.text} characters`);
-    if (!ruleItems(row.out)) return fail(`${at}: out must be a list of at most ${STANDING_RULE_LIMITS.items} short lines`);
-    if (!ruleItems(row.in_use)) return fail(`${at}: in_use must be a list of at most ${STANDING_RULE_LIMITS.items} short lines`);
+    if (!ruleItems(row.out)) return fail(`${at}: out must be a list of at most ${STANDING_RULE_LIMITS.items} short lines, none repeated`);
+    if (!ruleItems(row.in_use)) return fail(`${at}: in_use must be a list of at most ${STANDING_RULE_LIMITS.items} short lines, none repeated`);
     if (!ruleText(row.his_words, STANDING_RULE_LIMITS.text)) return fail(`${at} needs his words in at most ${STANDING_RULE_LIMITS.text} characters`);
-    if (typeof row.said_on !== "string" || !RULE_DAY.test(row.said_on) || Number.isNaN(Date.parse(`${row.said_on}T00:00:00Z`))) return fail(`${at}: said_on must be a day written YYYY-MM-DD`);
-    if (row.page !== undefined && (typeof row.page !== "string" || row.page.length > STANDING_RULE_LIMITS.page || !RULE_PAGE.test(row.page) || row.page.includes(".."))) {
+    if (!ruleDay(row.said_on)) return fail(`${at}: said_on must be a day that exists, written YYYY-MM-DD`);
+    if (row.page !== undefined && row.page !== null && (typeof row.page !== "string" || row.page.length > STANDING_RULE_LIMITS.page || !RULE_PAGE.test(row.page) || row.page.includes(".."))) {
       return fail(`${at}: page must be a .md path under docs/`);
     }
     rules.push({

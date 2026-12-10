@@ -81,6 +81,8 @@ describe("project rules: standing rules", () => {
     ["no words of his", { ...lip, his_words: undefined }, /needs his words/],
     ["a day that is not a day", { ...lip, said_on: "10 Dec" }, /said_on/],
     ["a month that does not exist", { ...lip, said_on: "2026-13-40" }, /said_on/],
+    ["a day that does not exist", { ...lip, said_on: "2026-02-30" }, /said_on/],
+    ["the same line twice in out", { ...lip, out: ["lipsync-shot", "lipsync-shot"] }, /none repeated/],
     ["a page outside docs", { ...lip, page: "https://example.com/x.md" }, /page must be/],
     ["a page that climbs out", { ...lip, page: "docs/../secrets.md" }, /page must be/],
   ])("fails the whole save on a rule with %s", (_name, rule, message) => {
@@ -96,6 +98,12 @@ describe("project rules: standing rules", () => {
     const many = Array.from({ length: STANDING_RULE_LIMITS.rules + 1 }, (_, i) => ({ ...lip, id: `rule-${i}` }));
     expect(parseStandingRules(many).ok).toBe(false);
     expect(parseStandingRules(many.slice(1)).ok).toBe(true);
+  });
+
+  it("reads a page of null as no page", () => {
+    const parsed = parseStandingRules([{ ...lip, page: null }]);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect("page" in parsed.value[0]).toBe(false);
   });
 
   it("refuses standing_rules that is not a list", () => {
