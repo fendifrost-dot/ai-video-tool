@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error the worker's fixture is plain JavaScript with no declaration file
 import { MATTE_ID, TAKE_ID, guideReport, guideSpec } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
-import { anyShotGuideActive, checkGuideText, hasTakeCard, shotGuideBadge, shotGuideRender, shotGuideState, shotLabel, takeCardAssetIds, takeCardRefusal, type ShotGuideRow } from "./shotGuideJob";
+import { JOB_GONE, anyShotGuideActive, checkGuideText, hasTakeCard, shotGuideBadge, shotGuideRender, shotGuideState, shotLabel, takeCardAssetIds, takeCardRefusal, type ShotGuideRow } from "./shotGuideJob";
 
 type Rec = Record<string, unknown>;
 const spec = guideSpec() as Rec;
@@ -31,6 +31,13 @@ describe("what a shot guide's row says", () => {
     expect(shotGuideState(guide({ status: "queued" }), { status: "cancelled" })).toMatchObject({ phase: "failed", active: false, line: "Failed. The render was cancelled. Render it again." });
     expect(shotGuideState(guide({ status: "failed", error: "him: the take has 131 frames and its matte 130" }), null).line).toBe("Failed. him: the take has 131 frames and its matte 130.");
     expect(shotGuideState(guide({ status: "failed", error: null }), null).line).toBe("Failed. The Studio gave no reason. Render it again.");
+    // a guide that waits on a job whose row is not there has nothing to wait for
+    const gone = { phase: "failed", active: false, line: "Its render is gone: the job is not in the queue any more. Nothing was rendered. Render it again." };
+    expect(shotGuideState(guide({ status: "queued" }), { status: JOB_GONE })).toEqual(gone);
+    expect(shotGuideState(guide({ status: "rendering" }), { status: JOB_GONE })).toEqual(gone);
+    expect(anyShotGuideActive([guide({ status: "queued" })], () => ({ status: JOB_GONE }))).toBe(false);
+    // a guide that is not waiting is not asked about its job
+    expect(shotGuideState(guide(), { status: JOB_GONE }).phase).toBe("complete");
     expect(anyShotGuideActive([guide(), guide({ id: "g2", status: "queued" })], () => null)).toBe(true);
     expect(anyShotGuideActive([guide(), guide({ id: "g2", status: "rendering" })], () => ({ status: "failed" }))).toBe(false);
   });
@@ -70,6 +77,8 @@ describe("what a stored render shows", () => {
       "him: the take's last frame is held for 2 frames.",
     ]);
     expect(got?.headline).toBe("The guide rendered 12 frames. 3 things to know; none of them changed the move.");
+    // what the fixture's render left out is said apart from the warnings
+    expect(got?.notes).toEqual(["A guide reads no texture file. This material is drawn as a flat colour: flagstone."]);
     // the report's own sentences are not read
     expect(got?.warnings.join(" ")).not.toMatch(/the take has 10 frames and the guide 12/);
   });
@@ -89,6 +98,25 @@ describe("what a stored render shows", () => {
       "him: the take's last frame is held for 2 frames.",
       "him: the take is 29.97 frames a second and a guide is 24. The card shows one take frame on each guide frame, so the take plays at 0.80 of its own speed. Nothing was changed: a take exported at 24 frames a second plays at its own speed.",
     ]);
+  });
+
+  it("says the worker's angle was another one, and what could not be measured or was left out", () => {
+    const report = stored() as Rec;
+    const him = (report.people as Rec[])[0];
+    him.angle = { warn_past: 20, warn_frames: [], behind_frames: [], most: 12, differs_frames: [[9, 10]], differs_count: 2, differs_most: 1.4 };
+    (him.face as Rec).unmeasured_frames = [[2, 3], [7, 7]];
+    (report.set as Rec).textures_left_out = ["flagstone", "roof_tile"];
+    const got = shotGuideRender({ rendered_revision: 1, report });
+    expect(got?.warnings[0]).toBe("him: the worker's own angle to the card was not the one AVT worked out on 2 of 12 frames (1.4 degrees apart at most). AVT's is the one kept.");
+    expect(got?.notes).toEqual([
+      "him: the face's width could not be measured on 3 of 12 frames (2 to 3, 7). Nothing says whether the face is under 96 pixels there.",
+      "A guide reads no texture file. These materials are drawn as a flat colour: flagstone, roof_tile.",
+    ]);
+    // nothing left out and everything measured: no note
+    (him.face as Rec).unmeasured_frames = [];
+    (report.set as Rec).textures_left_out = [];
+    expect(shotGuideRender({ rendered_revision: 1, report })?.notes).toEqual([]);
+    expect(shotGuideRender({ rendered_revision: 1, report: { ...report, set: null, people: "x" } })?.notes).toEqual([]);
   });
 
   it("says so when there is nothing to warn about, and falls back to the report for the clip", () => {

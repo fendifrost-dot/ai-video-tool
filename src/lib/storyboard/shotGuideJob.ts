@@ -8,7 +8,7 @@
  * and the Studio would refuse later. The spec check itself is the shared one (`_shared/shotGuide.ts`, the same text
  * the worker runs). No network.
  */
-import { guideVerdict, takeCardsOf, validateGuide } from "../../../supabase/functions/_shared/shotGuide.ts";
+import { guideRangeWords, guideVerdict, takeCardsOf, validateGuide } from "../../../supabase/functions/_shared/shotGuide.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "../../../supabase/functions/_shared/subject3d.ts";
 
 /** The asset types a take card's take and matte may be: the same list the worker API holds (`GUIDE_TAKE_TYPES`). */
@@ -34,7 +34,11 @@ export type ShotGuideRow = {
   people?: unknown;
 };
 
+/** What stands in for a render job whose row is not there any more. */
+export const JOB_GONE = "gone";
+
 export type ShotGuideJob = {
+  /** The job row's own status, or `JOB_GONE` when the guide names a job that could not be found. */
   status?: string | null;
   progress?: number | null;
   error?: string | null;
@@ -60,6 +64,8 @@ export type ShotGuideRender = {
   headline: string;
   /** One sentence each. Every one is a warning that changed nothing. */
   warnings: string[];
+  /** One sentence each: what the render could not measure or left out. Not a warning about the move. */
+  notes: string[];
   /** The silent guide clip. */
   clip: { bucket: string; path: string } | null;
   /** The asset row of the copy with the song under it, when the render made one. */
@@ -89,6 +95,7 @@ export function shotGuideState(guide: ShotGuideRow | null | undefined, job: Shot
   if (guide.status === "failed") return { phase: "failed", active: false, line: `Failed. ${reasonOf(guide.error, job?.error)}` };
   if (guide.status === "queued" || guide.status === "rendering") {
     // the job can stop before its guide row hears of it: say so, and stop asking
+    if (job?.status === JOB_GONE) return { phase: "failed", active: false, line: "Its render is gone: the job is not in the queue any more. Nothing was rendered. Render it again." };
     if (job?.status === "failed") return { phase: "failed", active: false, line: `Failed. ${reasonOf(job.error, guide.error)}` };
     if (job?.status === "cancelled") return { phase: "failed", active: false, line: "Failed. The render was cancelled. Render it again." };
     if (job?.status === "complete") return { phase: "rendering", active: true, line: "The Studio has finished rendering; saving the result…" };
@@ -118,6 +125,24 @@ export function hasTakeCard(people: unknown): boolean {
   return takeCardsOf({ people }).length > 0;
 }
 
+const framesIn = (ranges: unknown): number => (Array.isArray(ranges) ? ranges : []).reduce((sum: number, r) => sum + (Array.isArray(r) && typeof r[0] === "number" && typeof r[1] === "number" ? r[1] - r[0] + 1 : 0), 0);
+
+/** What a render could not measure, and what it left out. The report's numbers and names, in sentences. */
+function renderNotes(report: Record<string, unknown>): string[] {
+  const frames = num(report.frames) ?? 0;
+  const notes: string[] = [];
+  for (const raw of Array.isArray(report.people) ? report.people : []) {
+    const person = rec(raw);
+    const unmeasured = rec(person?.face)?.unmeasured_frames;
+    const count = framesIn(unmeasured);
+    if (!person || person.kind !== "take_card" || !count) continue;
+    notes.push(`${String(person.name)}: the face's width could not be measured on ${count} of ${frames} frames (${guideRangeWords(unmeasured)}). Nothing says whether the face is under 96 pixels there.`);
+  }
+  const left = (Array.isArray(rec(report.set)?.textures_left_out) ? (rec(report.set)?.textures_left_out as unknown[]) : []).map((n) => text(n)).filter((n): n is string => n !== null);
+  if (left.length) notes.push(`A guide reads no texture file. ${left.length === 1 ? "This material is" : "These materials are"} drawn as a flat colour: ${left.join(", ")}.`);
+  return notes;
+}
+
 /**
  * What the stored render shows, or null when the guide has never been rendered. The warnings are worked out here
  * from the report's numbers, the same way AVT worked them out when it stored the render; the report's own
@@ -137,6 +162,7 @@ export function shotGuideRender(row: { rendered_revision?: unknown; clip_path?: 
     height: num(report.height),
     headline: verdict.headline,
     warnings: verdict.lines.map(String),
+    notes: renderNotes(report),
     clip: path ? { bucket: text(outputs?.bucket) ?? "project-exports", path } : null,
     songCopyAssetId: text(outputs?.song_copy_asset_id),
   };

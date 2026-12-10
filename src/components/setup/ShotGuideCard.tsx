@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { bucketOfAsset } from "@/lib/queries/storyboard";
 import {
+  JOB_GONE,
   anyShotGuideActive,
   checkGuideText,
   hasTakeCard,
@@ -31,13 +32,13 @@ const POLL_MS = 4000;
 
 const shotGuideKeys = {
   forProject: (projectId: string) => ["shot_guides", "project", projectId] as const,
-  render: (guideId: string, jobId: string | null, revision: number | null) => ["shot_guides", "render", guideId, jobId, revision] as const,
+  render: (guideId: string, jobId: string | null, revision: number | null, changed: string | null) => ["shot_guides", "render", guideId, jobId, revision, changed] as const,
 };
 
 /** The words that are always on the card: what a guide is, and what it is not. */
 export const GUIDE_WORDS = "A guide is the layout for a shot: where things are, where people are, how the camera moves. It is not the final picture. The picture is generated from it later, by a paid step that is not on this card.";
-/** The words wherever a guide has the performer's take on a card. */
-export const TAKE_CARD_WORDS = "His take on its card is one flat view. Keep the camera near its front.";
+/** The words wherever a guide has the performer's take on a card. What a card is, not a rule about a move. */
+export const TAKE_CARD_WORDS = "His take on its card is one flat view. It reads only while the camera stays near its front.";
 
 type SetRow = { id: string; name?: string | null; plan_revision?: number | null };
 type ShotRow = { id: string; timestamp_start?: number | null; timestamp_end?: number | null };
@@ -68,6 +69,8 @@ async function loadGuides(projectId: string): Promise<Loaded> {
   if (jobIds.length) {
     const { data: rows, error: jobError } = await supabase.from("edit_renders").select("id, status, progress, error").in("id", jobIds);
     if (jobError) throw new Error(jobError.message);
+    // a guide that waits on a job whose row is not there would wait for ever: it is told its render is gone
+    for (const id of jobIds) jobs[id] = { status: JOB_GONE };
     for (const row of rows ?? []) jobs[row.id] = row;
   }
 
@@ -86,7 +89,9 @@ async function loadGuides(projectId: string): Promise<Loaded> {
   return { guides, jobs, sets, shots };
 }
 
-const jobOf = (loaded: Loaded | undefined) => (g: ShotGuideRow) => (g.last_job_id ? (loaded?.jobs[g.last_job_id] ?? null) : null);
+const waits = (g: ShotGuideRow) => g.status === "queued" || g.status === "rendering";
+/** The guide's render job as the list read it. A guide that waits and names no job has no render to wait for. */
+const jobOf = (loaded: Loaded | undefined) => (g: ShotGuideRow) => (g.last_job_id ? (loaded?.jobs[g.last_job_id] ?? null) : waits(g) ? { status: JOB_GONE } : null);
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 type Saved = { id: string; name: string; revision: number | null };
@@ -231,13 +236,18 @@ async function loadRender(projectId: string, guideId: string): Promise<RenderLoa
   return { render, clip: render.clip ? { ...render.clip, song: false } : null };
 }
 
-/** What a render left: the clip, and what its report warns about. Read once for each render; a render does not change. */
+/**
+ * What a render left: the clip, and what its report warns about. Read once for each state of the guide's row: the
+ * row's own time of change is in the key, because a second render of the same spec revision ends with the same
+ * revision and the job it was queued with. While the new one is read, the one before it stays on screen.
+ */
 function GuideRender({ projectId, guide, stale }: { projectId: string; guide: ShotGuideRow; stale: boolean }) {
   const revision = guide.rendered_revision ?? null;
   const query = useQuery<RenderLoaded>({
-    queryKey: shotGuideKeys.render(guide.id, guide.last_job_id ?? null, revision),
+    queryKey: shotGuideKeys.render(guide.id, guide.last_job_id ?? null, revision, guide.updated_at ?? null),
     queryFn: () => loadRender(projectId, guide.id),
     staleTime: Infinity,
+    placeholderData: (previous) => previous,
   });
   const clip = query.data?.clip ?? null;
   const refs = useMemo(() => (clip ? [{ bucket: clip.bucket, path: clip.path }] : []), [clip]);
@@ -280,6 +290,13 @@ function GuideRender({ projectId, guide, stale }: { projectId: string; guide: Sh
           </ul>
         )}
       </div>
+      {render.notes.length > 0 && (
+        <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-foreground/55" data-testid="setup-shot-guide-notes">
+          {render.notes.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

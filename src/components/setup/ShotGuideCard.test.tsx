@@ -162,7 +162,7 @@ describe("the shot guides card on Setup", () => {
     expect(ok().getAttribute("data-ok")).toBe("true");
     expect(ok().textContent).toBe("The spec passes: 12 frames (0.5 s) at 720 by 1280, 2 camera keys, 3 people (1 take card, 2 stand-ins).");
     expect(screen.queryByTestId("setup-shot-guide-spec-errors")).toBeNull();
-    expect(screen.getByTestId("setup-shot-guide-take-card-words").textContent).toBe("His take on its card is one flat view. Keep the camera near its front.");
+    expect(screen.getByTestId("setup-shot-guide-take-card-words").textContent).toBe("His take on its card is one flat view. It reads only while the camera stays near its front.");
     expect((await screen.findByTestId("setup-shot-guide-sets")).textContent).toBe(`Built sets in this project: Meditate terrace (id ${SET_ID}, plan revision 3).`);
     // a spec that passes still needs a name
     expect(save.disabled).toBe(true);
@@ -242,7 +242,8 @@ describe("the shot guides card on Setup", () => {
     fireEvent.click(screen.getByTestId("setup-shot-guide-save"));
     await waitFor(() => expect(error()).toBe("The guide was not saved. It says plan_revision 2 and the set's plan is at revision 3. Check the move against the plan as it is now, then save the guide with that revision."));
 
-    db.tables.built_sets = [];
+    // the set is there, in another project: it is not found in this one
+    db.tables.built_sets = [{ id: SET_ID, project_id: "p2", name: "Meditate terrace", plan_revision: 3 }];
     typeSpec(specText);
     fireEvent.click(screen.getByTestId("setup-shot-guide-save"));
     await waitFor(() => expect(error()).toBe("The guide was not saved. Its built set (set.id) was not found in this project."));
@@ -271,6 +272,7 @@ describe("the shot guides card on Setup", () => {
     db.rpcAnswer = { data: "j1", error: null };
     db.onRpc = () => {
       db.tables.shot_guides = [guide({ status: "queued", last_job_id: "j1" })];
+      db.tables.edit_renders = [{ id: "j1", status: "queued", progress: 0, error: null }];
     };
     show();
     const queue = (await screen.findByTestId("setup-shot-guide-queue")) as HTMLButtonElement;
@@ -304,7 +306,9 @@ describe("the shot guides card on Setup", () => {
     const faults = { void: { frames: [{ frame: 3, void: 9216 }], worst: { frame: 3, void_share: 0.01 } }, inside_frames: [{ frame: 5, object: "rail_post" }], under_ground_frames: [[7, 8]] };
     const withFaults = stored("u/p/guides/g3/j3", "a9", faults) as Row;
     const him = (withFaults.people as Row[])[0];
-    him.angle = { warn_past: 20, warn_frames: [[1, 4]], behind_frames: [[11, 12]], most: 134.25 };
+    // the worker's own angle was another on two frames, and the face could not be measured on two
+    him.angle = { warn_past: 20, warn_frames: [[1, 4]], behind_frames: [[11, 12]], most: 134.25, differs_frames: [[9, 10]], differs_count: 2, differs_most: 1.4 };
+    (him.face as Row).unmeasured_frames = [[5, 6]];
     (him.take as Row).source = { fps: 29.97 };
     const clean = stored("u/p/guides/g2/j2", null) as Row;
     clean.people = (clean.people as Row[]).filter((p) => p.kind === "stand_in");
@@ -343,17 +347,24 @@ describe("the shot guides card on Setup", () => {
     expect(rows[1].textContent).toMatch(/Guide clip with the song under it, for review\. Not the final picture\./);
     expect(rows[1].textContent).toMatch(/Render of spec revision 2, 12 frames at 720 by 1280\./);
     const warned = part(rows[1], "setup-shot-guide-warnings");
-    expect(warned.getAttribute("data-count")).toBe("7");
-    expect(warned.querySelector("p")?.textContent).toBe("The guide rendered 12 frames. 7 things to know; none of them changed the move.");
+    expect(warned.getAttribute("data-count")).toBe("8");
+    expect(warned.querySelector("p")?.textContent).toBe("The guide rendered 12 frames. 8 things to know; none of them changed the move.");
     expect([...warned.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
       "1 of 12 frames show void, where the set has nothing (most on frame 3: 1.00% of the frame).",
       "The camera stands inside an object, or cuts into one, on 1 of 12 frames (rail_post).",
       "The camera is under the ground on 2 of 12 frames (7 to 8).",
       "him: the card is seen from more than 20 degrees off its front on 6 of 12 frames, and from behind on 2 (most 134.3 degrees). A card is one flat view of the take.",
+      "him: the worker's own angle to the card was not the one AVT worked out on 2 of 12 frames (1.4 degrees apart at most). AVT's is the one kept.",
       "him: the face is under 96 pixels wide on 4 of 12 frames (least 80). A mouth check on a redraw is not valid there.",
       "him: the take's last frame is held for 2 frames.",
       "him: the take is 29.97 frames a second and a guide is 24. The card shows one take frame on each guide frame, so the take plays at 0.80 of its own speed. Nothing was changed: a take exported at 24 frames a second plays at its own speed.",
     ]);
+    // what the render could not measure and what it left out are said too, apart from the warnings
+    expect([...part(rows[1], "setup-shot-guide-notes").querySelectorAll("li")].map((li) => li.textContent)).toEqual([
+      "him: the face's width could not be measured on 2 of 12 frames (5 to 6). Nothing says whether the face is under 96 pixels there.",
+      "A guide reads no texture file. This material is drawn as a flat colour: flagstone.",
+    ]);
+    expect(part(rows[2], "setup-shot-guide-notes").textContent).toBe("A guide reads no texture file. This material is drawn as a flat colour: flagstone.");
 
     // one with no song copy plays the silent clip; nothing to warn about is said, with no list
     const silent = (await within(rows[2]).findByTestId("setup-shot-guide-clip")) as HTMLVideoElement;
@@ -364,7 +375,7 @@ describe("the shot guides card on Setup", () => {
     expect(part(rows[2], "setup-shot-guide-warnings").getAttribute("data-count")).toBe("0");
 
     // the line about his take is on every guide that has a card, and on no other
-    expect(TAKE_CARD_WORDS).toBe("His take on its card is one flat view. Keep the camera near its front.");
+    expect(TAKE_CARD_WORDS).toBe("His take on its card is one flat view. It reads only while the camera stays near its front.");
     expect(rows.map((r) => within(r).queryByTestId("setup-shot-guide-take-card-words")?.textContent ?? null)).toEqual([TAKE_CARD_WORDS, TAKE_CARD_WORDS, null, TAKE_CARD_WORDS]);
     // only the rendered ones have a result; the list was read without any spec or report
     expect(screen.getAllByTestId("setup-shot-guide-render")).toHaveLength(2);
@@ -451,6 +462,89 @@ describe("the shot guides card on Setup", () => {
       expect(db.reads.filter((r) => r.columns === "rendered_revision, clip_path, report")).toHaveLength(1);
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("shows a second render of the same spec revision when it ends: its own clip and its own warnings", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const first = stored("u/p/guides/g1/j1", null);
+      const rendered = { rendered_revision: 1, clip_path: "u/p/guides/g1/j1/guide.mp4", report: first };
+      db.tables.shot_guides = [guide({ status: "complete", last_job_id: "j1", ...rendered })];
+      db.rpcAnswer = { data: "j2", error: null };
+      db.onRpc = () => {
+        db.tables.shot_guides = [guide({ status: "queued", last_job_id: "j2", ...rendered, updated_at: "2026-12-10T22:05:00Z" })];
+        db.tables.edit_renders = [{ id: "j2", status: "queued", progress: 0, error: null }];
+      };
+      show();
+      const clip = () => screen.queryByTestId("setup-shot-guide-clip")?.getAttribute("src");
+      await waitFor(() => expect(clip()).toBe("https://signed.test/u/p/guides/g1/j1/guide.mp4"));
+      expect(screen.getByTestId("setup-shot-guide-warnings").getAttribute("data-count")).toBe("3");
+      const player = screen.getByTestId("setup-shot-guide-clip");
+      const again = screen.getByTestId("setup-shot-guide-queue");
+      expect(again.textContent).toMatch(/Render guide again/);
+      fireEvent.click(again);
+      await waitFor(() => expect(screen.getByTestId("setup-shot-guide-row").getAttribute("data-state")).toBe("queued"));
+      // while the second render waits, the first one's clip stays on screen: the same player, not one taken away and put back
+      expect(clip()).toBe("https://signed.test/u/p/guides/g1/j1/guide.mp4");
+      expect(screen.getByTestId("setup-shot-guide-clip")).toBe(player);
+
+      // the second render ends: the same spec revision, the new job's file, another report
+      const second = stored("u/p/guides/g1/j2", null) as Row;
+      second.people = (second.people as Row[]).filter((p) => p.kind === "stand_in");
+      db.tables.shot_guides = [guide({ status: "complete", last_job_id: "j2", rendered_revision: 1, clip_path: "u/p/guides/g1/j2/guide.mp4", report: second, updated_at: "2026-12-10T22:06:00Z" })];
+      db.tables.edit_renders = [{ id: "j2", status: "complete", progress: 1, error: null }];
+      await vi.advanceTimersByTimeAsync(4100);
+      await waitFor(() => expect(clip()).toBe("https://signed.test/u/p/guides/g1/j2/guide.mp4"));
+      expect(screen.getByTestId("setup-shot-guide-row").getAttribute("data-state")).toBe("complete");
+      expect(screen.getByTestId("setup-shot-guide-warnings").textContent).toBe("The guide rendered 12 frames with nothing to warn about.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops waiting on a render whose job is gone, says so, and lets the guide be rendered or changed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      db.tables.shot_guides = [guide({ id: "g2", name: "Names no job", status: "rendering", last_job_id: null }), guide({ status: "queued", last_job_id: "j-lost" })];
+      db.tables.edit_renders = [];
+      show();
+      const rows = await screen.findAllByTestId("setup-shot-guide-row");
+      expect(rows).toHaveLength(2);
+      for (const row of rows) {
+        expect(row.getAttribute("data-state")).toBe("failed");
+        expect(within(row).getByTestId("setup-shot-guide-state").textContent).toBe("Its render is gone: the job is not in the queue any more. Nothing was rendered. Render it again.");
+        expect((within(row).getByTestId("setup-shot-guide-queue") as HTMLButtonElement).disabled).toBe(false);
+        expect((within(row).getByTestId("setup-shot-guide-edit") as HTMLButtonElement).disabled).toBe(false);
+        expect(within(row).getByTestId("setup-shot-guide-queue-help").textContent).toBe("$0. Rendered on your Studio. Nothing is generated.");
+      }
+      // nothing is waited for: the list is not read again
+      const settled = db.reads.length;
+      await vi.advanceTimersByTimeAsync(12_500);
+      expect(db.reads.length).toBe(settled);
+      // and it can be rendered again
+      db.rpcAnswer = { data: "j9", error: null };
+      fireEvent.click(within(rows[1]).getByTestId("setup-shot-guide-queue"));
+      await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_shot_guide", args: { p_guide_id: "g1" } }]));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never writes a signed link to the console", async () => {
+    const spies = (["log", "info", "warn", "error", "debug", "trace"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
+    try {
+      db.tables.shot_guides = [
+        guide({ id: "g3", status: "complete", rendered_revision: 1, last_job_id: "j3", clip_path: "u/p/guides/g3/j3/guide.mp4", report: stored("u/p/guides/g3/j3", "a9") }),
+        guide({ id: "g2", status: "complete", rendered_revision: 1, last_job_id: "j2", clip_path: "u/p/guides/g2/j2/guide.mp4", report: stored("u/p/guides/g2/j2", null) }),
+      ];
+      db.tables.project_assets.push({ id: "a9", project_id: "p1", asset_type: "edited_clip", file_url: "u/p/guides/g3/j3/guide_song.mp4", metadata_json: { bucket: "project-exports" } });
+      show();
+      await waitFor(() => expect(screen.getAllByTestId("setup-shot-guide-clip").map((v) => v.getAttribute("src"))).toEqual(["https://signed.test/u/p/guides/g3/j3/guide_song.mp4", "https://signed.test/u/p/guides/g2/j2/guide.mp4"]));
+      const said = spies.flatMap((spy) => spy.mock.calls.flat()).map((v) => (typeof v === "string" ? v : (JSON.stringify(v) ?? String(v))));
+      expect(said.filter((line) => /signed\.test|token=/.test(line))).toEqual([]);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
     }
   });
 });
