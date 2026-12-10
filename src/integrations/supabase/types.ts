@@ -2794,6 +2794,86 @@ export type Database = {
           },
         ]
       }
+      shot_guides: {
+        Row: {
+          clip_path: string | null
+          created_at: string
+          error: string | null
+          id: string
+          last_job_id: string | null
+          name: string
+          project_id: string
+          rendered_revision: number | null
+          report: Json | null
+          set_id: string
+          shot_id: string
+          spec: NonNullable<Json>
+          spec_revision: number
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clip_path?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          last_job_id?: string | null
+          name: string
+          project_id: string
+          rendered_revision?: number | null
+          report?: Json | null
+          set_id: string
+          shot_id: string
+          spec: NonNullable<Json>
+          spec_revision?: number
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          clip_path?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          last_job_id?: string | null
+          name?: string
+          project_id?: string
+          rendered_revision?: number | null
+          report?: Json | null
+          set_id?: string
+          shot_id?: string
+          spec?: NonNullable<Json>
+          spec_revision?: number
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shot_guides_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shot_guides_set_id_fkey"
+            columns: ["set_id"]
+            isOneToOne: false
+            referencedRelation: "built_sets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shot_guides_shot_id_fkey"
+            columns: ["shot_id"]
+            isOneToOne: false
+            referencedRelation: "shots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       shot_overrides: {
         Row: {
           camera_motion: Json | null
@@ -4778,6 +4858,7 @@ export type Database = {
         Args: { p_preview?: boolean; p_set_id: string }
         Returns: string
       }
+      queue_shot_guide: { Args: { p_guide_id: string }; Returns: string }
       queue_subject_3d_build: {
         Args: {
           p_front_asset_id: string
@@ -4877,6 +4958,15 @@ export type Database = {
           p_plan: Json
           p_project_id: string
           p_set_id: string
+        }
+        Returns: string
+      }
+      save_shot_guide: {
+        Args: {
+          p_guide_id: string
+          p_name: string
+          p_project_id: string
+          p_spec: Json
         }
         Returns: string
       }
