@@ -11,7 +11,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOUNDS, FINISH_CHAIN, FINISH_FIELDS, keysArgument, normalizeEase, readSceneGain } from "./craneMove.mjs";
+import { BOUNDS, CAMERA_ROW_EMPTY, FINISH_CHAIN, FINISH_FIELDS, FINISH_NEEDS_PPM, HIS_SIZE_PARTIAL, finishNeedsPpm, keysArgument, normalizeEase, plainNumber, readSceneGain } from "./craneMove.mjs";
 
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
 
@@ -227,6 +227,21 @@ function readOptional(value, key, label, missing) {
   return needNumber(value, key, undefined, missing);
 }
 
+/**
+ * The camera row and the numbers added with it, read strictly (craneMove.mjs plainNumber): a finite number or a plain
+ * decimal string. " ", false, [] and "0x10" are not numbers here, where Number() would make them 0, 0, 0 and 16.
+ * `name` is the input's own key; `reason` is said in place of "must be a number" (the camera row's refusal).
+ */
+function readPlain(value, name, key, missing, reason) {
+  const n = plainNumber(value);
+  if (n === null) return null;
+  if (Number.isNaN(n)) {
+    missing.push(reason ?? `${name} must be a number`);
+    return null;
+  }
+  return needNumber(n, key, undefined, missing);
+}
+
 /** A finite aim is sent as written, including off the plate. A non-number is rejected. */
 function readAim(value, key, missing) {
   if (value === undefined || value === null || value === "") return null;
@@ -308,7 +323,33 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const zoomEnd = readOptional(inputs.zoom_end, "zoom_end", "zoom at the end", missing);
     const zoomRow = readAim(inputs.zoom_row, "zoom_row", missing);
     const zoomCol = readAim(inputs.zoom_col, "zoom_col", missing);
-    const prow = readOptional(inputs.prow, "prow", "camera row", missing);
+    // a row that is there and is not a number gets the empty row's refusal: it is never read as row 0
+    const prow = readPlain(inputs.prow, "prow", "prow", missing, CAMERA_ROW_EMPTY);
+    // The camera row is never left to the script: its fallback (960) is no camera's measured row, and until
+    // 10 Dec 2026 the aim lock used another fallback (926) beside it. One row, named by the shot, goes to every pass,
+    // and the launcher reads the lock's camera off that same command line (crane_launch.py read_set_arguments).
+    if (plainNumber(inputs.prow) === null) missing.push(CAMERA_ROW_EMPTY);
+    // The camera this shot's take was filmed with, and his size. All optional. A number the shot left empty sends no
+    // flag, and the set then uses its own (terrace_set2.py: --F 1564.45, --H 1.0, --tilt-cam 0, his card unscaled).
+    const cameraFocal = readPlain(inputs.camera_focal, "camera_focal", "camera_focal", missing);
+    const cameraHeight = readPlain(inputs.camera_height, "camera_height", "camera_height", missing);
+    const cameraTilt = readPlain(inputs.camera_tilt, "camera_tilt", "camera_tilt", missing);
+    const sizeParts = [
+      readPlain(inputs.fg_scale, "fg_scale", "fg_scale", missing),
+      readPlain(inputs.fg_pivot_x, "fg_pivot_x", "fg_pivot", missing),
+      readPlain(inputs.fg_pivot_y, "fg_pivot_y", "fg_pivot", missing),
+      readPlain(inputs.fg_pivot_z, "fg_pivot_z", "fg_pivot", missing),
+    ];
+    // anything in the box counts as given, a non-number too: it is refused above, and never dropped as if empty
+    const sizeGiven = ["fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"].filter((key) => plainNumber(inputs[key]) !== null).length;
+    // a scale with no floor point has nothing to be taken about, and none is made up
+    if (sizeGiven > 0 && sizeGiven < 4) missing.push(HIS_SIZE_PARTIAL);
+    const fgScale = sizeGiven === 4 && sizeParts.every((n) => n !== null) ? sizeParts.map(fmt).join(",") : null;
+    const ownCamera = cameraFocal != null || cameraHeight != null || cameraTilt != null;
+    // An older copy of the set draws his card and the racks card as four corners, which bends them on a camera that
+    // tilts, and reads his distance for the finish as if the camera were level. Whether it reads each flag at all
+    // cannot be told from here. So the shot's own camera and his size run on AVT's copy only.
+    if ((ownCamera || sizeGiven > 0) && found.path && found.path !== repoSet) missing.push("The shot's own camera and his size need AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or clear the camera and his size on the shot.");
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
     // The set's outline drawn soft, in pixels of the set's still. Off unless the shot names an amount above 0.
@@ -379,6 +420,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         if (n !== null) numbers[key] = n;
       }
       const gain = readSceneGain(finishAsked.scene_gain_rgb, missing);
+      // his pixels per metre follow the lens: on another focal length 6547's number lays the bands at the wrong width.
+      // His size alone does not trip this, on purpose: c16 was finished with his size 0.9 and 1190 (see finishNeedsPpm).
+      if (finishNeedsPpm(cameraFocal, numbers.ppm)) missing.push(FINISH_NEEDS_PPM);
       finish = { ...FINISH_CHAIN, ...numbers, scene_gain_rgb: gain ?? [...FINISH_CHAIN.scene_gain_rgb], white_plate: [...FINISH_CHAIN.white_plate], white_source: [...FINISH_CHAIN.white_source] };
       // These two are read off a plate and a camera, not chosen. Say so when the shot set neither. Not a gate.
       const borrowed = [gain ? null : "the scene gain (the terrace to his white pillow)", numbers.ppm === undefined ? "his pixels per metre (camera 6547)" : null].filter(Boolean);
@@ -386,6 +430,15 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       for (const pass of ["env", "depth", "fg"]) if (!cleanPasses.includes(pass)) cleanPasses.push(pass);
     }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
+    if (fgScale && !fg && !cleanPasses.includes("fg")) notes.push("His size is set and the shot has no card of him, so it changes nothing in this render.");
+    if (ownCamera) {
+      notes.push(`This shot's own camera: ${[
+        cameraFocal != null ? `focal ${fmt(cameraFocal)} px of 1080` : null,
+        cameraHeight != null ? `height ${fmt(cameraHeight)} m` : null,
+        cameraTilt != null ? `tilt ${fmt(cameraTilt)} degrees` : null,
+      ].filter(Boolean).join(", ")}. A number not named here is the set's own (focal 1564.45, height 1 m, level).`);
+    }
+    if (fgScale) notes.push(`His size: ${fmt(sizeParts[0])} about the floor point ${sizeParts.slice(1).map(fmt).join(", ")}.`);
     // The racks card is added only when the shot names both the picture and how far it sits.
     let cards = null;
     if (typeof inputs.cards === "string" && inputs.cards.trim() !== "") {
@@ -434,6 +487,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         python || "python3", "-I", reliefScriptPath(),
         "--subject", relief.subject, "--fg-dir", fg, "--out", relief.file, "--frames", fmt(frames),
         ...(fgDistance != null ? ["--card-m", fmt(fgDistance)] : []),
+        // his height in metres is read off his card through the shot's lens: the same camera the set is given
+        ...(cameraFocal != null ? ["--focal", fmt(cameraFocal)] : []),
+        ...(cameraTilt != null && cameraTilt !== 0 ? ["--tilt-cam", fmt(cameraTilt), "--prow", fmt(prow)] : []),
         ...(relief.smooth != null ? ["--smooth", fmt(relief.smooth)] : []),
         ...(relief.setback != null ? ["--setback", fmt(relief.setback)] : []),
         ...(relief.head != null ? ["--head-until", fmt(relief.head)] : []),
@@ -492,7 +548,16 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
         if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
       }
-      if (prow != null) argv.push("--prow", fmt(prow));
+      // The shot's camera, from this one place, on every pass. The row is always here (an empty one stopped the job
+      // above); the other three are sent when the shot set them.
+      argv.push("--prow", fmt(prow));
+      // every pass, so the scene, the distance, his card and the aim lock (crane_launch.py reads these same flags)
+      // are all one camera
+      if (cameraFocal != null) argv.push("--F", fmt(cameraFocal));
+      if (cameraHeight != null) argv.push("--H", fmt(cameraHeight));
+      if (cameraTilt != null) argv.push("--tilt-cam", fmt(cameraTilt));
+      // the set scales his card on his pass only; the launcher reads it on every pass for the lock's point
+      if (fgScale) argv.push("--fg-scale", fgScale);
       if (interp) argv.push("--interp", interp);
       if (softEdge != null && pass !== "fg") argv.push("--soft-edge", fmt(softEdge));
       argv.push("--step", fmt(meshStep), "--pass", pass);

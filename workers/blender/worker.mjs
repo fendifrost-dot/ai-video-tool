@@ -351,7 +351,9 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 }
 
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
-export const WORKER_CAN = ["subject3d", "finish", "song_copy"];
+// "camera": this worker passes a shot's own camera and his size to the set (allowlist.mjs). AVT hands a job that names
+// them only to a worker that says so: an older one would render camera 6547 without a word.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera"];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;

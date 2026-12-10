@@ -4,10 +4,13 @@ import { supabase } from "@/lib/supabase";
 import { signedUrl, type StorageBucket } from "@/lib/storage";
 import {
   BOUNDS,
+  CAMERA_ROW_EMPTY,
   CLOSE_UP_NOTE,
   EASES,
   FINISH_CHAIN,
   appliedMove,
+  cameraSummary,
+  hisSizeError,
   jobInputs,
   parseCrane,
   queueErrors,
@@ -50,6 +53,13 @@ type Draft = {
   dollyZoom: boolean;
   closeUp: boolean;
   prow: string;
+  cameraFocal: string;
+  cameraHeight: string;
+  cameraTilt: string;
+  fgScale: string;
+  fgPivotX: string;
+  fgPivotY: string;
+  fgPivotZ: string;
   interp: string;
   softEdge: string;
   cards: string;
@@ -125,6 +135,13 @@ function blankDraft(): Draft {
     dollyZoom: false,
     closeUp: false,
     prow: "",
+    cameraFocal: "",
+    cameraHeight: "",
+    cameraTilt: "",
+    fgScale: "",
+    fgPivotX: "",
+    fgPivotY: "",
+    fgPivotZ: "",
     interp: "",
     softEdge: "",
     cards: "",
@@ -185,6 +202,14 @@ function num(value: string) {
   return value.trim() === "" ? null : Number(value);
 }
 
+/**
+ * The camera row and the numbers beside it go to the move rules as typed, so they are read strictly there
+ * (plainNumber): "0x10" is refused, where Number() would read it as 16. An empty box is still empty.
+ */
+function typed(value: string) {
+  return value.trim() === "" ? null : value;
+}
+
 function draftFrom(move: {
   frames: number | null;
   pct: number | null;
@@ -201,6 +226,13 @@ function draftFrom(move: {
   dollyZoom: boolean;
   closeUp: boolean;
   prow: number | null;
+  cameraFocal?: number | null;
+  cameraHeight?: number | null;
+  cameraTilt?: number | null;
+  fgScale?: number | null;
+  fgPivotX?: number | null;
+  fgPivotY?: number | null;
+  fgPivotZ?: number | null;
   interp: string | null;
   softEdge: number | null;
   cards: string | null;
@@ -270,6 +302,13 @@ function draftFrom(move: {
     dollyZoom: move.dollyZoom,
     closeUp: move.closeUp,
     prow: text(move.prow),
+    cameraFocal: text(move.cameraFocal),
+    cameraHeight: text(move.cameraHeight),
+    cameraTilt: text(move.cameraTilt),
+    fgScale: text(move.fgScale),
+    fgPivotX: text(move.fgPivotX),
+    fgPivotY: text(move.fgPivotY),
+    fgPivotZ: text(move.fgPivotZ),
     interp: move.interp ?? "",
     softEdge: text(move.softEdge),
     cards: move.cards ?? "",
@@ -348,7 +387,14 @@ function rawFrom(draft: Draft) {
     zoomCol: num(draft.zoomCol),
     dollyZoom: draft.dollyZoom,
     closeUp: draft.closeUp,
-    prow: num(draft.prow),
+    prow: typed(draft.prow),
+    cameraFocal: typed(draft.cameraFocal),
+    cameraHeight: typed(draft.cameraHeight),
+    cameraTilt: typed(draft.cameraTilt),
+    fgScale: typed(draft.fgScale),
+    fgPivotX: typed(draft.fgPivotX),
+    fgPivotY: typed(draft.fgPivotY),
+    fgPivotZ: typed(draft.fgPivotZ),
     interp: draft.interp || null,
     softEdge: num(draft.softEdge),
     cards: draft.cards,
@@ -453,6 +499,24 @@ function Field({
           onChange={(e) => onChange(e.target.value)}
         />
       </div>
+      {note && <span className="block text-foreground/55">{note}</span>}
+    </label>
+  );
+}
+
+/** A number typed in a box, with no slider: these are measured numbers, not something to drag. Empty stays empty. */
+function NumberBox({ label, value, onChange, testId, note }: { label: string; value: string; onChange: (value: string) => void; testId: string; note?: string }) {
+  return (
+    <label className="block min-w-0 space-y-1 text-[11px]">
+      <span className="uppercase tracking-wide text-foreground/50">{label}</span>
+      <input
+        className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs"
+        value={value}
+        inputMode="decimal"
+        aria-label={label}
+        data-testid={testId}
+        onChange={(e) => onChange(e.target.value)}
+      />
       {note && <span className="block text-foreground/55">{note}</span>}
     </label>
   );
@@ -978,10 +1042,30 @@ export function CraneControls({
           </div>
         ))}
       </div>
+      {/* The camera the set is built with. Nothing here is filled in, and nothing here frames him. */}
+      <div className="space-y-2 rounded-md border border-border/60 p-2" data-testid="crane-camera-group">
+        <p className="text-[11px] uppercase tracking-wide text-foreground/50">Camera this shot was filmed with</p>
+        <p className="text-[11px] leading-snug text-foreground/70" data-testid="crane-camera-summary">{cameraSummary(read.move)}</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <NumberBox label="Camera row, rows of the 1080×1920 frame" value={draft.prow} onChange={(v) => set("prow", v)} testId="crane-prow" note="Needed. Camera 6547's terrace is 926. No row is filled in for you." />
+          <NumberBox label="Focal length, pixels of the 1080-wide frame, optional" value={draft.cameraFocal} onChange={(v) => set("cameraFocal", v)} testId="crane-camera-focal" note="Empty is the set's own, 1564.45 (camera 6547)." />
+          <NumberBox label="Lens height above the floor, metres, optional" value={draft.cameraHeight} onChange={(v) => set("cameraHeight", v)} testId="crane-camera-height" note="Empty is the set's own, 1 m." />
+          <NumberBox label="Camera tilt, degrees below level, optional" value={draft.cameraTilt} onChange={(v) => set("cameraTilt", v)} testId="crane-camera-tilt" note="Empty is level. Negative looks up. This is the take's own camera, not the move's tilt." />
+        </div>
+        {read.move.prow == null && <p className="text-[11px] leading-snug text-foreground/80" data-testid="crane-camera-row-empty">{CAMERA_ROW_EMPTY}</p>}
+        <p className="pt-1 text-[11px] uppercase tracking-wide text-foreground/50">His size, optional</p>
+        <p className="text-[11px] leading-snug text-foreground/55">His whole card made larger or smaller about one point of the floor, so he stays on the same spot. All four numbers, or none. No floor point is assumed.</p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <NumberBox label="Scale (1 is his card as filmed)" value={draft.fgScale} onChange={(v) => set("fgScale", v)} testId="crane-fg-scale" />
+          <NumberBox label="Floor point, metres right of the lens" value={draft.fgPivotX} onChange={(v) => set("fgPivotX", v)} testId="crane-fg-pivot-x" />
+          <NumberBox label="Floor point, metres above the lens" value={draft.fgPivotY} onChange={(v) => set("fgPivotY", v)} testId="crane-fg-pivot-y" note="The floor is below the lens: minus the lens height on a level camera." />
+          <NumberBox label="Floor point, metres toward the camera" value={draft.fgPivotZ} onChange={(v) => set("fgPivotZ", v)} testId="crane-fg-pivot-z" note="In front of the lens is negative." />
+        </div>
+        {hisSizeError(read.move) && <p className="text-[11px] leading-snug text-foreground/80" data-testid="crane-his-size-partial">{hisSizeError(read.move)}</p>}
+      </div>
       <details className="text-[11px]">
         <summary className="cursor-pointer uppercase tracking-wide text-foreground/50">Advanced</summary>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
-          <Field label="Camera row" value={draft.prow} onChange={(v) => set("prow", v)} min={BOUNDS.prow[0]} max={BOUNDS.prow[1]} step={1} testId="crane-prow" />
           <label className="block space-y-1">
             <span className="uppercase tracking-wide text-foreground/50">Resampling</span>
             <select className="h-8 w-full rounded-md border border-border bg-background/60 px-2 text-xs" value={draft.interp} aria-label="Resampling" data-testid="crane-interp" onChange={(e) => set("interp", e.target.value)}>

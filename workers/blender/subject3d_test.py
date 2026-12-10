@@ -1,6 +1,7 @@
 """The relief maths on drawn shapes. numpy and OpenCV only; no model, no footage.
 
-Run: python -m pytest workers/blender/subject3d_test.py
+Run: cd workers/blender && python -m unittest subject3d_test
+(pytest collects the same functions; neither CI nor the Studio's venv has pytest, so nothing here needs it.)
 """
 import os
 import sys
@@ -174,6 +175,66 @@ def test_gain_zero_leaves_the_picture_alone():
 
 
 def test_helpers_refuse_an_empty_mask():
-    import pytest
-    with pytest.raises(ValueError):
+    try:
         S.rows_of(np.zeros((10, 10), bool))
+    except ValueError:
+        return
+    raise AssertionError("an empty mask was not refused")
+
+
+def test_his_height_on_a_level_camera_is_the_old_sum_and_follows_the_focal():
+    # rows x distance / focal: the number the relief step has always used on camera 6547
+    assert S.card_height_m(300, 499, 3.0, 2.2461, 1564.45) == (499 - 300 + 1) * 3.0 * 2.2461 / 1564.45
+    assert S.card_height_m(300, 499, 3.0, 2.2461, 1564.45, 0.0, 926.0) == S.card_height_m(300, 499, 3.0, 2.2461, 1564.45)
+    # the same rows through take 6550's wider lens are twice the height
+    assert np.isclose(S.card_height_m(300, 499, 3.0, 2.2461, 782.225), 2 * S.card_height_m(300, 499, 3.0, 2.2461, 1564.45))
+
+
+def _row_of(drop, focal, prow, tilt, s):
+    """The picture row of a card point `drop` metres below the lens, on a card upright s metres away."""
+    t = np.radians(tilt)
+    return prow + focal * (drop * np.cos(t) - s * np.sin(t)) / (s * np.cos(t) + drop * np.sin(t))
+
+
+def test_his_height_on_a_camera_that_tilts_is_measured_on_his_upright_card():
+    focal, prow, s = 782.225, 960.0, 2.2461
+    for tilt in (-0.681, 13.9, -20.0):
+        top_row, bottom_row = _row_of(-0.55, focal, prow, tilt, s), _row_of(0.35, focal, prow, tilt, s)
+        assert np.isclose(s * S.card_drop(top_row, focal, prow, tilt), -0.55)
+        assert np.isclose(s * S.card_drop(bottom_row, focal, prow, tilt), 0.35)
+        # card_height_m reads whole rows, top to bottom inclusive; here one frame row per picture row
+        got = S.card_height_m(int(round(top_row)), int(round(bottom_row)) - 1, 1.0, s, focal, tilt, prow)
+        assert abs(got - 0.9) < 0.01
+    # on a steep camera the level sum is plainly wrong
+    top_row, bottom_row = _row_of(-0.55, focal, prow, 13.9, s), _row_of(0.35, focal, prow, 13.9, s)
+    level = S.card_height_m(int(round(top_row)), int(round(bottom_row)) - 1, 1.0, s, focal)
+    assert abs(level - 0.9) > 0.03
+
+
+def test_on_a_tilted_camera_his_depth_is_laid_by_where_each_row_meets_his_card():
+    front = seated_front()
+    profile = S.side_profile(seated_side())
+    top, bottom, _l, _r = S.rows_of(front)
+    level = S.relief(front, front, profile, person_height_m=0.9, setback_m=0.08, smooth=0.002)
+    # a level camera's rows are evenly spaced down his card: saying so changes nothing
+    even = S.card_drop((np.arange(front.shape[0]) + 0.5) * 3.0, 1564.45, 960.0, 0.0)
+    assert np.allclose(S.relief(front, front, profile, 0.9, setback_m=0.08, smooth=0.002, row_drop=even), level, atol=1e-6)
+    # a steep camera's rows are not: the same row is another height of him, so his depth there changes
+    steep = S.card_drop((np.arange(front.shape[0]) + 0.5) * 3.0, 1564.45, 960.0, 25.0)
+    tilted = S.relief(front, front, profile, 0.9, setback_m=0.08, smooth=0.002, row_drop=steep)
+    share_rows = (np.arange(front.shape[0]) - top) / float(bottom - top)
+    share_card = (steep - steep[top]) / (steep[bottom] - steep[top])
+    assert np.abs(share_card - share_rows)[top:bottom + 1].max() > 0.03
+    assert np.abs(tilted - level)[front].max() > 0.005
+    # his head and his feet are the same heights of him either way
+    assert np.isclose(share_card[top], 0.0) and np.isclose(share_card[bottom], 1.0)
+
+
+def load_tests(loader, tests, pattern):
+    """`python -m unittest subject3d_test` runs every test_ function in this file, one case each."""
+    import unittest
+    suite = unittest.TestSuite()
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            suite.addTest(unittest.FunctionTestCase(fn))
+    return suite
