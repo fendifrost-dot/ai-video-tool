@@ -1,10 +1,10 @@
 # Blender worker (Mac Studio)
 
-The website does not run Blender. This process on the Studio claims `job_kind = blender` rows and runs only the allowlist in `allowlist.mjs`. Cost is $0. The review file is encoded with `-an`, so the song is not muxed. `finish_rap.sh` and `perfmatch_rap.py` are not called. A job row cannot carry a shell command.
+The website does not run Blender. This process on the Studio claims `job_kind = blender` rows and runs only the allowlist in `allowlist.mjs`. Cost is $0. The review file is encoded with `-an`, so the song is not muxed into it. A crane job also writes a second file with the song under the same pictures (see "The song review copy"). `finish_rap.sh` and `perfmatch_rap.py` are not called. A job row cannot carry a shell command.
 
 The Meditate scripts are not in this repo. They have to already be on the drive. If a script or an input path is missing, the job fails and names the path. Nothing else is substituted.
 
-The file that comes back is a silent review draft (`footage_role = reference`). It is not selected as the performance take. Cuts, the song, and his face pixels are not inputs to these two methods.
+The file that comes back is a silent review draft (`footage_role = reference`). It is not selected as the performance take. Cuts, the song, and his face pixels are not inputs to the render of these two methods. The song is read in one place only, after a crane render: the song review copy.
 
 ## One time, on the Studio, as workhard
 
@@ -229,6 +229,43 @@ The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops t
 Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
 in CI).
 
+## The song review copy (every crane job)
+
+Not a render and not a generation. $0. NOT RUN LIVE yet (see WORKER-SONG-COPY-1 in `RISK_REGISTER.md`).
+
+A crane job's review file, `review.mp4`, is silent. That does not change: it is encoded and uploaded as before, it
+is the job's output, and the shot panel plays it. After it is uploaded the worker writes a second file beside it in
+the job folder, `review_song.mp4`: the same pictures with the project's song under them, starting at the shot's own
+start on the song. It is the copy to post to Fendi, who wants every clip he is shown to carry the song.
+
+1. The song comes from AVT, not from a path on the Studio. At the claim `edit-render-worker-api` reads the shot's row
+   (`shots.timestamp_start`) and the project's newest audio asset, the same two things the shot panel plays the draft
+   with. It hands the worker that song as a signed file with the song time, and a second upload link
+   (`_shared/craneSong.ts`). The job row names neither the song nor the time.
+2. The worker downloads the song before Blender starts (a signed link lasts two hours) into the input cache, and
+   checks it against the sha256 on its asset row, the same way as for `take-song-sync`.
+3. One ffmpeg command (`songCopy.mjs`): the picture stream is copied (`-c:v copy`), never encoded again. The song is
+   cut from the shot's start for as long as the review file itself runs and encoded AAC at 192k. No fade, no gain, no
+   filter. A preview at a smaller size, or one that holds painted frames, is treated the same way. The copy is then
+   checked for a sound stream: a shot that starts after the song has ended gets no copy.
+4. The copy is uploaded to its own path (`renders/<job id>_song.mp4`). `complete` files it as a second asset with
+   its shot's id, as the silent draft is filed: a review draft, `footage_role = reference`, with the note "Crane
+   draft with the song (review copy)". It gets no row on the shot. The job's `output_asset_ids` lists both files.
+5. The job log gets one line: `SONG_COPY wrote review_song.mp4: song 24.900 to 32.900 s under 192 pictures`.
+
+The song file is only read. It is never an output of any command and it is never uploaded. The silent review is only
+read once it is written.
+
+The copy can never fail a job. With no song in the project, no shot on the job, a download that fails, an ffmpeg
+that fails or does not finish in two minutes, a copy step still running after six minutes, or an upload that fails,
+the job completes with its silent file as
+before and the log says `SONG_COPY not made: …` (or `not filed: …`) with the reason. A worker that has not been
+restarted on this code is handed no song (`WORKER_CAN` carries `song_copy`).
+
+Limits. The shot's start is read when the job is claimed, so a shot moved on the song afterwards needs a new render
+for a new copy. The audio ends at the shot's own length even where a quick check's last held frame runs a few
+frames longer. A shot with no start time on the song gets no copy.
+
 ## A 3D subject (method `subject-3d-build`, and the per-shot switch on the crane)
 
 Not a render and not a generation. $0. His picture in a shot is always the front take's own pixels.
@@ -278,6 +315,7 @@ setback alone does not bring it back). Nothing does this for the shot.
 
 **Watching a draft.** The file is silent. In the shot panel the crane's finished draft plays with the song's own stretch
 for that shot under it (`ClipWithSong.tsx`): the player runs the song beside the picture and changes neither file.
+The panel plays the job's own silent file, never the song review copy, so the song is not heard twice.
 The crane box reads the shot's latest crane job each time the shot is opened (`craneJob.ts`): a finished preview or
 full render shows there after a reload, and a job that is still going is watched to its end. Before 9 Dec 2026 the
 box stopped asking after six minutes, so a full render (T1 at 4K took 14 minutes) never appeared in it.
