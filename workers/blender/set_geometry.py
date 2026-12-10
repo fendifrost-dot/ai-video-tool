@@ -42,8 +42,45 @@ MAX_SEGMENTS = 64
 MAX_TERRAIN_CELLS = 40000
 MAX_TERRAIN_CELLS_TOTAL = 200000
 MAX_DEPTH = 6
+MAX_TEXTURE_SIDE = 16384                         # a texture picture's longer side, in pixels
+MAX_TEXTURE_PIXELS_TOTAL = 64 * 4096 * 4096      # one build's pictures together, each use counted
+MAX_TEXTURE_BYTES_TOTAL = 768 * 1024 * 1024      # one build's texture files together, as packed into set.blend
 
 KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group")
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def picture_size(data):
+    """(width, height) as a PNG's first chunk (IHDR) or a JPEG's frame header (SOF) declares it, read from the
+    file's first bytes with nothing decoded. None when the bytes are neither or the header cannot be read. The
+    same reading as setBuild.mjs pictureSize."""
+    if data[:8] == PNG_MAGIC:
+        if len(data) < 24 or data[8:12] != b"\x00\x00\x00\x0d" or data[12:16] != b"IHDR":
+            return None
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:3] == b"\xff\xd8\xff":
+        at = 2
+        while at + 4 <= len(data) and data[at] == 0xFF:
+            code = data[at + 1]
+            if code == 0xFF:
+                at += 1
+                continue
+            if code == 0x01 or 0xD0 <= code <= 0xD8:
+                at += 2
+                continue
+            if code in (0xD9, 0xDA):
+                return None
+            length = int.from_bytes(data[at + 2:at + 4], "big")
+            if length < 2:
+                return None
+            if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):
+                if at + 9 > len(data):
+                    return None
+                return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+            at += 2 + length
+    return None
 
 
 # ---- small vector helpers -------------------------------------------------------------------

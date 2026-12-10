@@ -45,6 +45,12 @@ export const LIMITS = {
   reach: 200_000,
   textures: 64,
   textureBytes: 32 * 1024 * 1024,
+  // one build's texture files together: they are packed into set.blend, and AVT takes a scene file up to 1 GB
+  textureBytesTotal: 768 * 1024 * 1024,
+  // a picture's longer side in pixels, and one build's pictures together (64 pictures of 4096 by 4096): a small
+  // file can declare a huge picture, and Blender holds every pixel of it in memory
+  textureSide: 16384,
+  texturePixelsTotal: 64 * 4096 * 4096,
   textureScale: [0.01, 1000],
 };
 
@@ -142,7 +148,7 @@ function readMaterial(mat, where, r) {
     for (const key of TEXTURE_FIELDS) {
       if (mat[key] === undefined) continue;
       if (!storagePathOk(mat[key])) r.fail(`${where}.${key}`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
-      else if (!texturePathOk(mat[key])) r.fail(`${where}.${key}`, `must be a file in this project's folder of the ${TEXTURE_BUCKET} bucket, written <your user id>/<the project's id>/.../<name>, ending in ${TEXTURE_TYPES.join(", ")}`);
+      else if (!texturePathOk(mat[key])) r.fail(`${where}.${key}`, `must be a file in this project's folder of the ${TEXTURE_BUCKET} bucket, written <your user id>/<the project's id>/.../<name>, ending in ${TEXTURE_TYPES.join(", ")}, with no folder named "."`);
     }
     // the three data files change how the picture is lit; with no picture there is nothing for them to change
     if (mat.base_colour === undefined) for (const key of TEXTURE_FIELDS.slice(1)) if (mat[key] !== undefined) r.fail(`${where}.${key}`, "is read only when the material also names a base_colour file");
@@ -156,7 +162,9 @@ function readMaterial(mat, where, r) {
 /** A texture file's path: inside a user's folder and a project's folder, and a picture by its ending. Pure. */
 export function texturePathOk(path) {
   if (!storagePathOk(path)) return false;
-  if (path.split("/").length < 3) return false;
+  const parts = path.split("/");
+  // a "." folder is the folder it stands in: Storage's web address drops it, so the path would name another file
+  if (parts.length < 3 || parts.includes(".")) return false;
   const lower = path.toLowerCase();
   return TEXTURE_TYPES.some((ending) => lower.endsWith(ending) && lower.length > ending.length && !lower.endsWith(`/${ending}`));
 }

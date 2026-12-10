@@ -184,12 +184,23 @@ def use_nodes(block):
 
 class Pictures:
     """The texture files handed to this build: Storage path to a file on this disk. Each is read once per use
-    (colour or data), checked to be a picture, and packed into the scene so set.blend holds it."""
+    (colour or data), checked to be a picture of a size this build can hold, and packed into the scene so
+    set.blend holds it. A file used both as colour and as data is read and packed twice: Blender keeps one
+    colour space a picture, so the two uses are two pictures. Each use is counted against the totals."""
 
     def __init__(self, files=None):
         self.files = dict(files or {})
         self.loaded = {}
         self.read = {}
+        self.pixels = 0
+        self.bytes = 0
+
+    def sized(self, who, width, height):
+        """Refuse a picture too large to hold, by the file's name."""
+        if width < 1 or height < 1:
+            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
+        if width > G.MAX_TEXTURE_SIDE or height > G.MAX_TEXTURE_SIDE:
+            raise ValueError(f"{who} is {width} by {height} pixels; {G.MAX_TEXTURE_SIDE} is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)")
 
     def load(self, material, field, path, data):
         key = (path, data)
@@ -201,20 +212,38 @@ class Pictures:
             raise ValueError(f"{who} was not handed to this build. Put the file in the project's textures in AVT, then build again")
         if not os.path.isfile(local):
             raise ValueError(f"{who} is not in this build's folder: the download did not arrive")
+        # the size the file's own header declares, before Blender decodes a pixel of it: a file of a few
+        # kilobytes can declare a picture that takes gigabytes of memory to open
+        with open(local, "rb") as fh:
+            declared = G.picture_size(fh.read())
+        if declared is None:
+            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
+        self.sized(who, *declared)
+        size = os.path.getsize(local)
+        if self.pixels + declared[0] * declared[1] > G.MAX_TEXTURE_PIXELS_TOTAL:
+            raise ValueError(f"{who} takes this build's pictures past {G.MAX_TEXTURE_PIXELS_TOTAL // 1000000} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice). Use smaller pictures, or texture fewer materials")
+        if self.bytes + size > G.MAX_TEXTURE_BYTES_TOTAL:
+            raise ValueError(f"{who} takes this build's texture files past {G.MAX_TEXTURE_BYTES_TOTAL // (1024 * 1024)} MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
         try:
             image = bpy.data.images.load(local, check_existing=False)
         except Exception as e:  # noqa: BLE001
             raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG") from e
         width, height = int(image.size[0]), int(image.size[1])
-        if width < 1 or height < 1:
+        try:
+            # again on what Blender read: its reader is the one that counts, and it may not agree with the header
+            self.sized(who, width, height)
+        except ValueError:
             bpy.data.images.remove(image)
-            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
+            raise
+        self.pixels += width * height
+        self.bytes += size
         image.name = f'{os.path.basename(path)}{".data" if data else ""}'
         # a picture of colour is sRGB; roughness, normal and height are numbers, read as written
         image.colorspace_settings.name = "Non-Color" if data else "sRGB"
         image.pack()
         self.loaded[key] = image
-        self.read[path] = {"path": path, "width": width, "height": height, "bytes": os.path.getsize(local)}
+        row = self.read.setdefault(path, {"path": path, "width": width, "height": height, "bytes": size, "loads": 0})
+        row["loads"] += 1
         return image
 
 
@@ -1073,6 +1102,8 @@ def run(args):
         "flat_materials": builder.flat_materials,
         "textured_materials": builder.textured_materials,
         "textures": sorted(builder.pictures.read.values(), key=lambda t: t["path"]),
+        "texture_loads": sum(t["loads"] for t in builder.pictures.read.values()),
+        "texture_bytes_packed": builder.pictures.bytes,
         "checks": checks,
         "views": view_rows,
         "orbits": orbit_rows,

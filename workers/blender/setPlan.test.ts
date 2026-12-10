@@ -36,6 +36,7 @@ sys.path.insert(0, "workers/blender")
 import set_geometry as G
 print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, flagsTotal=G.MAX_FLAGS_TOTAL,
   terrainCellsTotal=G.MAX_TERRAIN_CELLS_TOTAL, profilePoints=G.MAX_PROFILE_POINTS,
+  textureSide=G.MAX_TEXTURE_SIDE, texturePixelsTotal=G.MAX_TEXTURE_PIXELS_TOTAL, textureBytesTotal=G.MAX_TEXTURE_BYTES_TOTAL,
   footprintPoints=G.MAX_FOOTPRINT_POINTS, segments=G.MAX_SEGMENTS, terrainCells=G.MAX_TERRAIN_CELLS, depth=G.MAX_DEPTH, version=G.VERSION, kinds=sorted(G.KINDS))))
 `], { encoding: "utf8" }));
     const { version, kinds, ...limits } = got;
@@ -373,6 +374,17 @@ describe("a pbr material names its texture files by their place in AVT's Storage
       expect(errorsOf(withPbr({ base_colour: bad })), String(bad)).toMatch(/materials\.paving\.base_colour must be a path inside AVT's Storage/);
     }
     expect(worker.texturePathOk(at("deep/er/Paving_Diff.JPG"))).toBe(true);
+    // a "." folder is the folder it stands in: Storage's web address drops it, so the path would name another file
+    for (const bad of [`${UID}/${PID}/./a.png`, at("./a.png"), `${UID}/./${PID}/a.png`, `${UID}/${PID}/textures/././a.jpg`]) {
+      expect(errorsOf(withPbr({ base_colour: bad })), bad).toMatch(/materials\.paving\.base_colour must be a file in this project's folder .*, with no folder named "\."$/);
+      expect(worker.texturePathOk(bad), bad).toBe(false);
+      expect(worker.textureOwnedBy(bad, UID, PID), bad).toBe(false);
+      expect(edge.textureOwnedBy(bad, UID, PID), bad).toBe(false);
+      expect(worker.texturePaths(withPbr({ base_colour: bad }))).toEqual([]);
+    }
+    // a dot inside a name is a name
+    expect(worker.texturePathOk(at("paving.v2.diff.jpg"))).toBe(true);
+    expect(worker.texturePathOk(at(".hidden/a.jpg"))).toBe(true);
     expect(worker.texturePaths(withPbr({ base_colour: "https://x/a.jpg" }))).toEqual([]);
   });
 

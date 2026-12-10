@@ -736,6 +736,10 @@ class RendersATexturedSet(unittest.TestCase):
         self.assertEqual([m["name"] for m in self.report["flat_materials"]], ["no_picture"])
         self.assertEqual([t["path"] for t in self.report["textures"]], sorted(self.local))
         self.assertTrue(all(t["width"] == 64 and t["height"] == 64 and t["bytes"] > 50 for t in self.report["textures"]))
+        # each file here has one use, colour or data: read once, packed once, and the report says how much
+        self.assertEqual([t["loads"] for t in self.report["textures"]], [1] * len(self.local))
+        self.assertEqual(self.report["texture_loads"], len(self.local))
+        self.assertEqual(self.report["texture_bytes_packed"], sum(t["bytes"] for t in self.report["textures"]))
         # the scene file carries the pictures itself: the job's folder is removed once it is uploaded
         probe = os.path.join(self.folder, "packed.py")
         with open(probe, "w") as fh:
@@ -802,6 +806,83 @@ class RefusesATextureItCannotRead(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(saved)
         self.assertIn(f"material scan: its base_colour file {self.PATH} could not be read as a picture", last)
+
+    def test_a_small_file_that_declares_a_huge_picture_stops_it_by_name_before_it_is_opened(self):
+        # 33 bytes that say they are 60000 by 60000 pixels: about fourteen gigabytes once opened
+        def handed(folder):
+            local = os.path.join(folder, "paving.png")
+            with open(local, "wb") as fh:
+                fh.write(b"\x89PNG\r\n\x1a\n" + (13).to_bytes(4, "big") + b"IHDR" + (60000).to_bytes(4, "big") + (60000).to_bytes(4, "big") + bytes([8, 2, 0, 0, 0]) + bytes(4))
+            return {self.PATH: local}
+        code, last, saved = self.build(handed)
+        self.assertEqual(code, 1)
+        self.assertFalse(saved)
+        self.assertEqual(last, f"The set was not built: material scan: its base_colour file {self.PATH} is 60000 by 60000 pixels; 16384 is the longest side a texture file may have. Use a smaller picture (4K is enough for a set). Change the plan on Setup, save it and build again.")
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
+    """The picture loader's own limits, run inside Blender on a real 64 by 64 picture with the limits set small."""
+
+    PATH = "u1/p1/textures/paving.png"
+    WHO = f"material scan: its base_colour file {PATH}"
+
+    def ask(self, body):
+        folder = tempfile.mkdtemp(prefix="avt-set-picture-test-")
+        try:
+            local = os.path.join(folder, "paving.png")
+            write_picture(local, lambda u, v: (120, 120, 120))
+            probe = os.path.join(folder, "probe.py")
+            answer = os.path.join(folder, "answer.json")
+            with open(probe, "w") as fh:
+                fh.write(
+                    "import bpy, json, os, sys\n"
+                    f"sys.path.insert(0, {os.path.dirname(SCRIPT)!r})\n"
+                    "import set_build as B\n"
+                    "G = B.G\n"
+                    f"PATH, LOCAL = {self.PATH!r}, {local!r}\n"
+                    "pictures = B.Pictures({PATH: LOCAL})\n"
+                    "said = []\n"
+                    "def load(field, data):\n"
+                    "    try:\n"
+                    "        pictures.load('scan', field, PATH, data)\n"
+                    "        said.append('')\n"
+                    "    except ValueError as e:\n"
+                    "        said.append(str(e))\n"
+                    + body
+                    + "\nout = dict(said=said, read=pictures.read, pixels=pictures.pixels, bytes=pictures.bytes, size=os.path.getsize(LOCAL), images=len([i for i in bpy.data.images if i.source == 'FILE']))\n"
+                    f"open({answer!r}, 'w').write(json.dumps(out))\n"
+                )
+            ran = run_blender(["-P", probe])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+            with open(answer) as fh:
+                return json.load(fh)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_what_blender_read_is_checked_again_and_a_picture_too_large_is_dropped(self):
+        # the header says small and Blender reads 64 by 64: Blender's reading is the one that counts
+        got = self.ask("G.picture_size = lambda data: (1, 1)\nG.MAX_TEXTURE_SIDE = 32\nload('base_colour', False)\n")
+        self.assertEqual(got["said"], [f"{self.WHO} is 64 by 64 pixels; 32 is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)"])
+        self.assertEqual([got["read"], got["pixels"], got["bytes"], got["images"]], [{}, 0, 0, 0])
+
+    def test_a_file_used_as_colour_and_as_data_is_read_twice_and_counted_twice(self):
+        got = self.ask("load('base_colour', False)\nload('roughness_map', True)\nload('base_colour', False)\n")
+        self.assertEqual(got["said"], ["", "", ""])
+        self.assertEqual(got["read"], {self.PATH: {"path": self.PATH, "width": 64, "height": 64, "bytes": got["size"], "loads": 2}})
+        self.assertEqual([got["pixels"], got["bytes"], got["images"]], [2 * 64 * 64, 2 * got["size"], 2])
+
+    def test_the_pictures_of_one_build_together_stop_at_a_count_of_pixels(self):
+        got = self.ask("G.MAX_TEXTURE_PIXELS_TOTAL = 64 * 64 + 1\nload('base_colour', False)\nload('roughness_map', True)\n")
+        self.assertEqual(got["said"][0], "")
+        self.assertEqual(got["said"][1], f"material scan: its roughness_map file {self.PATH} takes this build's pictures past 0 million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice). Use smaller pictures, or texture fewer materials")
+        self.assertEqual([got["read"][self.PATH]["loads"], got["images"]], [1, 1])
+
+    def test_the_files_of_one_build_together_stop_at_what_a_scene_file_packs(self):
+        got = self.ask("G.MAX_TEXTURE_BYTES_TOTAL = os.path.getsize(LOCAL) * 2 - 1\nload('base_colour', False)\nload('roughness_map', True)\n")
+        self.assertEqual(got["said"][0], "")
+        self.assertEqual(got["said"][1], f"material scan: its roughness_map file {self.PATH} takes this build's texture files past 0 MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
+        self.assertEqual([got["read"][self.PATH]["loads"], got["bytes"]], [1, got["size"]])
 
 
 if __name__ == "__main__":

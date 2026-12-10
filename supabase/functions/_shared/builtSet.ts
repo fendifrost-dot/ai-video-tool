@@ -10,7 +10,7 @@
 // database; the worker's own words are only counts, and those are checked here. What the counts mean is worked
 // out here from the numbers (setPlan.ts voidVerdict), never taken from the worker. No network. Used by
 // edit-render-worker-api and tested in builtSet.test.ts.
-import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureOwnedBy, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
+import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
 
 export const SET_BUILD_METHOD = "set-build";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
@@ -109,6 +109,16 @@ export function setAlreadyFiled(set: BuiltSetRow | null | undefined, jobId: stri
  * project's, or a file in another bucket: a file that is not this job's own stops the build and is named.
  */
 export function setTextureFiles(plan: Rec, owner: { userId: string; projectId: string }): { ok: true; paths: string[] } | Fail {
+  // a path that is not written as a texture file's path is refused here, by name, not left out and unsigned
+  for (const [name, raw] of Object.entries(recordOf(plan.materials) ?? {})) {
+    const mat = recordOf(raw);
+    if (!mat || mat.kind !== "pbr") continue;
+    for (const key of TEXTURE_FIELDS as string[]) {
+      if (mat[key] !== undefined && !texturePathOk(mat[key])) {
+        return { ok: false, error: `material ${objectName(name) || "unnamed"}: its ${key} is not written as a texture file's path (<your user id>/<this project's id>/.../<name>.jpg, .jpeg or .png, with no folder named "." or ".."). Change it in the plan, save it and build again.` };
+      }
+    }
+  }
   const paths: string[] = texturePaths(plan);
   if (paths.length > LIMITS.textures) return { ok: false, error: `the plan names ${paths.length} texture files; ${LIMITS.textures} is the most one build reads` };
   for (const path of paths) {

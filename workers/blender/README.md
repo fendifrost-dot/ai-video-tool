@@ -594,17 +594,43 @@ Haven:
   meet carry one unbroken picture across the join; a turned object keeps the picture square to its own faces. Each
   flag of a paving is moved again, so neighbouring flags do not show the same patch: a paving wants a picture of
   plain stone. A picture that has its own joints (a brick or cobble scan) belongs on a `box` or an `extrude`.
-- **Caps.** 64 different files a plan (a file two materials share counts once) and 32 MB a file. The count is held
-  by the validator and again at the claim; the size by the worker, which stops a download that passes it.
+- **Caps.** 64 different files a plan (a file two materials share counts once), held by the validator and again at
+  the claim. The rest is held by the worker before Blender starts, and again by `set_build.py` as it loads each
+  picture:
+
+  | Cap | Value | Why |
+  |---|---|---|
+  | One file | 32 MB | The download stops when it passes it. |
+  | One picture's longer side | 16,384 pixels | Read from the file's own header (PNG `IHDR`, JPEG frame header) with nothing decoded. A file of a few bytes can declare 60,000 by 60,000 pixels, which is about 14 GB once opened. A header that cannot be read is refused. |
+  | All of one build's pictures together | 1,073,741,824 pixels (64 pictures of 4096 by 4096; 16 of 8192 by 8192; 4 of 16,384 by 16,384) | Blender holds every pixel in memory. |
+  | All of one build's files together | 768 MB | They are packed into `set.blend`, and AVT takes a scene file up to 1 GB (see "In the scene file"). |
+  | All of one build's downloads together | 20 minutes (and 10 minutes for any one file) | Slow files cannot hold the worker for hours. |
+
+  A file used both as `base_colour` and as a data map (`roughness_map`, `normal`, `displacement`) is one download and
+  two pictures in Blender, which keeps one colour space a picture. `set_build.py` counts it twice against the pixel
+  and file totals, and the report says so (`loads: 2`).
+- **Path.** No folder of the path may be `.` or `..`, and it has no `//`: Storage's web address drops a `.` folder,
+  so such a path would name a different file from the one written.
 - **Who may read what.** A build reads only files in the job's own user's folder for the job's own project. That is
   decided at the claim, on the job row's user and project (`_shared/builtSet.ts setTextureFiles`), where the links
   are signed; the validator's path rule is only the first word. A link is for one file, read only, and is never
-  written to a log or an error.
+  written to a log or an error. The worker fetches the link as it was signed and refuses a redirect: only the
+  signed address was checked to be this project's Storage.
 - **When a file is wrong.** A file in another folder, a file that is not in Storage, one that does not download, one
-  over 32 MB, or one that is not a JPEG or PNG fails the build and names the material or the file. No flat colour is
-  drawn in its place. AVT also refuses to file a build whose report does not say each textured material was drawn
+  past a cap above, or one that is not a JPEG or PNG fails the build and names the material or the file. No flat
+  colour is drawn in its place. AVT also refuses to file a build whose report does not say each textured material was drawn
   from its files (an older worker would have drawn them flat).
-- **In the scene file.** The pictures are packed into `set.blend`, so the file opens without the job's folder.
+- **In the scene file.** The pictures are packed into `set.blend`. This was chosen over leaving them beside the
+  file because the saved set has to stay usable when it is moved: the job's folder is removed once the files are
+  uploaded, and a `set.blend` that pointed at pictures on the Studio's disk would open pink anywhere else. The cost
+  is size. A packed picture takes its file's own bytes (a 6 MB JPEG adds 6 MB; it is not stored opened up), so
+  `set.blend` is about the geometry plus the sum of the texture files, a file used as colour and as data counted
+  twice. **AVT takes a scene file up to 1 GB** (1,073,741,824 bytes: `BLEND_MAX_BYTES` in `_shared/builtSet.ts`,
+  the same number in `setBuild.mjs`, and the `project-exports` bucket's own limit in the migrations). So one build's
+  texture files may come to 768 MB together, which leaves 256 MB for the geometry; the worker stops a build that
+  passes it while it is still downloading, and names the file that took it past. If `set.blend` still comes out
+  over 1 GB, the worker stops before anything is uploaded and says its size; nothing is saved. A 4K JPEG set of
+  four maps is about 20 to 40 MB, so 768 MB is about twenty such sets.
 
 **Objects.** Every object takes `name`, `kind`, and optionally `at` ([x, y, z], default the origin of its parent),
 `rotate` ([x, y, z] in degrees) and `scale` (one number or three). A box, cylinder, lathe and extrude stand on Z 0 of
@@ -666,7 +692,9 @@ optionally `start` (degrees, 0), `arc` (360; negative turns the other way), `foc
 `void`, `inside`), `orbits[]` (`frames`, `pixels`, `void_frames[{frame, void}]`, `inside_frames[{frame, object}]`),
 `skipped[]` and `flat_materials[]`. `textured_materials[]` lists each `pbr` material drawn from files (`name`,
 `scale`, `files` by field); what is stored on the row is the plan's own list, kept only when the worker's report names
-every one. `textures[]` lists each file read (`path`, `width`, `height`, `bytes`), as the worker reported it. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
+every one. `textures[]` lists each file read (`path`, `width`, `height`, `bytes`, and `loads`: 1, or 2 for a file used both as
+colour and as data), `texture_loads` is the pictures Blender holds and `texture_bytes_packed` the bytes of them packed
+into `set.blend`, all as the worker reported them. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
 and for every camera its lens and whether it stands inside an object (`checks`), which is written even when nothing is
 rendered. After a render an orbit's `checks` row carries `inside_count` and the frames are listed once, in `orbits[]`.
 
@@ -685,7 +713,12 @@ floor), that a group which scales an object does not stretch its picture, that a
 and a -Y wall the way the box projection lays the picture (lit from a known side), that the report names each
 material and file, and that the saved scene holds the pictures packed, colour as sRGB and data as Non-Color.
 `RefusesATextureItCannotRead` holds that a file not handed to the build, not on disk or not a picture stops the build
-by name and saves no scene. It does not hold: a real scanned texture at 4K, the roughness map's effect, the
+by name and saves no scene, and that 33 bytes declaring a 60,000 by 60,000 picture are refused by name before Blender
+opens them. `HoldsPicturesToWhatABuildCanHold` runs the picture loader inside Blender with the limits set small: what
+Blender read is checked again after the header, a file used as colour and as data is counted twice, and the pixel and
+file totals stop a build. `setBuild.test.ts` holds the worker's side: the header reading, the side cap, the totals,
+the refused redirect, the one clock for all downloads, and the scene file's size before upload. No test opens a real
+picture of 16,384 pixels a side or a real 1 GB scene file: the limits are tested by setting them small. It does not hold: a real scanned texture at 4K, the roughness map's effect, the
 displacement's, a rotated or unevenly scaled object's normal map, or how the fade at a box edge looks.
 `RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the side the sun stands in
 (for a sun in +X, +Y and -X), is neither burnt out nor black at the strength named above, that the film alone changes

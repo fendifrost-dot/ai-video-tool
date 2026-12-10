@@ -441,5 +441,40 @@ class Plan(unittest.TestCase):
         self.assertAlmostEqual(G.srgb_to_linear(0.5), 0.21404, places=4)
 
 
+
+def png_header(width, height, rest=b""):
+    """A PNG's first bytes: the signature and a first chunk (IHDR) that declares this size. Not a whole picture."""
+    return G.PNG_MAGIC + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0]) + rest
+
+
+def jpeg_header(width, height, frame=0xC0):
+    """A JPEG's first bytes: an application block, then a frame header that declares this size."""
+    return (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + bytes([0xFF, frame, 0x00, 0x0B, 0x08])
+            + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([1, 1, 0x11, 0]))
+
+
+class APictureSizeIsReadFromItsHeader(unittest.TestCase):
+    """What a texture file declares, with nothing decoded: the same reading as setBuild.mjs pictureSize."""
+
+    def test_a_png_and_a_jpeg_say_their_size(self):
+        self.assertEqual(G.picture_size(png_header(4096, 2048)), (4096, 2048))
+        self.assertEqual(G.picture_size(png_header(60000, 60000)), (60000, 60000))
+        self.assertEqual(G.picture_size(jpeg_header(8192, 4096)), (8192, 4096))
+        self.assertEqual(G.picture_size(jpeg_header(200, 300, frame=0xC2)), (200, 300))
+        # fill bytes and a comment before the frame header
+        self.assertEqual(G.picture_size(b"\xff\xd8\xff\xfe\x00\x04hi\xff\xff\xff\xc2\x00\x0b\x08" + (300).to_bytes(2, "big") + (200).to_bytes(2, "big") + bytes(4)), (200, 300))
+        # a table of the frame-header range (DHT, C4) is not a frame header
+        self.assertEqual(G.picture_size(b"\xff\xd8\xff\xc4\x00\x09" + b"\x7f" * 7 + b"\xff\xc0\x00\x0b\x08" + (16).to_bytes(2, "big") + (32).to_bytes(2, "big") + bytes(4)), (32, 16))
+
+    def test_bytes_with_no_readable_header_say_nothing(self):
+        for data in (b"", b"<html>", G.PNG_MAGIC, G.PNG_MAGIC + b"no first chunk here at all", b"\xff\xd8\xff\xd9", b"\xff\xd8\xff\xda\x00\x08123456", b"\xff\xd8\xff\xe0\x00\x01", jpeg_header(64, 64)[:24]):
+            self.assertIsNone(G.picture_size(data), data)
+
+    def test_the_limits_are_the_ones_a_scene_file_and_memory_can_hold(self):
+        self.assertEqual(G.MAX_TEXTURE_SIDE, 16384)
+        self.assertEqual(G.MAX_TEXTURE_PIXELS_TOTAL, 64 * 4096 * 4096)
+        self.assertEqual(G.MAX_TEXTURE_BYTES_TOTAL, 768 * 1024 * 1024)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -13,7 +13,10 @@
 // This module downloads each into this job's folder (at most LIMITS.textures files of LIMITS.textureBytes each,
 // JPEG or PNG by their first bytes) and hands the build a record of path to local file. A link is never written
 // to a log, a progress line or an error. A file that does not arrive stops the job and is named: the build draws
-// no flat colour in its place.
+// no flat colour in its place. What a hostile or careless file could cost is bounded before Blender starts: a
+// redirect is refused, a picture's size in pixels is read from its header and held to LIMITS.textureSide, all the
+// files of one build have TEXTURES_TIMEOUT_MS together, and together they may not pass LIMITS.textureBytesTotal
+// (they are packed into set.blend, which AVT takes up to BLEND_MAX_BYTES) or LIMITS.texturePixelsTotal.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -31,6 +34,10 @@ export const SET_TEXTURES_CAN = "set_textures";
 export const SET_BUILD_TIMEOUT_MS = 90 * 60 * 1000;
 export const TEXTURE_MAX_BYTES = LIMITS.textureBytes;
 export const TEXTURE_TIMEOUT_MS = 10 * 60 * 1000;
+/** Every texture file of one build together: a build that cannot fetch its pictures in this long stops. */
+export const TEXTURES_TIMEOUT_MS = 20 * 60 * 1000;
+/** The most AVT takes as a scene file (_shared/builtSet.ts BLEND_MAX_BYTES, and the output bucket's own limit). */
+export const BLEND_MAX_BYTES = 1024 * 1024 * 1024;
 export const ORBIT_FPS = 24;
 export const REPORT_MAX_BYTES = 4 * 1024 * 1024;
 const PROGRESS_EVERY_MS = 2000;
@@ -81,24 +88,84 @@ export function setBuildInputs(claim, storageHost = null) {
   return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits }, textures };
 }
 
+const megabytes = (bytes) => `${Math.round(bytes / (1024 * 1024))} MB`;
+const span = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} minutes` : `${Math.max(1, Math.round(ms / 1000))} seconds`);
+
 /**
- * One texture file, downloaded from its signed link into `dir`. Returns { file, bytes, sha256 }. The file is
- * named by this function (tex_<n> and the kind its first bytes say it is), never by the plan. It stops reading at
- * `maxBytes`. Throws with a plain sentence that names the texture's Storage path and never its link.
+ * What a picture file's own header says it is: its kind and its size in pixels, read from the PNG's first chunk
+ * (IHDR) or the JPEG's frame header (SOF). null when the bytes are neither. A size of 0 means the header could
+ * not be read. Pure: it decodes nothing, so a small file that declares a huge picture costs nothing to refuse.
  */
-export async function fetchTexture(texture, dir, index, { fetchImpl = fetch, maxBytes = TEXTURE_MAX_BYTES, timeoutMs = TEXTURE_TIMEOUT_MS } = {}) {
+export function pictureSize(data) {
+  if (data.length >= 8 && data.subarray(0, 8).equals(PNG)) {
+    if (data.length < 24 || data.readUInt32BE(8) !== 13 || data.toString("latin1", 12, 16) !== "IHDR") return { kind: "png", width: 0, height: 0 };
+    return { kind: "png", width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+  }
+  if (data.length >= 3 && data.subarray(0, 3).equals(JPEG)) {
+    let at = 2;
+    while (at + 4 <= data.length && data[at] === 0xff) {
+      const code = data[at + 1];
+      if (code === 0xff) {
+        at += 1; // a fill byte before a marker
+        continue;
+      }
+      if (code === 0x01 || (code >= 0xd0 && code <= 0xd8)) {
+        at += 2; // a marker with nothing after it
+        continue;
+      }
+      if (code === 0xd9 || code === 0xda) break; // the end, or the picture's data, before any frame header
+      const length = data.readUInt16BE(at + 2);
+      if (length < 2) break;
+      // a frame header: C0 to CF, but for the three of that range that are tables
+      if (code >= 0xc0 && code <= 0xcf && code !== 0xc4 && code !== 0xc8 && code !== 0xcc) {
+        if (at + 9 > data.length) break;
+        return { kind: "jpg", width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5) };
+      }
+      at += 2 + length;
+    }
+    return { kind: "jpg", width: 0, height: 0 };
+  }
+  return null;
+}
+
+/**
+ * Download one texture file into `dir`. Returns { file, bytes, sha256, width, height }. The link is fetched as it
+ * was signed (a redirect is refused: only the signed address was checked) and is never logged, and the file is
+ * named by this function (tex_<n> and the kind its first bytes say it is), never by the plan. It stops reading at
+ * `maxBytes`, and refuses a picture whose header declares a side longer than `maxSide` before anything decodes
+ * it. `deadlineAt` (a Date.now() time) is the end of the time all of one build's texture files have together
+ * (`allMs`, for the sentence). Throws with a plain sentence that names the texture's Storage path and never its
+ * link.
+ */
+export async function fetchTexture(
+  texture,
+  dir,
+  index,
+  { fetchImpl = fetch, maxBytes = TEXTURE_MAX_BYTES, maxSide = LIMITS.textureSide, timeoutMs = TEXTURE_TIMEOUT_MS, deadlineAt = null, allMs = TEXTURES_TIMEOUT_MS } = {},
+) {
   const fail = (why) => new Error(`texture file ${texture.path} ${why}`);
-  const size = `${Math.round(maxBytes / (1024 * 1024))} MB`;
+  const size = megabytes(maxBytes);
+  const late = () => fail(`was not downloaded: this build's texture files took longer than ${span(allMs)} together, and the build was stopped. Build the set again from Setup; if it stops again, use smaller pictures or fewer of them.`);
+  const left = deadlineAt === null ? Infinity : deadlineAt - Date.now();
+  if (left <= 0) throw late();
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), timeoutMs);
+  let ranOut = null;
+  const timer = setTimeout(
+    () => {
+      ranOut = left < timeoutMs ? late() : fail(`took longer than ${span(timeoutMs)} to download and was stopped. Build the set again from Setup; if it stops again, use a smaller picture.`);
+      stop.abort();
+    },
+    Math.min(timeoutMs, left),
+  );
   if (typeof timer.unref === "function") timer.unref();
   const chunks = [];
   let bytes = 0;
   try {
     let res;
     try {
-      res = await fetchImpl(texture.signedUrl, { signal: stop.signal });
+      res = await fetchImpl(texture.signedUrl, { signal: stop.signal, redirect: "error" });
     } catch {
+      if (ranOut) throw ranOut;
       // the error's own words can carry the link: they are not repeated
       throw fail("could not be downloaded: the call to AVT's Storage did not go through. Build the set again from Setup.");
     }
@@ -115,6 +182,7 @@ export async function fetchTexture(texture, dir, index, { fetchImpl = fetch, max
         chunks.push(Buffer.from(chunk));
       }
     } catch (e) {
+      if (ranOut) throw ranOut;
       if (e instanceof Error && e.message.startsWith("texture file ")) throw e;
       throw fail("stopped arriving part way through its download. Build the set again from Setup.");
     }
@@ -122,11 +190,14 @@ export async function fetchTexture(texture, dir, index, { fetchImpl = fetch, max
     clearTimeout(timer);
   }
   const data = Buffer.concat(chunks);
-  const kind = data.subarray(0, 8).equals(PNG) ? "png" : data.subarray(0, 3).equals(JPEG) ? "jpg" : null;
-  if (!kind) throw fail("is not a JPEG or a PNG picture. Put a JPEG or PNG at that path, then build again from Setup.");
+  const picture = pictureSize(data);
+  if (!picture) throw fail("is not a JPEG or a PNG picture. Put a JPEG or PNG at that path, then build again from Setup.");
+  const { kind, width, height } = picture;
+  if (width < 1 || height < 1) throw fail(`is a ${kind === "png" ? "PNG" : "JPEG"} whose size in pixels could not be read from its header. Save it again as a plain JPEG or PNG, then build again from Setup.`);
+  if (width > maxSide || height > maxSide) throw fail(`is ${width} by ${height} pixels; ${maxSide} is the longest side a texture file may have. Use a smaller picture (4K is enough for a set).`);
   const file = join(dir, `tex_${String(index).padStart(3, "0")}.${kind}`);
   writeFileSync(file, data);
-  return { file, bytes, sha256: createHash("sha256").update(data).digest("hex") };
+  return { file, bytes, sha256: createHash("sha256").update(data).digest("hex"), width, height };
 }
 
 function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS } = {}) {
@@ -226,6 +297,10 @@ export async function runSetBuild(
     runCommand = null,
     env = process.env,
     buildTimeoutMs = SET_BUILD_TIMEOUT_MS,
+    texturesTimeoutMs = TEXTURES_TIMEOUT_MS,
+    textureBytesTotal = LIMITS.textureBytesTotal,
+    texturePixelsTotal = LIMITS.texturePixelsTotal,
+    blendMaxBytes = BLEND_MAX_BYTES,
     progressEveryMs = PROGRESS_EVERY_MS,
     now = Date.now,
   } = {},
@@ -252,7 +327,24 @@ export async function runSetBuild(
     const dir = join(root, "textures");
     mkdirSync(dir, { recursive: true });
     const local = {};
-    for (let i = 0; i < handed.textures.length; i++) local[handed.textures[i].path] = (await fetchTexture(handed.textures[i], dir, i + 1, { fetchImpl })).file;
+    // one clock for all of them: each file also has its own, and 64 slow files must not add up to hours
+    const deadlineAt = Date.now() + texturesTimeoutMs;
+    let bytesAll = 0;
+    let pixelsAll = 0;
+    for (let i = 0; i < handed.textures.length; i++) {
+      const texture = handed.textures[i];
+      const got = await fetchTexture(texture, dir, i + 1, { fetchImpl, deadlineAt, allMs: texturesTimeoutMs });
+      bytesAll += got.bytes;
+      pixelsAll += got.width * got.height;
+      // the pictures are packed into set.blend, and AVT takes a scene file up to BLEND_MAX_BYTES: stop now, not after the build
+      if (bytesAll > textureBytesTotal) {
+        throw new Error(`texture file ${texture.path} takes this build's texture files past ${megabytes(textureBytesTotal)} together, the most one build reads (they are packed into the scene file, and AVT takes a scene file up to ${megabytes(BLEND_MAX_BYTES)}). Use smaller pictures (4K JPEGs are enough for a set), or texture fewer materials, then build again from Setup.`);
+      }
+      if (pixelsAll > texturePixelsTotal) {
+        throw new Error(`texture file ${texture.path} takes this build's pictures past ${Math.round(texturePixelsTotal / 1e6)} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096). Use smaller pictures, or texture fewer materials, then build again from Setup.`);
+      }
+      local[texture.path] = got.file;
+    }
     texturesFile = join(root, "textures.json");
     writeFileSync(texturesFile, `${JSON.stringify(local)}\n`);
   }
@@ -282,6 +374,11 @@ export async function runSetBuild(
   const blendFile = written(root, "set.blend");
   const reportFile = written(root, "report.json");
   if (!blendFile) throw new Error("the build finished and wrote no scene file. Nothing was saved. Build it again from Setup.");
+  // AVT refuses a larger scene file, and so does the bucket: say so here, by its size, before anything is sent
+  const blendBytes = statSync(blendFile).size;
+  if (blendBytes > blendMaxBytes) {
+    throw new Error(`the scene file came to ${Math.ceil(blendBytes / (1024 * 1024))} MB with its texture files packed in; AVT takes a scene file up to ${megabytes(blendMaxBytes)}. Nothing was saved. Use smaller texture files (4K JPEGs are enough for a set) or texture fewer materials, then build again from Setup.`);
+  }
   if (!reportFile) throw new Error("the build finished and wrote no report. Nothing was saved. Build it again from Setup.");
   const report = readSetReport(reportFile);
 

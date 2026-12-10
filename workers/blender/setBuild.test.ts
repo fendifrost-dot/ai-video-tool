@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SET_BUILD_SIZES, setBuildCommand, setBuildScriptPath } from "./allowlist.mjs";
-import { ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURE_MAX_BYTES, buildReason, fetchTexture, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
+import { BLEND_MAX_BYTES, ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURES_TIMEOUT_MS, TEXTURE_MAX_BYTES, buildReason, fetchTexture, pictureSize, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
+import { LIMITS } from "./setPlan.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
 import * as edge from "../../supabase/functions/_shared/builtSet.ts";
 
@@ -267,8 +268,16 @@ describe("a set build's texture files on the worker", () => {
   const P = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
   const at = (name: string) => `${U}/${P}/textures/${name}`;
   const link = (path: string) => `https://${HOST}/storage/v1/object/sign/project-references/${path}?token=SECRET-TOKEN`;
-  const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from("a picture of paving")]);
-  const PNG_FILE = Buffer.concat([PNG, Buffer.from("a picture of a normal map")]);
+  const PNG8 = PNG.subarray(0, 8);
+  const u16 = (n: number) => Buffer.from([n >> 8, n & 0xff]);
+  const u32 = (n: number) => Buffer.from([n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff]);
+  /** A PNG's first bytes: the signature and a first chunk (IHDR) that declares this size. Not a whole picture. */
+  const pngOf = (width: number, height: number, rest: Buffer | string = "") => Buffer.concat([PNG8, u32(13), Buffer.from("IHDR"), u32(width), u32(height), Buffer.from([8, 2, 0, 0, 0]), Buffer.from(rest)]);
+  /** A JPEG's first bytes: an application block, then a frame header (SOF0) that declares this size. */
+  const jpgOf = (width: number, height: number, rest: Buffer | string = "") =>
+    Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1"), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(height), u16(width), Buffer.from([1, 1, 0x11, 0]), Buffer.from(rest)]);
+  const JPG = jpgOf(64, 64, "a picture of paving");
+  const PNG_FILE = pngOf(32, 32, "a picture of a normal map");
   const textured = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, paving: { kind: "pbr", base_colour: at("paving_diff.jpg"), normal: at("paving_nor_gl.png"), scale: 2 } } };
   const signed = [at("paving_diff.jpg"), at("paving_nor_gl.png")].map((path) => ({ path, signedUrl: link(path) }));
   const texturedClaim = (textures: unknown = signed) => ({ ...claimOf({ plan: textured }), textures });
@@ -345,7 +354,7 @@ describe("a set build's texture files on the worker", () => {
   it("stops reading a file that is larger than a texture may be", async () => {
     const { workDir } = setup();
     const texture = { path: at("huge.png"), signedUrl: link(at("huge.png")) };
-    const big = Buffer.concat([PNG, Buffer.alloc(5000)]);
+    const big = pngOf(512, 512, Buffer.alloc(5000));
     // the size Storage declares is enough to refuse it
     const declared = vi.fn(async () => new Response(big, { headers: { "content-length": String(big.length) } }));
     await expect(fetchTexture(texture, workDir, 1, { fetchImpl: declared as never, maxBytes: 1024 })).rejects.toThrow(`texture file ${at("huge.png")} is larger than 0 MB, the most a texture file may be. Use a smaller picture (4K is enough for a set).`);
@@ -365,7 +374,140 @@ describe("a set build's texture files on the worker", () => {
     expect(TEXTURE_MAX_BYTES).toBe(32 * 1024 * 1024);
     // a file inside the limit is written whole, with its hash
     const ok = await fetchTexture(texture, workDir, 7, { fetchImpl: (async () => new Response(big)) as never });
-    expect(ok).toEqual({ file: join(workDir, "tex_007.png"), bytes: big.length, sha256: sha(big) });
+    expect(ok).toEqual({ file: join(workDir, "tex_007.png"), bytes: big.length, sha256: sha(big), width: 512, height: 512 });
+  });
+
+  it("refuses a redirect: only the signed address was checked", async () => {
+    const { workDir } = setup();
+    const texture = { path: at("paving_diff.jpg"), signedUrl: link(at("paving_diff.jpg")) };
+    const asked: (RequestInit | undefined)[] = [];
+    // fetch, as Node's own behaves when told redirect: "error" and Storage answers with a redirect
+    const redirecting = vi.fn(async (_url: string, init?: RequestInit) => {
+      asked.push(init);
+      if (init?.redirect === "error") throw new TypeError("fetch failed: unexpected redirect to https://elsewhere.example/?token=SECRET-TOKEN");
+      return new Response(JPG);
+    });
+    const said = await fetchTexture(texture, workDir, 1, { fetchImpl: redirecting as never }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(asked.map((init) => init?.redirect)).toEqual(["error"]);
+    expect(said).toBe(`texture file ${texture.path} could not be downloaded: the call to AVT's Storage did not go through. Build the set again from Setup.`);
+    expect(said).not.toMatch(/token|SECRET|elsewhere/);
+    expect(existsSync(join(workDir, "tex_001.jpg"))).toBe(false);
+  });
+
+  it("reads a picture's size from its header and refuses one too large to open, before anything decodes it", async () => {
+    const { workDir } = setup();
+    expect(pictureSize(pngOf(4096, 2048))).toEqual({ kind: "png", width: 4096, height: 2048 });
+    expect(pictureSize(jpgOf(8192, 4096))).toEqual({ kind: "jpg", width: 8192, height: 4096 });
+    // a progressive JPEG's frame header (SOF2), behind fill bytes and a comment
+    const progressive = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0x00, 0x04, 0x68, 0x69, 0xff, 0xff, 0xff, 0xc2, 0x00, 0x0b, 0x08]), u16(300), u16(200), Buffer.alloc(4)]);
+    expect(pictureSize(progressive)).toEqual({ kind: "jpg", width: 200, height: 300 });
+    // a table marker of the frame-header range (DHT, C4) is not a frame header
+    expect(pictureSize(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x09]), Buffer.alloc(7, 0x7f), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(16), u16(32), Buffer.alloc(4)]))).toEqual({ kind: "jpg", width: 32, height: 16 });
+    expect(pictureSize(Buffer.from("<html>"))).toBeNull();
+    expect(pictureSize(Buffer.concat([PNG8, Buffer.from("no first chunk here at all")]))).toEqual({ kind: "png", width: 0, height: 0 });
+    expect(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 1, 2, 3, 4, 5, 6]))).toEqual({ kind: "jpg", width: 0, height: 0 });
+
+    const run = (name: string, file: Buffer, opts: Record<string, unknown> = {}) =>
+      fetchTexture({ path: at(name), signedUrl: link(at(name)) }, workDir, 3, { fetchImpl: (async () => new Response(file)) as never, ...opts }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    // a file of a few bytes that declares fourteen gigabytes of picture
+    expect(await run("bomb.png", pngOf(60000, 60000))).toBe(`texture file ${at("bomb.png")} is 60000 by 60000 pixels; 16384 is the longest side a texture file may have. Use a smaller picture (4K is enough for a set).`);
+    expect(await run("wide.png", pngOf(16385, 8))).toMatch(/is 16385 by 8 pixels; 16384 is the longest side/);
+    expect(await run("tall.jpg", jpgOf(8, 65535))).toMatch(/is 8 by 65535 pixels; 16384 is the longest side/);
+    expect(await run("odd.png", Buffer.concat([PNG8, Buffer.from("no first chunk here at all")]))).toBe(`texture file ${at("odd.png")} is a PNG whose size in pixels could not be read from its header. Save it again as a plain JPEG or PNG, then build again from Setup.`);
+    expect(await run("odd.jpg", Buffer.from([0xff, 0xd8, 0xff, 0xd9]))).toMatch(/is a JPEG whose size in pixels could not be read from its header/);
+    expect(await run("none.png", pngOf(0, 64))).toMatch(/whose size in pixels could not be read/);
+    expect(existsSync(join(workDir, "tex_003.png"))).toBe(false);
+    expect(existsSync(join(workDir, "tex_003.jpg"))).toBe(false);
+    // at the limit it is taken, and its size comes back for the build's own total
+    expect(await run("edge.png", pngOf(16384, 16384))).toBe("");
+    expect(LIMITS.textureSide).toBe(16384);
+  });
+
+  it("holds one build's pictures to a total size and a total count of pixels, and stops before Blender", async () => {
+    const { base } = setup();
+    const spawnImpl = vi.fn();
+    const files = { [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: PNG_FILE };
+    const run = (over: Record<string, unknown>) =>
+      runSetBuild(texturedClaim(), { ...base, fetchImpl: storage(files) as never, spawnImpl: spawnImpl as never, ...over }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    const nor = at("paving_nor_gl.png");
+    expect(await run({ textureBytesTotal: JPG.length + PNG_FILE.length - 1 })).toBe(
+      `texture file ${nor} takes this build's texture files past 0 MB together, the most one build reads (they are packed into the scene file, and AVT takes a scene file up to 1024 MB). Use smaller pictures (4K JPEGs are enough for a set), or texture fewer materials, then build again from Setup.`,
+    );
+    // JPG is 64 by 64 and PNG_FILE is 32 by 32: 5120 pixels together
+    expect(await run({ texturePixelsTotal: 5119 })).toMatch(new RegExp(`^texture file ${nor} takes this build's pictures past 0 million pixels together, the most one build holds in memory`));
+    expect(spawnImpl).not.toHaveBeenCalled();
+    expect(LIMITS.textureBytesTotal).toBe(768 * 1024 * 1024);
+    expect(LIMITS.textureBytesTotal).toBeLessThan(BLEND_MAX_BYTES);
+    expect(LIMITS.texturePixelsTotal).toBe(64 * 4096 * 4096);
+  });
+
+  it("gives all of a build's texture files one clock, so slow files cannot add up to hours", async () => {
+    const { base } = setup();
+    const spawnImpl = vi.fn();
+    const names = ["a.png", "b.png", "c.png", "d.png", "e.png", "f.png"].map(at);
+    const many = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, ...Object.fromEntries(names.map((path, i) => [`m${i}`, { kind: "pbr", base_colour: path }])) } };
+    const claim = { ...claimOf({ plan: many }), textures: names.map((path) => ({ path, signedUrl: link(path) })) };
+    // every file arrives, slowly: 60 ms each, far inside a file's own ten minutes
+    let started = 0;
+    const slow = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((resolveFetch, reject) => {
+          started += 1;
+          const timer = setTimeout(() => resolveFetch(new Response(PNG_FILE)), 60);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(timer);
+            reject(new Error("aborted"));
+          });
+        }),
+    );
+    const said = await runSetBuild(claim, { ...base, fetchImpl: slow as never, spawnImpl: spawnImpl as never, texturesTimeoutMs: 150 }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(said).toMatch(/^texture file .*\/textures\/[b-d]\.png was not downloaded: this build's texture files took longer than 1 seconds together, and the build was stopped\. Build the set again from Setup; if it stops again, use smaller pictures or fewer of them\.$/);
+    expect(said).not.toMatch(/token|SECRET|https:/);
+    expect(started).toBeLessThan(names.length);
+    expect(spawnImpl).not.toHaveBeenCalled();
+    expect(TEXTURES_TIMEOUT_MS).toBe(20 * 60 * 1000);
+    // with the clock already run out, a file is not asked for at all
+    const never = vi.fn();
+    await expect(fetchTexture({ path: names[0], signedUrl: link(names[0]) }, base.workDir, 1, { fetchImpl: never as never, deadlineAt: Date.now() - 1 })).rejects.toThrow(/took longer than 20 minutes together/);
+    expect(never).not.toHaveBeenCalled();
+    // one file's own clock still says its own sentence
+    const stalled = vi.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        }),
+    );
+    await expect(fetchTexture({ path: names[0], signedUrl: link(names[0]) }, base.workDir, 1, { fetchImpl: stalled as never, timeoutMs: 20 })).rejects.toThrow(`texture file ${names[0]} took longer than 1 seconds to download and was stopped. Build the set again from Setup; if it stops again, use a smaller picture.`);
+  });
+
+  it("says so before anything is sent when the scene file, its pictures packed in, is larger than AVT takes", async () => {
+    const { base } = setup();
+    const uploadFile = vi.fn(base.uploadFile);
+    const fetchImpl = storage({ [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: PNG_FILE });
+    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }] } });
+    // the fake scene file is 29 bytes
+    const said = await runSetBuild(texturedClaim(), { ...base, uploadFile, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 28 }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(said).toBe("the scene file came to 1 MB with its texture files packed in; AVT takes a scene file up to 0 MB. Nothing was saved. Use smaller texture files (4K JPEGs are enough for a set) or texture fewer materials, then build again from Setup.");
+    expect(uploadFile).not.toHaveBeenCalled();
+    // at the limit it is sent
+    const sent = vi.fn(base.uploadFile);
+    await runSetBuild(texturedClaim(), { ...base, workDir: setup().workDir, uploadFile: sent, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 29 });
+    expect(sent).toHaveBeenCalled();
   });
 });
 
@@ -376,6 +518,7 @@ describe("the worker and AVT agree", () => {
     expect(SET_TEXTURES_CAN).toBe(edge.SET_TEXTURES_CAN);
     expect(WORKER_CAN).toContain(SET_TEXTURES_CAN);
     expect(TEXTURE_MAX_BYTES).toBe(edge.TEXTURE_MAX_BYTES);
+    expect(BLEND_MAX_BYTES).toBe(edge.BLEND_MAX_BYTES);
     expect(ORBIT_FPS).toBe(edge.ORBIT_FPS);
     expect(WORKER_CAN).toContain(SET_BUILD_CAN);
   });

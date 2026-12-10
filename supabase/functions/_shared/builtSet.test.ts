@@ -141,6 +141,10 @@ describe("a set build reads only its own project's texture files", () => {
     for (const path of [at("a.png", OTHER_USER), at("a.png", UID, OTHER_PROJECT), at("a.png", PID, UID), at("a.png", UID.toUpperCase()), `${UID}x/${PID}/a.png`]) {
       expect(refused(path), path).toBe(`texture file ${path} is not in this project's own folder. A build reads only files under <your user id>/<this project's id>/ in the project-references bucket. Put the file there, name that path in the plan, save it and build again.`);
     }
+    // a "." folder is dropped by Storage's web address, so the path would name another file: it is never signed
+    for (const path of [`${UID}/${PID}/./a.png`, `${UID}/${PID}/textures/./a.png`, `${UID}/./${PID}/a.png`, `./${UID}/${PID}/a.png`, `${UID}/${PID}/../${PID}/a.png`, `${UID}/${PID}/a.exr`]) {
+      expect(refused(path), path).toBe(`material paving: its normal is not written as a texture file's path (<your user id>/<this project's id>/.../<name>.jpg, .jpeg or .png, with no folder named "." or ".."). Change it in the plan, save it and build again.`);
+    }
     // the job's user and project are the job row's: with none, nothing is anyone's
     expect(setTextureFiles(textured({ base_colour: at("ok.jpg") }), { userId: "", projectId: PID }).ok).toBe(false);
     expect(setTextureFiles(textured({ base_colour: at("ok.jpg") }), { userId: UID, projectId: "" }).ok).toBe(false);
