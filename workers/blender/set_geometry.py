@@ -1,0 +1,770 @@
+"""The maths of a built set. No bpy. Plain Python, numpy only where a picture is counted.
+
+A built set is a film set modelled as real geometry from a plan (workers/blender/README.md, "A built
+set"). set_build.py turns the plan into Blender objects; everything that can be worked out without
+Blender is here, so it is proven by set_geometry_test.py on any machine:
+
+  lathe_mesh        a profile of (radius, height) points turned about Z: balusters, finials, tiers
+  box_mesh          a box standing on its base, its top edges cut back when a bevel is given
+  cylinder_mesh     a cylinder or a cone standing on its base
+  sphere_mesh       a ball about its centre
+  extrude_mesh      a footprint raised to a height: walls, slabs, steps
+  flagstone_layout  a convex floor filled with irregular flags, a joint between every two
+  slab_mesh         one flag: a prism with its top edge cut back
+  repeat_positions  points along a line, by count or by spacing
+  catenary_points   a line that sags between two points
+  pennants_along    where the small flags hang on that line
+  terrain_mesh      far mountains: a heightfield over an arc of directions
+  orbit_positions   a camera's places round a centre
+  camera_rotation   the camera's axes from a heading and a tilt, or from a point it looks at
+  void_stats        how much of a rendered frame saw no object and no sky
+
+Units are metres. Z is up. A mesh is (verts, faces): verts a list of (x, y, z), faces a list of
+index tuples wound so the normal points out.
+
+A heading is in degrees about Z. Heading 0 looks toward -Y, and a positive heading turns the view
+toward +X (terrace_set2.py's pan). A tilt is in degrees and positive looks down (--tilt-cam).
+A direction for the sun or a mountain arc is the usual angle of a map: 0 is +X, 90 is +Y.
+"""
+import math
+import random
+
+VERSION = 1
+
+# The same limits setPlan.mjs holds. A plan past them is refused before anything is built.
+MAX_OBJECTS = 600            # nodes written in the plan, groups and children counted
+MAX_INSTANCES = 6000         # objects after every repeat is laid out
+MAX_FLAGS = 6000             # flags in one paving
+MAX_PROFILE_POINTS = 64
+MAX_FOOTPRINT_POINTS = 256
+MAX_SEGMENTS = 64
+MAX_TERRAIN_CELLS = 40000
+MAX_DEPTH = 6
+
+KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group")
+
+
+# ---- small vector helpers -------------------------------------------------------------------
+
+def _sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _norm(a):
+    n = math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
+    if n < 1e-12:
+        raise ValueError("a direction has no length")
+    return (a[0] / n, a[1] / n, a[2] / n)
+
+
+def polygon_area(points):
+    """Signed area of a flat outline: positive when it runs anticlockwise seen from above."""
+    total = 0.0
+    for i, (x0, y0) in enumerate(points):
+        x1, y1 = points[(i + 1) % len(points)]
+        total += x0 * y1 - x1 * y0
+    return total / 2.0
+
+
+def is_convex(points, eps=1e-9):
+    """True when the outline never turns back on itself. Points in a straight line are allowed."""
+    sign = 0
+    n = len(points)
+    for i in range(n):
+        ax, ay = points[i]
+        bx, by = points[(i + 1) % n]
+        cx, cy = points[(i + 2) % n]
+        turn = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
+        if abs(turn) <= eps:
+            continue
+        s = 1 if turn > 0 else -1
+        if sign == 0:
+            sign = s
+        elif s != sign:
+            return False
+    return sign != 0
+
+
+def anticlockwise(points):
+    pts = [(float(x), float(y)) for x, y in points]
+    return pts if polygon_area(pts) > 0 else pts[::-1]
+
+
+def srgb_to_linear(value):
+    """One colour channel as a screen shows it (0 to 1), as light."""
+    v = min(1.0, max(0.0, float(value)))
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+# ---- primitive meshes -----------------------------------------------------------------------
+
+def lathe_mesh(profile, segments=24):
+    """A profile of (radius, height) points turned about Z.
+
+    The profile runs from the bottom to the top. A point with radius 0 is a single vertex on the
+    axis. An open end (radius above 0) is closed with a flat cap so the solid has no hole.
+    """
+    pts = [(float(r), float(h)) for r, h in profile]
+    if len(pts) < 2:
+        raise ValueError("a lathe profile needs at least two points")
+    if any(r < 0 for r, _ in pts):
+        raise ValueError("a lathe radius cannot be below 0")
+    if all(r <= 0 for r, _ in pts):
+        raise ValueError("a lathe profile needs a radius above 0 somewhere")
+    n = int(segments)
+    if n < 3:
+        raise ValueError("a lathe needs at least 3 segments")
+    # close an open end with a point on the axis
+    if pts[0][0] > 0:
+        pts.insert(0, (0.0, pts[0][1]))
+    if pts[-1][0] > 0:
+        pts.append((0.0, pts[-1][1]))
+    verts, rings = [], []
+    for r, h in pts:
+        if r <= 0:
+            rings.append([len(verts)])
+            verts.append((0.0, 0.0, h))
+        else:
+            start = len(verts)
+            for k in range(n):
+                a = 2.0 * math.pi * k / n
+                verts.append((r * math.cos(a), r * math.sin(a), h))
+            rings.append(list(range(start, start + n)))
+    faces = []
+    for lower, upper in zip(rings, rings[1:]):
+        if len(lower) == 1 and len(upper) == 1:
+            continue
+        for k in range(n):
+            j = (k + 1) % n
+            if len(lower) == 1:
+                faces.append((lower[0], upper[j], upper[k]))
+            elif len(upper) == 1:
+                faces.append((lower[k], lower[j], upper[0]))
+            else:
+                faces.append((lower[k], lower[j], upper[j], upper[k]))
+    return verts, faces
+
+
+def cylinder_mesh(radius, height, segments=24, radius_top=None):
+    """A cylinder standing on its base at Z 0. radius_top makes it a cone or a taper."""
+    top = float(radius if radius_top is None else radius_top)
+    return lathe_mesh([(float(radius), 0.0), (top, float(height))], segments)
+
+
+def sphere_mesh(radius, segments=24):
+    """A ball about its centre."""
+    r = float(radius)
+    rings = max(3, int(segments) // 2)
+    profile = [(r * math.sin(math.pi * i / rings), -r * math.cos(math.pi * i / rings)) for i in range(rings + 1)]
+    profile[0] = (0.0, -r)
+    profile[-1] = (0.0, r)
+    return lathe_mesh(profile, segments)
+
+
+def _inset_convex(points, distance):
+    """A convex outline moved in by `distance` on every side, or None when nothing is left."""
+    pts = anticlockwise(points)
+    n = len(pts)
+    lines = []
+    for i in range(n):
+        ax, ay = pts[i]
+        bx, by = pts[(i + 1) % n]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            continue
+        nx, ny = -dy / length, dx / length      # inward for an anticlockwise outline
+        lines.append((ax + nx * distance, ay + ny * distance, dx, dy))
+    if len(lines) < 3:
+        return None
+    out = []
+    m = len(lines)
+    for i in range(m):
+        x1, y1, dx1, dy1 = lines[i - 1]
+        x2, y2, dx2, dy2 = lines[i]
+        det = dx1 * dy2 - dy1 * dx2
+        if abs(det) < 1e-9:
+            out.append((x2, y2))
+            continue
+        t = ((x2 - x1) * dy2 - (y2 - y1) * dx2) / det
+        out.append((x1 + dx1 * t, y1 + dy1 * t))
+    if polygon_area(out) <= 1e-9 or not is_convex(out):
+        return None
+    # moved in too far, the sides cross over and the outline comes out the other way round
+    if len(out) == n:
+        for i in range(n):
+            ax, ay = pts[i]
+            bx, by = pts[(i + 1) % n]
+            px, py = out[i]
+            qx, qy = out[(i + 1) % n]
+            if (bx - ax) * (qx - px) + (by - ay) * (qy - py) <= 0 and math.hypot(bx - ax, by - ay) > 1e-9:
+                return None
+    # every corner must still be inside the outline it came from
+    for x, y in out:
+        for i in range(n):
+            ax, ay = pts[i]
+            bx, by = pts[(i + 1) % n]
+            if (bx - ax) * (y - ay) - (by - ay) * (x - ax) < -1e-9:
+                return None
+    return out
+
+
+def slab_mesh(outline, z0, z1, bevel=0.0):
+    """One flag or slab: a convex outline from z0 up to z1, its top edge cut back by `bevel`.
+
+    With a bevel the top face is smaller than the outline by `bevel` on every side and the wall
+    stops `bevel` short of the top, so the edge catches the light. A bevel too large for the slab
+    is dropped and the slab keeps a square edge.
+    """
+    pts = anticlockwise(outline)
+    n = len(pts)
+    if n < 3:
+        raise ValueError("a slab needs at least three corners")
+    z0, z1 = float(z0), float(z1)
+    if z1 <= z0:
+        raise ValueError("a slab's top has to be above its base")
+    b = max(0.0, float(bevel))
+    top = _inset_convex(pts, b) if b > 0 and (z1 - z0) > b else None
+    if top is not None and len(top) != n:
+        top = None
+    verts = [(x, y, z0) for x, y in pts]
+    faces = [tuple(range(n - 1, -1, -1))]                      # the underside, facing down
+    if top is None:
+        verts += [(x, y, z1) for x, y in pts]
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((i, j, n + j, n + i))
+        faces.append(tuple(range(n, 2 * n)))
+        return verts, faces
+    verts += [(x, y, z1 - b) for x, y in pts]
+    verts += [(x, y, z1) for x, y in top]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+        faces.append((n + i, n + j, 2 * n + j, 2 * n + i))
+    faces.append(tuple(range(2 * n, 3 * n)))
+    return verts, faces
+
+
+def box_mesh(size, bevel=0.0):
+    """A box centred on X and Y, standing on its base at Z 0."""
+    sx, sy, sz = (float(v) for v in size)
+    if min(sx, sy, sz) <= 0:
+        raise ValueError("a box needs a size above 0 on every side")
+    hx, hy = sx / 2.0, sy / 2.0
+    return slab_mesh([(-hx, -hy), (hx, -hy), (hx, hy), (-hx, hy)], 0.0, sz, bevel)
+
+
+def extrude_mesh(footprint, height):
+    """A footprint raised from Z 0 to `height`. The footprint may be concave; it may not cross itself."""
+    pts = anticlockwise(footprint)
+    n = len(pts)
+    if n < 3:
+        raise ValueError("a footprint needs at least three points")
+    h = float(height)
+    if h <= 0:
+        raise ValueError("an extrude needs a height above 0")
+    if abs(polygon_area(pts)) < 1e-9:
+        raise ValueError("a footprint has no area")
+    verts = [(x, y, 0.0) for x, y in pts] + [(x, y, h) for x, y in pts]
+    faces = [tuple(range(n - 1, -1, -1))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    faces.append(tuple(range(n, 2 * n)))
+    return verts, faces
+
+
+# ---- paving ---------------------------------------------------------------------------------
+
+def clip_convex(subject, clip):
+    """The part of a convex outline that lies inside another convex outline (Sutherland-Hodgman)."""
+    out = anticlockwise(subject)
+    edges = anticlockwise(clip)
+    for i in range(len(edges)):
+        ax, ay = edges[i]
+        bx, by = edges[(i + 1) % len(edges)]
+        if not out:
+            break
+        source, out = out, []
+
+        def side(p):
+            return (bx - ax) * (p[1] - ay) - (by - ay) * (p[0] - ax)
+
+        for k in range(len(source)):
+            cur, prev = source[k], source[k - 1]
+            sc, sp = side(cur), side(prev)
+            if sc >= 0:
+                if sp < 0:
+                    t = sp / (sp - sc)
+                    out.append((prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t))
+                out.append(cur)
+            elif sp >= 0:
+                t = sp / (sp - sc)
+                out.append((prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t))
+    # drop points that repeat
+    cleaned = []
+    for p in out:
+        if not cleaned or math.hypot(p[0] - cleaned[-1][0], p[1] - cleaned[-1][1]) > 1e-7:
+            cleaned.append(p)
+    if len(cleaned) > 1 and math.hypot(cleaned[0][0] - cleaned[-1][0], cleaned[0][1] - cleaned[-1][1]) <= 1e-7:
+        cleaned.pop()
+    return cleaned if len(cleaned) >= 3 else []
+
+
+def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_area=None):
+    """A convex floor filled with irregular flags.
+
+    The flags are laid in courses. Each course has its own depth and each flag its own length, both
+    drawn between flag_min and flag_max, so no two courses line up. `joint` is the gap left between
+    every two flags and round the edge of the floor. `angle` turns the courses, in degrees. A flag
+    the edge of the floor cuts down to less than `min_area` is left out (the bed shows there).
+
+    Returns a list of outlines, each a list of (x, y), all inside the region.
+    """
+    pts = anticlockwise(region)
+    if len(pts) < 3 or not is_convex(pts):
+        raise ValueError("a paving region has to be a convex outline; split a floor that turns a corner into several pavings")
+    lo, hi, gap = float(flag_min), float(flag_max), float(joint)
+    if lo <= 0 or hi < lo:
+        raise ValueError("a flag size needs a smallest side above 0 and a largest side no smaller")
+    if gap < 0 or gap >= lo:
+        raise ValueError("a joint has to be 0 or more, and narrower than the smallest flag")
+    floor = _inset_convex(pts, gap / 2.0) if gap > 0 else pts
+    if not floor:
+        return []
+    if min_area is None:
+        min_area = (lo * lo) * 0.12
+    rng = random.Random(int(seed))
+    a = math.radians(float(angle))
+    ca, sa = math.cos(a), math.sin(a)
+    # the floor in the courses' own axes
+    turned = [(x * ca + y * sa, -x * sa + y * ca) for x, y in floor]
+    u0, u1 = min(p[0] for p in turned), max(p[0] for p in turned)
+    v0, v1 = min(p[1] for p in turned), max(p[1] for p in turned)
+    flags = []
+    v = v0 - rng.uniform(0.0, lo)
+    while v < v1:
+        depth = rng.uniform(lo, hi)
+        u = u0 - rng.uniform(0.0, hi)
+        while u < u1:
+            length = rng.uniform(lo, hi)
+            rect = [(u + gap / 2, v + gap / 2), (u + length - gap / 2, v + gap / 2), (u + length - gap / 2, v + depth - gap / 2), (u + gap / 2, v + depth - gap / 2)]
+            piece = clip_convex(rect, turned)
+            if piece and polygon_area(piece) >= min_area:
+                flags.append([(x * ca - y * sa, x * sa + y * ca) for x, y in piece])
+                if len(flags) > MAX_FLAGS:
+                    raise ValueError(f"this paving would lay more than {MAX_FLAGS} flags; use larger flags or a smaller region")
+            u += length
+        v += depth
+    return flags
+
+
+def paving_mesh(flags, thickness, height_jitter=0.0, bevel=0.0, seed=0):
+    """Every flag as its own slab in one mesh. Returns (verts, faces, tones): one tone per face, 0 to 1,
+    the same for all the faces of one flag, so each flag can take its own shade."""
+    rng = random.Random(int(seed) + 7919)
+    verts, faces, tones = [], [], []
+    for outline in flags:
+        lift = rng.uniform(0.0, max(0.0, float(height_jitter)))
+        tone = rng.random()
+        v, f = slab_mesh(outline, 0.0, float(thickness) + lift, bevel)
+        base = len(verts)
+        verts.extend(v)
+        for face in f:
+            faces.append(tuple(base + i for i in face))
+            tones.append(tone)
+    return verts, faces, tones
+
+
+# ---- lines ----------------------------------------------------------------------------------
+
+def repeat_positions(start, end, count=None, spacing=None, ends="both"):
+    """Points along the line from start to end.
+
+    By `count`: that many points. By `spacing`: as many as fit at no more than that distance apart,
+    spread evenly. `ends` says whether the two ends carry a point: "both", "none", "start", "end".
+    A railing's posts use "both"; the balusters between two posts use "none".
+    """
+    a = tuple(float(v) for v in start)
+    b = tuple(float(v) for v in end)
+    if ends not in ("both", "none", "start", "end"):
+        raise ValueError('ends must be "both", "none", "start" or "end"')
+    length = math.sqrt(sum((b[i] - a[i]) ** 2 for i in range(3)))
+    if (count is None) == (spacing is None):
+        raise ValueError("a repeat is laid out by count or by spacing, one of the two")
+    at_start = ends in ("both", "start")
+    at_end = ends in ("both", "end")
+    if count is not None:
+        n = int(count)
+        if n < 1:
+            raise ValueError("a repeat needs a count of 1 or more")
+        spans = n - 1 + (0 if at_start else 1) + (0 if at_end else 1)
+    else:
+        step = float(spacing)
+        if step <= 0:
+            raise ValueError("a repeat's spacing has to be above 0")
+        spans = max(1, int(math.ceil(length / step - 1e-9)))
+        n = spans + 1 - (0 if at_start else 1) - (0 if at_end else 1)
+        if n < 1:
+            return []
+    if spans <= 0:
+        return [a]
+    first = 0 if at_start else 1
+    return [tuple(a[i] + (b[i] - a[i]) * (first + k) / spans for i in range(3)) for k in range(n)]
+
+
+def _catenary_c(span, sag):
+    """The catenary's constant for a level line of this span whose middle hangs `sag` below its ends."""
+    lo, hi = 1e-6, 1e9
+    for _ in range(200):
+        mid = math.sqrt(lo * hi)
+        x = span / (2.0 * mid)
+        drop = mid * (math.cosh(x) - 1.0) if x < 700 else float("inf")
+        if drop > sag:
+            lo = mid
+        else:
+            hi = mid
+    return math.sqrt(lo * hi)
+
+
+def catenary_points(start, end, sag, points=24):
+    """A hanging line from start to end. `sag` is how far its middle hangs below the straight line
+    between the two ends. The ends may be at different heights. Returns `points` + 1 points."""
+    a = tuple(float(v) for v in start)
+    b = tuple(float(v) for v in end)
+    n = int(points)
+    if n < 2:
+        raise ValueError("a hanging line needs at least 2 spans")
+    s = float(sag)
+    if s < 0:
+        raise ValueError("a sag cannot be below 0")
+    span = math.hypot(b[0] - a[0], b[1] - a[1])
+    out = []
+    c = _catenary_c(span, s) if s > 0 and span > 1e-9 else None
+    for i in range(n + 1):
+        t = i / n
+        drop = 0.0
+        if c is not None:
+            x = (t - 0.5) * span
+            drop = s - c * (math.cosh(x / c) - 1.0)
+        elif s > 0:
+            drop = s * (1.0 - (2.0 * t - 1.0) ** 2)      # the two ends are one above the other: no span
+        out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t - drop))
+    return out
+
+
+def pennants_along(line, count):
+    """Where `count` small flags hang on a hanging line: evenly along it, none at the two ends.
+    Returns a list of (point, heading_degrees): the point on the line, and the way the line runs there."""
+    n = int(count)
+    if n < 1:
+        return []
+    lengths = [0.0]
+    for p, q in zip(line, line[1:]):
+        lengths.append(lengths[-1] + math.sqrt(sum((q[i] - p[i]) ** 2 for i in range(3))))
+    total = lengths[-1]
+    out = []
+    for k in range(n):
+        want = total * (k + 1) / (n + 1)
+        i = 1
+        while i < len(lengths) - 1 and lengths[i] < want:
+            i += 1
+        seg = lengths[i] - lengths[i - 1]
+        t = 0.0 if seg < 1e-12 else (want - lengths[i - 1]) / seg
+        p, q = line[i - 1], line[i]
+        point = tuple(p[j] + (q[j] - p[j]) * t for j in range(3))
+        out.append((point, math.degrees(math.atan2(q[1] - p[1], q[0] - p[0]))))
+    return out
+
+
+def pennant_mesh(width, height):
+    """One small flag hanging from its top edge: a flat rectangle in the X-Z plane, top edge on Z 0,
+    seen from both sides. Its top centre is the origin."""
+    w, h = float(width) / 2.0, float(height)
+    verts = [(-w, 0.0, 0.0), (w, 0.0, 0.0), (w, 0.0, -h), (-w, 0.0, -h)]
+    return verts, [(0, 1, 2, 3)]
+
+
+def tube_mesh(line, radius, sides=6):
+    """A thin round line through the given points."""
+    if len(line) < 2:
+        raise ValueError("a line needs at least two points")
+    r, n = float(radius), max(3, int(sides))
+    verts = []
+    for i, p in enumerate(line):
+        a = line[max(0, i - 1)]
+        b = line[min(len(line) - 1, i + 1)]
+        d = _norm(_sub(b, a))
+        ref = (0.0, 0.0, 1.0) if abs(d[2]) < 0.99 else (1.0, 0.0, 0.0)
+        u = _norm(_cross(d, ref))
+        v = _cross(d, u)
+        for k in range(n):
+            ang = 2.0 * math.pi * k / n
+            verts.append(tuple(p[j] + r * (math.cos(ang) * u[j] + math.sin(ang) * v[j]) for j in range(3)))
+    faces = []
+    for i in range(len(line) - 1):
+        for k in range(n):
+            j = (k + 1) % n
+            faces.append((i * n + k, i * n + j, (i + 1) * n + j, (i + 1) * n + k))
+    faces.append(tuple(range(n - 1, -1, -1)))
+    last = (len(line) - 1) * n
+    faces.append(tuple(range(last, last + n)))
+    return verts, faces
+
+
+# ---- terrain --------------------------------------------------------------------------------
+
+def _hash01(ix, iy, seed):
+    h = (ix * 374761393 + iy * 668265263 + seed * 2147483647) & 0xFFFFFFFF
+    h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((h ^ (h >> 16)) & 0xFFFFFF) / float(0xFFFFFF)
+
+
+def value_noise(x, y, seed=0):
+    """Smooth noise between 0 and 1. The same place and seed always give the same value."""
+    ix, iy = math.floor(x), math.floor(y)
+    fx, fy = x - ix, y - iy
+    sx, sy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+    a, b = _hash01(ix, iy, seed), _hash01(ix + 1, iy, seed)
+    c, d = _hash01(ix, iy + 1, seed), _hash01(ix + 1, iy + 1, seed)
+    return (a + (b - a) * sx) + ((c + (d - c) * sx) - (a + (b - a) * sx)) * sy
+
+
+def ridge_noise(x, y, seed=0, octaves=5):
+    """Mountain-shaped noise between 0 and 1: sharp ridges, each octave half the size of the last."""
+    total, weight, amp, freq = 0.0, 0.0, 1.0, 1.0
+    for o in range(int(octaves)):
+        n = value_noise(x * freq, y * freq, seed + o * 101)
+        total += (1.0 - abs(2.0 * n - 1.0)) * amp
+        weight += amp
+        amp *= 0.5
+        freq *= 2.0
+    return total / weight
+
+
+def terrain_mesh(distance, height, arc, seed=0, centre=(0.0, 0.0), around=96, outward=24, ridge=2500.0):
+    """Far mountains as a heightfield.
+
+    distance: (near, far) from the centre, metres. height: (base, peak): the Z of the near and far
+    edges, and the Z the highest summit reaches. arc: (from, to) in degrees, 0 is +X and 90 is +Y,
+    `to` above `from` and no more than a full turn apart. `ridge` is the size of one mountain,
+    metres. The range rises from its near edge, peaks, and falls back to the base at its far edge.
+    The near and far edges and both ends of an open arc sit at the base, so the range meets the
+    ground with no step.
+    """
+    near, far = float(distance[0]), float(distance[1])
+    base, peak = float(height[0]), float(height[1])
+    a0, a1 = float(arc[0]), float(arc[1])
+    if not (0 < near < far):
+        raise ValueError("a terrain's distance needs a near edge above 0 and a far edge beyond it")
+    if peak <= base:
+        raise ValueError("a terrain's peak has to be above its base")
+    span = a1 - a0
+    if span <= 0 or span > 360.0 + 1e-9:
+        raise ValueError("a terrain's arc runs from one direction to a larger one, at most a full turn on")
+    na, nr = int(around), int(outward)
+    if na < 3 or nr < 2 or na * nr > MAX_TERRAIN_CELLS:
+        raise ValueError(f"a terrain needs at least 3 by 2 cells and at most {MAX_TERRAIN_CELLS}")
+    closed = span >= 360.0 - 1e-9
+    cols = na if closed else na + 1
+    cx, cy = float(centre[0]), float(centre[1])
+    verts = []
+    for j in range(nr + 1):
+        v = j / nr
+        d = near + (far - near) * v
+        across = math.sin(math.pi * v) ** 0.8                 # 0 at both edges, 1 in the middle
+        for i in range(cols):
+            u = i / na
+            ang = math.radians(a0 + span * u)
+            x, y = cx + d * math.cos(ang), cy + d * math.sin(ang)
+            along = 1.0 if closed else min(1.0, math.sin(math.pi * u) * 4.0)
+            n = ridge_noise(x / ridge, y / ridge, int(seed))
+            verts.append((x, y, base + (peak - base) * n * across * along))
+    faces = []
+    for j in range(nr):
+        for i in range(na):
+            i1 = (i + 1) % cols if closed else i + 1
+            a, b = j * cols + i, j * cols + i1
+            c, d2 = (j + 1) * cols + i1, (j + 1) * cols + i
+            faces.append((a, d2, c, b))
+    return verts, faces
+
+
+# ---- cameras --------------------------------------------------------------------------------
+
+def orbit_positions(centre, radius, height, frames, start=0.0, arc=360.0):
+    """A camera's places round a centre: `frames` of them, at one height.
+
+    `start` is the direction from the centre to the first place, in degrees (0 is +X, 90 is +Y).
+    A full circle (arc 360) does not repeat its first place at the end, so the clip loops.
+    """
+    n = int(frames)
+    if n < 1:
+        raise ValueError("an orbit needs at least one frame")
+    r = float(radius)
+    if r <= 0:
+        raise ValueError("an orbit needs a radius above 0")
+    turn = float(arc)
+    full = abs(abs(turn) - 360.0) < 1e-9
+    steps = n if full else max(1, n - 1)
+    out = []
+    for k in range(n):
+        ang = math.radians(float(start) + turn * k / steps)
+        out.append((float(centre[0]) + r * math.cos(ang), float(centre[1]) + r * math.sin(ang), float(height)))
+    return out
+
+
+def camera_rotation(heading=None, tilt=0.0, position=None, look_at=None):
+    """The camera's three axes in the world, as rows (right, up, back). Blender's camera looks
+    along minus its own Z, so the view direction is minus the third row.
+
+    Either a heading and a tilt (degrees; heading 0 looks toward -Y and a positive heading turns
+    toward +X; a positive tilt looks down), or a position and a point to look at. The camera is
+    never rolled.
+    """
+    if look_at is not None:
+        if position is None:
+            raise ValueError("a camera that looks at a point needs a position")
+        fwd = _norm(_sub(tuple(float(v) for v in look_at), tuple(float(v) for v in position)))
+    else:
+        h, t = math.radians(float(heading or 0.0)), math.radians(float(tilt))
+        fwd = (math.sin(h) * math.cos(t), -math.cos(h) * math.cos(t), -math.sin(t))
+    if abs(fwd[2]) > 0.9999:
+        raise ValueError("a camera cannot look straight up or straight down")
+    right = _norm(_cross(fwd, (0.0, 0.0, 1.0)))
+    up = _cross(right, fwd)
+    return (right, up, (-fwd[0], -fwd[1], -fwd[2]))
+
+
+def heading_tilt_of(rotation):
+    """The heading and tilt (degrees) of a camera whose axes are `rotation`."""
+    back = rotation[2]
+    fwd = (-back[0], -back[1], -back[2])
+    return math.degrees(math.atan2(fwd[0], -fwd[1])), math.degrees(-math.asin(max(-1.0, min(1.0, fwd[2]))))
+
+
+def focal_pixels(focal, focal_width, frame_width):
+    """A focal length given in pixels of a frame `focal_width` wide, in pixels of this frame."""
+    return float(focal) * float(frame_width) / float(focal_width)
+
+
+def lens_of(focal_px, frame_height, sensor_height=36.0):
+    """Blender's lens in mm for a camera fitted to the frame's height (terrace_set2.py's own way)."""
+    return float(focal_px) * float(sensor_height) / float(frame_height)
+
+
+def shift_y_of(horizon_row, frame_height):
+    """Blender's shift_y for a lens axis that sits on `horizon_row` of the frame, counted from the top
+    (terrace_set2.py --prow). None means the middle row."""
+    if horizon_row is None:
+        return 0.0
+    return (float(horizon_row) - float(frame_height) / 2.0) / float(frame_height)
+
+
+def ray_world_z(rotation, focal_px, width, height, horizon_row, col, row):
+    """How far up or down the ray through the middle of one pixel points: the Z of its direction
+    in the world (not normalised). Below 0 is below the horizon. Rows count from the top."""
+    cy = float(height) / 2.0 if horizon_row is None else float(horizon_row)
+    x = (col + 0.5) - float(width) / 2.0
+    y = cy - (row + 0.5)
+    right, up, back = rotation
+    return right[2] * x + up[2] * y - back[2] * float(focal_px)
+
+
+def void_stats(alpha, rotation, focal_px, horizon_row=None, threshold=0.5):
+    """Count one rendered frame.
+
+    `alpha` is the frame's coverage, top row first: 1 where the camera saw an object, 0 where it
+    saw none. A pixel that saw no object and whose ray points at or above the horizon saw the sky.
+    A pixel that saw no object and whose ray points below the horizon saw nothing at all: void.
+
+    Returns {"pixels", "object", "sky", "void", "void_share"}; the three counts add up to pixels.
+    """
+    import numpy as np
+
+    a = np.asarray(alpha)
+    if a.ndim != 2:
+        raise ValueError("a coverage picture has rows and columns and nothing else")
+    h, w = a.shape
+    cy = h / 2.0 if horizon_row is None else float(horizon_row)
+    xs = (np.arange(w, dtype=np.float64) + 0.5) - w / 2.0
+    ys = cy - (np.arange(h, dtype=np.float64) + 0.5)
+    right, up, back = rotation
+    dz = right[2] * xs[None, :] + up[2] * ys[:, None] - back[2] * float(focal_px)
+    empty = a < threshold
+    void = int(np.count_nonzero(empty & (dz < 0)))
+    sky = int(np.count_nonzero(empty & (dz >= 0)))
+    pixels = int(h * w)
+    return {"pixels": pixels, "object": pixels - void - sky, "sky": sky, "void": void, "void_share": void / pixels}
+
+
+def frame_ranges(frames):
+    """Frame numbers as the stretches they make: [3, 4, 5, 9] is [(3, 5), (9, 9)]."""
+    out = []
+    for f in sorted(set(int(v) for v in frames)):
+        if out and f == out[-1][1] + 1:
+            out[-1] = (out[-1][0], f)
+        else:
+            out.append((f, f))
+    return out
+
+
+# ---- the plan, counted ----------------------------------------------------------------------
+
+def count_nodes(objects, depth=1):
+    """(nodes written, objects after every repeat is laid out). Raises ValueError past the limits.
+
+    This is the size check setPlan.mjs makes, made again where the set is built: a plan that
+    reached Blender some other way cannot ask for millions of objects.
+    """
+    if depth > MAX_DEPTH:
+        raise ValueError(f"the plan nests groups and repeats more than {MAX_DEPTH} deep")
+    nodes, instances = 0, 0
+    for node in objects or []:
+        if not isinstance(node, dict):
+            raise ValueError("an object in the plan is not a record")
+        kind = node.get("kind")
+        if kind not in KINDS:
+            raise ValueError(f"an object has a kind the build does not know: {kind!r}")
+        nodes += 1
+        if kind == "group":
+            n, i = count_nodes(node.get("children"), depth + 1)
+            nodes += n
+            instances += i
+        elif kind == "repeat":
+            n, i = count_nodes([node.get("child")], depth + 1)
+            start, end = node.get("from"), node.get("to")
+            if not (isinstance(start, list) and isinstance(end, list) and len(start) == 3 and len(end) == 3):
+                raise ValueError("a repeat needs a from and a to, each three numbers")
+            times = len(repeat_positions(start, end, node.get("count"), node.get("spacing"), node.get("ends", "both")))
+            nodes += n
+            instances += i * times
+        elif kind == "flagline":
+            instances += 1 + int(node.get("pennants") or 0)
+        else:
+            instances += 1
+        if nodes > MAX_OBJECTS:
+            raise ValueError(f"the plan writes more than {MAX_OBJECTS} objects")
+        if instances > MAX_INSTANCES:
+            raise ValueError(f"the plan lays out more than {MAX_INSTANCES} objects once its repeats are counted")
+    return nodes, instances
+
+
+def check_plan(plan):
+    """The plan's shape, checked before anything is built. Returns (nodes, instances)."""
+    if not isinstance(plan, dict):
+        raise ValueError("the plan is not a record")
+    if plan.get("version") != VERSION:
+        raise ValueError(f"this build reads plan version {VERSION}; the plan says {plan.get('version')!r}")
+    if not isinstance(plan.get("objects"), list) or not plan["objects"]:
+        raise ValueError("the plan has no objects")
+    if not isinstance(plan.get("materials"), dict):
+        raise ValueError("the plan has no materials")
+    if not isinstance(plan.get("ground"), dict):
+        raise ValueError("the plan has no ground: without one a view can see nothing below the set")
+    return count_nodes(plan["objects"])

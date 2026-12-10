@@ -5,6 +5,8 @@
 // A crane job also writes a second file, the song review copy (songCopy.mjs): the same pictures, copied, with
 // the project's song under them at the shot's song time. The song comes signed from AVT with the claim, is only
 // read, and is never uploaded. A song copy that cannot be made never fails the job.
+// A set build (setBuild.mjs, method "set-build") builds a set as real geometry from the plan AVT hands over with the
+// claim. Its command is in the allowlist too (setBuildCommand); its orbit clips are silent, made like any review.
 //
 // AVT_BLENDER is optional. Unset, the worker uses the highest versioned
 // /Applications/Blender*.app (the Studio has "Blender 5.3.app").
@@ -23,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
+import { SET_BUILD_CAN, SET_BUILD_METHOD, runSetBuild } from "./setBuild.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
@@ -353,7 +356,8 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
 // "camera": this worker passes a shot's own camera and his size to the set (allowlist.mjs). AVT hands a job that names
 // them only to a worker that says so: an older one would render camera 6547 without a word.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera"];
+// "set_build": this worker has set_build.py and setBuild.mjs. AVT hands a set build only to a worker that says so.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
@@ -466,6 +470,7 @@ export async function pollOnce({
   uploadFile = null,
   takeSync = runTakeSync,
   subject3d = runSubject3dBuild,
+  setBuild = runSetBuild,
   songFor = fetchSong,
   songCopyOf = songReviewCopy,
   songCopyDeadlineMs = SONG_COPY_DEADLINE_MS,
@@ -520,6 +525,30 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // the takes stay in the input cache; everything this build wrote is in its own folder, and goes
+        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+      }
+    }
+    // A built set is modelled from the plan AVT hands over with the claim. One Blender run builds it, saves the
+    // scene and renders the check frames; each orbit's frames become a silent clip the way every review file does.
+    if (methodId === SET_BUILD_METHOD) {
+      try {
+        const body = await setBuild(claim, {
+          say,
+          spawnImpl,
+          blender: blenderBin,
+          ffmpeg,
+          workDir,
+          uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : null,
+          reviewArgv: silentReviewArgv,
+          runCommand: spawnCommand,
+        });
+        clearInterval(beat);
+        const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+        const who = claim.set?.name ? ` ${String(claim.set.name).slice(0, 80)}` : "";
+        await say("done", { progress: 1, detail: `built set${who}: ${typeof done?.words === "string" ? done.words.slice(0, 600) : "filed"}` });
+        return { id: render.id, ok: true };
+      } finally {
+        // the scene, the frames and the clips are in this job's own folder, and go once they are uploaded
         if (!outDir) rmSync(workDir, { recursive: true, force: true });
       }
     }

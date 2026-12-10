@@ -1,0 +1,781 @@
+"""Build a set as real geometry from a plan (method "set-build"). $0. Runs inside Blender, headless.
+
+  blender --python-exit-code 1 -b --factory-startup -P set_build.py -- --plan plan.json --out DIR
+          [--pct 50] [--samples 16] [--no-render]
+
+The plan is version 1 (README.md, "A built set"): metres, Z up. Every object in it becomes a mesh in
+the scene, so a camera can stand anywhere. Nothing about one video is written here: the plan is the
+set. The maths is set_geometry.py, which has no Blender in it and its own tests.
+
+It writes, into DIR:
+  set.blend                 the scene: every object, the ground, the sky and sun, one camera per view
+                            and one keyed camera per orbit
+  view_<name>.png           a check still from each named view
+  orbit_<name>/f_0001.png…  the frames of each orbit (the worker makes the clip)
+  report.json               what was built, and for every rendered frame the EXACT number of void
+                            pixels: pixels where the camera saw no object and no sky
+
+Void is counted from a second render of the same frame with the world left out: a pixel nothing
+covers, whose ray points below the horizon, saw nothing at all. The ground (a disc out to
+ground.radius and a band at its edge up to ground.horizon_top) is what makes that count 0.
+
+stdout: "PROGRESS <0..1> <words>" lines, then one JSON line. On a failure the last line on stderr is
+a plain sentence and the exit code is 1.
+
+The render settings are the ones the terrace set uses: EEVEE, the Standard view transform, PNG. No
+Cycles and no device setting: Cycles on Metal hangs on the Studio.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import traceback
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+import bpy  # noqa: E402
+from mathutils import Euler, Matrix, Vector  # noqa: E402
+
+import set_geometry as G  # noqa: E402
+
+REPORT_VERSION = 1
+SOLID_KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving")
+PROBES = (Vector((0.1234, 0.4567, 0.8811)).normalized(), Vector((-0.3711, 0.2113, -0.9042)).normalized())
+MESH_NOT_LOADED = "a mesh file from Storage is not loaded by this build yet"
+PBR_NOT_LOADED = "texture files from Storage are not loaded by this build yet; a flat colour stands in"
+
+
+def say(progress, words):
+    print(f"PROGRESS {max(0.0, min(1.0, progress)):.3f} {words}", flush=True)
+
+
+def lin(colour, default=(0.5, 0.5, 0.5)):
+    c = colour if isinstance(colour, (list, tuple)) and len(colour) == 3 else default
+    return (G.srgb_to_linear(c[0]), G.srgb_to_linear(c[1]), G.srgb_to_linear(c[2]), 1.0)
+
+
+def shade(colour, by):
+    return (min(1.0, colour[0] * by), min(1.0, colour[1] * by), min(1.0, colour[2] * by), 1.0)
+
+
+# ---- shader nodes ---------------------------------------------------------------------------
+
+class Nodes:
+    """A node tree, with the few node kinds the materials use. Sockets are found by name, and by
+    position only where one node has several sockets of one name (the Mix node)."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        tree.nodes.clear()
+
+    def new(self, kind, **props):
+        node = self.tree.nodes.new(kind)
+        for key, value in props.items():
+            setattr(node, key, value)
+        return node
+
+    def put(self, socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            self.tree.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def math(self, operation, a, b=None, clamp=False):
+        node = self.new("ShaderNodeMath", operation=operation)
+        node.use_clamp = clamp
+        self.put(node.inputs[0], a)
+        if b is not None:
+            self.put(node.inputs[1], b)
+        return node.outputs[0]
+
+    def mix(self, factor, a, b):
+        node = self.new("ShaderNodeMix")
+        node.data_type = "RGBA"
+        self.put(node.inputs[0], factor)
+        self.put(node.inputs[6], a)
+        self.put(node.inputs[7], b)
+        return node.outputs[2]
+
+    def noise(self, size, detail=4.0, seed=0, stretch=(1.0, 1.0, 1.0)):
+        """Noise whose blobs are about `size` metres across, fixed to the object."""
+        coords = self.new("ShaderNodeTexCoord")
+        mapping = self.new("ShaderNodeMapping")
+        self.tree.links.new(coords.outputs["Object"], mapping.inputs["Vector"])
+        mapping.inputs["Location"].default_value = (seed * 7.13, seed * 3.71, seed * 1.37)
+        mapping.inputs["Scale"].default_value = stretch
+        node = self.new("ShaderNodeTexNoise")
+        self.tree.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
+        node.inputs["Scale"].default_value = 1.0 / max(1e-6, float(size))
+        node.inputs["Detail"].default_value = detail
+        return node.outputs[0]
+
+    def bump(self, height, strength, distance):
+        node = self.new("ShaderNodeBump")
+        self.tree.links.new(height, node.inputs["Height"])
+        node.inputs["Strength"].default_value = strength
+        node.inputs["Distance"].default_value = distance
+        return node.outputs["Normal"]
+
+    def axis(self, vector, name):
+        node = self.new("ShaderNodeSeparateXYZ")
+        self.tree.links.new(vector, node.inputs[0])
+        return node.outputs[name]
+
+
+def set_input(node, names, value, nodes=None):
+    """Set the first input the node has under one of these names. Names differ between Blender versions."""
+    for name in names:
+        if name in node.inputs:
+            if nodes is not None:
+                nodes.put(node.inputs[name], value)
+            else:
+                node.inputs[name].default_value = value
+            return True
+    return False
+
+
+def use_nodes(block):
+    if block.node_tree is None:
+        try:
+            block.use_nodes = True  # older Blender; a newer one gives every material its nodes
+        except Exception:
+            pass
+    if block.node_tree is None:
+        raise ValueError(f"Blender gave {block.name} no node tree")
+    return Nodes(block.node_tree)
+
+
+def make_material(name, spec, flat):
+    """One of the plan's materials. Procedural: no picture file is read."""
+    kind = spec.get("kind")
+    mat = bpy.data.materials.new(name)
+    mat["set_kind"] = str(kind)
+    n = use_nodes(mat)
+    out = n.new("ShaderNodeOutputMaterial")
+    bsdf = n.new("ShaderNodeBsdfPrincipled")
+    n.tree.links.new(bsdf.outputs[0], out.inputs["Surface"])
+    colour = lin(spec.get("colour"))
+    rough = float(spec.get("roughness", 0.7))
+    size = float(spec.get("scale", 1.0))
+    seed = int(spec.get("seed", 0))
+    base, normal, metallic = colour, None, 0.0
+
+    if kind == "stone_flags":
+        # every flag of a paving carries its own tone (0 to 1): no two flags are one shade
+        tone = n.new("ShaderNodeAttribute", attribute_name="tone").outputs["Fac"]
+        grain = n.noise(size, 5.0, seed)
+        factor = n.math("ADD", n.math("MULTIPLY", tone, float(spec.get("variation", 0.5))), n.math("MULTIPLY", grain, 0.35), clamp=True)
+        base = n.mix(factor, colour, lin(spec.get("colour2"), (0.35, 0.35, 0.35)))
+        normal = n.bump(grain, 0.35, 0.004)
+    elif kind == "whitewash":
+        stain = n.math("MULTIPLY", n.noise(size, 3.0, seed), float(spec.get("stain", 0.3)), clamp=True)
+        base = n.mix(stain, colour, shade(colour, 0.66))
+        normal = n.bump(n.noise(size / 25.0, 2.0, seed + 1), 0.2, 0.003)
+    elif kind == "aged_wood":
+        # the grain runs along the object's own Z: a post's grain runs up it
+        grain = n.noise(size / 6.0, 6.0, seed, stretch=(1.0, 1.0, 0.06))
+        base = n.mix(n.math("MULTIPLY", grain, float(spec.get("grain", 0.6)), clamp=True), colour, shade(colour, 0.4))
+        normal = n.bump(grain, 0.3, 0.002)
+    elif kind == "painted_wood":
+        # paint, worn through in patches to the wood under it
+        patch = n.noise(size, 5.0, seed)
+        edge = 0.75 - 0.5 * float(spec.get("wear", 0.3))
+        worn = n.math("MULTIPLY", n.math("SUBTRACT", patch, edge), 8.0, clamp=True)
+        base = n.mix(worn, colour, lin(spec.get("colour2"), (0.3, 0.2, 0.13)))
+        normal = n.bump(patch, 0.15, 0.002)
+    elif kind == "cloth":
+        set_input(bsdf, ("Sheen Weight", "Sheen"), float(spec.get("sheen", 0.3)))
+        normal = n.bump(n.noise(size, 2.0, seed), 0.25, 0.001)
+    elif kind == "rock_snow":
+        geometry = n.new("ShaderNodeNewGeometry")
+        height = n.axis(geometry.outputs["Position"], "Z")
+        up = n.axis(geometry.outputs["Normal"], "Z")
+        rock = n.noise(size, 6.0, seed)
+        blend = max(1e-3, float(spec.get("snow_blend", 200.0)))
+        ragged = n.math("ADD", height, n.math("MULTIPLY", n.math("SUBTRACT", rock, 0.5), blend))
+        high = n.math("DIVIDE", n.math("SUBTRACT", ragged, float(spec.get("snow_line", 1000.0))), blend, clamp=True)
+        # snow_slope is how steep a face may be and still hold snow: 0 holds it only on the flat, 1 on a cliff
+        flat_enough = n.math("MULTIPLY", n.math("SUBTRACT", up, 1.0 - float(spec.get("snow_slope", 0.5))), 6.0, clamp=True)
+        base = n.mix(n.math("MULTIPLY", high, flat_enough), n.mix(rock, shade(colour, 0.7), shade(colour, 1.15)), lin(spec.get("snow_colour"), (0.93, 0.94, 0.96)))
+        normal = n.bump(rock, 0.4, max(0.01, size / 40.0))
+    elif kind == "metal":
+        metallic = float(spec.get("metallic", 1.0))
+        rough_var = n.math("ADD", rough, n.math("MULTIPLY", n.noise(size, 3.0, seed), 0.12), clamp=True)
+        n.put(bsdf.inputs["Roughness"], rough_var)
+        rough = None
+    elif kind == "plain":
+        metallic = float(spec.get("metallic", 0.0))
+        glow = float(spec.get("emission", 0.0))
+        if glow > 0:
+            set_input(bsdf, ("Emission Color", "Emission"), colour)
+            set_input(bsdf, ("Emission Strength",), glow)
+    elif kind == "pbr":
+        flat.append({"name": name, "why": PBR_NOT_LOADED})
+    else:
+        raise ValueError(f'material {name}: the build does not know the kind "{kind}"')
+
+    n.put(bsdf.inputs["Base Color"], base)
+    if rough is not None:
+        bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metallic
+    if normal is not None:
+        n.tree.links.new(normal, bsdf.inputs["Normal"])
+    # what the viewport shows before its shaders are ready
+    mat.diffuse_color = colour
+    return mat
+
+
+# ---- the set --------------------------------------------------------------------------------
+
+def local_matrix(node):
+    at = node.get("at") or (0.0, 0.0, 0.0)
+    rot = node.get("rotate") or (0.0, 0.0, 0.0)
+    scale = node.get("scale", 1.0)
+    if not isinstance(scale, (list, tuple)):
+        scale = (scale, scale, scale)
+    turn = Euler([math.radians(float(v)) for v in rot], "XYZ").to_matrix().to_4x4()
+    return Matrix.Translation([float(v) for v in at]) @ turn @ Matrix.Diagonal((float(scale[0]), float(scale[1]), float(scale[2]), 1.0))
+
+
+def new_mesh(name, verts, faces, material, smooth=False):
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([tuple(v) for v in verts], [], [tuple(f) for f in faces])
+    mesh.update()
+    if smooth and len(mesh.polygons):
+        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+        if hasattr(mesh, "set_sharp_from_angle"):
+            mesh.set_sharp_from_angle(angle=math.radians(40.0))
+        mesh.update()
+    if material is not None:
+        mesh.materials.append(material)
+    return mesh
+
+
+class SetBuilder:
+    def __init__(self, plan):
+        self.plan = plan
+        self.materials = {}
+        self.flat_materials = []
+        self.skipped = []
+        self.parts = {}          # one node's meshes, made once however often it is repeated
+        self.used = {}
+        self.collection = bpy.data.collections.new("Set")
+        bpy.context.scene.collection.children.link(self.collection)
+
+    def material(self, node, field="material"):
+        name = node.get(field)
+        if name not in self.materials:
+            raise ValueError(f'{node.get("name")}: {field} names a material the plan does not have: {name!r}')
+        return self.materials[name]
+
+    def place(self, node, top, suffix, mesh, matrix, kind=None):
+        name = f'{node["name"]}{suffix}'
+        self.used[name] = self.used.get(name, 0) + 1
+        obj = bpy.data.objects.new(name if self.used[name] == 1 else f"{name}.{self.used[name]:03d}", mesh)
+        obj.matrix_world = matrix
+        obj["set_node"] = node["name"]
+        obj["set_kind"] = kind or node["kind"]
+        obj["set_top"] = top
+        self.collection.objects.link(obj)
+        return obj
+
+    def parts_of(self, node):
+        """The meshes one leaf node is made of: (suffix, mesh, where it sits inside the node)."""
+        key = id(node)
+        if key in self.parts:
+            return self.parts[key]
+        kind, name = node["kind"], node["name"]
+        same = Matrix.Identity(4)
+        parts = []
+        if kind == "box":
+            parts.append(("", new_mesh(name, *G.box_mesh(node["size"], float(node.get("bevel", 0.0))), self.material(node)), same))
+        elif kind == "cylinder":
+            verts, faces = G.cylinder_mesh(node["radius"], node["height"], int(node.get("segments", 24)), node.get("radius_top"))
+            parts.append(("", new_mesh(name, verts, faces, self.material(node), smooth=True), same))
+        elif kind == "sphere":
+            parts.append(("", new_mesh(name, *G.sphere_mesh(node["radius"], int(node.get("segments", 24))), self.material(node), smooth=True), same))
+        elif kind == "lathe":
+            parts.append(("", new_mesh(name, *G.lathe_mesh(node["profile"], int(node.get("segments", 24))), self.material(node), smooth=True), same))
+        elif kind == "extrude":
+            parts.append(("", new_mesh(name, *G.extrude_mesh(node["footprint"], node["height"]), self.material(node)), same))
+        elif kind == "paving":
+            flag = node["flag"]
+            thickness = float(node["thickness"])
+            flags = G.flagstone_layout(node["region"], flag[0], flag[1], node["joint"], int(node.get("seed", 0)), float(node.get("angle", 0.0)))
+            verts, faces, tones = G.paving_mesh(flags, thickness, float(node.get("height_jitter", 0.0)), float(node.get("bevel", 0.0)), int(node.get("seed", 0)))
+            mesh = new_mesh(name, verts, faces, self.material(node))
+            if len(mesh.polygons) == len(tones):
+                mesh.attributes.new("tone", "FLOAT", "FACE").data.foreach_set("value", tones)
+            mesh["set_flags"] = len(flags)
+            parts.append(("", mesh, same))
+            if node.get("joint_material") is not None:
+                # the bed the flags sit in: it shows in every joint, a little below the flags' tops
+                bed = new_mesh(f"{name}.bed", *G.extrude_mesh(node["region"], thickness * 0.8), self.material(node, "joint_material"))
+                parts.append((".bed", bed, same))
+        elif kind == "flagline":
+            line = G.catenary_points(node["from"], node["to"], node["sag"], 32)
+            radius = float(node.get("line_radius", 0.004))
+            parts.append(("", new_mesh(name, *G.tube_mesh(line, radius), self.material(node, "line_material")), same))
+            width, height = node["pennant"]
+            colours = node["colours"]
+            cloth = {}
+            for i, (point, heading) in enumerate(G.pennants_along(line, int(node["pennants"]))):
+                colour = colours[i % len(colours)]
+                if colour not in self.materials:
+                    raise ValueError(f"{name}: colours names a material the plan does not have: {colour!r}")
+                if colour not in cloth:
+                    cloth[colour] = new_mesh(f"{name}.{colour}", *G.pennant_mesh(width, height), self.materials[colour])
+                where = Matrix.Translation((point[0], point[1], point[2] - radius)) @ Matrix.Rotation(math.radians(heading), 4, "Z")
+                parts.append((f".p{i + 1:03d}", cloth[colour], where))
+        elif kind == "terrain":
+            around, outward = node.get("segments") or (96, 24)
+            verts, faces = G.terrain_mesh(node["distance"], node["height"], node["arc"], int(node.get("seed", 0)), tuple(node.get("centre") or (0.0, 0.0)), int(around), int(outward), float(node.get("ridge", 2500.0)))
+            parts.append(("", new_mesh(name, verts, faces, self.material(node), smooth=True), same))
+        elif kind == "mesh":
+            self.skipped.append({"name": name, "why": MESH_NOT_LOADED})
+        else:
+            raise ValueError(f'{name}: the build does not know the kind "{kind}"')
+        self.parts[key] = parts
+        return parts
+
+    def build(self, node, parent, top=None):
+        name = node.get("name")
+        top = top or name
+        try:
+            here = parent @ local_matrix(node)
+            kind = node.get("kind")
+            if kind == "group":
+                for child in node["children"]:
+                    self.build(child, here, top)
+            elif kind == "repeat":
+                places = G.repeat_positions(node["from"], node["to"], node.get("count"), node.get("spacing"), node.get("ends", "both"))
+                for place in places:
+                    self.build(node["child"], here @ Matrix.Translation(place), top)
+            else:
+                for suffix, mesh, inside in self.parts_of(node):
+                    self.place(node, top, suffix, mesh, here @ inside, "pennant" if suffix.startswith(".p") else None)
+        except KeyError as e:
+            raise ValueError(f"{name}: the plan does not give {e.args[0]}") from e
+        except (TypeError, IndexError) as e:
+            raise ValueError(f"{name}: a field is not the shape the plan format asks for ({e})") from e
+        except ValueError as e:
+            text = str(e)
+            raise ValueError(text if text.startswith(f"{name}:") or ":" in text.split(" ")[0] else f"{name}: {text}") from e
+
+    def ground(self, ground):
+        """What lies under and beyond the set: a disc, and a band at its edge that rises above every camera."""
+        level, radius, top = float(ground["level"]), float(ground["radius"]), float(ground["horizon_top"])
+        n = 128
+        ring = [(radius * math.cos(2 * math.pi * i / n), radius * math.sin(2 * math.pi * i / n)) for i in range(n)]
+        node = {"name": "set_ground", "kind": "ground"}
+        if ground.get("material") not in self.materials or ground.get("horizon_material") not in self.materials:
+            raise ValueError("ground: material and horizon_material must each name one of the plan's materials")
+        disc = new_mesh("set_ground", [(x, y, level) for x, y in ring], [tuple(range(n))], self.materials[ground["material"]])
+        self.place(node, "ground", "", disc, Matrix.Identity(4))
+        verts = [(x, y, level) for x, y in ring] + [(x, y, top) for x, y in ring]
+        faces = [((i + 1) % n, i, n + i, n + (i + 1) % n) for i in range(n)]
+        band = new_mesh("set_horizon", verts, faces, self.materials[ground["horizon_material"]], smooth=True)
+        self.place({"name": "set_horizon", "kind": "ground"}, "ground", "", band, Matrix.Identity(4))
+
+
+def build_sky(sky):
+    scene = bpy.context.scene
+    world = bpy.data.worlds.new("Set sky")
+    scene.world = world
+    n = use_nodes(world)
+    out = n.new("ShaderNodeOutputWorld")
+    background = n.new("ShaderNodeBackground")
+    n.tree.links.new(background.outputs[0], out.inputs["Surface"])
+    # the colour runs from the horizon's up to the sky's, by how far up the eye looks
+    up = n.axis(n.new("ShaderNodeTexCoord").outputs["Generated"], "Z")
+    n.put(background.inputs["Color"], n.mix(n.math("MULTIPLY", up, 2.5, clamp=True), lin(sky.get("horizon_colour"), (0.74, 0.8, 0.88)), lin(sky.get("colour"), (0.25, 0.45, 0.85))))
+    background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
+
+    sun = sky["sun"]
+    lamp = bpy.data.lights.new("Set sun", "SUN")
+    lamp.energy = float(sun.get("strength", 4.0))
+    lamp.angle = math.radians(float(sun.get("angle", 0.53)))
+    lamp.color = lin(sun.get("colour"), (1.0, 1.0, 1.0))[:3]
+    obj = bpy.data.objects.new("Set sun", lamp)
+    elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
+    # a sun lamp shines along its own -Z, so its +Z points at the sun
+    to_sun = Vector((math.cos(elevation) * math.cos(azimuth), math.cos(elevation) * math.sin(azimuth), math.sin(elevation)))
+    obj.rotation_euler = to_sun.to_track_quat("Z", "Y").to_euler()
+    obj.location = to_sun * 50.0
+    obj["set_kind"] = "sun"
+    scene.collection.objects.link(obj)
+    return obj
+
+
+# ---- cameras --------------------------------------------------------------------------------
+
+def frame_of(camera, pct):
+    """The plan's frame at this size, both sides even."""
+    width, height = camera.get("frame") or (1080, 1920)
+    even = lambda v: max(2, int(round(float(v) * pct / 100.0 / 2.0)) * 2)
+    return even(width), even(height), int(width), int(height)
+
+
+def camera_matrix(rotation, position):
+    right, up, back = rotation
+    return Matrix(((right[0], up[0], back[0], position[0]), (right[1], up[1], back[1], position[1]), (right[2], up[2], back[2], position[2]), (0.0, 0.0, 0.0, 1.0)))
+
+
+def make_camera(spec, pct, far):
+    """A camera set the way terrace_set2.py sets its own: fitted to the frame's height, the lens axis on horizon_row."""
+    width, height, plan_width, plan_height = frame_of(spec, pct)
+    focal_px = G.focal_pixels(spec["focal"], spec.get("focal_width") or plan_width, width)
+    row = None if spec.get("horizon_row") is None else float(spec["horizon_row"]) * height / plan_height
+    cam = bpy.data.cameras.new(f'cam_{spec["name"]}')
+    cam.sensor_fit = "VERTICAL"
+    cam.sensor_height = 36.0
+    cam.lens = G.lens_of(focal_px, height)
+    cam.shift_y = G.shift_y_of(row, height)
+    cam.clip_start = 0.05
+    cam.clip_end = far
+    obj = bpy.data.objects.new(f'cam_{spec["name"]}', cam)
+    obj["set_kind"] = "camera"
+    obj["set_node"] = spec["name"]
+    bpy.context.scene.collection.objects.link(obj)
+    return {"name": spec["name"], "object": obj, "width": width, "height": height, "focal_px": focal_px, "row": row}
+
+
+def view_rotation(view):
+    if view.get("look_at") is not None:
+        return G.camera_rotation(position=view["at"], look_at=view["look_at"])
+    return G.camera_rotation(heading=float(view.get("heading", 0.0)), tilt=float(view.get("tilt", 0.0)))
+
+
+def build_cameras(plan, pct):
+    far = max(1000.0, 2.5 * float(plan["ground"]["radius"]))
+    views, orbits = [], []
+    for view in plan.get("views") or []:
+        cam = make_camera(view, pct, far)
+        cam["rotation"] = view_rotation(view)
+        cam["position"] = tuple(float(v) for v in view["at"])
+        cam["object"].matrix_world = camera_matrix(cam["rotation"], cam["position"])
+        views.append(cam)
+    for orbit in plan.get("orbits") or []:
+        cam = make_camera(orbit, pct, far)
+        centre = orbit["centre"]
+        target = (float(centre[0]), float(centre[1]), float(orbit["look_at_height"]))
+        places = G.orbit_positions(centre, orbit["radius"], orbit["height"], orbit["frames"], float(orbit.get("start", 0.0)), float(orbit.get("arc", 360.0)))
+        cam["frames"] = [(place, G.camera_rotation(position=place, look_at=target)) for place in places]
+        # the orbit is keyed on the camera, one key a frame, so the saved scene plays it
+        obj, last = cam["object"], None
+        for i, (place, rotation) in enumerate(cam["frames"]):
+            matrix = camera_matrix(rotation, place)
+            obj.location = place
+            last = matrix.to_euler("XYZ", last) if last is not None else matrix.to_euler("XYZ")
+            obj.rotation_euler = last
+            obj.keyframe_insert("location", frame=i + 1)
+            obj.keyframe_insert("rotation_euler", frame=i + 1)
+        orbits.append(cam)
+    return views, orbits
+
+
+# ---- what was built, read back from the scene -----------------------------------------------
+
+def world_box(obj):
+    corners = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+    return [min(c[i] for c in corners) for i in range(3)], [max(c[i] for c in corners) for i in range(3)]
+
+
+def scene_record(plan):
+    """Counts and bounds read from the scene's own objects, not from what the builder meant to make."""
+    by_kind, by_node, lowest, low_name = {}, {}, None, None
+    lo, hi = [math.inf] * 3, [-math.inf] * 3
+    solids, count = [], 0
+    for obj in bpy.data.objects:
+        kind = obj.get("set_kind")
+        if obj.type != "MESH" or kind is None:
+            continue
+        if kind == "ground":
+            continue
+        count += 1
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        by_node[obj["set_node"]] = by_node.get(obj["set_node"], 0) + 1
+        box_lo, box_hi = world_box(obj)
+        for i in range(3):
+            lo[i], hi[i] = min(lo[i], box_lo[i]), max(hi[i], box_hi[i])
+        if lowest is None or box_lo[2] < lowest:
+            lowest, low_name = box_lo[2], obj["set_node"]
+        if kind in SOLID_KINDS:
+            solids.append({"object": obj, "top": obj["set_top"], "lo": box_lo, "hi": box_hi})
+    flags = sum(int(m.get("set_flags", 0)) for m in bpy.data.meshes if m.users)
+    record = {
+        "objects": count,
+        "by_kind": dict(sorted(by_kind.items())),
+        "by_node": dict(sorted(by_node.items())),
+        "flags": flags,
+        "meshes": sum(1 for m in bpy.data.meshes if m.users),
+        "materials": sorted(m.name for m in bpy.data.materials if m.get("set_kind") is not None),
+        "bounds": {"min": [round(v, 4) for v in lo], "max": [round(v, 4) for v in hi]} if count else None,
+        "ground_level": float(plan["ground"]["level"]),
+        "lowest_z": None if lowest is None else round(lowest, 4),
+        "lowest": low_name,
+    }
+    return record, solids
+
+
+def inside_of(point, solids, depsgraph):
+    """The plan object this point is inside, or "". A ray from inside a closed solid leaves it an odd
+    number of times, whichever way it goes; two rays must agree."""
+    for solid in solids:
+        if any(point[i] < solid["lo"][i] or point[i] > solid["hi"][i] for i in range(3)):
+            continue
+        obj = solid["object"]
+        inverse = obj.matrix_world.inverted()
+        origin = inverse @ Vector(point)
+        agree = 0
+        for probe in PROBES:
+            direction = (inverse.to_3x3() @ probe).normalized()
+            at, crossings = origin.copy(), 0
+            for _ in range(256):
+                hit, where, _normal, _index = obj.ray_cast(at, direction, depsgraph=depsgraph)
+                if not hit:
+                    break
+                crossings += 1
+                at = where + direction * 1e-5
+            agree += crossings % 2
+        if agree == len(PROBES):
+            return solid["top"]
+    return ""
+
+
+# ---- rendering ------------------------------------------------------------------------------
+
+def render_setup(samples):
+    scene = bpy.context.scene
+    engine = None
+    for name in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        try:
+            scene.render.engine = name
+            engine = name
+            break
+        except TypeError:
+            continue
+    if engine is None:
+        raise ValueError("this Blender has no EEVEE render engine")
+    scene.view_settings.view_transform = "Standard"
+    try:
+        scene.view_settings.look = "None"
+    except TypeError:
+        pass
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.resolution_percentage = 100
+    scene.eevee.taa_render_samples = samples
+    return engine
+
+
+def read_coverage(path):
+    """The alpha of a rendered PNG, top row first: 1 where an object covers the pixel."""
+    import numpy as np
+
+    image = bpy.data.images.load(path, check_existing=False)
+    try:
+        width, height = image.size
+        buffer = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(buffer)
+    finally:
+        bpy.data.images.remove(image)
+    return buffer.reshape(height, width, 4)[::-1, :, 3]
+
+
+def render_frame(cam, rotation, picture, scratch, samples):
+    """One frame twice: the picture, then the same frame with the world left out, which is counted."""
+    scene = bpy.context.scene
+    render = scene.render
+    scene.camera = cam["object"]
+    render.resolution_x, render.resolution_y = cam["width"], cam["height"]
+    render.film_transparent = False
+    render.image_settings.color_mode = "RGB"
+    scene.eevee.taa_render_samples = samples
+    render.filepath = picture
+    bpy.ops.render.render(write_still=True)
+
+    width_was = render.filter_size
+    render.film_transparent = True
+    render.image_settings.color_mode = "RGBA"
+    scene.eevee.taa_render_samples = 1
+    render.filter_size = 0.01   # one sample at the pixel's middle: a pixel is covered or it is not
+    render.filepath = scratch
+    try:
+        bpy.ops.render.render(write_still=True)
+    finally:
+        render.filter_size = width_was
+        render.film_transparent = False
+        render.image_settings.color_mode = "RGB"
+        scene.eevee.taa_render_samples = samples
+    alpha = read_coverage(scratch)
+    if alpha.shape != (cam["height"], cam["width"]):
+        raise ValueError(f"a frame came back {alpha.shape[1]} by {alpha.shape[0]} and not {cam['width']} by {cam['height']}")
+    return G.void_stats(alpha, rotation, cam["focal_px"], cam["row"])
+
+
+def render_all(views, orbits, solids, out_dir, samples):
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    scratch = os.path.join(out_dir, "tmp_coverage.png")
+    total = len(views) + sum(len(o["frames"]) for o in orbits)
+    done = 0
+    view_rows, orbit_rows = [], []
+    for cam in views:
+        file = f'view_{cam["name"]}.png'
+        stats = render_frame(cam, cam["rotation"], os.path.join(out_dir, file), scratch, samples)
+        done += 1
+        say(0.2 + 0.78 * done / max(1, total), f'view {cam["name"]} rendered')
+        view_rows.append({"name": cam["name"], "file": file, "width": cam["width"], "height": cam["height"], **stats, "inside": inside_of(cam["position"], solids, depsgraph)})
+    for cam in orbits:
+        folder = f'orbit_{cam["name"]}'
+        os.makedirs(os.path.join(out_dir, folder), exist_ok=True)
+        void_frames, inside_frames, void_pixels = [], [], 0
+        for i, (place, rotation) in enumerate(cam["frames"]):
+            scene.frame_set(i + 1)
+            stats = render_frame(cam, rotation, os.path.join(out_dir, folder, f"f_{i + 1:04d}.png"), scratch, samples)
+            if stats["void"] > 0:
+                void_frames.append({"frame": i + 1, "void": stats["void"], "void_share": stats["void_share"]})
+                void_pixels += stats["void"]
+            inside = inside_of(place, solids, depsgraph)
+            if inside:
+                inside_frames.append({"frame": i + 1, "object": inside})
+            done += 1
+            say(0.2 + 0.78 * done / max(1, total), f'orbit {cam["name"]} frame {i + 1} of {len(cam["frames"])}')
+        worst = max(void_frames, key=lambda f: f["void"]) if void_frames else None
+        orbit_rows.append({"name": cam["name"], "dir": folder, "pattern": "f_%04d.png", "start": 1, "frames": len(cam["frames"]), "width": cam["width"], "height": cam["height"],
+                           "pixels": cam["width"] * cam["height"], "void_pixels": void_pixels, "void_frames": void_frames, "worst": worst, "inside_frames": inside_frames})
+    if os.path.exists(scratch):
+        os.remove(scratch)
+    return view_rows, orbit_rows
+
+
+def camera_checks(views, orbits, solids):
+    """Where each camera stands, checked without a render: is it inside something?"""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    rows = {"views": [], "orbits": []}
+    for cam in views:
+        heading, tilt = G.heading_tilt_of(cam["rotation"])
+        rows["views"].append({"name": cam["name"], "at": [round(v, 4) for v in cam["position"]], "heading": round(heading, 4), "tilt": round(tilt, 4),
+                              "width": cam["width"], "height": cam["height"], "lens_mm": round(cam["object"].data.lens, 5), "shift_y": round(cam["object"].data.shift_y, 6),
+                              "inside": inside_of(cam["position"], solids, depsgraph)})
+    for cam in orbits:
+        inside = [{"frame": i + 1, "object": hit} for i, (place, _r) in enumerate(cam["frames"]) for hit in [inside_of(place, solids, depsgraph)] if hit]
+        rows["orbits"].append({"name": cam["name"], "frames": len(cam["frames"]), "width": cam["width"], "height": cam["height"], "inside_frames": inside})
+    return rows
+
+
+# ---- the job --------------------------------------------------------------------------------
+
+def clear_scene():
+    for group in (bpy.data.objects, bpy.data.meshes, bpy.data.lights, bpy.data.cameras, bpy.data.materials, bpy.data.worlds):
+        for block in list(group):
+            group.remove(block)
+    for collection in list(bpy.data.collections):
+        bpy.data.collections.remove(collection)
+    bpy.context.scene.unit_settings.system = "METRIC"
+    bpy.context.scene.unit_settings.scale_length = 1.0
+
+
+def run(args):
+    started = time.time()
+    with open(args.plan) as fh:
+        plan = json.load(fh)
+    nodes, instances = G.check_plan(plan)
+    for key in ("materials", "sky", "ground"):
+        if not isinstance(plan.get(key), dict):
+            raise ValueError(f"the plan has no {key}")
+    if not isinstance(plan["sky"].get("sun"), dict):
+        raise ValueError("the plan's sky has no sun")
+    if not 10 <= args.pct <= 200:
+        raise ValueError("--pct must be between 10 and 200")
+    if not 1 <= args.samples <= 256:
+        raise ValueError("--samples must be between 1 and 256")
+    os.makedirs(args.out, exist_ok=True)
+
+    say(0.01, f"building {instances} objects from {nodes} in the plan")
+    clear_scene()
+    builder = SetBuilder(plan)
+    for name, spec in plan["materials"].items():
+        builder.materials[name] = make_material(name, spec, builder.flat_materials)
+    say(0.04, f"{len(builder.materials)} materials made")
+    top_level = plan["objects"]
+    for i, node in enumerate(top_level):
+        builder.build(node, Matrix.Identity(4))
+        say(0.04 + 0.1 * (i + 1) / len(top_level), f'{node.get("name")} built')
+    builder.ground(plan["ground"])
+    build_sky(plan["sky"])
+    views, orbits = build_cameras(plan, args.pct)
+    scene = bpy.context.scene
+    scene.frame_start = 1
+    scene.frame_end = max([len(o["frames"]) for o in orbits] or [1])
+    scene.render.fps = 24
+    if views or orbits:
+        scene.camera = (views or orbits)[0]["object"]
+    engine = render_setup(args.samples)
+    bpy.context.view_layer.update()
+
+    record, solids = scene_record(plan)
+    checks = camera_checks(views, orbits, solids)
+    blend = os.path.join(args.out, "set.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=blend, compress=True, check_existing=False)
+    say(0.2, "the scene is saved")
+
+    view_rows, orbit_rows = [], []
+    if not args.no_render:
+        view_rows, orbit_rows = render_all(views, orbits, solids, args.out, args.samples)
+    report = {
+        "version": REPORT_VERSION,
+        "plan_name": str(plan.get("name", ""))[:80],
+        "rendered": not args.no_render,
+        "pct": args.pct,
+        "samples": args.samples,
+        "engine": engine,
+        "blender": bpy.app.version_string,
+        "planned": {"objects": nodes, "instances": instances},
+        "scene": record,
+        "skipped": builder.skipped,
+        "flat_materials": builder.flat_materials,
+        "checks": checks,
+        "views": view_rows,
+        "orbits": orbit_rows,
+        "blend_bytes": os.path.getsize(blend),
+        "seconds": round(time.time() - started, 1),
+    }
+    with open(os.path.join(args.out, "report.json"), "w") as fh:
+        json.dump(report, fh, indent=1)
+        fh.write("\n")
+    say(1.0, "done")
+    print(json.dumps({
+        "ok": True,
+        "blend": "set.blend",
+        "report": "report.json",
+        "views": [{"name": v["name"], "file": v["file"]} for v in view_rows],
+        "orbits": [{"name": o["name"], "dir": o["dir"], "pattern": o["pattern"], "start": o["start"], "frames": o["frames"]} for o in orbit_rows],
+    }), flush=True)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    parser = argparse.ArgumentParser(prog="set_build.py")
+    parser.add_argument("--plan", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--pct", type=float, default=50.0)
+    parser.add_argument("--samples", type=int, default=16)
+    parser.add_argument("--no-render", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        run(args)
+    except ValueError as e:
+        print(f"The set was not built: {e}. Change the plan on Setup, save it and build again.", file=sys.stderr, flush=True)
+        sys.exit(1)
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        print(f"The set was not built: Blender stopped on {type(e).__name__} ({str(e)[:200]}). Read the worker's log on the Studio, then build again.", file=sys.stderr, flush=True)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

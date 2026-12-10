@@ -451,3 +451,150 @@ side take exists. His card keeps the flat card's own material; the relief's face
 near so a nearer part of him is drawn over a further one. Limits, stated in every report: no view from behind him means a
 camera that passes behind him has no real pixels to show; a side camera that sat low and close bends the profile a
 little, and the report's cross-check between two side views says by how much.
+
+## A built set (method `set-build`)
+
+A film set modelled as real geometry from a plan stored in AVT. Every wall, post, flag and mountain is an object, so a
+camera can stand anywhere. $0. Blender on the Studio, headless. Nothing is generated and nothing is downloaded.
+Everything about a set is data: the plan, on the project's `built_sets` row. The first plan is the Meditate terrace
+(`__fixtures__/meditate_terrace_plan.json`), written from the measured numbers; its `notes` say what was measured and
+what was placed by eye.
+
+This is a different tool from the still on a depth mesh that `terrace_set2.py` renders. A crane job does not read a
+built set yet (see "Not yet" at the end).
+
+**Store a plan** (`set_plan_save`, or "Add a set" and "Edit plan" on the Setup page). The plan is checked in three
+places with the same rules: as it is typed, before it is stored, and again on the worker (`setPlan.mjs`, copied word
+for word to `supabase/functions/_shared/setPlan.ts`; `set_geometry.py check_plan` holds the same size limits). A plan
+that does not pass comes back as plain sentences that name each field. Every save raises `plan_revision` by one.
+
+**Build it** (`queue_set_build`, or "Build" on the Setup page). The job row names the set, the plan revision and
+"preview or not", and nothing else.
+
+1. At the claim `edit-render-worker-api` reads the plan from the set's own row, checks it again, and hands it over with
+   one signed upload link per file. A plan saved again since the job was queued stops the job with the reason.
+2. The worker writes the plan to its job folder and runs one command (`allowlist.mjs setBuildCommand`): Blender with
+   `--factory-startup` on `set_build.py`, with `--plan`, `--out`, and one of two fixed sizes: a preview is half the
+   plan's frame at 16 samples, a full build is the whole frame at 32. The job cannot name a size, an engine or a
+   device. The engine is Eevee and no device is set (Cycles on Metal hangs on the Studio).
+3. `set_build.py` makes the materials, builds every object, the ground and the sky, saves `set.blend`, then renders a
+   still from each named view and every frame of each orbit. Each frame is rendered twice: the picture, then the same
+   frame with the sky left out, whose alpha is read to count the frame.
+4. The worker makes one silent clip per orbit from its frames (the same `silentReviewArgv` every review file uses, 24
+   fps) and uploads the scene file, `report.json`, the stills and the clips.
+5. `edit-render-worker-api` checks the report's counts against the plan (`_shared/builtSet.ts acceptSetBuild`), reads
+   each uploaded file's size back from Storage, files the stills and clips as project assets (reference, not selected,
+   not judged), and writes `blend_path`, the report and the status on the set's row.
+
+**Void, and what "complete" means.** Void is a pixel where the camera saw no object and no sky: its ray points below
+the horizon and hits nothing. It is counted exactly on every rendered frame. A set is stored as `incomplete` when any
+frame shows void, and the row names the views and the orbit frames. A frame taken from inside an object shows that
+object's inside and not the set, so it proves nothing: a build with such a frame is `incomplete` too, and the object
+is named. `complete` means only that neither happened on the frames that were rendered. Neither word says the set looks
+right. That is the owner's call. The verdict is worked out by AVT from the counts (`voidVerdict`), never taken from
+the worker's words.
+
+### The plan, format version 1
+
+JSON. Metres. Z is up. Angles are degrees. Colours are three numbers from 0 to 1 (sRGB, as picked on a screen). A
+field that is not listed below is refused, so a typo is found at the save. `note` (on anything) and `notes` (at the
+top) are for people; the build does not read them.
+
+| Top-level field | What it is |
+|---|---|
+| `version` | `1`. The only format the build reads. |
+| `name` | 1 to 80 characters. |
+| `notes` | Optional. Any JSON, at most 8,000 characters. Where the numbers came from. |
+| `materials` | A record of 1 to 64 materials by name. |
+| `objects` | A list of objects. At most 600 written, 6,000 once every repeat is placed, nested 6 deep. |
+| `sky` | The sun and the sky's two colours. |
+| `ground` | What lies under and beyond the set, so no view looks into nothing. |
+| `views` | Optional. Up to 12 named cameras. Each is rendered as a check still. |
+| `orbits` | Optional. Up to 4 cameras that circle a point, 960 frames in all. Each is rendered as a check clip. |
+
+Names (of materials, objects, views and orbits) are 1 to 40 letters, digits, dots, dashes or underscores. Every object
+has its own name; a view's or orbit's name is the name of its picture.
+
+**Materials.** Every material takes `kind`, `colour`, `roughness` (default 0.7), `scale` (the size of its pattern in
+metres, default 1), `seed` (default 0). All are made of Blender's own nodes: no picture file is read.
+
+| `kind` | Also takes (default) | What it draws |
+|---|---|---|
+| `stone_flags` | `colour2`, `variation` (0.5) | Cut stone: each flag its own tone, with fine grain. |
+| `whitewash` | `stain` (0.3) | Limewashed wall with soft staining. |
+| `aged_wood` | `grain` (0.6) | Weathered timber. |
+| `painted_wood` | `colour2` (the wood under the paint), `wear` (0.3) | Paint worn through in patches. |
+| `cloth` | `sheen` (0.3) | Woven cloth. |
+| `rock_snow` | `snow_colour`, `snow_line` (Z in metres, 1000), `snow_blend` (200), `snow_slope` (0.5) | Rock with snow above a height and off the steep faces. |
+| `metal` | `metallic` (1) | Metal. |
+| `plain` | `metallic` (0), `emission` (0) | One flat colour. Added beyond the seven asked for: joints, window glass, haze. |
+| `pbr` | `base_colour`, `roughness_map`, `normal`, `displacement` (Storage paths) | For later. Accepted and checked; drawn as its flat `colour`, and the report lists it under `flat_materials`. |
+
+**Objects.** Every object takes `name`, `kind`, and optionally `at` ([x, y, z], default the origin of its parent),
+`rotate` ([x, y, z] in degrees) and `scale` (one number or three). A box, cylinder, lathe and extrude stand on Z 0 of
+their own position; a box is centred on X and Y; a sphere is centred on its position.
+
+| `kind` | Fields (default) | What it builds |
+|---|---|---|
+| `box` | `size` [x, y, z], `material`, `bevel` (0) | A box. |
+| `cylinder` | `radius`, `height`, `material`, `radius_top`, `segments` (24) | A cylinder or a cone frustum. |
+| `sphere` | `radius`, `material`, `segments` (24) | A sphere. |
+| `lathe` | `profile` (2 to 64 points [radius, z], bottom to top), `material`, `segments` (24) | A profile turned about Z: a finial, a dome, a hillside. |
+| `extrude` | `footprint` (3 to 256 points [x, y]), `height`, `material` | A floor plan raised to a height: a building, a wall. |
+| `paving` | `region` (a convex outline, 3 to 64 points), `flag` [smallest, largest], `joint`, `thickness`, `material`, `joint_material`, `height_jitter` (0), `bevel` (0), `seed` (0), `angle` (0) | Stone flags laid in courses, each one its own piece with its own height, over a bed in the joint material. At most 6,000 flags. |
+| `repeat` | `child` (one object), `from`, `to`, and `count` or `spacing`, `ends` (`both`, `start`, `end`, `none`; default `both`) | The child placed along a line: railing posts, balusters, windows. |
+| `flagline` | `from`, `to`, `sag`, `pennants` (0 to 200), `pennant` [width, height], `colours` (1 to 12 materials, in order), `line_material`, `line_radius` (0.004) | A line that hangs in a catenary, with pennants along it. |
+| `terrain` | `distance` [near, far], `height` [low, high], `arc` [from, to], `material`, `centre` ([0, 0]), `seed` (0), `ridge` (2500), `segments` ([96, 24]) | A ring of mountains. Placed by its own fields, so it takes no `at`, `rotate` or `scale`. `arc` is in map degrees: 0 is +X, 90 is +Y. |
+| `group` | `children` | Objects that move together. |
+| `mesh` | `path` (a GLB in AVT Storage) | For later. Accepted and checked; not loaded, and the report lists it under `skipped`. |
+
+**Sky.** `sun`: `elevation` (degrees above the horizon), `azimuth` (the map direction the sun stands in: 0 is +X, 90 is
++Y), `strength`, `angle` (how wide the sun is; a wider sun gives softer shadows), `colour`. Then `strength`, `colour`
+(overhead) and `horizon_colour`. The sky is a two-colour gradient, not a sky model.
+
+**Ground.** `level` (Z of the far floor), `radius` (how far it runs, 100 m to 200 km), `material`, `horizon_material`
+and `horizon_top` (the far band rises from `level` to this height, above every camera). The report gives the lowest
+point that was built (`scene.lowest_z`), to be read against `level`.
+
+**Views.** `name`, `at` [x, y, z], and either `look_at` [x, y, z] or `heading` and `tilt`. Heading turns about Z: 0
+looks toward -Y, and a positive heading turns toward +X. A positive tilt looks down. `focal` is the focal length in
+pixels of a frame `focal_width` wide (default the plan frame's width), `frame` is [width, height] (default
+[1080, 1920]), and `horizon_row` is the row the lens axis falls on, counted from the top (default the middle).
+
+**Orbits.** `name`, `centre` [x, y], `radius`, `height`, `look_at_height`, `frames` (at most 480 each), `focal`, and
+optionally `start` (degrees, 0), `arc` (360; negative turns the other way), `focal_width`, `frame`.
+
+### The report
+
+`report.json` is stored on the row with the outputs added. The counted parts: `views[]` (`pixels`, `object`, `sky`,
+`void`, `inside`), `orbits[]` (`frames`, `pixels`, `void_frames[{frame, void}]`, `inside_frames[{frame, object}]`),
+`skipped[]` and `flat_materials[]`. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
+and for every camera its lens and whether it stands inside an object (`checks`), which is written even when nothing is
+rendered.
+
+### Tests, and what they do not cover
+
+`set_geometry_test.py` (plain `unittest`, no Blender) proves the maths: the flag layout, the lathe, the catenary, the
+repeat spacing, the cameras, the void count. `setPlan.test.ts` holds the worker's and the edge's validator to the same
+text and the same limits as Python's. `set_build_test.py` runs Blender headless with `--no-render` on the fixture,
+reopens the saved scene and asserts on its data; it skips when Blender is not installed.
+
+No test renders a picture. The two-pass render and the alpha read in `set_build.py` are proven only by a live job on
+the Studio.
+
+### Not yet
+
+- A crane job does not read a built set. A shot's move is still rendered from `terrace_set2.py`.
+- The Meditate plan is the terrace and what is seen from it. The rest of the palace (the approach, the gatehouse, the
+  courtyard, the guards' hall and the terrace steps of `docs/videos/meditate/CONTEXT.md`) is not in the plan.
+- The performer is not in the set as a 3D character, and there are no monks.
+- `mesh` objects and `pbr` materials are not loaded.
+- A paving region has to be convex.
+- Nothing is generated and no asset is downloaded.
+
+**What the Meditate plan shows before any render** (OBSERVED, 10 Dec 2026, `set_build.py --no-render` on Blender 5.3).
+The orbit as written (radius 2.2 m about his seat) passes inside the monastery block on 32 of its 96 frames (31 to 62)
+and through the left railing's top rail on frames 17 and 81: the seat is nearer the wall than 2.2 m, and the orbit's
+height equals the rail's. Measured camera 6548 and approximate camera 6549 stand just behind the wall line as drawn.
+So the first live build of this plan will come out `incomplete` by the rule above until the orbit and those two
+cameras are settled. Which is right, the wall line or the camera positions, is not decided here.

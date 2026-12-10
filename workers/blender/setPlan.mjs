@@ -1,0 +1,560 @@
+// A built set's plan, checked. Plan version 1 (workers/blender/README.md, "A built set").
+//
+// A built set is a film set modelled as real geometry from a plan stored in AVT: every wall, post, flag and
+// mountain is an object in Blender, so a camera can stand anywhere and still see a set. The plan is data: metres,
+// Z up, nothing about one video written into the tool. This module refuses a bad plan with plain sentences that
+// name the field, and says what a build's report means. It runs in four places and gives the same answer in each:
+// the Setup page (as the plan is typed), avt-mcp (set_plan_save), edit-render-worker-api (before a job is handed
+// over) and the Studio worker (before Blender starts). The edge copy is supabase/functions/_shared/setPlan.ts,
+// and setPlan.test.ts holds the two together. No network, no file, no Blender.
+
+export const PLAN_VERSION = 1;
+
+/** The same limits set_geometry.py holds. A plan cannot ask for millions of objects. */
+export const LIMITS = {
+  planChars: 400_000,
+  notesChars: 8000,
+  materials: 64,
+  objects: 600,
+  instances: 6000,
+  depth: 6,
+  flags: 6000,
+  profilePoints: 64,
+  footprintPoints: 256,
+  regionPoints: 64,
+  segments: 64,
+  terrainCells: 40000,
+  pennants: 200,
+  colours: 12,
+  views: 12,
+  orbits: 4,
+  orbitFrames: 480,
+  orbitFramesTotal: 960,
+  frameSide: [64, 4096],
+  reach: 200_000,
+};
+
+export const MATERIAL_KINDS = ["stone_flags", "whitewash", "aged_wood", "painted_wood", "cloth", "rock_snow", "metal", "plain", "pbr"];
+export const OBJECT_KINDS = ["box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group"];
+export const REPEAT_ENDS = ["both", "none", "start", "end"];
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+/** A path inside AVT's Storage: no scheme, no host, no "..", no leading slash. */
+const STORAGE_PATH = /^[A-Za-z0-9][A-Za-z0-9_./+-]{0,239}$/;
+
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * A number, read strictly. A plan is JSON, so a number is a JSON number: text ("1.2", "", "1e3"), true, null and
+ * anything that is not finite are refused and never turned into a number. (Number("") and Number(null) are 0, and
+ * that is how a missing field becomes a wall at the origin.) Returns the number, or null when it is not one.
+ */
+export function strictNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function makeReader(errors) {
+  const fail = (where, words) => {
+    if (errors.length < 60) errors.push(`${where} ${words}`);
+    return null;
+  };
+  const number = (v, where, { min = -LIMITS.reach, max = LIMITS.reach, above = null, integer = false } = {}) => {
+    const n = strictNumber(v);
+    if (n === null) return fail(where, v === undefined ? "is missing" : "must be a number");
+    if (integer && !Number.isInteger(n)) return fail(where, "must be a whole number");
+    if (above !== null && !(n > above)) return fail(where, `must be above ${above}`);
+    if (n < min || n > max) return fail(where, `must be between ${min} and ${max}`);
+    return n;
+  };
+  const optional = (v, where, opts) => (v === undefined ? undefined : number(v, where, opts));
+  const list = (v, where, length, opts) => {
+    if (!Array.isArray(v) || v.length !== length) return fail(where, v === undefined ? "is missing" : `must be ${length} numbers`);
+    const out = v.map((item, i) => number(item, `${where}[${i}]`, opts));
+    return out.every((n) => n !== null) ? out : null;
+  };
+  const optionalList = (v, where, length, opts) => (v === undefined ? undefined : list(v, where, length, opts));
+  const colour = (v, where) => optionalList(v, where, 3, { min: 0, max: 1 });
+  const points = (v, where, width, { min: least, max: most }, opts) => {
+    if (!Array.isArray(v)) return fail(where, v === undefined ? "is missing" : "must be a list of points");
+    if (v.length < least || v.length > most) return fail(where, `must have ${least} to ${most} points, not ${v.length}`);
+    const out = v.map((p, i) => list(p, `${where}[${i}]`, width, opts));
+    return out.every((p) => p !== null) ? out : null;
+  };
+  const name = (v, where) => {
+    if (typeof v !== "string" || !NAME.test(v)) return fail(where, v === undefined ? "is missing" : "must be 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit");
+    return v;
+  };
+  const keys = (rec, where, allowed) => {
+    for (const key of Object.keys(rec)) if (!allowed.includes(key)) fail(`${where}.${key}`, `is not a field of the plan here. The fields are: ${allowed.join(", ")}`);
+  };
+  return { fail, number, optional, list, optionalList, colour, points, name, keys };
+}
+
+const COMMON_MATERIAL = ["kind", "colour", "roughness", "scale", "seed", "note"];
+const MATERIAL_FIELDS = {
+  stone_flags: ["colour2", "variation"],
+  whitewash: ["stain"],
+  aged_wood: ["grain"],
+  painted_wood: ["colour2", "wear"],
+  cloth: ["sheen"],
+  rock_snow: ["snow_colour", "snow_line", "snow_blend", "snow_slope"],
+  metal: ["metallic"],
+  plain: ["metallic", "emission"],
+  pbr: ["base_colour", "roughness_map", "normal", "displacement"],
+};
+
+function readMaterial(mat, where, r) {
+  if (!isRecord(mat)) return r.fail(where, "must be a record with a kind");
+  if (!MATERIAL_KINDS.includes(mat.kind)) return r.fail(`${where}.kind`, `must be one of ${MATERIAL_KINDS.join(", ")}`);
+  r.keys(mat, where, [...COMMON_MATERIAL, ...MATERIAL_FIELDS[mat.kind]]);
+  r.colour(mat.colour, `${where}.colour`);
+  r.optional(mat.roughness, `${where}.roughness`, { min: 0, max: 1 });
+  r.optional(mat.scale, `${where}.scale`, { above: 0, max: 100_000 });
+  r.optional(mat.seed, `${where}.seed`, { min: 0, max: 1_000_000, integer: true });
+  if (mat.note !== undefined && (typeof mat.note !== "string" || mat.note.length > 200)) r.fail(`${where}.note`, "must be text of 200 characters or fewer");
+  for (const key of ["colour2", "snow_colour"]) if (key in mat) r.colour(mat[key], `${where}.${key}`);
+  for (const key of ["variation", "stain", "grain", "wear", "sheen", "snow_slope", "metallic"]) if (key in mat) r.optional(mat[key], `${where}.${key}`, { min: 0, max: 1 });
+  if ("emission" in mat) r.optional(mat.emission, `${where}.emission`, { min: 0, max: 50 });
+  if ("snow_line" in mat) r.optional(mat.snow_line, `${where}.snow_line`);
+  if ("snow_blend" in mat) r.optional(mat.snow_blend, `${where}.snow_blend`, { above: 0 });
+  for (const key of MATERIAL_FIELDS.pbr) {
+    if (mat.kind === "pbr" && mat[key] !== undefined && !storagePathOk(mat[key])) r.fail(`${where}.${key}`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+  }
+  return mat;
+}
+
+/** A path inside AVT's Storage, and nothing that could leave it. */
+export function storagePathOk(path) {
+  return typeof path === "string" && STORAGE_PATH.test(path) && !path.split("/").includes("..") && !path.includes("//");
+}
+
+function signedArea(points) {
+  let total = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[(i + 1) % points.length];
+    total += x0 * y1 - x1 * y0;
+  }
+  return total / 2;
+}
+
+function isConvex(points) {
+  let sign = 0;
+  const n = points.length;
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = points[i];
+    const [bx, by] = points[(i + 1) % n];
+    const [cx, cy] = points[(i + 2) % n];
+    const turn = (bx - ax) * (cy - by) - (by - ay) * (cx - bx);
+    if (Math.abs(turn) <= 1e-9) continue;
+    const s = turn > 0 ? 1 : -1;
+    if (sign === 0) sign = s;
+    else if (s !== sign) return false;
+  }
+  return sign !== 0;
+}
+
+/** How many points a repeat lays along its line: the same count set_geometry.py repeat_positions makes. */
+export function repeatCount(from, to, { count, spacing, ends = "both" } = {}) {
+  const atStart = ends === "both" || ends === "start";
+  const atEnd = ends === "both" || ends === "end";
+  if (count !== undefined) return count;
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]);
+  const spans = Math.max(1, Math.ceil(length / spacing - 1e-9));
+  return Math.max(0, spans + 1 - (atStart ? 0 : 1) - (atEnd ? 0 : 1));
+}
+
+const NODE_COMMON = ["name", "kind", "at", "rotate", "scale", "note"];
+const NODE_FIELDS = {
+  box: ["material", "size", "bevel"],
+  cylinder: ["material", "radius", "height", "radius_top", "segments"],
+  sphere: ["material", "radius", "segments"],
+  lathe: ["material", "profile", "segments"],
+  extrude: ["material", "footprint", "height"],
+  paving: ["material", "region", "flag", "joint", "thickness", "height_jitter", "bevel", "seed", "angle", "joint_material"],
+  repeat: ["child", "from", "to", "count", "spacing", "ends"],
+  flagline: ["from", "to", "sag", "pennants", "pennant", "colours", "line_material", "line_radius"],
+  terrain: ["material", "distance", "height", "arc", "centre", "seed", "ridge", "segments"],
+  mesh: ["path"],
+  group: ["children"],
+};
+
+function readNode(node, where, ctx, depth) {
+  const { r, state } = ctx;
+  if (!isRecord(node)) return r.fail(where, "must be a record with a name and a kind");
+  const label = typeof node.name === "string" && NAME.test(node.name) ? `${where} "${node.name}"` : where;
+  const name = r.name(node.name, `${where}.name`);
+  if (name) {
+    if (state.names.has(name)) r.fail(`${where}.name`, `"${name}" is used by another object. Every object needs its own name`);
+    state.names.add(name);
+  }
+  if (!OBJECT_KINDS.includes(node.kind)) return r.fail(`${label}.kind`, `must be one of ${OBJECT_KINDS.join(", ")}`);
+  const kind = node.kind;
+  state.nodes += 1;
+  if (state.nodes === LIMITS.objects + 1) r.fail("objects", `writes more than ${LIMITS.objects} objects. Use a repeat for things that recur, or split the set into two plans`);
+  if (depth > LIMITS.depth) return r.fail(label, `is nested more than ${LIMITS.depth} deep`);
+  // a terrain is placed by its own centre, distance and height, and nowhere else
+  const common = kind === "terrain" ? NODE_COMMON.filter((k) => !["at", "rotate", "scale"].includes(k)) : NODE_COMMON;
+  r.keys(node, label, [...common, ...NODE_FIELDS[kind]]);
+  r.optionalList(node.at, `${label}.at`, 3);
+  r.optionalList(node.rotate, `${label}.rotate`, 3, { min: -360, max: 360 });
+  if (node.scale !== undefined) {
+    if (Array.isArray(node.scale)) r.list(node.scale, `${label}.scale`, 3, { above: 0, max: 1000 });
+    else r.number(node.scale, `${label}.scale`, { above: 0, max: 1000 });
+  }
+  if (node.note !== undefined && (typeof node.note !== "string" || node.note.length > 200)) r.fail(`${label}.note`, "must be text of 200 characters or fewer");
+  const material = (value, field) => {
+    if (typeof value !== "string" || !state.materials.has(value)) r.fail(`${label}.${field}`, value === undefined ? "is missing: name one of the plan's materials" : `names a material the plan does not have: ${JSON.stringify(value)}`);
+  };
+  const segments = () => r.optional(node.segments, `${label}.segments`, { min: 3, max: LIMITS.segments, integer: true });
+  let instances = 1;
+
+  if (kind === "box") {
+    material(node.material, "material");
+    r.list(node.size, `${label}.size`, 3, { above: 0 });
+    r.optional(node.bevel, `${label}.bevel`, { min: 0, max: 10 });
+  } else if (kind === "cylinder") {
+    material(node.material, "material");
+    r.number(node.radius, `${label}.radius`, { above: 0 });
+    r.number(node.height, `${label}.height`, { above: 0 });
+    r.optional(node.radius_top, `${label}.radius_top`, { min: 0 });
+    segments();
+  } else if (kind === "sphere") {
+    material(node.material, "material");
+    r.number(node.radius, `${label}.radius`, { above: 0 });
+    segments();
+  } else if (kind === "lathe") {
+    material(node.material, "material");
+    const profile = r.points(node.profile, `${label}.profile`, 2, { min: 2, max: LIMITS.profilePoints });
+    if (profile) {
+      if (profile.some(([radius]) => radius < 0)) r.fail(`${label}.profile`, "has a radius below 0. Each point is [radius, height]");
+      else if (!profile.some(([radius]) => radius > 0)) r.fail(`${label}.profile`, "needs a radius above 0 somewhere. Each point is [radius, height]");
+    }
+    segments();
+  } else if (kind === "extrude") {
+    material(node.material, "material");
+    const footprint = r.points(node.footprint, `${label}.footprint`, 2, { min: 3, max: LIMITS.footprintPoints });
+    if (footprint && Math.abs(signedArea(footprint)) < 1e-9) r.fail(`${label}.footprint`, "has no area: its points are in one line");
+    r.number(node.height, `${label}.height`, { above: 0 });
+  } else if (kind === "paving") {
+    material(node.material, "material");
+    if (node.joint_material !== undefined) material(node.joint_material, "joint_material");
+    const region = r.points(node.region, `${label}.region`, 2, { min: 3, max: LIMITS.regionPoints });
+    const flag = r.list(node.flag, `${label}.flag`, 2, { above: 0, max: 100 });
+    const joint = r.number(node.joint, `${label}.joint`, { min: 0, max: 1 });
+    r.number(node.thickness, `${label}.thickness`, { above: 0, max: 10 });
+    r.optional(node.height_jitter, `${label}.height_jitter`, { min: 0, max: 1 });
+    r.optional(node.bevel, `${label}.bevel`, { min: 0, max: 1 });
+    r.optional(node.seed, `${label}.seed`, { min: 0, max: 1_000_000, integer: true });
+    r.optional(node.angle, `${label}.angle`, { min: -360, max: 360 });
+    if (region && !isConvex(region)) r.fail(`${label}.region`, "must be a convex outline. Split a floor that turns a corner into several pavings");
+    if (flag && flag[1] < flag[0]) r.fail(`${label}.flag`, "is [smallest side, largest side], and the largest cannot be the smaller");
+    if (flag && joint !== null && joint >= flag[0]) r.fail(`${label}.joint`, "must be narrower than the smallest flag");
+    if (region && flag && isConvex(region)) {
+      const most = Math.abs(signedArea(region)) / (flag[0] * flag[0]);
+      if (most > LIMITS.flags) r.fail(`${label}.flag`, `would lay about ${Math.round(most)} flags; ${LIMITS.flags} is the most one paving takes. Use larger flags or a smaller region`);
+    }
+  } else if (kind === "repeat") {
+    const from = r.list(node.from, `${label}.from`, 3);
+    const to = r.list(node.to, `${label}.to`, 3);
+    const hasCount = node.count !== undefined;
+    const hasSpacing = node.spacing !== undefined;
+    if (hasCount === hasSpacing) r.fail(label, "is laid out by count or by spacing: give one of the two");
+    const count = hasCount ? r.number(node.count, `${label}.count`, { min: 1, max: LIMITS.instances, integer: true }) : undefined;
+    const spacing = hasSpacing ? r.number(node.spacing, `${label}.spacing`, { above: 0 }) : undefined;
+    if (node.ends !== undefined && !REPEAT_ENDS.includes(node.ends)) r.fail(`${label}.ends`, `must be one of ${REPEAT_ENDS.join(", ")}`);
+    const inner = node.child === undefined ? r.fail(`${label}.child`, "is missing: the object to repeat") : readNode(node.child, `${label}.child`, ctx, depth + 1);
+    const ok = from && to && count !== null && spacing !== null && hasCount !== hasSpacing && (node.ends === undefined || REPEAT_ENDS.includes(node.ends));
+    const times = ok ? repeatCount(from, to, { count, spacing, ends: node.ends }) : 1;
+    instances = (inner ?? 1) * times;
+  } else if (kind === "flagline") {
+    r.list(node.from, `${label}.from`, 3);
+    r.list(node.to, `${label}.to`, 3);
+    r.number(node.sag, `${label}.sag`, { min: 0, max: 1000 });
+    const pennants = r.number(node.pennants, `${label}.pennants`, { min: 0, max: LIMITS.pennants, integer: true });
+    r.list(node.pennant, `${label}.pennant`, 2, { above: 0, max: 100 });
+    if (!Array.isArray(node.colours) || node.colours.length < 1 || node.colours.length > LIMITS.colours) r.fail(`${label}.colours`, `must list 1 to ${LIMITS.colours} of the plan's materials, in the order the pennants hang`);
+    else node.colours.forEach((value, i) => material(value, `colours[${i}]`));
+    material(node.line_material, "line_material");
+    r.optional(node.line_radius, `${label}.line_radius`, { above: 0, max: 1 });
+    instances = 1 + (pennants ?? 0);
+  } else if (kind === "terrain") {
+    material(node.material, "material");
+    const distance = r.list(node.distance, `${label}.distance`, 2, { above: 0 });
+    const height = r.list(node.height, `${label}.height`, 2);
+    const arc = r.list(node.arc, `${label}.arc`, 2, { min: -720, max: 720 });
+    r.optionalList(node.centre, `${label}.centre`, 2);
+    r.optional(node.seed, `${label}.seed`, { min: 0, max: 1_000_000, integer: true });
+    r.optional(node.ridge, `${label}.ridge`, { above: 0 });
+    const cells = r.optionalList(node.segments, `${label}.segments`, 2, { min: 2, max: 1000, integer: true });
+    if (distance && distance[1] <= distance[0]) r.fail(`${label}.distance`, "is [near edge, far edge], and the far edge must be the further");
+    if (height && height[1] <= height[0]) r.fail(`${label}.height`, "is [base, peak], and the peak must be the higher");
+    if (arc && (arc[1] <= arc[0] || arc[1] - arc[0] > 360)) r.fail(`${label}.arc`, "is [from, to] in degrees (0 is +X, 90 is +Y): to must be the larger, and at most a full turn on");
+    if (cells && (cells[0] < 3 || cells[0] * cells[1] > LIMITS.terrainCells)) r.fail(`${label}.segments`, `is [around, outward]: at least 3 around, and no more than ${LIMITS.terrainCells} cells in all`);
+  } else if (kind === "mesh") {
+    if (!storagePathOk(node.path)) r.fail(`${label}.path`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+    else if (!/\.glb$/i.test(node.path)) r.fail(`${label}.path`, "must name a .glb file");
+  } else if (kind === "group") {
+    if (!Array.isArray(node.children) || node.children.length < 1) r.fail(`${label}.children`, "must list at least one object");
+    else {
+      instances = 0;
+      node.children.forEach((child, i) => {
+        instances += readNode(child, `${label}.children[${i}]`, ctx, depth + 1) ?? 1;
+      });
+    }
+  }
+  return instances;
+}
+
+function readCamera(view, where, r, names, isOrbit) {
+  if (!isRecord(view)) return r.fail(where, "must be a record with a name");
+  const label = typeof view.name === "string" && NAME.test(view.name) ? `${where} "${view.name}"` : where;
+  const name = r.name(view.name, `${where}.name`);
+  if (name) {
+    if (names.has(name)) r.fail(`${where}.name`, `"${name}" is used twice. Its picture is named after it, so every view and orbit needs its own name`);
+    names.add(name);
+  }
+  r.keys(view, label, isOrbit ? ["name", "centre", "radius", "height", "look_at_height", "frames", "start", "arc", "focal", "focal_width", "frame", "note"] : ["name", "at", "look_at", "heading", "tilt", "focal", "focal_width", "frame", "horizon_row", "note"]);
+  const frame = r.optionalList(view.frame, `${label}.frame`, 2, { min: LIMITS.frameSide[0], max: LIMITS.frameSide[1], integer: true });
+  r.number(view.focal, `${label}.focal`, { min: 50, max: 40000 });
+  r.optional(view.focal_width, `${label}.focal_width`, { min: LIMITS.frameSide[0], max: 16384 });
+  if (view.note !== undefined && (typeof view.note !== "string" || view.note.length > 200)) r.fail(`${label}.note`, "must be text of 200 characters or fewer");
+  if (isOrbit) {
+    r.list(view.centre, `${label}.centre`, 2);
+    r.number(view.radius, `${label}.radius`, { above: 0, max: 10000 });
+    const height = r.number(view.height, `${label}.height`);
+    const lookAt = r.number(view.look_at_height, `${label}.look_at_height`);
+    const frames = r.number(view.frames, `${label}.frames`, { min: 1, max: LIMITS.orbitFrames, integer: true });
+    r.optional(view.start, `${label}.start`, { min: -360, max: 360 });
+    const arc = r.optional(view.arc, `${label}.arc`, { min: -360, max: 360 });
+    if (arc === 0) r.fail(`${label}.arc`, "cannot be 0: an orbit that does not turn is a view");
+    // the camera looks at a point on the orbit's own axis: straight down or up has no upright picture
+    const radius = strictNumber(view.radius);
+    if (height !== null && lookAt !== null && radius !== null && radius > 0 && Math.abs(height - lookAt) / radius > 50) r.fail(`${label}.look_at_height`, "is so far above or below the camera that it looks straight down or up");
+    return frames ?? 0;
+  }
+  const at = r.list(view.at, `${label}.at`, 3);
+  const hasLook = view.look_at !== undefined;
+  const hasHeading = view.heading !== undefined || view.tilt !== undefined;
+  if (hasLook && hasHeading) r.fail(label, "aims by look_at or by heading and tilt: give one of the two");
+  else if (!hasLook && view.heading === undefined) r.fail(label, "does not say where it looks: give look_at, or heading (and tilt)");
+  if (hasLook) {
+    const look = r.list(view.look_at, `${label}.look_at`, 3);
+    if (at && look) {
+      const flat = Math.hypot(look[0] - at[0], look[1] - at[1]);
+      const whole = Math.hypot(flat, look[2] - at[2]);
+      if (whole < 1e-6) r.fail(`${label}.look_at`, "is the camera's own position");
+      else if (flat / whole < 0.0142) r.fail(`${label}.look_at`, "is straight above or below the camera. A camera cannot look straight up or straight down");
+    }
+  } else {
+    r.optional(view.heading, `${label}.heading`, { min: -360, max: 360 });
+    r.optional(view.tilt, `${label}.tilt`, { min: -89, max: 89 });
+  }
+  const height = frame ? frame[1] : 1920;
+  r.optional(view.horizon_row, `${label}.horizon_row`, { min: 0, max: height });
+  return 0;
+}
+
+/**
+ * Check a plan. Returns { ok, errors, counts }. `errors` are plain sentences, each naming the field it is about;
+ * at most 60 are listed. `counts` says how large the set is: objects written, objects once every repeat is laid
+ * out, views, orbits and orbit frames. Nothing is filled in and nothing is changed: the plan is stored as given.
+ */
+export function validatePlan(plan) {
+  const errors = [];
+  const r = makeReader(errors);
+  const counts = { objects: 0, instances: 0, materials: 0, views: 0, orbits: 0, orbitFrames: 0 };
+  if (!isRecord(plan)) return { ok: false, errors: ["The plan must be a JSON record: { \"version\": 1, \"name\": ..., \"materials\": ..., \"objects\": ..., \"sky\": ..., \"ground\": ... }."], counts };
+  let chars = 0;
+  try {
+    chars = JSON.stringify(plan).length;
+  } catch {
+    return { ok: false, errors: ["The plan cannot be written as JSON."], counts };
+  }
+  if (chars > LIMITS.planChars) return { ok: false, errors: [`The plan is ${chars} characters; ${LIMITS.planChars} is the most a plan may be. Use a repeat for things that recur.`], counts };
+  r.keys(plan, "plan", ["version", "name", "notes", "materials", "objects", "sky", "views", "orbits", "ground"]);
+  if (plan.version !== PLAN_VERSION) r.fail("version", `must be ${PLAN_VERSION}: this is the only plan format the build reads`);
+  if (typeof plan.name !== "string" || plan.name.trim().length < 1 || plan.name.length > 80) r.fail("name", "must be 1 to 80 characters");
+  if (plan.notes !== undefined) {
+    const text = JSON.stringify(plan.notes);
+    if (text === undefined || text.length > LIMITS.notesChars) r.fail("notes", `must be ${LIMITS.notesChars} characters or fewer once written as JSON. Notes are for people; the build does not read them`);
+  }
+
+  const materials = new Set();
+  if (!isRecord(plan.materials) || Object.keys(plan.materials).length < 1) r.fail("materials", "must name at least one material");
+  else {
+    const names = Object.keys(plan.materials);
+    if (names.length > LIMITS.materials) r.fail("materials", `names ${names.length} materials; ${LIMITS.materials} is the most`);
+    for (const name of names.slice(0, LIMITS.materials)) {
+      if (!NAME.test(name)) {
+        r.fail(`materials.${name}`, "is not a usable name: 1 to 40 letters, digits, dots, dashes or underscores");
+        continue;
+      }
+      materials.add(name);
+      readMaterial(plan.materials[name], `materials.${name}`, r);
+    }
+    counts.materials = materials.size;
+  }
+
+  const state = { names: new Set(), materials, nodes: 0 };
+  if (!Array.isArray(plan.objects) || plan.objects.length < 1) r.fail("objects", "must list at least one object");
+  else {
+    let instances = 0;
+    plan.objects.forEach((node, i) => {
+      if (state.nodes > LIMITS.objects) return;
+      instances += readNode(node, `objects[${i}]`, { r, state }, 1) ?? 1;
+    });
+    counts.objects = state.nodes;
+    counts.instances = instances;
+    if (instances > LIMITS.instances) r.fail("objects", `lay out ${instances} objects once every repeat is counted; ${LIMITS.instances} is the most. Space the repeats wider, or split the set into two plans`);
+  }
+
+  if (!isRecord(plan.sky)) r.fail("sky", "is missing: the sun and the sky that light the set");
+  else {
+    r.keys(plan.sky, "sky", ["sun", "strength", "colour", "horizon_colour"]);
+    r.number(plan.sky.strength, "sky.strength", { min: 0, max: 20 });
+    r.colour(plan.sky.colour, "sky.colour");
+    r.colour(plan.sky.horizon_colour, "sky.horizon_colour");
+    const sun = plan.sky.sun;
+    if (!isRecord(sun)) r.fail("sky.sun", "is missing: where the sun stands and how strong it is");
+    else {
+      r.keys(sun, "sky.sun", ["elevation", "azimuth", "strength", "angle", "colour"]);
+      r.number(sun.elevation, "sky.sun.elevation", { min: 0.5, max: 90 });
+      r.number(sun.azimuth, "sky.sun.azimuth", { min: -360, max: 720 });
+      r.number(sun.strength, "sky.sun.strength", { min: 0, max: 50 });
+      r.number(sun.angle, "sky.sun.angle", { min: 0.01, max: 30 });
+      r.colour(sun.colour, "sky.sun.colour");
+    }
+  }
+
+  const cameraNames = new Set();
+  if (plan.views !== undefined) {
+    if (!Array.isArray(plan.views) || plan.views.length > LIMITS.views) r.fail("views", `must be a list of at most ${LIMITS.views} cameras`);
+    else {
+      plan.views.forEach((view, i) => readCamera(view, `views[${i}]`, r, cameraNames, false));
+      counts.views = plan.views.length;
+    }
+  }
+  if (plan.orbits !== undefined) {
+    if (!Array.isArray(plan.orbits) || plan.orbits.length > LIMITS.orbits) r.fail("orbits", `must be a list of at most ${LIMITS.orbits} orbits`);
+    else {
+      plan.orbits.forEach((orbit, i) => {
+        counts.orbitFrames += readCamera(orbit, `orbits[${i}]`, r, cameraNames, true) ?? 0;
+      });
+      counts.orbits = plan.orbits.length;
+      if (counts.orbitFrames > LIMITS.orbitFramesTotal) r.fail("orbits", `ask for ${counts.orbitFrames} frames in all; ${LIMITS.orbitFramesTotal} is the most one build renders`);
+    }
+  }
+
+  if (!isRecord(plan.ground)) r.fail("ground", "is missing: what lies under and beyond the set, so that no view looks into nothing");
+  else {
+    const g = plan.ground;
+    r.keys(g, "ground", ["level", "radius", "material", "horizon_material", "horizon_top", "note"]);
+    const level = r.number(g.level, "ground.level");
+    r.number(g.radius, "ground.radius", { min: 100, max: LIMITS.reach });
+    const top = r.number(g.horizon_top, "ground.horizon_top");
+    for (const key of ["material", "horizon_material"]) {
+      if (typeof g[key] !== "string" || !materials.has(g[key])) r.fail(`ground.${key}`, g[key] === undefined ? "is missing: name one of the plan's materials" : `names a material the plan does not have: ${JSON.stringify(g[key])}`);
+    }
+    if (level !== null && top !== null && top <= level) r.fail("ground.horizon_top", "must be above ground.level: it is the height the far band rises to, above every camera");
+    if (g.note !== undefined && (typeof g.note !== "string" || g.note.length > 200)) r.fail("ground.note", "must be text of 200 characters or fewer");
+  }
+  return { ok: errors.length === 0, errors, counts };
+}
+
+/** Frame numbers as the stretches they make: [3, 4, 5, 9] reads "3 to 5, 9". At most `most` stretches are said. */
+export function frameRangeWords(frames, most = 8) {
+  const sorted = [...new Set((frames ?? []).filter((f) => Number.isInteger(f)))].sort((a, b) => a - b);
+  const ranges = [];
+  for (const f of sorted) {
+    const last = ranges[ranges.length - 1];
+    if (last && f === last[1] + 1) last[1] = f;
+    else ranges.push([f, f]);
+  }
+  const said = ranges.slice(0, most).map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`));
+  if (ranges.length > most) said.push(`and ${ranges.length - most} more stretches`);
+  return said.join(", ");
+}
+
+const share = (part, whole) => {
+  if (!(whole > 0)) return "0%";
+  const pct = (100 * part) / whole;
+  if (pct === 0) return "0%";
+  if (pct < 0.01) return "under 0.01%";
+  return `${pct < 1 ? pct.toFixed(2) : pct.toFixed(1)}%`;
+};
+
+const count = (v) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+
+/**
+ * What a build's report says, in plain words. Only the report's own counts are read, never its words.
+ *
+ * Void is a pixel where the camera saw no object and no sky: its ray points below the horizon and hits nothing.
+ * It is counted on every rendered frame, exactly. A set whose orbit (or a named view) shows any void is
+ * INCOMPLETE, and the frames are named. A frame taken from inside an object shows that object's inside and not
+ * the set, so it proves nothing: a build with such a frame is INCOMPLETE too. `complete` is true only when at
+ * least one frame was rendered, none of them has a void pixel and none was taken from inside an object; it is
+ * null when nothing was rendered, because then nothing was measured.
+ *
+ * Returns { complete, words, lines, voidPixels, frames }.
+ */
+export function voidVerdict(report) {
+  const views = Array.isArray(report?.views) ? report.views : [];
+  const orbits = Array.isArray(report?.orbits) ? report.orbits : [];
+  const lines = [];
+  let voidPixels = 0;
+  let frames = 0;
+  let unread = 0;
+  let within = 0;
+  for (const view of views) {
+    const pixels = count(view?.pixels);
+    const empty = count(view?.void);
+    if (pixels === null || empty === null || pixels === 0) {
+      unread += 1;
+      continue;
+    }
+    frames += 1;
+    voidPixels += empty;
+    const who = `View ${String(view?.name ?? "").slice(0, 40) || "unnamed"}`;
+    if (empty > 0) lines.push(`${who} shows void in ${share(empty, pixels)} of its picture (${empty} pixels).`);
+    if (typeof view?.inside === "string" && view.inside) {
+      within += 1;
+      lines.push(`${who} stands inside ${view.inside.slice(0, 60)}. A camera inside an object does not show the set.`);
+    }
+  }
+  for (const orbit of orbits) {
+    const n = count(orbit?.frames);
+    const pixels = count(orbit?.pixels);
+    const who = `Orbit ${String(orbit?.name ?? "").slice(0, 40) || "unnamed"}`;
+    if (n === null || pixels === null || n === 0 || pixels === 0 || !Array.isArray(orbit?.void_frames)) {
+      unread += 1;
+      continue;
+    }
+    frames += n;
+    const bad = orbit.void_frames.filter((f) => count(f?.frame) !== null && count(f?.void) !== null && f.void > 0);
+    if (bad.length > 0) {
+      const worst = bad.reduce((a, b) => (b.void > a.void ? b : a));
+      voidPixels += bad.reduce((sum, f) => sum + f.void, 0);
+      lines.push(`${who} shows void in ${bad.length} of its ${n} frames: ${frameRangeWords(bad.map((f) => f.frame))}. The worst is frame ${worst.frame}, with ${share(worst.void, pixels)} of the picture.`);
+    }
+    const inside = Array.isArray(orbit?.inside_frames) ? orbit.inside_frames.filter((f) => count(f?.frame) !== null) : [];
+    if (inside.length > 0) {
+      within += inside.length;
+      const what = [...new Set(inside.map((f) => String(f.object ?? "an object").slice(0, 60)))].slice(0, 3).join(", ");
+      lines.push(`${who} passes inside ${what} on ${inside.length} of its ${n} frames: ${frameRangeWords(inside.map((f) => f.frame))}. A camera inside an object does not show the set.`);
+    }
+  }
+  const skipped = Array.isArray(report?.skipped) ? report.skipped.length : 0;
+  if (skipped > 0) lines.push(`${skipped} ${skipped === 1 ? "object was" : "objects were"} not built: ${report.skipped.slice(0, 4).map((s) => `${String(s?.name ?? "").slice(0, 40)} (${String(s?.why ?? "").slice(0, 80)})`).join("; ")}.`);
+  const flat = Array.isArray(report?.flat_materials) ? report.flat_materials.length : 0;
+  if (flat > 0) lines.push(`${flat} ${flat === 1 ? "material is" : "materials are"} drawn as a flat colour: ${report.flat_materials.slice(0, 4).map((m) => String(m?.name ?? "").slice(0, 40)).join(", ")}. Texture files are not loaded yet.`);
+  if (unread > 0) lines.push(`${unread} ${unread === 1 ? "picture has" : "pictures have"} no count in the report.`);
+  if (frames === 0) {
+    return { complete: null, words: "Nothing was rendered, so nothing was measured. Add a view or an orbit to the plan and build again.", lines, voidPixels: 0, frames: 0 };
+  }
+  if (voidPixels > 0 || unread > 0 || within > 0) {
+    return { complete: false, words: `Incomplete. ${lines.join(" ")}`.trim(), lines, voidPixels, frames };
+  }
+  const tail = lines.length ? ` ${lines.join(" ")}` : "";
+  return { complete: true, words: `No void in ${frames} rendered ${frames === 1 ? "frame" : "frames"}: every pixel saw an object or the sky.${tail}`, lines, voidPixels: 0, frames };
+}

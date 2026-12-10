@@ -8,6 +8,7 @@ import { AssetUploadDropzone } from "@/components/assets/AssetUploadDropzone";
 import { AudioUploader, type StagedAudio } from "@/components/projects/AudioUploader";
 import { SongAnalysisCard } from "@/components/projects/SongAnalysisCard";
 import { LyricsBlock } from "@/components/setup/LyricsBlock";
+import { BuiltSetCard } from "@/components/setup/BuiltSetCard";
 import { Subject3dCard } from "@/components/setup/Subject3dCard";
 import { RangeVideo } from "@/components/storyboard/RangeVideo";
 import { mediaRefKey, playbackRef, signRefs } from "@/components/storyboard/signedUrls";
@@ -211,6 +212,9 @@ export default function SetupPage({ projectId }: { projectId: string }) {
 
         {/* ---- Front-view relief (the Subject3dCard) ----------------------------- */}
         <Subject3dCard projectId={projectId} takes={takes} syncs={syncs} />
+
+        {/* ---- Built set --------------------------------------------------------- */}
+        <BuiltSetCard projectId={projectId} />
 
         {/* ---- B-roll ------------------------------------------------------------ */}
         <Card className="space-y-4 p-4 md:p-5" data-testid="setup-broll">
