@@ -39,7 +39,7 @@ import {
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
-import { jobAsksFinish } from "../_shared/crane/move.ts";
+import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
   SUBJECT_3D_METHOD,
@@ -377,6 +377,12 @@ serve(async (req) => {
     // would then call that file finished. The same guard as the 3D subject below.
     if (jobAsksFinish(row.settings) && !(Array.isArray(body.can) && body.can.includes("finish"))) {
       await failRow(row.id, "This shot has the finish on and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
+      return json(200, { ok: true, render: null, skipped: row.id });
+    }
+    // A worker started before a shot could name its own camera or his size would not pass them to the set, and the
+    // shot would be rendered with camera 6547's lens, height and tilt, and him unscaled. The same guard again.
+    if (jobAsksCamera(row.settings) && !(Array.isArray(body.can) && body.can.includes("camera"))) {
+      await failRow(row.id, "This shot names its own camera or his size and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then render the shot again.");
       return json(200, { ok: true, render: null, skipped: row.id });
     }
     let subject3d: { id: string; profile: { front: number[]; back: number[] } } | null = null;

@@ -18,6 +18,7 @@ const craneInputs = {
   tilt: -6,
   pan: 0.6,
   ease: "sine",
+  prow: 926,
 };
 
 function craneOnDisk(p: string) {

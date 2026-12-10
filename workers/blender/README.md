@@ -130,6 +130,96 @@ Limits, all HYPOTHESIS until the first render is looked at:
 - It does not sharpen the still and it does not replace the finish (lens, grain). The frame's own border gets no soft
   edge. No amount has been judged by him.
 
+## The camera a shot was filmed with, and his size (per shot, on the crane)
+
+Until 10 Dec 2026 every crane shot was rendered with take 6547's camera: the worker passed `--prow` and nothing else,
+so the set used its own focal 1564.45, height 1 m and a level lens, and his card was never scaled. A shot filmed on
+another take (A2 is take 6550: focal 782.225, height 0.2713 m, tilt -0.681 degrees) could not be rendered right.
+
+The crane box has a group "Camera this shot was filmed with". Over the connector the same numbers are on
+`set_shot_crane`. Nothing in it frames him, and nothing is filled in.
+
+| Box | `crane_json` | Job input | Set flag | Empty means |
+|---|---|---|---|---|
+| Camera row, rows of the 1080×1920 frame | `prow` | `prow` | `--prow` | the job is not queued and not run (below) |
+| Focal length, pixels of the 1080-wide frame | `cameraFocal` | `camera_focal` | `--F` | the set's own, 1564.45 |
+| Lens height above the floor, metres | `cameraHeight` | `camera_height` | `--H` | the set's own, 1 |
+| Camera tilt, degrees below level | `cameraTilt` | `camera_tilt` | `--tilt-cam` | level |
+| His size: scale, and the floor point x, y, z | `fgScale`, `fgPivotX`, `fgPivotY`, `fgPivotZ` | `fg_scale`, `fg_pivot_x`, `fg_pivot_y`, `fg_pivot_z` | `--fg-scale s,x,y,z` | his card unscaled |
+
+- The focal length is in pixels of the 1080×1920 frame, the unit `--F` and `--prow` use. The plate the aim lock and
+  the subject point are measured on is 2160×3840, so the launcher and `projectSubject` double it there. No field holds
+  a focal in plate pixels.
+- His size is all four numbers or none. The floor point is in the still camera's own axes, in metres: x to the right
+  of the lens, y above it, z toward the camera (in front of the lens is negative). The locked shot c16 used
+  `0.9,-0.0402,-1.0,-2.5414`: 1 m below a lens 1 m up, 2.54 m in front. No floor point is assumed, so a scale alone is
+  refused.
+- The ranges (focal 50 to 40000, height 0.01 to 50 m, tilt -89 to 89, scale 0.01 to 100, floor point ±1000 m) are
+  checks against a slipped key. They are not limits on a shot.
+- A line under the group says the numbers a job will use, each marked as the shot's or the set's own
+  (`camera_note` over the connector). The job log carries the same (`This shot's own camera: …`).
+
+**The camera row has no stand-in.** `terrace_set2.py`'s own fallback is 960, the middle of the frame, which is no
+camera's measured row; camera 6547's terrace is 926 (`docs/videos/meditate/build/05_BLENDER_SET.md`). Until this
+change a shot saved with an empty row was built at 960 while the aim lock aimed with 926 (shot B1; its log printed
+`cy 1852.0`). Now a shot with no row is saved as a draft and is not queued (the crane box, `queue_crane_preview`,
+`queue_crane_render`) and not run (`allowlist.mjs`): "Camera row is empty. …". 926 is not filled in either: the tool
+takes any plate and layers, and 926 is right for 6547's still only. This is the one place where a shot that sets none
+of the new numbers plans differently from before; `cameraFields.test.ts` pins both sides against the commands the
+planner wrote before this change (`__fixtures__/crane_argv_before_camera_fields.json`).
+
+**One camera, from one place.** `allowlist.mjs` writes `--prow`, and `--F`, `--H`, `--tilt-cam`, `--fg-scale` when
+set, on every pass (scene, distance, his card). The aim lock has no camera of its own: `crane_launch.py` reads the
+same command line the set is about to read (`read_set_arguments`), and for a flag that is not there it uses the set's
+own fallback (1564.45, 960, 0). The plate camera's height and tilt reach the lock through `plate_cam` in the scene.
+
+What had assumed camera 6547, and what each does now:
+
+- **The aim lock's point** (`crane_launch.py`). The stand-in point on his flat card was worked out for a level
+  camera. It now uses the tilt: his card stands upright at one distance measured level, so a point's depth along the
+  lens is `distance / (cos t - y sin t)`. The ray cast at his mesh went through the pixel from the lens, which meets
+  a SCALED card at another part of him; it now starts at the lens's own scaled position and keeps its direction, which
+  meets the scaled card, flat or relief, at the pixel's own point of him. `--F` used to be taken for plate pixels when
+  it was 2500 or more, and `--prow` when it was over 1920; both are always doubled now. `subject_lock_test.py`.
+- **His flat card and the racks card on a camera that tilts** (`terrace_set2.py`). Each was four corners. Blender lays
+  a picture across a face evenly in space, and a tilted camera sees an upright card at an angle, so the picture was
+  bent: 16 rows of 1920 at -0.681 degrees on 6550's lens, 168 at 13.9 degrees. On a camera that tilts each is now a
+  grid of small faces with every point on its own ray (`upright_card.py`; under 0.002 px on 6550). A level camera
+  builds the same four corners as before. The 3D subject's relief was already a grid.
+- **His distance in the finish's track** (`terrace_set2.py --track`). The point it is read at ignored the tilt. It is
+  now on his card. On a level camera the number is the same.
+- **`--fg-fold`** asserts a level camera in the set. The crane tool never sends it (the planner has no fold), so there
+  is nothing to refuse; a test pins that it is never in a command.
+- **The 3D subject.** The build reads no focal: the profile is 96 numbers forward and 96 back in fractions of his
+  height, so a built subject carries no camera. What did assume 6547 was the relief step, which turned his rows into
+  metres with focal 1564.45: on take 6550 his height and so his depth would have been halved. It is now given the
+  shot's `--focal`, and on a camera that tilts `--tilt-cam` and `--prow`, where his height is measured on his upright
+  card and his depth is laid by where each row meets the card (`subject3d.card_drop`). Not checked: a shot whose take
+  sees him from another side than the front take the subject was built from. The profile is front and back of him, so
+  that is a question about the take, not about these numbers.
+- **The finish's pixels per metre** (1190) are camera 6547's, and follow the focal length. A full render with the
+  finish on, the shot's own focal length, and an empty "pixels per metre" is refused: the bands on his outline would
+  be laid at the wrong width. Set the number for that camera. The finish reads the focal, the row, the tilt and the
+  height from the track the set writes, so those follow the shot. The scene gain is the plate's, as before.
+- **The leaves-the-set line** (`SET_HOLD` in `craneMove.mjs`) was read off 6547's still. For a shot that names its own
+  focal, height or tilt no estimate is given, and the line says so. It was never a block.
+- **`projectSubject`** (in-app geometry, not called by any screen today) read fields nothing filled in. It now reads
+  the shot's camera and his size.
+
+Refused, each with its reason, before anything renders:
+
+| When | Where |
+|---|---|
+| The camera row is empty | the crane box and the connector at the queue; `allowlist.mjs` |
+| His size has one to three of its four numbers | at the save and at the queue; `allowlist.mjs` |
+| A number is outside its range | at the save; `allowlist.mjs` |
+| The shot names a camera or his size and the worker is on the Studio's older `terrace_set2.py` | `allowlist.mjs` |
+| The shot names a camera or his size and the worker is older than this change | `edit-render-worker-api` at the claim (`can` has no `camera`) |
+| A full render with the finish on, its own focal length, and no pixels per metre | at the queue; `allowlist.mjs` |
+
+Not rendered yet (HYPOTHESIS until a live run on A2): everything above is maths and unit tests. No picture has been
+made with another camera, a tilt or a scale through this tool.
+
 ## The aim lock on a keyframed move (fixed 10 Dec 2026)
 
 The aim lock is a lens shift the launcher solves before each frame renders. A move with keyframes writes the lens shift
@@ -227,7 +317,8 @@ clean; see WORKER-FINISH-1 in `RISK_REGISTER.md`.
 
 The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
 Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
-in CI).
+in CI). The others run the same way: `subject_lock_test`, `soft_edge_test`, `upright_card_test`, `detect_subject_test`.
+`subject3d_test.py` is written for pytest, which the Studio's venv does not have.
 
 ## The song review copy (every crane job)
 

@@ -1,14 +1,18 @@
 """Turn a 3D subject into the relief one shot's card needs. $0, on the Studio, before Blender starts.
 
 usage: python -I subject3d_relief.py --subject subject.json --fg-dir DIR --out relief.npy
-        [--frames 192] [--card-m 2.2461] [--focal 1564.45] [--head-until F] [--head-blend F] [--setback 0.08] [--smooth 0.012] [--step 6]
-        [--models DIR]
+        [--frames 192] [--card-m 2.2461] [--focal 1564.45] [--tilt-cam 0] [--prow 960] [--head-until F] [--head-blend F]
+        [--setback 0.08] [--smooth 0.012] [--step 6] [--models DIR]
 
 The subject holds how far each height of him reaches forward and back, measured once from his takes
 (subject3d_build.py). This step lays that over THIS shot's own foreground frames: his outline is read from
 their alpha, his height in metres from where the shot placed him. The file it writes is what
 terrace_set2.py --fg-relief reads: one depth per grid point of the still camera's 1080x1920 frame, metres from
 the card, 0 = the card. The last line printed is one JSON object.
+
+--focal, --tilt-cam and --prow are the still camera the shot's set is rendered with (terrace_set2.py --F, --tilt-cam,
+--prow), so his height in metres is read through the lens that filmed him. The defaults are the set's own. The
+subject itself carries no camera: its profile is in fractions of his height (subject3d_build.py reads no focal).
 """
 import glob
 import json
@@ -130,7 +134,10 @@ def main(argv):
             note = "the segmenter did not find him in the foreground, so his whole outline is used"
     top, bottom, _l, _r = S.rows_of(person)
     px_to_frame = FRAME_H / float(outline.shape[0])
-    height_m = (bottom - top + 1) * px_to_frame * num("--card-m", 2.2461) / num("--focal", 1564.45)
+    focal, tilt_cam, prow = num("--focal", 1564.45), num("--tilt-cam", 0.0), num("--prow", 960.0)
+    height_m = S.card_height_m(top, bottom, px_to_frame, num("--card-m", 2.2461), focal, tilt_cam, prow)
+    # on a camera that tilts, each row's place on his card (the middle of the row); None on a level camera
+    row_drop = S.card_drop((np.arange(outline.shape[0]) + 0.5) * px_to_frame, focal, prow, tilt_cam) if tilt_cam else None
     # his head is held as one flat plane, so a close camera shows perspective and never a bent face
     # --head-until sets where his head ends by hand (0 leaves his head rounded, as his body is)
     head_end, head_from = (float(opt["--head-until"]) if "--head-until" in opt else None), "given"
@@ -145,7 +152,7 @@ def main(argv):
         head_end = float(np.clip(head_end, 0.02, 0.6))
     head_blend = float(np.clip(num("--head-blend", HEAD_BLEND), 0.02, max(0.02, 0.9 - head_end)))
     z = S.relief(outline, person, profile, height_m, setback_m=num("--setback", 0.08), smooth=num("--smooth", 0.012),
-                 head_until=head_end if head_end > 0 else None, head_blend=head_blend)
+                 head_until=head_end if head_end > 0 else None, head_blend=head_blend, row_drop=row_drop)
     step = max(2.0, num("--step", 6))
     cols, rows = int(round(FRAME_W / step)) + 1, int(round(FRAME_H / step)) + 1
     # one value at each point terrace_set2.py places: the points run edge to edge of the frame (0..1080, 0..1920)
@@ -163,6 +170,7 @@ def main(argv):
     print(json.dumps({
         "ok": True, "out": opt["--out"], "grid": [rows, cols], "frames_read": len(picks),
         "his_height_m": round(float(height_m), 3),
+        **({"camera": {"focal": focal, "tilt_cam": tilt_cam, "prow": prow}} if ("--focal" in opt or tilt_cam) else {}),
         "nearest_m": round(float(inside.max()), 3), "furthest_m": round(float(inside.min()), 3),
         "head_flat_to": round(float(head_end), 3), "head_from": head_from,
         "head_blend": round(float(head_blend), 3),

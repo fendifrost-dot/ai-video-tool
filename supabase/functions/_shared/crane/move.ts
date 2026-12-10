@@ -51,6 +51,16 @@ export const BOUNDS = {
   // his take's pixels per metre at 4K: 1190 on camera 6547. The range is tight on purpose: one digit dropped (119)
   // would widen his outline band tenfold and lay the wrap well inside him.
   finish_ppm: [300, 10000],
+  // The camera the shot's take was filmed with, and his size. These are checks against a slipped key (a focal of 15
+  // for 1564, a tilt of 681 for 0.681), not limits on what a shot may use: any real lens, tripod height, tilt and
+  // size sits well inside them. camera_focal is in pixels of the 1080×1920 frame (terrace_set2.py --F): a phone's
+  // widest lens is about 780, its main lens about 1560, a long lens several thousand. camera_tilt stops short of
+  // straight up or down, where an upright card has no picture.
+  camera_focal: [50, 40000],
+  camera_height: [0.01, 50],
+  camera_tilt: [-89, 89],
+  fg_scale: [0.01, 100],
+  fg_pivot: [-1000, 1000],
 };
 
 /**
@@ -130,6 +140,15 @@ export function blankCrane() {
     dollyZoom: false,
     closeUp: false,
     prow: null,
+    // The camera this shot's take was filmed with, and his size. All empty unless the shot fills them: the set then
+    // renders with its own script's camera (terrace_set2.py: focal 1564.45, height 1 m, level) and his card unscaled.
+    cameraFocal: null,
+    cameraHeight: null,
+    cameraTilt: null,
+    fgScale: null,
+    fgPivotX: null,
+    fgPivotY: null,
+    fgPivotZ: null,
     interp: null,
     softEdge: null,
     cards: null,
@@ -247,6 +266,69 @@ function readNumber(raw, key, label, errors) {
   return n;
 }
 
+/** The four numbers of his size, in the order terrace_set2.py --fg-scale reads them. */
+export const HIS_SIZE_FIELDS = ["fgScale", "fgPivotX", "fgPivotY", "fgPivotZ"];
+
+export const HIS_SIZE_PARTIAL =
+  "His size needs all four numbers: the scale, and the floor point's x, y and z. Fill all four, or clear all four. No floor point is assumed.";
+
+/** His size is all four numbers or none. A scale with no floor point has nothing to be taken about, and none is made up. */
+export function hisSizeError(move) {
+  const given = HIS_SIZE_FIELDS.filter((field) => move[field] != null).length;
+  return given === 0 || given === HIS_SIZE_FIELDS.length ? null : HIS_SIZE_PARTIAL;
+}
+
+/** True when the shot names any part of its own camera. A tilt of 0 is a camera that was named level. */
+export function namesOwnCamera(move) {
+  return move.cameraFocal != null || move.cameraHeight != null || move.cameraTilt != null;
+}
+
+/** terrace_set2.py's own --F when the shot names none: camera 6547's focal, in pixels of the 1080×1920 frame. */
+export const SET_FOCAL = 1564.45;
+/** terrace_set2.py's own --H and --tilt-cam when the shot names none. */
+export const SET_HEIGHT = 1;
+export const SET_TILT = 0;
+
+/**
+ * The camera row (terrace_set2.py --prow) has no stand-in. The script's own fallback is 960, the middle of the frame,
+ * which is no camera's measured row: camera 6547's terrace is 926 (docs/videos/meditate/build/05_BLENDER_SET.md), and
+ * with 960 the racks card no longer meets the floor it stands on. Until 10 Dec 2026 an empty row rendered at 960
+ * while the aim lock aimed with 926. The tool takes any plate and layers, so 926 is not filled in either: it is right
+ * for 6547's still only. A job with no row is not queued and not run.
+ */
+export const CAMERA_ROW_EMPTY =
+  "Camera row is empty. The set would be built with row 960, the middle of the frame, which is no camera's measured row. Set the row of the camera that filmed this shot's still (camera 6547's terrace is 926).";
+
+/**
+ * The camera numbers a job from this move will use, in plain words, so an empty box is never a hidden number.
+ * Each number says whether the shot set it or it is the set's own.
+ */
+export function cameraSummary(move) {
+  const own = (value, fallback, unit) => (value != null ? `${value}${unit} (this shot's)` : `${fallback}${unit} (the set's own, camera 6547's)`);
+  const parts = [
+    move.prow != null ? `camera row ${move.prow}` : "camera row EMPTY, so the job will not be queued",
+    `focal ${own(move.cameraFocal, SET_FOCAL, " px of 1080")}`,
+    `height ${own(move.cameraHeight, SET_HEIGHT, " m")}`,
+    `tilt ${own(move.cameraTilt, SET_TILT, "°")}`,
+    move.fgScale != null && hisSizeError(move) === null
+      ? `his size ${move.fgScale} about the floor point ${move.fgPivotX}, ${move.fgPivotY}, ${move.fgPivotZ}`
+      : "his card unscaled",
+  ];
+  return `A job from this shot uses: ${parts.join("; ")}.`;
+}
+
+export const FINISH_NEEDS_PPM =
+  "The finish is on, this shot names its own camera focal length, and his pixels per metre is empty, so the finish would size his outline band with camera 6547's 1190. Set his pixels per metre for this shot's camera, or switch the finish off.";
+
+/**
+ * True when the finish would borrow camera 6547's pixels per metre on a shot filmed with another lens. His pixels per
+ * metre follow the focal length (half the focal is half the pixels), and the finish lays its wrap and edge bands in
+ * metres through that number, so the borrowed one would lay them at the wrong width without saying so.
+ */
+export function finishNeedsPpm(focal, ppm) {
+  return focal != null && focal !== SET_FOCAL && (ppm === undefined || ppm === null || ppm === "");
+}
+
 export function parseCrane(raw) {
   const errors = [];
   const move = blankCrane();
@@ -273,6 +355,15 @@ export function parseCrane(raw) {
   move.dollyZoom = src.dollyZoom === true || src.dolly_zoom === true;
   move.closeUp = src.closeUp === true || src.close_up === true;
   move.prow = readNumber(src.prow, "prow", "Camera row", errors);
+  move.cameraFocal = readNumber(src.cameraFocal ?? src.camera_focal, "camera_focal", "Camera focal length", errors);
+  move.cameraHeight = readNumber(src.cameraHeight ?? src.camera_height, "camera_height", "Camera height", errors);
+  move.cameraTilt = readNumber(src.cameraTilt ?? src.camera_tilt, "camera_tilt", "Camera tilt", errors);
+  move.fgScale = readNumber(src.fgScale ?? src.fg_scale, "fg_scale", "His size", errors);
+  move.fgPivotX = readNumber(src.fgPivotX ?? src.fg_pivot_x, "fg_pivot", "His size, floor point x", errors);
+  move.fgPivotY = readNumber(src.fgPivotY ?? src.fg_pivot_y, "fg_pivot", "His size, floor point y", errors);
+  move.fgPivotZ = readNumber(src.fgPivotZ ?? src.fg_pivot_z, "fg_pivot", "His size, floor point z", errors);
+  const sizeError = hisSizeError(move);
+  if (sizeError) errors.push(sizeError);
   move.interp = typeof src.interp === "string" && src.interp.trim() ? src.interp.trim() : null;
   if (move.interp && !["Cubic", "Linear", "Closest"].includes(move.interp)) {
     errors.push("resampling must be Cubic, Linear, or Closest");
@@ -374,10 +465,12 @@ export function queueErrors(move, { preview = false } = {}) {
   if (!move.plate) errors.push("Plate is not set");
   if (!move.clean) errors.push("Clean plate is not set");
   if (!move.layers) errors.push("Layers folder is not set");
+  if (move.prow == null) errors.push(CAMERA_ROW_EMPTY);
   if (move.subject3dOn === true && !move.subject3dId) errors.push("The 3D subject is on and none is picked. Pick one, or switch it off.");
   if (move.subject3dOn === true && move.subject3dId && !move.fgDir) errors.push("The 3D subject needs his card folder. Set it, or switch the 3D subject off.");
   if (move.finishOn === true && !move.fgDir) errors.push("The finish needs his card folder. Set it, or switch the finish off.");
   if (move.finishOn === true && !preview && move.pct != null && move.pct !== 200) errors.push("The finish is measured on a 2160×3840 picture. Set the picture size to 200, or switch the finish off.");
+  if (move.finishOn === true && !preview && finishNeedsPpm(move.cameraFocal, move.finishPpm)) errors.push(FINISH_NEEDS_PPM);
   if (move.keyframes.length >= 2) {
     const frames = move.keyframes.map((k) => k.frame);
     if (new Set(frames).size !== frames.length) errors.push("two keyframes share a frame");
@@ -462,7 +555,14 @@ function pose(k) {
  * (level_and_place --plate 2160,3840,3128.9,1080,1852).
  */
 export const PLATE = { width: 2160, height: 3840 };
+/**
+ * What projectSubject uses for a number the shot left empty. focalPx and principalRow are PLATE pixels: twice the
+ * base 1080×1920 numbers the shot stores (cameraFocal, prow) and terrace_set2.py reads (--F, --prow). The shot has
+ * one field for each: cameraFocal, cameraHeight, cameraTilt, prow. projectSubject converts them; nothing stores a
+ * focal in plate pixels.
+ */
 export const DEFAULT_CAMERA = { focalPx: 3128.9, principalCol: 1080, principalRow: 1852, distance: 2.25, height: 1 };
+const BASE_WIDTH = 1080;
 
 function rotX(angle) {
   const c = Math.cos(angle);
@@ -484,26 +584,48 @@ function transpose(m) {
   return [0, 1, 2].map((j) => [0, 1, 2].map((i) => m[i][j]));
 }
 
+/** The still camera a shot is rendered with, in plate pixels and metres. The shot's own numbers where it set them. */
+export function shotCamera(move) {
+  const k = PLATE.width / BASE_WIDTH;
+  return {
+    focalPx: move.cameraFocal != null ? move.cameraFocal * k : DEFAULT_CAMERA.focalPx,
+    principalCol: DEFAULT_CAMERA.principalCol,
+    principalRow: move.prow != null ? move.prow * k : DEFAULT_CAMERA.principalRow,
+    height: move.cameraHeight ?? DEFAULT_CAMERA.height,
+    tiltDeg: move.cameraTilt ?? 0,
+  };
+}
+
 /**
  * Blender camera: X right, Y up, looks along +Y after a 90° X rotation (the terrace camera).
  * Push moves the camera toward the card. Rise lifts it. A negative tilt pitches down.
+ * The still camera is the shot's own where the shot set it (shotCamera): its lens axis dips cameraTilt degrees, and
+ * his card stands upright fgDistance away, measured level, so a point's depth is distance / (cos t - y sin t), as
+ * terrace_set2.py builds it. His size, when set, moves the point about the floor point the same way --fg-scale does.
  * Returns the card centre in plate pixels, or null when the card is behind the lens.
  */
 export function projectSubject(move, pose) {
   if (move.subjectCol == null || move.subjectRow == null) return null;
-  const f = move.focalPx ?? DEFAULT_CAMERA.focalPx;
-  const cx = move.principalCol ?? DEFAULT_CAMERA.principalCol;
-  const cy = move.principalRow ?? DEFAULT_CAMERA.principalRow;
+  const camera = shotCamera(move);
+  const f = camera.focalPx;
+  const cx = camera.principalCol;
+  const cy = camera.principalRow;
   const distance = move.fgDistance ?? DEFAULT_CAMERA.distance;
-  const camH = move.cameraHeight ?? DEFAULT_CAMERA.height;
-  const sx = ((move.subjectCol - cx) * distance) / f;
-  const sy = -((move.subjectRow - cy) * distance) / f;
-  const rest = rotX(Math.PI / 2);
-  const world = matVec(rest, [sx, sy, -distance]);
+  const camH = camera.height;
+  const dip = (camera.tiltDeg * Math.PI) / 180;
+  const y = (move.subjectRow - cy) / f;
+  const depthOnCard = distance / Math.max(Math.cos(dip) - y * Math.sin(dip), 0.05);
+  let onCard = [((move.subjectCol - cx) / f) * depthOnCard, -y * depthOnCard, -depthOnCard];
+  if (hisSizeError(move) === null && move.fgScale != null) {
+    const pivot = [move.fgPivotX, move.fgPivotY, move.fgPivotZ];
+    onCard = onCard.map((v, i) => pivot[i] + move.fgScale * (v - pivot[i]));
+  }
+  const rest = rotX(Math.PI / 2 - dip);
+  const world = matVec(rest, onCard);
   world[2] += camH;
   const tilt = ((pose.tilt || 0) * Math.PI) / 180;
   const pan = ((pose.pan || 0) * Math.PI) / 180;
-  const rotation = matMul(rotZ(pan), rotX(Math.PI / 2 + tilt));
+  const rotation = matMul(rotZ(pan), rotX(Math.PI / 2 - dip + tilt));
   const location = [pose.side || 0, pose.push || 0, camH + (pose.rise || 0)];
   const local = matVec(transpose(rotation), world.map((v, i) => v - location[i]));
   const depth = -local[2];
@@ -574,8 +696,17 @@ function trackKeys(move) {
   ];
 }
 
+/**
+ * Said in place of the estimate when the shot names its own camera. SET_HOLD was read off camera 6547's still: how
+ * far a move can travel before it leaves a still depends on that still's lens, height and tilt, and no other camera's
+ * hold has been measured. An estimate from 6547's numbers would be a guess that reads like a measurement.
+ */
+export const OWN_CAMERA_SET_NOTE =
+  "This shot names its own camera. Where a move leaves the set was measured on camera 6547's still, so no estimate is given for this shot. Look at the preview.";
+
 /** Plain words when the camera travels off the relief. Null while the move stays on the set. */
 export function setWarning(move) {
+  if (namesOwnCamera(move)) return OWN_CAMERA_SET_NOTE;
   const total = move.frames ?? (move.keyframes?.length ? Math.max(...move.keyframes.map((k) => k.frame)) : null);
   if (!total) return null;
   const keys = trackKeys(move);
@@ -627,6 +758,7 @@ function zoomNeeded(move) {
 
 /** Says what zoom would fill the set. Does not change the move, and does not turn a close-up on. */
 export function withInsideSet(move) {
+  if (namesOwnCamera(move)) return { ...move, insideReport: `${OWN_CAMERA_SET_NOTE} The move was not changed.` };
   const beforeZoom = move.zoomEnd ?? move.zoomStart ?? 1;
   const zoomEnd = Math.min(BOUNDS.zoom[1], Math.max(beforeZoom, zoomNeeded({ ...move, zoomStart: move.zoomStart ?? 1, zoomEnd: beforeZoom })));
   const parts = [
@@ -779,6 +911,13 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.zoomCol != null ? { zoom_col: move.zoomCol } : {}),
     ...(lock ? { subject_lock: true, lock: lock } : {}),
     ...(move.prow != null ? { prow: move.prow } : {}),
+    ...(move.cameraFocal != null ? { camera_focal: move.cameraFocal } : {}),
+    ...(move.cameraHeight != null ? { camera_height: move.cameraHeight } : {}),
+    ...(move.cameraTilt != null ? { camera_tilt: move.cameraTilt } : {}),
+    // his size goes only as all four numbers (parseCrane refuses a part of it)
+    ...(move.fgScale != null && hisSizeError(move) === null
+      ? { fg_scale: move.fgScale, fg_pivot_x: move.fgPivotX, fg_pivot_y: move.fgPivotY, fg_pivot_z: move.fgPivotZ }
+      : {}),
     ...(move.interp ? { interp: move.interp } : {}),
     ...(move.softEdge != null ? { soft_edge: move.softEdge } : {}),
     ...(move.cards ? { cards: move.cards, ...(move.cardsDistance != null ? { cards_distance: move.cardsDistance } : {}) } : {}),
@@ -796,6 +935,20 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(preview ? { preview: true } : {}),
     ...(preview && quickCheck ? { quick_check: true } : {}),
   };
+}
+
+/** The job inputs that name the shot's own camera or his size. A worker that does not read them renders camera 6547. */
+export const CAMERA_INPUT_KEYS = ["camera_focal", "camera_height", "camera_tilt", "fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"];
+
+/**
+ * True when a crane job's stored settings name the shot's own camera or his size. The worker API reads it at the
+ * claim: a worker older than these fields would not pass them to the set, and the shot would be rendered with camera
+ * 6547's lens, height and tilt, and him unscaled, without a word.
+ */
+export function jobAsksCamera(settings) {
+  const s = settings && typeof settings === "object" ? settings : {};
+  const inputs = s.inputs && typeof s.inputs === "object" && !Array.isArray(s.inputs) ? s.inputs : {};
+  return CAMERA_INPUT_KEYS.some((key) => inputs[key] !== undefined && inputs[key] !== null && inputs[key] !== "");
 }
 
 /**

@@ -59,7 +59,7 @@ describe("crane mcp tools", () => {
     expect(props.lock_target_u).toBeTruthy();
     expect(props.lock_target_v).toBeTruthy();
     expect(props.subject_auto).toBeTruthy();
-    expect(tool!.description).toMatch(/Schema 2026-12-09e/);
+    expect(tool!.description).toMatch(/Schema 2026-12-10a/);
     expect(tool!.description).toMatch(/face centre/);
   });
 
@@ -76,6 +76,7 @@ describe("crane mcp tools", () => {
       pct: 200,
       ease: "snap",
       close_up: true,
+      prow: 926,
       plate: "STUDIO/terrace/plates/c16.png",
       clean: "STUDIO/terrace/plates/c16_clean.png",
       layers: "STUDIO/terrace/layers_6547_c16",
@@ -98,6 +99,46 @@ describe("crane mcp tools", () => {
     const tool = CRANE_TOOLS.find((t) => t.name === "queue_crane_preview");
     expect(tool?.description).not.toMatch(/4th/);
     expect(tool?.description).toMatch(/every frame/);
+  });
+
+  it("takes a shot's own camera and his size, says what a job will use, and does not queue without a camera row", async () => {
+    const props = (CRANE_TOOLS.find((t) => t.name === "set_shot_crane")!.inputSchema.properties ?? {}) as Record<string, { description?: string }>;
+    for (const key of ["camera_focal", "camera_height", "camera_tilt", "fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"]) expect(props[key]?.description, key).toBeTruthy();
+    expect(props.camera_focal.description).toMatch(/Optional/);
+    expect(props.fg_scale.description).toMatch(/all four or none/);
+    expect(props.prow.description).toMatch(/no stand-in/);
+    const user = fakeUser({ id: "shot-1", project_id: "proj-1", shot_number: 4, crane_json: null });
+    const base = { shot_id: "shot-1", frames: 48, pct: 200, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, plate: "set/p.png", clean: "set/c.png", layers: "set/layers" };
+    // no row: saved as a draft, and the note says the job will not be queued; nothing is filled in
+    const draft = await runCraneTool(user, "set_shot_crane", base);
+    expect(draft.saved).toBe(true);
+    expect(draft.move.prow).toBeNull();
+    expect(draft.camera_note).toContain("camera row EMPTY, so the job will not be queued");
+    for (const tool of ["queue_crane_preview", "queue_crane_render"]) {
+      await expect(runCraneTool(user, tool, { project_id: "proj-1", shot_id: "shot-1" })).rejects.toThrow(/Camera row is empty/);
+    }
+    expect(user.calls).toEqual([]);
+    // a part of his size is refused at the save
+    await expect(runCraneTool(user, "set_shot_crane", { ...base, prow: 948, fg_scale: 0.9 })).rejects.toThrow(/all four numbers/);
+    const saved = await runCraneTool(user, "set_shot_crane", {
+      ...base, prow: 948, camera_focal: 782.225, camera_height: 0.2713, camera_tilt: -0.681, fg_scale: 0.9, fg_pivot_x: -0.0402, fg_pivot_y: -0.2713, fg_pivot_z: -2.5414,
+    });
+    expect(saved.move).toMatchObject({ prow: 948, cameraFocal: 782.225, cameraHeight: 0.2713, cameraTilt: -0.681, fgScale: 0.9, fgPivotX: -0.0402, fgPivotY: -0.2713, fgPivotZ: -2.5414 });
+    expect(saved.camera_note).toBe(
+      "A job from this shot uses: camera row 948; focal 782.225 px of 1080 (this shot's); height 0.2713 m (this shot's); tilt -0.681° (this shot's); his size 0.9 about the floor point -0.0402, -0.2713, -2.5414.",
+    );
+    expect(saved.set_warning).toContain("no estimate is given for this shot");
+    const got = await runCraneTool(user, "get_shot_crane", { shot_id: "shot-1" });
+    expect(got.camera_note).toBe(saved.camera_note);
+    const queued = await runCraneTool(user, "queue_crane_preview", { project_id: "proj-1", shot_id: "shot-1" });
+    expect(queued.camera_note).toBe(saved.camera_note);
+    expect(user.calls[0].args.p_inputs).toMatchObject({ prow: 948, camera_focal: 782.225, camera_height: 0.2713, camera_tilt: -0.681, fg_scale: 0.9, fg_pivot_x: -0.0402, fg_pivot_y: -0.2713, fg_pivot_z: -2.5414 });
+    // a shot that names none sends none
+    await runCraneTool(user, "set_shot_crane", { ...base, prow: 926 });
+    await runCraneTool(user, "queue_crane_preview", { project_id: "proj-1", shot_id: "shot-1" });
+    const plain = user.calls[1].args.p_inputs as Record<string, unknown>;
+    expect(plain.prow).toBe(926);
+    for (const key of ["camera_focal", "camera_height", "camera_tilt", "fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"]) expect(plain).not.toHaveProperty(key);
   });
 
   it("reads an empty shot without filling c16", async () => {

@@ -162,7 +162,31 @@ def median_profile(profiles):
     return {"front": f, "back": b}
 
 
-def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.012, head_until=None, head_blend=0.08):
+def card_drop(row, focal, prow=960.0, tilt_deg=0.0):
+    """How far below the lens an upright card's point at this picture row is, per metre of the card's distance.
+
+    row, focal and prow are in the still camera's 1080x1920 frame (terrace_set2.py --F, --prow); tilt_deg is how far
+    the lens axis dips (--tilt-cam). With y = (row - prow) / focal the card point's drop is
+    (y cos t + sin t) / (cos t - y sin t): on a level camera that is y, the same number of metres for every row;
+    on one that tilts, a row lower in the picture covers more of the card than a row higher up.
+    """
+    y = (np.asarray(row, np.float64) - float(prow)) / float(focal)
+    t = np.radians(float(tilt_deg))
+    return (y * np.cos(t) + np.sin(t)) / np.maximum(np.cos(t) - y * np.sin(t), 0.05)
+
+
+def card_height_m(top, bottom, px_to_frame, card_m, focal, tilt_deg=0.0, prow=960.0):
+    """His height in metres on his upright card, from the rows he covers in the shot's foreground picture.
+
+    top and bottom are his first and last rows in the picture read (px_to_frame turns them into rows of the 1080x1920
+    frame). On a level camera this is the old sum unchanged: rows x distance / focal.
+    """
+    if not tilt_deg:
+        return (bottom - top + 1) * px_to_frame * card_m / focal
+    return float(card_m * (card_drop((bottom + 1) * px_to_frame, focal, prow, tilt_deg) - card_drop(top * px_to_frame, focal, prow, tilt_deg)))
+
+
+def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.012, head_until=None, head_blend=0.08, row_drop=None):
     """Depth in metres for every pixel of the front picture. 0 is the card; negative is behind it.
 
     outline : bool HxW, everything the shot's foreground shows (him and what he sits on).
@@ -177,6 +201,9 @@ def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.0
         warped face (Fendi, 9 Dec 2026: "There shouldn't be any warping of my head"). A plane seen from any camera
         is only perspective, as on the flat card. None leaves the head rounded.
     head_blend : the height, as a fraction of his, over which the plane eases into his body below the chin.
+    row_drop : one number per row of the picture, how far down his card that row is (card_drop). Given when the
+        still camera tilts: his heights are then laid by where each row meets his card, not by the row count,
+        because a tilted camera does not show his card at one scale from head to feet. None is a level camera.
     """
     out = clean_mask(outline)
     per = clean_mask(person) & out
@@ -186,6 +213,9 @@ def relief(outline, person, profile, person_height_m, setback_m=0.08, smooth=0.0
     hpx = float(bottom - top + 1)
     rows = np.arange(H)
     t = np.clip((rows - top) / max(1.0, hpx - 1), 0, 1)
+    if row_drop is not None:
+        drop = np.asarray(row_drop, np.float64)
+        t = np.clip((drop - drop[top]) / max(1e-9, float(drop[bottom] - drop[top])), 0, 1)
     grid = np.linspace(0, 1, len(profile["front"]))
     zf = np.interp(t, grid, np.asarray(profile["front"], float)) * person_height_m
     zb = np.interp(t, grid, np.asarray(profile["back"], float)) * person_height_m

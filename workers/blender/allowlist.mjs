@@ -11,7 +11,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BOUNDS, FINISH_CHAIN, FINISH_FIELDS, keysArgument, normalizeEase, readSceneGain } from "./craneMove.mjs";
+import { BOUNDS, CAMERA_ROW_EMPTY, FINISH_CHAIN, FINISH_FIELDS, FINISH_NEEDS_PPM, HIS_SIZE_PARTIAL, finishNeedsPpm, keysArgument, normalizeEase, readSceneGain } from "./craneMove.mjs";
 
 const PATH_RE = /^[A-Za-z0-9_./+-]{1,240}$/;
 
@@ -309,6 +309,30 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const zoomRow = readAim(inputs.zoom_row, "zoom_row", missing);
     const zoomCol = readAim(inputs.zoom_col, "zoom_col", missing);
     const prow = readOptional(inputs.prow, "prow", "camera row", missing);
+    // The camera row is never left to the script: its fallback (960) is no camera's measured row, and until
+    // 10 Dec 2026 the aim lock used another fallback (926) beside it. One row, named by the shot, goes to every pass,
+    // and the launcher reads the lock's camera off that same command line (crane_launch.py read_set_arguments).
+    if (inputs.prow === undefined || inputs.prow === null || inputs.prow === "") missing.push(CAMERA_ROW_EMPTY);
+    // The camera this shot's take was filmed with, and his size. All optional. A number the shot left empty sends no
+    // flag, and the set then uses its own (terrace_set2.py: --F 1564.45, --H 1.0, --tilt-cam 0, his card unscaled).
+    const cameraFocal = readOptional(inputs.camera_focal, "camera_focal", "camera focal length", missing);
+    const cameraHeight = readOptional(inputs.camera_height, "camera_height", "camera height", missing);
+    const cameraTilt = readOptional(inputs.camera_tilt, "camera_tilt", "camera tilt", missing);
+    const sizeParts = [
+      readOptional(inputs.fg_scale, "fg_scale", "his size", missing),
+      readOptional(inputs.fg_pivot_x, "fg_pivot", "his size, floor point x", missing),
+      readOptional(inputs.fg_pivot_y, "fg_pivot", "his size, floor point y", missing),
+      readOptional(inputs.fg_pivot_z, "fg_pivot", "his size, floor point z", missing),
+    ];
+    const sizeGiven = ["fg_scale", "fg_pivot_x", "fg_pivot_y", "fg_pivot_z"].filter((key) => inputs[key] !== undefined && inputs[key] !== null && inputs[key] !== "").length;
+    // a scale with no floor point has nothing to be taken about, and none is made up
+    if (sizeGiven > 0 && sizeGiven < 4) missing.push(HIS_SIZE_PARTIAL);
+    const fgScale = sizeGiven === 4 && sizeParts.every((n) => n !== null) ? sizeParts.map(fmt).join(",") : null;
+    const ownCamera = cameraFocal != null || cameraHeight != null || cameraTilt != null;
+    // An older copy of the set draws his card and the racks card as four corners, which bends them on a camera that
+    // tilts, and reads his distance for the finish as if the camera were level. Whether it reads each flag at all
+    // cannot be told from here. So the shot's own camera and his size run on AVT's copy only.
+    if ((ownCamera || sizeGiven > 0) && found.path && found.path !== repoSet) missing.push("The shot's own camera and his size need AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or clear the camera and his size on the shot.");
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
     // The set's outline drawn soft, in pixels of the set's still. Off unless the shot names an amount above 0.
@@ -379,6 +403,8 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         if (n !== null) numbers[key] = n;
       }
       const gain = readSceneGain(finishAsked.scene_gain_rgb, missing);
+      // his pixels per metre follow the lens: on another focal length 6547's number lays the bands at the wrong width
+      if (finishNeedsPpm(cameraFocal, numbers.ppm)) missing.push(FINISH_NEEDS_PPM);
       finish = { ...FINISH_CHAIN, ...numbers, scene_gain_rgb: gain ?? [...FINISH_CHAIN.scene_gain_rgb], white_plate: [...FINISH_CHAIN.white_plate], white_source: [...FINISH_CHAIN.white_source] };
       // These two are read off a plate and a camera, not chosen. Say so when the shot set neither. Not a gate.
       const borrowed = [gain ? null : "the scene gain (the terrace to his white pillow)", numbers.ppm === undefined ? "his pixels per metre (camera 6547)" : null].filter(Boolean);
@@ -386,6 +412,15 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       for (const pass of ["env", "depth", "fg"]) if (!cleanPasses.includes(pass)) cleanPasses.push(pass);
     }
     if (!cleanPasses.length) missing.push("passes must include env or his card");
+    if (fgScale && !fg && !cleanPasses.includes("fg")) notes.push("His size is set and the shot has no card of him, so it changes nothing in this render.");
+    if (ownCamera) {
+      notes.push(`This shot's own camera: ${[
+        cameraFocal != null ? `focal ${fmt(cameraFocal)} px of 1080` : null,
+        cameraHeight != null ? `height ${fmt(cameraHeight)} m` : null,
+        cameraTilt != null ? `tilt ${fmt(cameraTilt)} degrees` : null,
+      ].filter(Boolean).join(", ")}. A number not named here is the set's own (focal 1564.45, height 1 m, level).`);
+    }
+    if (fgScale) notes.push(`His size: ${fmt(sizeParts[0])} about the floor point ${sizeParts.slice(1).map(fmt).join(", ")}.`);
     // The racks card is added only when the shot names both the picture and how far it sits.
     let cards = null;
     if (typeof inputs.cards === "string" && inputs.cards.trim() !== "") {
@@ -434,6 +469,9 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         python || "python3", "-I", reliefScriptPath(),
         "--subject", relief.subject, "--fg-dir", fg, "--out", relief.file, "--frames", fmt(frames),
         ...(fgDistance != null ? ["--card-m", fmt(fgDistance)] : []),
+        // his height in metres is read off his card through the shot's lens: the same camera the set is given
+        ...(cameraFocal != null ? ["--focal", fmt(cameraFocal)] : []),
+        ...(cameraTilt != null && cameraTilt !== 0 ? ["--tilt-cam", fmt(cameraTilt), "--prow", fmt(prow)] : []),
         ...(relief.smooth != null ? ["--smooth", fmt(relief.smooth)] : []),
         ...(relief.setback != null ? ["--setback", fmt(relief.setback)] : []),
         ...(relief.head != null ? ["--head-until", fmt(relief.head)] : []),
@@ -492,7 +530,16 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
         if (zoomRow != null) argv.push("--zoom-row", fmt(zoomRow));
         if (zoomCol != null) argv.push("--zoom-col", fmt(zoomCol));
       }
-      if (prow != null) argv.push("--prow", fmt(prow));
+      // The shot's camera, from this one place, on every pass. The row is always here (an empty one stopped the job
+      // above); the other three are sent when the shot set them.
+      argv.push("--prow", fmt(prow));
+      // every pass, so the scene, the distance, his card and the aim lock (crane_launch.py reads these same flags)
+      // are all one camera
+      if (cameraFocal != null) argv.push("--F", fmt(cameraFocal));
+      if (cameraHeight != null) argv.push("--H", fmt(cameraHeight));
+      if (cameraTilt != null) argv.push("--tilt-cam", fmt(cameraTilt));
+      // the set scales his card on his pass only; the launcher reads it on every pass for the lock's point
+      if (fgScale) argv.push("--fg-scale", fgScale);
       if (interp) argv.push("--interp", interp);
       if (softEdge != null && pass !== "fg") argv.push("--soft-edge", fmt(softEdge));
       argv.push("--step", fmt(meshStep), "--pass", pass);

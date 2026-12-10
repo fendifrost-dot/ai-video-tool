@@ -52,8 +52,8 @@ print(json.dumps(parse_keys(sys.argv[1])))
     expect(inside.zoomEnd).toBeNull();
     expect(inside.insideReport).toMatch(/was not changed/);
     expect(worker.setWarning(inside)).toMatch(/leaves the set/);
-    expect(worker.queueErrors({ ...move, plate: "a", clean: "b", layers: "c", pct: 200, push: 0, side: 0, pan: 0 })).toEqual([]);
-    const noSize = { ...move, plate: "a", clean: "b", layers: "c", pct: null, push: 0, side: 0, pan: 0 };
+    expect(worker.queueErrors({ ...move, plate: "a", clean: "b", layers: "c", prow: 926, pct: 200, push: 0, side: 0, pan: 0 })).toEqual([]);
+    const noSize = { ...move, plate: "a", clean: "b", layers: "c", prow: 926, pct: null, push: 0, side: 0, pan: 0 };
     expect(worker.queueErrors(noSize, { preview: true })).toEqual([]);
     expect(worker.queueErrors(noSize).join(" ")).toMatch(/final render needs it/);
   });
@@ -138,7 +138,7 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.jobInputs(blank.move).subject3d).toBeUndefined();
       const id = "0B0B0B0B-0b0b-4b0b-8b0b-0b0b0b0b0b0b";
       const on = lib.parseCrane({
-        plate: "p.jpg", clean: "c.jpg", layers: "l", fg_dir: "him/fg", subject3d_on: true, subject3d_id: id, subject3d_depth: 0.7,
+        plate: "p.jpg", clean: "c.jpg", layers: "l", prow: 926, fg_dir: "him/fg", subject3d_on: true, subject3d_id: id, subject3d_depth: 0.7,
         keyframes: [
           { frame: 1, rise: 0, push: 0, side: 0, tilt: 0, pan: 0, depth: 0 },
           { frame: 48, rise: 0.2, push: 0.3, side: 0, tilt: -2, pan: 0, depth: 1.2 },

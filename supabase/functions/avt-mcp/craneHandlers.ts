@@ -1,5 +1,5 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
-import { CLOSE_UP_NOTE, appliedMove, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withCarriedEntry, withInsideSet } from "../_shared/crane/move.ts";
+import { CLOSE_UP_NOTE, appliedMove, cameraSummary, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withCarriedEntry, withInsideSet } from "../_shared/crane/move.ts";
 import { gateJob, parseSkillSchema, type SkillPin } from "../_shared/skillGate.ts";
 
 export const CRANE_TOOLS = [
@@ -16,7 +16,7 @@ export const CRANE_TOOLS = [
   {
     name: "set_shot_crane",
     description:
-      "Save this shot's crane move. Schema 2026-12-09e: the aim lock slerps with ease-in-out and finishes when the blend ends. An empty blend in is 24 frames. An empty blend out holds through lock_to. lock_angle_cap is off unless set. Set it to limit the aim to that many times this move's own per-frame turn. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures the face centre on the card and does not aim. lock_target_row and lock_target_col, or lock_target_u and lock_target_v, pick the point the lock uses. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
+      "Save this shot's crane move. Schema 2026-12-10a: a shot can name the camera its take was filmed with (camera_focal, camera_height, camera_tilt) and his size (fg_scale with fg_pivot_x, fg_pivot_y, fg_pivot_z, all four or none). All are optional and empty unless set; an empty one is the set's own (focal 1564.45, height 1 m, level, his card unscaled). The camera row, prow, has no stand-in: a shot with no prow is saved but not queued. camera_note in the result says the numbers a job will use. The aim lock slerps with ease-in-out and finishes when the blend ends. An empty blend in is 24 frames. An empty blend out holds through lock_to. lock_angle_cap is off unless set. Set it to limit the aim to that many times this move's own per-frame turn. Optional aids, off unless set, and not rules: keep_inside_set reports a zoom that would fill the set and does not change the move. lock_on adds aim only while it is on, at lock_x and lock_y (0 to 1, from the left and from the top), lock_follow 0 to 100, lock_from and lock_to, or lock_keys. subject_auto measures the face centre on the card and does not aim. lock_target_row and lock_target_col, or lock_target_u and lock_target_v, pick the point the lock uses. exit_from, exit_label, entry_from_shot, and carry_entry link one shot's ending speed into the next shot's start. The camera can travel past him. A leaves-the-set line is a warning, not a block. Nothing here is a preset. $0. Does not render.",
     inputSchema: {
       type: "object",
       properties: {
@@ -61,7 +61,14 @@ export const CRANE_TOOLS = [
         zoom_col: { type: "number" },
         dolly_zoom: { type: "boolean" },
         close_up: { type: "boolean" },
-        prow: { type: "number" },
+        prow: { type: "number", description: "The camera row of the still the set is built from, in rows of the 1080×1920 frame (terrace_set2.py --prow). Camera 6547's terrace is 926. It has no stand-in: a shot with no row is not queued." },
+        camera_focal: { type: "number", description: "Optional. Focal length of the camera that filmed this shot's take, in pixels of the 1080×1920 frame (terrace_set2.py --F). Empty is the set's own, 1564.45 (camera 6547). Take 6550 is 782.225. 50 to 40000: a check against a slipped key, not a limit." },
+        camera_height: { type: "number", description: "Optional. Height of that camera's lens above the floor, in metres (--H). Empty is the set's own, 1. Take 6550 is 0.2713. 0.01 to 50." },
+        camera_tilt: { type: "number", description: "Optional. How far that camera's lens axis dips below level, in degrees (--tilt-cam); negative looks up. Empty is level. Take 6550 is -0.681. -89 to 89. This is the still camera's own tilt, not the move's tilt." },
+        fg_scale: { type: "number", description: "Optional. His size: his whole card made this many times the size about the floor point (--fg-scale). Needs fg_pivot_x, fg_pivot_y and fg_pivot_z too: all four or none. No floor point is assumed. The locked shot c16 used 0.9." },
+        fg_pivot_x: { type: "number", description: "The floor point his size is taken about, metres to the right of the still camera's lens." },
+        fg_pivot_y: { type: "number", description: "The floor point, metres above the lens. The floor under a level camera is minus the camera height (c16: -1)." },
+        fg_pivot_z: { type: "number", description: "The floor point, metres toward the camera from the lens. In front of the lens is negative (c16: -2.5414)." },
         interp: { type: "string" },
         soft_edge: { type: "number", description: "Optional. Draws the set's outline soft, in pixels of the set's still, 0 to 6. Empty or 0 is the hard cut. For a close lens zoom, where the hard cut shows as stair-steps behind him. It does not move the camera or change him." },
         cards: { type: "string" },
@@ -167,7 +174,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
   if (name === "get_shot_crane") {
     const row = await readShot(user, shotId(args));
     const parsed = parseCrane(row.crane_json);
-    return { shot_id: row.id, project_id: row.project_id, shot_number: row.shot_number, move: parsed.move, errors: parsed.errors, note: CLOSE_UP_NOTE, set_warning: setWarning(parsed.move), subject_note: subjectNote(parsed.move) };
+    return { shot_id: row.id, project_id: row.project_id, shot_number: row.shot_number, move: parsed.move, errors: parsed.errors, note: CLOSE_UP_NOTE, set_warning: setWarning(parsed.move), subject_note: subjectNote(parsed.move), camera_note: cameraSummary(parsed.move) };
   }
   if (name === "set_shot_crane") {
     const id = shotId(args);
@@ -196,6 +203,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
       note: CLOSE_UP_NOTE,
       set_warning: setWarning(move),
       subject_note: subject,
+      camera_note: cameraSummary(move),
       would_change: wouldChange,
       inside_set_applied: false,
       carry_report: move.carryReport ?? null,
@@ -223,7 +231,7 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
       p_inputs: inputs,
     });
     if (error) throw new Error(error.message);
-    return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move) };
+    return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move), camera_note: cameraSummary(move) };
   }
   throw new Error(`unknown tool ${name}`);
 }

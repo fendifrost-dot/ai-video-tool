@@ -14,6 +14,12 @@ bpy_extras.object_utils.world_to_camera_view. The camera shift is solved so
 that point follows the shot's aim lock. The lock is off unless the shot set
 one. It does not change the move.
 
+The lock reads the shot's own still camera off the set's arguments: --F, --prow
+and --tilt-cam, and his size from --fg-scale. A flag that is not there takes the
+set's own default (terrace_set2.py: 1564.45, 960, 0), so the lock and the set
+always describe one camera. The plate camera's height (--H) is in plate_cam's
+own position, which the lock reads from the scene.
+
 A keyframed move writes the lens shift as curves. Blender reads a curve again
 when the frame renders, so a shift set by hand was thrown away and the picture
 came out unlocked while the log said the aim was held (Meditate T1 and B1,
@@ -23,6 +29,7 @@ aim is measured there, and the lock's shift replaces it. The rendered frame
 keeps that shift until the frame number changes.
 """
 import json
+import math
 import os
 import runpy
 import sys
@@ -32,12 +39,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from subject_lock import PLATE_H, PLATE_W, plate_to_ndc, sample_lock
 
 LOG_FRAMES = (40, 60, 100, 192)
-# 6547's plate camera, in the 2160×3840 plate the lock point is measured on.
-# F 1564.45 and prow 926 are the base 1080×1920 numbers. They double at this plate.
+# The lock point is measured on the 2160×3840 plate. The set's flags are base 1080×1920 numbers. They double at this plate.
+# These two are terrace_set2.py's own defaults for a flag that is not sent, not camera 6547's numbers: until 10 Dec 2026
+# the row here was 926 (6547's) while the set rendered a shot with no --prow at 960, so that shot's lock aimed 34 base
+# rows off the point it was given.
 BASE_W = 1080
 BASE_H = 1920
 DEFAULT_F_BASE = 1564.45
-DEFAULT_PROW = 926.0
+DEFAULT_PROW = 960.0
 # A flat-plane stand-in this close to the card barely moves the picture. Farther than this, with no mesh hit, the job stops.
 WARN_METRES = 0.10
 
@@ -148,50 +157,84 @@ def peek_option(argv, name):
 
 
 def plate_focal(raw):
-    """Focal length in 2160-wide plate pixels. A base focal (the 1080-wide one) is doubled."""
+    """Focal length in 2160-wide plate pixels, from the set's --F.
+
+    --F is always the base (1080-wide) focal, so it is always doubled. It used to be read as plate pixels when it
+    was 2500 or more, which a long lens on another camera is.
+    """
     if raw is None or raw == "":
         return DEFAULT_F_BASE * (PLATE_W / BASE_W)
-    focal = float(raw)
-    if focal < 2500:
-        return focal * (PLATE_W / BASE_W)
-    return focal
+    return float(raw) * (PLATE_W / BASE_W)
 
 
 def plate_cy(prow):
-    """Principal row in plate pixels. prow 926 on the base frame is row 1852 here."""
+    """Principal row in plate pixels, from the set's --prow (a base row). prow 926 is row 1852 here."""
     if prow is None or prow == "":
         prow = DEFAULT_PROW
-    row = float(prow)
-    if row <= BASE_H:
-        return row * (PLATE_H / BASE_H)
-    return row
+    return float(prow) * (PLATE_H / BASE_H)
 
 
-def face_local(col, row, distance, focal, cx, cy):
-    """The plate pixel on the card, in plate_cam local space.
+def camera_tilt(raw):
+    """Degrees the still camera's lens axis dips, from the set's --tilt-cam. 0 when the flag is not sent."""
+    if raw is None or raw == "":
+        return 0.0
+    return float(raw)
+
+
+def face_local(col, row, distance, focal, cx, cy, tilt_deg=0.0):
+    """The plate pixel on the flat card before any scale, in plate_cam local space.
 
     plate_cam looks down local -Z. X is to the right of the picture, Y is up.
-    `distance` is the card's distance along that axis (horizontal when the plate camera is level).
+    `distance` is how far the upright card stands from the lens, measured level (terrace_set2.py --fg-s). On a
+    level still camera that is the depth along the lens axis. On one that tilts, the depth of a point changes
+    with its row: d = distance / (cos t - y sin t), y down the picture, as the set builds the card.
     """
-    span = float(distance)
     fl = float(focal)
+    y = (float(row) - float(cy)) / fl
+    tilt = math.radians(float(tilt_deg))
+    span = float(distance) / max(math.cos(tilt) - y * math.sin(tilt), 0.05)
     return (
         (float(col) - float(cx)) / fl * span,
-        (float(cy) - float(row)) / fl * span,
+        -y * span,
         -span,
     )
 
 
-def apply_fg_scale(local, raw):
-    """`--fg-scale scale,px,py,pz` shrinks the card about that floor point, in plate_cam local space."""
+def read_fg_scale(raw):
+    """(scale, pivot) from `--fg-scale scale,px,py,pz`, or None when his card is not scaled."""
     if raw is None or raw == "":
-        return local
+        return None
     parts = [float(part) for part in str(raw).split(",") if part.strip() != ""]
     if len(parts) < 4:
         raise ValueError("fg-scale needs a scale and the floor point x,y,z")
-    scale, px, py, pz = parts[:4]
-    pivot = (px, py, pz)
+    return parts[0], (parts[1], parts[2], parts[3])
+
+
+def apply_fg_scale(local, raw):
+    """`--fg-scale scale,px,py,pz` shrinks the card about that floor point, in plate_cam local space."""
+    read = read_fg_scale(raw)
+    if read is None:
+        return local
+    scale, pivot = read
     return tuple(pivot[i] + scale * (local[i] - pivot[i]) for i in range(3))
+
+
+def lock_ray(col, row, distance, focal, cx, cy, tilt_deg=0.0, scale=None):
+    """The ray that meets him at the plate pixel's own point of his picture, in plate_cam local space.
+
+    Returns (origin, direction). With no scale it is the still camera's ray through the pixel: the set keeps
+    every point of his card, flat or relief, on its own ray. A scaled card is the unscaled one made `scale`
+    times the size about the floor point, so the pixel's point of him is where that same ray, moved the same
+    way, meets the scaled card: it starts at the lens's own scaled position, (1 - scale) x the floor point,
+    and keeps its direction. The ray through the pixel from the lens itself would meet a scaled card at
+    another part of him.
+    """
+    direction = face_local(col, row, distance, focal, cx, cy, tilt_deg)
+    read = read_fg_scale(scale)
+    if read is None:
+        return (0.0, 0.0, 0.0), direction
+    amount, pivot = read
+    return tuple((1.0 - amount) * pivot[i] for i in range(3)), direction
 
 
 def transform_point(rotation, translation, local):
@@ -202,9 +245,9 @@ def transform_point(rotation, translation, local):
     )
 
 
-def face_world_point(col, row, distance, focal, cx, cy, rotation, translation, scale=None):
+def face_world_point(col, row, distance, focal, cx, cy, rotation, translation, scale=None, tilt_deg=0.0):
     """The flat card point. The pass does not enter this."""
-    local = apply_fg_scale(face_local(col, row, distance, focal, cx, cy), scale)
+    local = apply_fg_scale(face_local(col, row, distance, focal, cx, cy, tilt_deg), scale)
     return transform_point(rotation, translation, local)
 
 
@@ -313,19 +356,18 @@ def find_him(scene):
     return None
 
 
-def ray_hit_him(scene, plate, col, row, focal, cx, cy):
-    """Where the plate-camera ray through this pixel meets the evaluated him mesh."""
+def ray_hit_him(scene, plate, local_origin, local_direction):
+    """Where a ray given in plate_cam local space (lock_ray) meets the evaluated him mesh."""
     him = find_him(scene)
     if him is None:
         return None
     from mathutils import Vector
 
-    local_dir = Vector(((float(col) - float(cx)) / float(focal), (float(cy) - float(row)) / float(focal), -1.0))
-    direction = (plate.matrix_world.to_3x3() @ local_dir)
+    direction = (plate.matrix_world.to_3x3() @ Vector(local_direction))
     if direction.length < 1e-8:
         return None
     direction.normalize()
-    origin = plate.matrix_world.translation
+    origin = plate.matrix_world @ Vector(local_origin)
     depsgraph = None
     try:
         depsgraph = scene.view_layers[0].depsgraph
@@ -346,6 +388,16 @@ def ray_hit_him(scene, plate, col, row, focal, cx, cy):
     return him.matrix_world @ location
 
 
+def lock_point_line(world, focal, cy, tilt=0.0, scale=None):
+    """The job log's line: the point held, and the camera it was read with. A tilt or a scale is named when set."""
+    line = f"LOCK_POINT {world[0]:.4f} {world[1]:.4f} {world[2]:.4f} focal {focal:.2f} cy {cy:.1f}"
+    if tilt:
+        line += f" tilt {tilt:g}"
+    if scale:
+        line += f" his size {str(scale).split(',')[0]}"
+    return line
+
+
 def build_world_point(scene, lock):
     """The face, once, from plate_cam. The moving camera is not used."""
     plate = plate_cam_of(scene)
@@ -356,8 +408,10 @@ def build_world_point(scene, lock):
     focal = plate_focal(lock.get("focal"))
     cy = plate_cy(lock.get("prow"))
     cx = PLATE_W / 2.0
+    tilt = camera_tilt(lock.get("tilt_cam"))
     try:
-        local = apply_fg_scale(face_local(lock["col"], lock["row"], lock["distance"], focal, cx, cy), lock.get("fg_scale"))
+        local = apply_fg_scale(face_local(lock["col"], lock["row"], lock["distance"], focal, cx, cy, tilt), lock.get("fg_scale"))
+        ray_origin, ray_direction = lock_ray(lock["col"], lock["row"], lock["distance"], focal, cx, cy, tilt, lock.get("fg_scale"))
     except ValueError as error:
         lock_fail(str(error))
     from mathutils import Vector
@@ -371,7 +425,7 @@ def build_world_point(scene, lock):
         print(f"LOCK_CHECK sidecar {shown:.4f} m", flush=True)
         world = Vector(point)
     else:
-        hit = ray_hit_him(scene, plate, lock["col"], lock["row"], focal, cx, cy)
+        hit = ray_hit_him(scene, plate, ray_origin, ray_direction)
         gap = None if hit is None else (hit - plane).length
         chosen, note, fatal = choose_lock_point(tuple(plane), None if hit is None else tuple(hit), gap)
         print(note, flush=True)
@@ -380,10 +434,7 @@ def build_world_point(scene, lock):
         if hit is not None and sidecar:
             write_sidecar(sidecar, chosen, gap)
         world = Vector(chosen)
-    print(
-        f"LOCK_POINT {world.x:.4f} {world.y:.4f} {world.z:.4f} focal {focal:.2f} cy {cy:.1f}",
-        flush=True,
-    )
+    print(lock_point_line(world, focal, cy, tilt, lock.get("fg_scale")), flush=True)
     return world.copy()
 
 
@@ -581,6 +632,22 @@ def install(wanted, lock):
     bpy.app.handlers.render_pre.append(render_pre)
 
 
+def read_set_arguments(lock, rest):
+    """What the lock needs from the set's own arguments: the shot's still camera, his size, and the pass folder.
+
+    `rest` is what terrace_set2.py is about to read, so the lock and the set cannot describe two cameras.
+    """
+    lock["focal"] = peek_option(rest, "--F")
+    lock["prow"] = peek_option(rest, "--prow")
+    lock["tilt_cam"] = peek_option(rest, "--tilt-cam")
+    lock["fg_scale"] = peek_option(rest, "--fg-scale")
+    lock["fg_fold"] = peek_option(rest, "--fg-fold")
+    lock["keyed"] = "--keys" in rest
+    if len(rest) >= 3:
+        lock["out"] = rest[2]
+    return lock
+
+
 def main():
     if "--" not in sys.argv:
         raise SystemExit("crane_launch.py needs the terrace script after --")
@@ -592,13 +659,7 @@ def main():
     rest, wanted = take_frames_list(rest)
     rest, lock = take_lock(rest)
     if lock is not None:
-        lock["focal"] = peek_option(rest, "--F")
-        lock["prow"] = peek_option(rest, "--prow")
-        lock["fg_scale"] = peek_option(rest, "--fg-scale")
-        lock["fg_fold"] = peek_option(rest, "--fg-fold")
-        lock["keyed"] = "--keys" in rest
-        if len(rest) >= 3:
-            lock["out"] = rest[2]
+        read_set_arguments(lock, rest)
     sys.argv = ["blender", "--", *rest]
     if wanted or lock:
         install(wanted, lock)

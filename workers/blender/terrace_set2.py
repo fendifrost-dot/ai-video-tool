@@ -21,6 +21,15 @@ F, CX, CY, H, T = g("--F", 1564.45), 540.0, g("--prow", 960.0), g("--H", 1.0), m
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 def load(p, cs="sRGB"): im = bpy.data.images.load(p); im.colorspace_settings.name = cs; return im
 def mask(p): im = load(p, "Non-Color"); return np.array(im.pixels[:], np.float32).reshape(im.size[1], im.size[0], 4)[::-1, :, 0] > 0.5
+def tilted_card(nm, s_, hgt):
+    # (10 Dec 2026, the crane's per-shot camera) An upright card on a still camera that TILTS is seen at an angle, and Blender lays a
+    # picture across a face evenly in space, so four corners bend it: 16 rows of 1920 at camera 6550's -0.681 degrees, 168 at 13.9
+    # (upright_card.py, measured in upright_card_test.py). There the card is a grid of small faces, every point on its own ray from
+    # the still camera, so frame 1 is the still camera's picture. A LEVEL camera never comes here: it keeps its four corners below.
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import upright_card as _uc
+    vs_, fc_, uv_ = _uc.card_points(F, CX, CY, cT, sT, s_, 1080.0, hgt, *_uc.TILTED_GRID); me_ = bpy.data.meshes.new(nm); me_.from_pydata(vs_, [], fc_); ul_ = me_.uv_layers.new(name="uv")
+    li_ = np.zeros(len(me_.loops), dtype=np.int32); me_.loops.foreach_get("vertex_index", li_); ul_.data.foreach_set("uv", np.array(uv_, np.float32)[li_].ravel())
+    print(f"{nm}: the still camera tilts, so this card is {len(fc_)} faces on their own rays, not four corners", flush=True); return me_
 pl = load(plate_p); cl = load(clean_p); PW, PH = pl.size; k = 1080.0 / PW
 vv, uu = np.mgrid[0:PH, 0:PW].astype(np.float32); x = (uu * k + 0.5 * k - CX) / F; y = (vv * k + 0.5 * k - CY) / F
 den = y * cT + sT; plane = np.where(den > 0.004, H / np.maximum(den, 1e-4), 400.0).astype(np.float32); hf = np.maximum(cT - y * sT, 0.05).astype(np.float32); S_floor = plane * hf       # horizontal distance of the floor seen at each pixel
@@ -122,9 +131,11 @@ for ci, spec in enumerate([s_ for s_ in opt.get("--cards", "").split(",") if s_]
     nt.links.new(tC.outputs["Color"], eC.inputs["Color"]); nt.links.new(tC.outputs["Alpha"], mxC.inputs[0]); nt.links.new(trC.outputs[0], mxC.inputs[1]); nt.links.new(eC.outputs[0], mxC.inputs[2]); nt.links.new(mxC.outputs[0], oC.inputs["Surface"])
     try: mC.surface_render_method = "BLENDED"
     except Exception as e_: print("render method not set:", e_)
-    xl, xr, yt, yb = (0 - CX) / F, (1080.0 - CX) / F, (0 - CY) / F, (PH * k - CY) / F; dt, db = s_c / max(cT - yt * sT, 0.05), s_c / max(cT - yb * sT, 0.05)
-    me = bpy.data.meshes.new(f"card{ci}"); me.from_pydata([(xl * db, -yb * db, -db), (xr * db, -yb * db, -db), (xr * dt, -yt * dt, -dt), (xl * dt, -yt * dt, -dt)], [], [(0, 1, 2, 3)]); uvC = me.uv_layers.new(name="uv")
-    for lp, t in zip(me.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): uvC.data[lp].uv = t
+    if abs(sT) < 1e-9:
+        xl, xr, yt, yb = (0 - CX) / F, (1080.0 - CX) / F, (0 - CY) / F, (PH * k - CY) / F; dt, db = s_c / max(cT - yt * sT, 0.05), s_c / max(cT - yb * sT, 0.05)
+        me = bpy.data.meshes.new(f"card{ci}"); me.from_pydata([(xl * db, -yb * db, -db), (xr * db, -yb * db, -db), (xr * dt, -yt * dt, -dt), (xl * dt, -yt * dt, -dt)], [], [(0, 1, 2, 3)]); uvC = me.uv_layers.new(name="uv")
+        for lp, t in zip(me.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): uvC.data[lp].uv = t
+    else: me = tilted_card(f"card{ci}", s_c, PH * k)
     me.materials.append(mC); card = bpy.data.objects.new(f"card{ci}", me); sc.collection.objects.link(card); card.parent = cam0; print(f"card {os.path.basename(path)} upright {s_c} m away", flush=True)
 FG = opt.get("--fg-dir")
 if FG:
@@ -190,9 +201,11 @@ if FG:
             if opt.get("--fg-foot-dump"): np.save(opt["--fg-foot-dump"], np.stack([np.broadcast_to(cols_[None], (len(ri_), nc_)), np.broadcast_to(rows_[:, None], (len(ri_), nc_)), Dc_[ri_]]).astype(np.float32))
     else:
         fold_d = lambda v_: fs
-        xl, xr, yt, yb = (0 - CX) / F, (1080.0 - CX) / F, (0 - CY) / F, (1920.0 - CY) / F; dt, db = fs / max(cT - yt * sT, 0.05), fs / max(cT - yb * sT, 0.05)
-        meF = bpy.data.meshes.new("him"); meF.from_pydata([(xl * db, -yb * db, -db), (xr * db, -yb * db, -db), (xr * dt, -yt * dt, -dt), (xl * dt, -yt * dt, -dt)], [], [(0, 1, 2, 3)]); uvF = meF.uv_layers.new(name="uv")
-        for lp, t in zip(meF.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): uvF.data[lp].uv = t
+        if abs(sT) < 1e-9:
+            xl, xr, yt, yb = (0 - CX) / F, (1080.0 - CX) / F, (0 - CY) / F, (1920.0 - CY) / F; dt, db = fs / max(cT - yt * sT, 0.05), fs / max(cT - yb * sT, 0.05)
+            meF = bpy.data.meshes.new("him"); meF.from_pydata([(xl * db, -yb * db, -db), (xr * db, -yb * db, -db), (xr * dt, -yt * dt, -dt), (xl * dt, -yt * dt, -dt)], [], [(0, 1, 2, 3)]); uvF = meF.uv_layers.new(name="uv")
+            for lp, t in zip(meF.polygons[0].loop_indices, ((0, 0), (1, 0), (1, 1), (0, 1))): uvF.data[lp].uv = t
+        else: meF = tilted_card("him", fs, 1920.0)
     # --fg-relief <file.npy> (9 Dec 2026): his card is no longer a sheet. The file is one depth per point of a grid laid
     # over the still camera's whole 1080x1920 frame, in metres from the card: 0 is the card, a negative number is
     # behind it (workers/blender/subject3d.py, measured from his own front and side takes). Every point stays on its
@@ -345,10 +358,12 @@ for f in frames:
         if ZR is not None: cd.shift_y = -Zt * (ZR - CY) / 1920.0; cd.shift_x = Zt * (ZC - 540.0) / 1920.0
         sc.render.filepath = f"{out}/f_{f:04d}.png"; bpy.ops.render.render(write_still=True)
     if track is not None:
+        # (10 Dec 2026) his distance below is taken ON his upright card when the still camera tilts (/ (cT - y sT), as the tracked
+        # points are). On a level camera that is / 1.0: the same number as before.
         row = []
         for (u, v) in track["points"]:
             xx_, yy_ = (u - CX) / F, (v - CY) / F; d_ = (fold_d(min(max(v, 0.0), 1920.0)) if FOLD else fs) / max(cT - yy_ * sT, 0.05); lp_ = Vector((xx_ * d_, -yy_ * d_, -d_)); lp_ = (Vector(FGS[1:4]) + FGS[0] * (lp_ - Vector(FGS[1:4]))) if (FG and FGS) else lp_; wp = cam0.matrix_world @ lp_; c_ = world_to_camera_view(sc, co, wp); row.append([c_.x * 1080.0, (1.0 - c_.y) * 1920.0])
-        track["per_frame"].append(row); dh_ = fold_d(1300.0) if FOLD else fs; lc_ = Vector((0.0, -((1300.0 - CY) / F) * dh_, -dh_)); lc_ = (Vector(FGS[1:4]) + FGS[0] * (lc_ - Vector(FGS[1:4]))) if (FG and FGS) else lc_; cw = cam0.matrix_world @ lc_; track["his_depth_per_frame"].append(float((co.matrix_world.inverted() @ cw).z * -1.0)); track["zoom_per_frame"].append(float(cd.lens / LENS0))
+        track["per_frame"].append(row); dh_ = (fold_d(1300.0) if FOLD else fs) / max(cT - ((1300.0 - CY) / F) * sT, 0.05); lc_ = Vector((0.0, -((1300.0 - CY) / F) * dh_, -dh_)); lc_ = (Vector(FGS[1:4]) + FGS[0] * (lc_ - Vector(FGS[1:4]))) if (FG and FGS) else lc_; cw = cam0.matrix_world @ lc_; track["his_depth_per_frame"].append(float((co.matrix_world.inverted() @ cw).z * -1.0)); track["zoom_per_frame"].append(float(cd.lens / LENS0))
 if track is not None:
     import json; json.dump(track, open(os.path.join(out, "track.json"), "w"))
 print("rendered", len(list(frames)), "frames")

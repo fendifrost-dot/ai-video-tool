@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cameraMoveArgs, planCommands, reliefScriptPath, repoTerracePath, studioPath, FINISH_TRACK_POINT, finishScriptPath } from "./allowlist.mjs";
-import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
+import { C16_REGRESSION_INPUTS, CAMERA_ROW_EMPTY, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -275,22 +275,29 @@ describe("blender allowlist", () => {
     expect(plan.error).not.toMatch(/0\.3/);
   });
 
-  it("does not pass prow or interp unless the shot set them", () => {
+  it("does not pass interp unless the shot set it, and does not run without a camera row", () => {
     const { prow: _prow, interp: _interp, ...rest } = craneSettings;
-    const plan = planCommands("meditate-crane", {
+    const planOf = (settings: Record<string, unknown>) => planCommands("meditate-crane", {
       root: "/studio",
       blender: "blender",
       python: "python3",
       outDir: "/tmp/out",
-      settings: rest,
+      settings,
       exists: craneExists,
     });
+    const plan = planOf({ ...rest, prow: 926 });
     expect(plan.ok).toBe(true);
     if (!plan.ok) return;
     const joined = plan.commands[0].join(" ");
-    expect(joined).not.toContain("--prow");
+    expect(joined).toContain("--prow 926");
     expect(joined).not.toContain("--interp");
     expect(joined).toContain("--step 1");
+    // the script's own fallback row (960) is no camera's: an empty row stops the job with the reason
+    for (const empty of [{}, { prow: "" }, { prow: null }]) {
+      const refused = planOf({ ...rest, ...empty });
+      expect(refused.ok).toBe(false);
+      if (!refused.ok) expect(refused.missing).toEqual([CAMERA_ROW_EMPTY]);
+    }
   });
 
   it("draws the set's outline soft only when the shot names an amount above 0", () => {
