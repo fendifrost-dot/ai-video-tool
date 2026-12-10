@@ -161,10 +161,11 @@ def load_take(path):
     except RuntimeError as e:
         raise ValueError(f"a take frame could not be read: {os.path.basename(path)} ({str(e)[:120]})") from e
     image.alpha_mode = "STRAIGHT"
-    if image.size[0] < 2 or image.size[1] < 2 or image.channels != 4:
-        size, channels = tuple(image.size), image.channels
+    # Blender gives every picture four channels once it is loaded; the file's own depth says whether it had a matte
+    if image.size[0] < 2 or image.size[1] < 2 or image.depth not in (32, 64):
+        size, depth = tuple(image.size), image.depth
         bpy.data.images.remove(image)
-        raise ValueError(f"a take frame is not a picture with a matte: {os.path.basename(path)} is {size[0]} by {size[1]} with {channels} channels, and a card needs RGBA")
+        raise ValueError(f"a take frame is not a picture with a matte: {os.path.basename(path)} is {size[0]} by {size[1]} at {depth} bits a pixel, and a card needs RGBA")
     return image
 
 
@@ -572,6 +573,8 @@ def run(args):
         "engine": engine,
         "look": look,
         "blender": bpy.app.version_string,
+        # read back from the scene, not repeated from this script: what was on when the frames were rendered
+        "scene": {"motion_blur": bool(scene.render.use_motion_blur), "depth_of_field": bool(camera.data.dof.use_dof), "fps": scene.render.fps},
         "set": {"planned": {"objects": nodes, "instances": instances}, "objects": record["objects"], "bounds": record["bounds"], "ground_level": record["ground_level"],
                 "skipped": builder.skipped, "flat_materials": [m["name"] for m in builder.flat_materials], "textures_left_out": left_out,
                 "drawn": "from the plan, every pbr material as its flat colour: a guide reads no texture file"},
