@@ -207,6 +207,12 @@ and a shot finished here does not: side by side they differ by about that 3%. Wh
 First run at 4K (T1, job `6392fca2`, 9 Dec 2026): 37 minutes for the whole job against 14 unfinished, free disk 83
 to 79 GB, 3.8 GB left in the job folder. The far scene's blur was held at the 6 px ceiling on 120 of 192 frames.
 
+A known fault at a lens zoom (10 Dec 2026, T1): the outline-colour step switches from his own pixels to the fill
+at alpha 0.98. At a 2x zoom his matte's soft edge is twice as wide, and the switch shows as a 1 to 2 px line where
+his body has contrast (glasses hinge, beard against robe). "Outline colour from inside" at 0 removes the line and
+lets the take's background show on his outline on a few frames (his knee, 10 frames early in T1's move). Neither is
+clean; see WORKER-FINISH-1 in `RISK_REGISTER.md`.
+
 The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
 Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
 in CI).
