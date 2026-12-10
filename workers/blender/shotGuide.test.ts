@@ -287,3 +287,100 @@ describe("what a render's report says", () => {
     expect(worker.guideRangeWords(undefined)).toBe("");
   });
 });
+
+// Held after the mutation check of 10 Dec 2026: each case below is a changed line of the validator that no test had caught.
+describe("a guide is held at the edge of each limit, not only far past it", () => {
+  const passes = (g: unknown) => {
+    const got = worker.validateGuide(g);
+    expect(got.errors).toEqual([]);
+    expect(edge.validateGuide(g)).toEqual(got);
+  };
+  const refused = (g: unknown, want: RegExp) => {
+    const got = worker.validateGuide(g);
+    expect(got.ok).toBe(false);
+    expect(got.errors.join(" | ")).toMatch(want);
+    expect(edge.validateGuide(g)).toEqual(got);
+  };
+  const walker = (path: unknown[], over: Rec = {}): Rec => ({ name: "walker", kind: "stand_in", path, ...over });
+
+  it("takes a name of 80 characters and a person's name of 40, and one more of either is refused", () => {
+    passes(guide({ name: "x".repeat(80) }));
+    refused(guide({ name: "x".repeat(81) }), /^name must be text of 80 characters or fewer$/);
+    passes(guide({ people: [stand({ name: "a".repeat(40) })] }));
+    refused(guide({ people: [stand({ name: "a".repeat(41) })] }), /^people\[0\]\.name must be 1 to 40 letters/);
+  });
+
+  it("takes the most keys and the most people there may be, and one more of either is refused", () => {
+    const keys = (n: number) => Array.from({ length: n }, (_, i) => key({ frame: i + 1 }));
+    passes(guide({ frames: 480, people: [], ...camera(keys(120)) }));
+    refused(guide({ frames: 480, people: [], ...camera(keys(121)) }), /^camera\.keys must have 1 to 120 keys, not 121$/);
+    const crowd = (n: number) => Array.from({ length: n }, (_, i) => stand({ name: `p${i}`, at: [i, 0, 0] }));
+    passes(guide({ people: crowd(12) }));
+    refused(guide({ people: crowd(13) }), /^people has 13; 12 is the most$/);
+    const steps = (n: number) => Array.from({ length: n }, (_, i) => ({ frame: i + 1, at: [i * 0.01, 0, 0] }));
+    passes(guide({ people: [walker(steps(120))] }));
+    refused(guide({ people: [walker(steps(121))] }), /^people\[0\]\.path must have 2 to 120 keys, not 121$/);
+  });
+
+  it("takes a seed from 0 to 2147483647 and a heading to 36000 either way, and nothing past them", () => {
+    const shaken = (seed: unknown) => guide(camera([key()], { shake: { amplitude: 1, seed } }));
+    passes(shaken(0));
+    passes(shaken(2147483647));
+    refused(shaken(2147483648), /^camera\.shake\.seed must be between 0 and 2147483647$/);
+    refused(shaken(-1), /^camera\.shake\.seed must be between 0 and 2147483647$/);
+    const turned = (heading: number) => guide(camera([key({ look_at: undefined, heading })]));
+    passes(turned(36000));
+    passes(turned(-36000));
+    refused(turned(36000.5), /^camera\.keys\[0\]\.heading must be between -36000 and 36000$/);
+    passes(guide({ people: [stand({ heading: 36000 })] }));
+    refused(guide({ people: [stand({ heading: 36000.5 })] }), /^people\[0\]\.heading must be between -36000 and 36000$/);
+    passes(guide({ people: [walker([{ frame: 1, at: [0, 0, 0], heading: 36000 }, { frame: 2, at: [1, 0, 0] }])] }));
+    refused(guide({ people: [walker([{ frame: 1, at: [0, 0, 0], heading: 36000.5 }, { frame: 2, at: [1, 0, 0] }])] }), /^people\[0\]\.path\[0\]\.heading must be between -36000 and 36000$/);
+  });
+
+  it("refuses half a frame, half a take frame and half a revision", () => {
+    refused(guide(camera([key({ frame: 2.5 })])), /^camera\.keys\[0\]\.frame must be a whole number$/);
+    refused(guide({ people: [walker([{ frame: 1.5, at: [0, 0, 0] }, { frame: 3, at: [1, 0, 0] }])] }), /^people\[0\]\.path\[0\]\.frame must be a whole number$/);
+    refused(guide({ people: [card({ start: 1.5 })] }), /^people\[0\]\.start must be a whole number$/);
+    refused(guide({ people: [card({ count: 2.5 })] }), /^people\[0\]\.count must be a whole number$/);
+    refused(guide({ set: { id: SET, plan_revision: 1.5 } }), /^set\.plan_revision must be a whole number$/);
+  });
+
+  it("refuses a shot id that is text but not an id, and a camera that looks at where it stands, wherever that is", () => {
+    refused(guide({ shot_id: "not-an-id" }), /^shot_id must be the shot's id$/);
+    refused(guide({ shot_id: 5 }), /^shot_id must be the shot's id$/);
+    refused(guide(camera([key({ at: [1, 2, 3], look_at: [1, 2, 3] })])), /^camera\.keys\[0\]\.look_at is the point the camera stands on: it has nowhere to look$/);
+    refused(guide(camera([key({ at: [-4, 0.5, 2], look_at: [-4, 0.5, 2] })])), /^camera\.keys\[0\]\.look_at is the point the camera stands on/);
+    passes(guide(camera([key({ at: [1, 2, 3], look_at: [-1, -2, -3] })])));
+  });
+
+  it("says a key that is not a record or is out of order once, and still names the faults beside it", () => {
+    expect(worker.validateGuide(guide(camera([null as unknown as Rec, 5 as unknown as Rec]))).errors).toEqual(["camera.keys[0] must be a record", "camera.keys[1] must be a record"]);
+    expect(worker.validateGuide(guide(camera([key({ frame: 5 }), key({ frame: 5 })]))).errors).toEqual(["camera.keys[1].frame is 5: a key comes after the one before it (5)"]);
+    expect(worker.validateGuide(guide({ people: [walker([null, 7])] })).errors).toEqual(["people[0].path[0] must be a record", "people[0].path[1] must be a record"]);
+    // every fault is named at once: a bad key does not hide the lens of 1 mm on the key beside it
+    expect(worker.validateGuide(guide(camera([null as unknown as Rec, key({ frame: 2, focal: 1 })]))).errors).toEqual(["camera.keys[0] must be a record", "camera.keys[1].focal must be between 4 and 2000"]);
+    expect(worker.validateGuide(guide(camera([key({ frame: 5 }), key({ frame: 4 })]))).errors).toEqual(["camera.keys[1].frame is 4: a key comes after the one before it (5)"]);
+    expect(worker.validateGuide(guide({ people: [walker([{ frame: 3, at: [0, 0, 0] }, { frame: 3, at: [1, 0, 0] }])] })).errors).toEqual([
+      "people[0].path[1].frame is 3: a key comes after the one before it (3)",
+    ]);
+  });
+
+  it("counts what it can of a guide it refuses", () => {
+    expect(worker.validateGuide(guide({ frames: "x", people: [] })).counts).toEqual({ frames: 0, seconds: 0, width: 720, height: 1280, keys: 2, people: 0, stand_ins: 0, take_cards: 0, moving: 0 });
+    expect(worker.validateGuide(guide({ camera: undefined, people: [] })).counts).toMatchObject({ frames: 131, seconds: 5.458, keys: 0 });
+    expect(worker.validateGuide([]).counts).toEqual({ frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0 });
+  });
+
+  it("words a report's edges: exactly four stretches, a fourth object, a row that is no record, a stand-in with a card's fields", () => {
+    expect(worker.guideRangeWords([[1, 2], [4, 4], [6, 7], [9, 9]])).toBe("1 to 2, 4, 6 to 7, 9");
+    expect(worker.guideVerdict({})).toEqual({ tone: "ok", headline: "The guide rendered 0 frames with nothing to warn about.", lines: [] });
+    const got = worker.guideVerdict({
+      frames: 50,
+      inside_frames: [{ frame: 1, object: "a" }, { frame: 2, object: "b" }, { frame: 3, object: "c" }, { frame: 4, object: "d" }],
+      under_ground_frames: [[5, 5]],
+      people: [null, { name: "guard", kind: "stand_in", angle: { warn_past: 20, warn_frames: [[1, 9]], behind_frames: [], most: 40 }, face: { limit: 96, under_count: 9, least: 10 } }],
+    });
+    expect(got.lines).toEqual(["The camera stands inside an object, or cuts into one, on 4 of 50 frames (a, b, c).", "The camera is under the ground on 1 of 50 frames (5)."]);
+  });
+});

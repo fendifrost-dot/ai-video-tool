@@ -331,5 +331,306 @@ class Face(unittest.TestCase):
         self.assertEqual(GG.FACE_MIN_PX, 96)
 
 
+
+# ---- held after the mutation check of 10 Dec 2026: each test below failed to exist when a changed line survived ----
+
+def matte(rows, width=100, height=400, value=1.0):
+    import numpy as np
+
+    out = np.zeros((height, width))
+    for r0, r1, c0, c1 in rows:
+        out[r0:r1, c0:c1] = value
+    return out
+
+
+def degrees_between(a, b):
+    return math.degrees(math.acos(max(-1.0, min(1.0, GG._dot(a, b)))))
+
+
+class KeysHeld(unittest.TestCase):
+    def test_a_smooth_curve_leans_on_both_neighbours_by_the_other_sides_length(self):
+        # even keys 10 frames apart on 10, 20, 30: the middle key's slope is 1 a frame
+        self.assertAlmostEqual(GG.along([1, 11, 21], [(10.0,), (20.0,), (30.0,)], 6, True)[0], 13.75, places=9)
+        # keys 4 and 16 frames apart: the slope is (2.5 x 16 + 0.625 x 4) / 20 = 2.125 a frame
+        self.assertAlmostEqual(GG.along([1, 5, 21], [(10.0,), (20.0,), (30.0,)], 3, True)[0], 13.9375, places=9)
+        self.assertAlmostEqual(GG.along([1, 5, 21], [(10.0,), (20.0,), (30.0,)], 3, False)[0], 15.0, places=9)
+
+    def test_the_camera_moves_in_straight_lines_unless_the_guide_says_smooth(self):
+        keys = [{"frame": 1, "at": [0, 4, 1], "look_at": [0, 0, 1], "focal": 24}, {"frame": 13, "at": [1, 3, 1], "look_at": [0, 0, 1], "focal": 30},
+                {"frame": 25, "at": [4, 0, 2], "look_at": [0, 0, 1], "focal": 60}]
+        plain = GG.camera_track(guide(camera={"keys": keys}))
+        linear = GG.camera_track(guide(camera={"keys": keys, "interpolation": "linear"}))
+        smooth = GG.camera_track(guide(camera={"keys": keys, "interpolation": "smooth"}))
+        self.assertEqual([row["at"] for row in plain], [row["at"] for row in linear])
+        for got, want in zip(plain[6]["at"], (0.5, 3.5, 1.0)):
+            self.assertAlmostEqual(got, want, places=9)
+        self.assertAlmostEqual(plain[6]["focal"], 27.0, places=9)
+        self.assertGreater(abs(smooth[6]["at"][0] - 0.5), 0.01)
+        for n in (1, 13, 25):
+            self.assertEqual(smooth[n - 1]["at"], plain[n - 1]["at"])
+
+
+class CameraHeld(unittest.TestCase):
+    def test_a_heading_and_a_tilt_together_are_one_direction(self):
+        for heading, tilt in ((90, 60), (30, 20), (-140, -35)):
+            h, t = math.radians(heading), math.radians(tilt)
+            for got, want in zip(GG.aim_of(heading, tilt), (math.sin(h) * math.cos(t), -math.cos(h) * math.cos(t), -math.sin(t))):
+                self.assertAlmostEqual(got, want, places=12)
+        for got, want in zip(GG.aim_of(90, 60), (0.5, 0.0, -math.sqrt(3) / 2)):
+            self.assertAlmostEqual(got, want, places=12)
+
+    def test_a_camera_looking_straight_down_still_has_square_axes(self):
+        for aim in ((0.0, 0.0, -1.0), (0.0, 0.0, 1.0)):
+            right, up, back = GG.axes_of(aim)
+            self.assertEqual(right, (1.0, 0.0, 0.0))
+            for axis in (right, up, back):
+                self.assertAlmostEqual(GG._length(axis), 1.0, places=12)
+            self.assertAlmostEqual(GG._dot(right, up), 0.0, places=12)
+            for got, want in zip(back, GG._mul(aim, -1.0)):
+                self.assertAlmostEqual(got, want, places=12)
+
+    def test_a_shake_is_the_recorded_one_for_its_seed(self):
+        # Read from this module on 10 Dec 2026, not worked out by hand: a guide stores a seed, and the same seed has
+        # to give the same turn after any later edit here. A changed wave, phase or clock shows as a changed number.
+        want = {1: (0.657109354, 0.137569244, -0.239608236), 13: (-0.23509343, -0.381311495, -0.072284793), 100: (0.728378949, 0.079441117, 0.152167215)}
+        for frame, row in want.items():
+            for got, value in zip(GG.shake_at({"amplitude": 1.0, "seed": 7}, frame), row):
+                self.assertAlmostEqual(got, value, places=8)
+        # twice the amplitude is twice the turn, and the roll is half of what a pan may be
+        for got, value in zip(GG.shake_at({"amplitude": 2.0, "seed": 7}, 13), want[13]):
+            self.assertAlmostEqual(got, 2 * value, places=8)
+        # no seed is seed 0; a seed is a whole number from 0 to 2^31 - 1
+        self.assertEqual(GG.shake_at({"amplitude": 1.0}, 13), GG.shake_at({"amplitude": 1.0, "seed": 0}, 13))
+        self.assertNotEqual(GG.shake_at({"amplitude": 1.0}, 13), GG.shake_at({"amplitude": 1.0, "seed": 1}, 13))
+        GG.shake_at({"amplitude": 1.0, "seed": 2 ** 31 - 1}, 1)
+        for seed in (-1, 2 ** 31, 1.5, "7", True):
+            with self.assertRaises(ValueError, msg=str(seed)):
+                GG.shake_at({"amplitude": 1.0, "seed": seed}, 1)
+        GG.shake_at({"amplitude": GG.SHAKE_MAX}, 1)
+        self.assertEqual(GG.SHAKE_MAX, 5.0)
+
+    def test_a_shake_turns_the_camera_the_way_its_numbers_say(self):
+        # a positive pan turns the camera to its left (the heading goes down) and a positive tilt looks down
+        shake = {"amplitude": 1.0, "seed": 7}
+        track = GG.camera_track(guide(camera={"keys": [{"frame": 1, "at": [0, 4, 1], "heading": 180, "tilt": 0, "focal": 24}], "shake": shake}))
+        for frame in (13, 20):
+            pan, tilt, roll = GG.shake_at(shake, frame)
+            self.assertGreater(min(abs(pan), abs(tilt)), 0.15)
+            self.assertEqual(track[frame - 1]["shake"], (pan, tilt, roll))
+            self.assertLess(degrees_between(track[frame - 1]["aim"], GG.aim_of(180 - pan, tilt)), 0.01)
+            self.assertGreater(degrees_between(track[frame - 1]["aim"], GG.aim_of(180 + pan, tilt)), 0.25)
+            self.assertGreater(degrees_between(track[frame - 1]["aim"], GG.aim_of(180 - pan, -tilt)), 0.25)
+
+    def test_a_heading_and_a_tilt_are_held_to_their_ranges(self):
+        def turned(heading, tilt):
+            return GG.camera_track(guide(camera={"keys": [{"frame": 1, "at": [0, 4, 1], "heading": heading, "tilt": tilt, "focal": 24}]}))
+
+        turned(36000.0, 90.0)
+        turned(-36000.0, -90.0)
+        for heading, tilt in ((36000.5, 0), (-36000.5, 0), (0, 90.5), (0, -90.5)):
+            with self.assertRaises(ValueError, msg=f"{heading} {tilt}"):
+                turned(heading, tilt)
+        for focal, fine in ((GG.FOCAL[0], True), (GG.FOCAL[1], True), (GG.FOCAL[0] - 0.5, False), (GG.FOCAL[1] + 0.5, False)):
+            keys = [{"frame": 1, "at": [0, 4, 1], "heading": 0, "focal": focal}]
+            if fine:
+                GG.camera_track(guide(camera={"keys": keys}))
+            else:
+                with self.assertRaises(ValueError, msg=str(focal)):
+                    GG.camera_track(guide(camera={"keys": keys}))
+        self.assertEqual(GG.FOCAL, (4.0, 2000.0))
+        GG.camera_track(guide(camera={"keys": [{"frame": 1, "at": [GG.REACH, 0, 1], "heading": 0, "focal": 24}]}))
+        with self.assertRaises(ValueError):
+            GG.camera_track(guide(camera={"keys": [{"frame": 1, "at": [GG.REACH + 0.5, 0, 1], "heading": 0, "focal": 24}]}))
+
+    def test_a_smooth_tilt_that_overshoots_stops_at_straight_down(self):
+        # 0 to 90 degrees in two frames, then held: the curve runs past 90 after the second key, and the camera does not
+        keys = [{"frame": 1, "at": [0, 4, 1], "heading": 40, "tilt": 0, "focal": 24}, {"frame": 3, "at": [0, 4, 1], "heading": 40, "tilt": 90, "focal": 24},
+                {"frame": 25, "at": [0, 4, 1], "heading": 40, "tilt": 90, "focal": 24}]
+        track = GG.camera_track(guide(camera={"keys": keys, "interpolation": "smooth"}))
+        for got, want in zip(track[3]["aim"], (0.0, 0.0, -1.0)):
+            self.assertAlmostEqual(got, want, places=9)
+
+    def test_a_guide_is_held_at_its_limits_exactly_and_by_its_shape(self):
+        one = {"keys": [{"frame": 1, "at": [0, 4, 1], "look_at": [0, 0, 1], "focal": 24}]}
+        self.assertEqual(GG.check_guide(guide(frames=1, camera=one)), (1, 0))
+        self.assertEqual(len(GG.camera_track(guide(frames=1, camera=one))), 1)
+        self.assertEqual(GG.check_guide(guide(frames=GG.MAX_FRAMES)), (480, 0))
+        self.assertEqual(GG.check_guide(guide(camera={"keys": [{}] * GG.MAX_KEYS})), (25, 0))
+        people = [{"name": "p%d" % i, "kind": "stand_in", "at": [i, 0, 0]} for i in range(GG.MAX_PEOPLE)]
+        self.assertEqual(GG.check_guide(guide(people=people)), (25, 12))
+        self.assertEqual(GG.check_guide(guide(people=[{"name": "him", "kind": "take_card"}, {"name": "guard", "kind": "stand_in"}])), (25, 2))
+        path = [{"frame": i + 1, "at": [i, 0, 0]} for i in range(GG.MAX_PATH_KEYS)]
+        self.assertEqual(GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path}])), (200, 1))
+        with self.assertRaises(ValueError):
+            GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path + [{"frame": 150, "at": [0, 0, 0]}]}]))
+        self.assertEqual((GG.MAX_KEYS, GG.MAX_PEOPLE, GG.MAX_PATH_KEYS, GG.FPS), (120, 12, 120, 24))
+        for bad in ({"camera": "wide"}, {"camera": {"keys": "two"}}, {"camera": {}}, {"people": "him"}, {"people": ["him"]}, {"people": [{"name": 5, "kind": "stand_in"}]},
+                    {"people": [{"kind": "stand_in"}]}, {"people": [{"name": "a"}]}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                GG.check_guide(guide(**bad))
+
+
+class PeopleHeld(unittest.TestCase):
+    def test_a_solid_is_the_size_it_was_asked_for(self):
+        # a box, its top widened on X about its own middle
+        verts, _faces = GG._block((0, 0, 0), (2, 1, 3), 1.5)
+        self.assertEqual(verts, [(0.0, 0, 0), (2.0, 0, 0), (2.0, 1, 0), (0.0, 1, 0), (-0.5, 0, 3), (2.5, 0, 3), (2.5, 1, 3), (-0.5, 1, 3)])
+        verts, _faces = GG._block((1, 0, 0), (2, 1, 3))
+        self.assertEqual(sorted({v[0] for v in verts}), [1.0, 2.0])
+        # a ball: its middle and its three radii
+        verts, _faces = GG._ball((1, 2, 3), (0.5, 0.25, 0.125))
+        for axis, (low, high) in enumerate(((0.5, 1.5), (1.75, 2.25), (2.875, 3.125))):
+            self.assertAlmostEqual(min(v[axis] for v in verts), low, places=9)
+            self.assertAlmostEqual(max(v[axis] for v in verts), high, places=9)
+        # a round bar, upright and leaning: each end a ring of evenly spaced points at its own radius about the axis
+        for p0, p1 in (((0, 0, 0), (0, 0, 2)), ((0, 0, 0), (0, 0, -2)), ((1, 2, 3), (2, 4, 4))):
+            verts, faces = GG._limb(p0, p1, 0.5, 0.25)
+            self.assertEqual(len(verts), 20)
+            self.assertTrue(closed(faces))
+            self.assertGreater(volume(verts, faces), 0)
+            axis = GG._unit(GG._sub(p1, p0))
+            for centre, radius, ring in ((p0, 0.5, verts[:10]), (p1, 0.25, verts[10:])):
+                spokes = [GG._sub(v, centre) for v in ring]
+                for spoke in spokes:
+                    self.assertAlmostEqual(GG._length(spoke), radius, places=9)
+                    self.assertAlmostEqual(GG._dot(spoke, axis), 0.0, places=9)
+                for a, b in zip(spokes, spokes[1:] + spokes[:1]):
+                    self.assertAlmostEqual(degrees_between(GG._unit(a), GG._unit(b)), 36.0, places=6)
+
+    def test_a_figure_is_the_same_figure_at_any_height_and_the_same_on_both_sides(self):
+        for pose in GG.POSES:
+            small, large = GG.stand_in_parts(pose, 1.0), GG.stand_in_parts(pose, 2.0)
+            self.assertEqual([p[0] for p in small], [p[0] for p in large])
+            for (_name, a, _fa), (_n, b, _fb) in zip(small, large):
+                for va, vb in zip(a, b):
+                    for x, y in zip(va, vb):
+                        self.assertAlmostEqual(2 * x, y, places=9)
+            parts = {name: verts for name, verts, _faces in small}
+            for name, verts in parts.items():
+                if not name.endswith("_left"):
+                    continue
+                other = parts[name[:-5] + "_right"]
+                low, high = GG.parts_box([(name, verts, [])]), GG.parts_box([("o", other, [])])
+                # the right side's box is the left side's box seen in a mirror across X
+                for got, want in zip(high[0] + high[1], (-low[1][0], low[0][1], low[0][2], -low[0][0], low[1][1], low[1][2])):
+                    self.assertAlmostEqual(got, want, places=9, msg=f"{pose} {name}")
+                # the left side is on +X, but for a crossed leg's shin and foot, which reach over to the other side
+                if not (pose == "seated_cross_legged" and name in ("shin_left", "foot_left")):
+                    self.assertGreater(low[0][0] + low[1][0], 0.0, msg=f"{pose} {name}: the left side is on +X")
+
+    def test_a_figure_stays_inside_a_persons_reach(self):
+        h = 1.7
+        standing = GG.parts_box(GG.stand_in_parts("standing", h))
+        seated = GG.parts_box(GG.stand_in_parts("seated_cross_legged", h))
+        # standing: hands at the hips, toes forward (-Y), nothing behind the heels but the torso
+        for got, want in zip(standing[0] + standing[1], (-0.192 * h, -0.110 * h, 0.0, 0.192 * h, 0.060 * h, h)):
+            self.assertAlmostEqual(got, want, delta=0.002 * h)
+        # seated: knees out, ankles crossed in front, crown 0.52 of the height up
+        for got, want in zip(seated[0] + seated[1], (-0.240 * h, -0.243 * h, 0.0, 0.240 * h, 0.060 * h, 0.52 * h)):
+            self.assertAlmostEqual(got, want, delta=0.002 * h)
+        # no part is wider than a crossed shin or longer than a leg, and every part has a size
+        for pose in GG.POSES:
+            for name, verts, faces in GG.stand_in_parts(pose, h):
+                low, high = GG.parts_box([(name, verts, faces)])
+                size = [high[k] - low[k] for k in range(3)]
+                self.assertLess(max(size[0], size[1]), 0.30 * h, msg=f"{pose} {name}")
+                self.assertLess(size[2], 0.5 * h, msg=f"{pose} {name}")
+                self.assertGreater(min(size), 0.01 * h, msg=f"{pose} {name}")
+                self.assertGreater(volume(verts, faces), 0.0, msg=f"{pose} {name}")
+        self.assertEqual(GG.parts_box(GG.stand_in_parts("standing", h)), GG.parts_box(GG.stand_in_parts("standing", h), (0.0, 0.0, 0.0, 0.0)))
+
+    def test_a_point_of_a_figure_is_turned_then_moved(self):
+        self.assertEqual(GG.placed((1, 2, 3), (10, 20, 30, 0)), (11.0, 22.0, 33))
+        for got, want in zip(GG.placed((1, 2, 3), (10, 20, 30, 90)), (8.0, 21.0, 33.0)):
+            self.assertAlmostEqual(got, want, places=9)
+        c, s = math.cos(math.radians(60)), math.sin(math.radians(60))
+        for got, want in zip(GG.placed((1, 2, 3), (10, 20, 30, 60)), (10 + c - 2 * s, 20 + s + 2 * c, 33.0)):
+            self.assertAlmostEqual(got, want, places=9)
+
+    def test_a_person_faces_heading_0_unless_told_and_has_one_place_a_frame(self):
+        self.assertEqual(GG.person_track({"name": "a", "kind": "stand_in", "at": [1, 2, 0]}, 3), [(1.0, 2.0, 0.0, 0.0)] * 3)
+        path = [{"frame": 2, "at": [0, 0, 0]}, {"frame": 6, "at": [4, 0, 0], "heading": 90}]
+        track = GG.person_track({"name": "a", "kind": "stand_in", "path": path}, 9)
+        self.assertEqual(len(track), 9)
+        self.assertEqual(track[0], (0.0, 0.0, 0.0, 0.0))
+        self.assertEqual(track[3], (2.0, 0.0, 0.0, 45.0))
+        self.assertEqual(track[8], (4.0, 0.0, 0.0, 90.0))
+        GG.person_track({"name": "a", "kind": "stand_in", "at": [1, 2, 0], "heading": 36000.0}, 1)
+        with self.assertRaises(ValueError):
+            GG.person_track({"name": "a", "kind": "stand_in", "at": [1, 2, 0], "heading": 36000.5}, 1)
+        with self.assertRaises(ValueError):
+            GG.person_track({"name": "a", "kind": "stand_in", "path": [{"frame": 1, "at": [0, 0, 0]}, {"frame": 2, "at": [1, 0, 0], "heading": 36000.5}]}, 3)
+
+
+class CardHeld(unittest.TestCase):
+    def test_a_card_turned_a_quarter_stands_upright_across_y(self):
+        card = GG.card_corners((1.0, 2.0, 0.5), 90.0, 2.0, 0.5)
+        want = [(1.0, 1.5, 0.5), (1.0, 2.5, 0.5), (1.0, 2.5, 2.5), (1.0, 1.5, 2.5)]
+        for corner, point in zip(card["corners"], want):
+            for got, value in zip(corner, point):
+                self.assertAlmostEqual(got, value, places=9)
+        for got, value in zip(card["normal"], (1.0, 0.0, 0.0)):
+            self.assertAlmostEqual(got, value, places=9)
+        # at any heading it stays upright: two corners on the floor line, two straight above them
+        for heading in (37.0, 200.0):
+            corners = GG.card_corners((0.0, 0.0, 0.0), heading, 2.0, 0.5)["corners"]
+            self.assertAlmostEqual(corners[0][2], 0.0, places=9)
+            self.assertAlmostEqual(corners[1][2], 0.0, places=9)
+            for low, high in ((corners[0], corners[3]), (corners[1], corners[2])):
+                self.assertAlmostEqual(low[0], high[0], places=9)
+                self.assertAlmostEqual(low[1], high[1], places=9)
+                self.assertAlmostEqual(high[2], 2.0, places=9)
+            self.assertAlmostEqual(GG._length(GG._sub(corners[1], corners[0])), 1.0, places=9)
+
+
+class FaceHeld(unittest.TestCase):
+    def test_the_head_of_a_plain_outline_is_read_to_the_row(self):
+        # a head 40 wide over a neck 16 wide over shoulders 80 wide, a raised arm beside them, the matte at exactly 0.5
+        box = GG.head_box(matte([(40, 120, 30, 70), (120, 140, 42, 58), (140, 400, 10, 90), (40, 400, 92, 97)], value=0.5))
+        self.assertEqual(box["found"], "the neck")
+        for key, want in (("u0", 0.30), ("u1", 0.70), ("v0", 0.10), ("v1", 0.295)):
+            self.assertAlmostEqual(box[key], want, places=9, msg=key)
+        self.assertIsNone(GG.head_box(matte([(40, 120, 30, 70)], value=0.49)))
+
+    def test_a_brim_at_the_very_top_is_not_taken_for_the_whole_head(self):
+        # five rows 60 wide over a head 40 wide: the neck is not looked for in the first 4% of the outline (15 rows of 360)
+        box = GG.head_box(matte([(40, 45, 20, 80), (45, 120, 30, 70), (120, 140, 42, 58), (140, 400, 10, 90)]))
+        self.assertEqual(box["found"], "the neck")
+        self.assertAlmostEqual(box["v1"], (40 + 15) / 400, places=9)
+
+    def test_a_narrowing_below_the_top_half_is_not_a_neck(self):
+        box = GG.head_box(matte([(0, 60, 20, 80), (60, 100, 40, 60)], height=100))
+        self.assertIn("no neck", box["found"])
+        for key, want in (("u0", 0.2), ("u1", 0.8), ("v0", 0.0), ("v1", 0.15)):
+            self.assertAlmostEqual(box[key], want, places=9, msg=key)
+        self.assertEqual((GG.HEAD_SEARCH, GG.HEAD_NO_NECK, GG.HEAD_NECK, GG.FACE_OF_HEAD), (0.5, 0.15, 0.85, 0.8))
+
+    def test_a_very_small_outline_still_gives_a_head(self):
+        for rows, neck in ((1, 1), (4, 1), (23, 3), (24, 4)):
+            box = GG.head_box(matte([(10, 10 + rows, 20, 80)], height=100))
+            self.assertIn("no neck", box["found"], msg=str(rows))
+            self.assertAlmostEqual(box["v0"], 0.10, places=9)
+            self.assertAlmostEqual(box["v1"], (10 + neck) / 100, places=9, msg=str(rows))
+            self.assertAlmostEqual(box["u1"] - box["u0"], 0.6, places=9)
+
+    def test_the_face_is_measured_at_the_heads_own_height_on_the_card(self):
+        # a camera high above the card looking down at it: the top of the card is nearer than its foot, so where
+        # up the card the face is taken changes its width in pixels
+        card = GG.card_corners((0.0, 0.0, 0.0), 0.0, 2.0, 0.5)
+        box = {"u0": 0.4, "u1": 0.6, "v0": 0.1, "v1": 0.3, "found": "the neck"}
+        at = (0.0, -1.0, 4.0)
+        rotation = GG.axes_of(GG._unit(GG._sub((0.0, 0.0, 1.0), at)))
+        got = GG.face_width_px(card, box, 0.16, at, rotation, 1000.0, 720, 1280)
+        ends = [GG.project(card["point"](0.5 + side * 0.08, 0.2), at, rotation, 1000.0, 720, 1280) for side in (-1.0, 1.0)]
+        self.assertAlmostEqual(got, math.hypot(ends[1][0] - ends[0][0], ends[1][1] - ends[0][1]), places=9)
+        lower = [GG.project(card["point"](0.5 + side * 0.08, 0.4 / 3.0), at, rotation, 1000.0, 720, 1280) for side in (-1.0, 1.0)]
+        self.assertGreater(abs(got - math.hypot(lower[1][0] - lower[0][0], lower[1][1] - lower[0][1])), 0.5)
+        self.assertAlmostEqual(GG.face_share(box)[0], 0.16, places=12)
+        # a camera in the card's own plane looking along it has one end of the face behind it: no width, not half of one
+        beside = (0.0, -0.001, 1.6)
+        self.assertIsNone(GG.face_width_px(card, {"u0": 0.3, "u1": 0.7, "v0": 0.1, "v1": 0.3, "found": "the neck"}, 0.4, beside, GG.axes_of((1.0, 0.0, 0.0)), 1000.0, 720, 1280))
+        self.assertEqual(GG.face_share(box, 0.21), (0.21, "the guide's own face_width"))
+
+
 if __name__ == "__main__":
     unittest.main()
