@@ -27,6 +27,13 @@ export function isPreviewJob(row: Pick<CraneJobRow, "settings">): boolean {
   return settings?.preflight?.preview === true;
 }
 
+/** True when the job was a full render queued with the finish on (a preview is never finished). */
+export function isFinishedJob(row: Pick<CraneJobRow, "settings">): boolean {
+  const settings = row.settings as { inputs?: { finish?: unknown } } | null | undefined;
+  const finish = settings?.inputs?.finish;
+  return !isPreviewJob(row) && typeof finish === "object" && finish !== null && !Array.isArray(finish);
+}
+
 const ENDED = new Set(["complete", "failed", "cancelled", "canceled"]);
 
 /**
@@ -42,7 +49,7 @@ export function craneJobView(row: CraneJobRow | null | undefined, found = false)
       kind: "ready",
       bucket: row.output_bucket,
       path: row.output_path,
-      note: `${which}${what} is ready. Silent review draft. Not the selected take.`,
+      note: `${which}${what} is ready${isFinishedJob(row) ? ", with the finish (lens, outline, grain; not relit or graded)" : ""}. Silent review draft. Not the selected take.`,
     };
   }
   if (row.status === "failed") {

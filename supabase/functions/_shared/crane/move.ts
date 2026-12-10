@@ -39,7 +39,66 @@ export const BOUNDS = {
   // as a share of his height from the top: empty finds it from his face on the shot's frames, 0 leaves it rounded.
   relief_head: [0, 0.6],
   relief_head_blend: [0.02, 0.5],
+  // The finish (the chain's step 11). Wrap stops at 0.15: above it his outline takes a pale rim (PROBLEM_INDEX).
+  finish_f_stop: [1, 64],
+  finish_wrap: [0, 0.15],
+  finish_edge_tween: [0, 24],
+  finish_edge_colour: [0, 12],
+  finish_edge_choke: [0, 0.6],
+  finish_grain: [0, 8],
+  finish_vignette: [0, 0.6],
+  finish_scene_gain: [0.2, 2],
+  finish_ppm: [50, 20000],
 };
+
+/**
+ * The finish as the Meditate chain ran it on the shot Fendi locked (c16): rap/finish_rap.sh d1 … 11 … 0.15 0 1.7,
+ * written up in docs/videos/meditate/build/08_FINISH.md. A shot that switches the finish on and leaves a number
+ * empty gets the number here. They are this method's measured numbers, not a rule about any shot's framing.
+ * white_plate equals white_source and exposure is 0: the finish does not change his colour. softness is 0: he is
+ * never softened. Those four, and eye (which only places a top light the chain runs at 0), are not per-shot fields.
+ */
+export const FINISH_CHAIN = Object.freeze({
+  scene_gain_rgb: Object.freeze([0.701, 0.724, 0.679]),
+  white_plate: Object.freeze([163, 161, 157]),
+  white_source: Object.freeze([163, 161, 157]),
+  ppm: 1190,
+  eye: 0.8,
+  exposure: 0,
+  f_stop: 11,
+  wrap: 0.15,
+  softness: 0,
+  edge_tween: 6,
+  edge_colour: 3,
+  edge_choke: 0.15,
+  grain: 1.7,
+  vignette: 0.15,
+});
+
+/** The per-shot finish numbers: the field on the move, the key on the job, the bound, the label. */
+export const FINISH_FIELDS = Object.freeze([
+  ["finishFStop", "f_stop", "finish_f_stop", "Finish: lens f-stop"],
+  ["finishWrap", "wrap", "finish_wrap", "Finish: light wrap on his outline"],
+  ["finishEdgeTween", "edge_tween", "finish_edge_tween", "Finish: outline blend"],
+  ["finishEdgeColour", "edge_colour", "finish_edge_colour", "Finish: outline colour from inside"],
+  ["finishEdgeChoke", "edge_choke", "finish_edge_choke", "Finish: outline choke"],
+  ["finishGrain", "grain", "finish_grain", "Finish: film grain"],
+  ["finishVignette", "vignette", "finish_vignette", "Finish: vignette"],
+  ["finishPpm", "ppm", "finish_ppm", "Finish: his take's pixels per metre"],
+]);
+
+/** Three gains, red green blue, or null when the field is empty. A wrong entry is an error, not a silent default. */
+export function readSceneGain(raw, errors) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  const parts = Array.isArray(raw) ? raw : String(raw).split(/[\s,]+/).filter((p) => p !== "");
+  const nums = parts.map((p) => (typeof p === "number" ? p : Number(p)));
+  const [min, max] = BOUNDS.finish_scene_gain;
+  if (nums.length !== 3 || nums.some((n) => !Number.isFinite(n) || n < min || n > max)) {
+    errors.push(`Finish: the scene gain is three numbers (red, green, blue) from ${min} to ${max}`);
+    return null;
+  }
+  return nums;
+}
 
 const EASE_LETTER = {
   sine: "e",
@@ -106,6 +165,17 @@ export function blankCrane() {
     subject3dSetback: null,
     subject3dHead: null,
     subject3dHeadBlend: null,
+    // The finish: off unless this shot switches it on. An empty number is the chain's (FINISH_CHAIN).
+    finishOn: false,
+    finishFStop: null,
+    finishWrap: null,
+    finishEdgeTween: null,
+    finishEdgeColour: null,
+    finishEdgeChoke: null,
+    finishGrain: null,
+    finishVignette: null,
+    finishPpm: null,
+    finishSceneGain: null,
     keyframes: [],
   };
 }
@@ -206,6 +276,9 @@ export function parseCrane(raw) {
   }
   move.softEdge = readNumber(src.softEdge ?? src.soft_edge, "soft_edge", "Soft edge on the set's outline", errors);
   if (move.softEdge === 0) move.softEdge = null;
+  move.finishOn = src.finishOn === true || src.finish_on === true;
+  for (const [field, , bound, label] of FINISH_FIELDS) move[field] = readNumber(src[field] ?? src[bound], bound, label, errors);
+  move.finishSceneGain = readSceneGain(src.finishSceneGain ?? src.finish_scene_gain, errors);
   move.cards = typeof src.cards === "string" ? src.cards.trim() : null;
   if (move.cards === "") move.cards = null;
   move.cardsDistance = readNumber(src.cardsDistance ?? src.cards_distance, "cards_distance", "How far the card is", errors);
@@ -299,6 +372,8 @@ export function queueErrors(move, { preview = false } = {}) {
   if (!move.layers) errors.push("Layers folder is not set");
   if (move.subject3dOn === true && !move.subject3dId) errors.push("The 3D subject is on and none is picked. Pick one, or switch it off.");
   if (move.subject3dOn === true && move.subject3dId && !move.fgDir) errors.push("The 3D subject needs his card folder. Set it, or switch the 3D subject off.");
+  if (move.finishOn === true && !move.fgDir) errors.push("The finish needs his card folder. Set it, or switch the finish off.");
+  if (move.finishOn === true && !preview && move.pct != null && move.pct !== 200) errors.push("The finish is measured on a 2160×3840 picture. Set the picture size to 200, or switch the finish off.");
   if (move.keyframes.length >= 2) {
     const frames = move.keyframes.map((k) => k.frame);
     if (new Set(frames).size !== frames.length) errors.push("two keyframes share a frame");
@@ -661,6 +736,12 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.subject3dHeadBlend != null ? { headBlend: move.subject3dHeadBlend } : {}),
     ...(depthKeys.length ? { keys: depthKeys } : {}),
   } : null;
+  // The finish goes to the job only when this shot switched it on. Only the numbers the shot set are sent;
+  // the worker fills the rest from FINISH_CHAIN and the job's command line records every one.
+  const finish = move.finishOn === true && move.fgDir ? {
+    ...Object.fromEntries(FINISH_FIELDS.filter(([field]) => move[field] != null).map(([field, key]) => [key, move[field]])),
+    ...(move.finishSceneGain ? { scene_gain_rgb: move.finishSceneGain } : {}),
+  } : null;
   const lock = move.lockOn === true ? {
     ...(move.lockX != null ? { x: move.lockX } : {}),
     ...(move.lockY != null ? { y: move.lockY } : {}),
@@ -706,6 +787,7 @@ export function jobInputs(move, { preview = false, quickCheck = false } = {}) {
     ...(move.lockTargetU != null ? { lock_target_u: move.lockTargetU } : {}),
     ...(move.lockTargetV != null ? { lock_target_v: move.lockTargetV } : {}),
     ...(subject3d ? { subject3d } : {}),
+    ...(finish ? { finish } : {}),
     ...(keys.length ? { keyframes: keys } : {}),
     ...(preview ? { preview: true } : {}),
     ...(preview && quickCheck ? { quick_check: true } : {}),

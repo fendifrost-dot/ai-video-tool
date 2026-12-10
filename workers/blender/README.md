@@ -130,6 +130,50 @@ Limits, all HYPOTHESIS until the first render is looked at:
 - It does not sharpen the still and it does not replace the finish (lens, grain). The frame's own border gets no soft
   edge. No amount has been judged by him.
 
+## The finish (per shot, on the crane's full render)
+
+The Meditate chain's step 11 ([`08_FINISH.md`](../../docs/videos/meditate/build/08_FINISH.md)) as a step of the crane
+job, so a shot goes through it inside AVT. It is off unless the shot switches it on: "Finish, optional" in the crane
+box, or `finish_on` on `set_shot_crane`. It needs his card (`fg_dir`) and a picture size of 200 (2160x3840): the
+numbers are measured at 4K and the script refuses another size. A preview with it on stays unfinished and says so.
+
+What the job does when it is on:
+
+1. The three passes as always: the scene, the distance, his card. His card's pass also writes `track.json` (his
+   distance and the lens zoom on every frame, and the set's lens).
+2. `crane_finish.py`, in the order `rap/finish_rap.sh` ran on the Studio:
+   - the scene to his white: a gain per channel in linear light, kept at 16 bits;
+   - the compositor's settings, the ones `setup_comp_inputs.py` writes and `finish_rap.sh` then edits
+     (`crane_finish_test.py` runs that script and compares);
+   - the distance frames with nothing nearer than him;
+   - `scripts/edit/blender/comp_scene.py` with its own grain off: lens blur focused on him, his outline blended
+     between pictures and coloured from inside, light wrap, no softening of him, no change of his colour;
+   - `film_grain.py` once, after the vignette.
+3. The finished file is uploaded as it is: its pictures are copied, not encoded again, and it has no sound.
+
+A lens zoom is a crop of his phone's picture, so the blur grows with it (f/11 at a 2x zoom is f/5.5 in the model).
+`comp_scene.py` reads the zoom on each frame from the track; with no zoom it makes the picture it always made.
+
+Numbers: an empty field is the number the locked shot c16 was finished with (`FINISH_CHAIN` in `craneMove.mjs`:
+f/11, wrap 0.15, outline blend 6 px, outline colour 3 px, choke 0.15, grain 1.7, vignette 0.15, scene gains
+0.701, 0.724, 0.679 red green blue, 1190 px per metre). Each can be set per shot. Wrap stops at 0.15 (above it his
+outline takes a pale rim). His softening, his exposure and his white are not fields: the finish never softens him
+or changes his colour.
+
+What it is not:
+
+- It is not the whole chain. It does not relight or grade him (steps 9 and 10, the method
+  `his-take-in-a-built-plate`), and it does not run the fight-clip grade (step 12, `perfmatch`). A shot whose card was not relit is
+  finished with an unrelit card, and the crane box says "not relit or graded".
+- It does not lay him on the cushion the way c16's own render did (fold, foot line, 0.9 scale): that is the card's
+  pass, not the finish.
+- It never takes the song and makes no face sheet: his real take needs none.
+- HYPOTHESIS until its first render is looked at; no result has been judged by him.
+
+The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
+Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
+in CI).
+
 ## A 3D subject (method `subject-3d-build`, and the per-shot switch on the crane)
 
 Not a render and not a generation. $0. His picture in a shot is always the front take's own pixels.

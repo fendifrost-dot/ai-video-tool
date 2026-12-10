@@ -174,6 +174,31 @@ print(json.dumps(parse_keys(sys.argv[1])))
       expect(lib.parseCrane(lib.parseCrane({ soft_edge: 1.2 }).move).move.softEdge).toBe(1.2);
     }
   });
+  it("sends the finish only when the shot switches it on, with only the numbers the shot set, in the worker and the edge function alike", () => {
+    for (const lib of [worker, edge]) {
+      expect(lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg" }).move).finish).toBeUndefined();
+      // numbers alone do not switch it on, and neither does the switch without his card
+      expect(lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg", finish_f_stop: 8 }).move).finish).toBeUndefined();
+      expect(lib.jobInputs(lib.parseCrane({ finish_on: true }).move).finish).toBeUndefined();
+      expect(lib.queueErrors(lib.parseCrane({ plate: "p", clean: "c", layers: "l", frames: 8, finish_on: true }).move).join(" ")).toContain("The finish needs his card folder");
+      expect(lib.jobInputs(lib.parseCrane({ fg_dir: "him/fg", finish_on: true }).move).finish).toEqual({});
+      const set = lib.parseCrane({ fg_dir: "him/fg", finish_on: true, finish_f_stop: 8, finishGrain: 0, finish_scene_gain: "1, 0.9 0.8" });
+      expect(set.errors).toEqual([]);
+      expect(lib.jobInputs(set.move).finish).toEqual({ f_stop: 8, grain: 0, scene_gain_rgb: [1, 0.9, 0.8] });
+      // saved and read back, it stays on the shot
+      expect(lib.jobInputs(lib.parseCrane(set.move).move, { preview: true }).finish).toEqual({ f_stop: 8, grain: 0, scene_gain_rgb: [1, 0.9, 0.8] });
+      expect(lib.parseCrane({ finish_wrap: 0.5 }).errors.join(" ")).toContain("Finish: light wrap on his outline must be from 0 to 0.15");
+      expect(lib.parseCrane({ finish_scene_gain: "1, 2" }).errors.join(" ")).toContain("three numbers");
+      // the finish is measured at 4K: a full render at another size is stopped before it is queued, a preview is not
+      const half = lib.parseCrane({ plate: "p", clean: "c", layers: "l", frames: 8, pct: 100, fg_dir: "him/fg", finish_on: true }).move;
+      expect(lib.queueErrors(half).join(" ")).toContain("2160×3840");
+      expect(lib.queueErrors(half, { preview: true }).join(" ")).not.toContain("2160×3840");
+      expect(lib.FINISH_CHAIN).toEqual({
+        scene_gain_rgb: [0.701, 0.724, 0.679], white_plate: [163, 161, 157], white_source: [163, 161, 157], ppm: 1190, eye: 0.8, exposure: 0,
+        f_stop: 11, wrap: 0.15, softness: 0, edge_tween: 6, edge_colour: 3, edge_choke: 0.15, grain: 1.7, vignette: 0.15,
+      });
+    }
+  });
   it("keeps the 3D subject's keyed depth when another shot's end speed is carried in", () => {
     for (const lib of [edge, worker]) {
       const source = lib.parseCrane({ frames: 48, rise: 0.4, push: 0.2, side: 0, tilt: -2, pan: 4, ease: "linear" }).move;

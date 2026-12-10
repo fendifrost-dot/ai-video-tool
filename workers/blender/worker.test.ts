@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines } from "./worker.mjs";
+import { findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -147,6 +147,42 @@ describe("blender worker poll", () => {
     expect(done.probe.method_id).toBe("meditate-crane");
     expect(done.probe.silent).toBe(true);
     expect(done.probe.cost_usd).toBe(0);
+  });
+
+  it("uploads the finished file as it is, with no second encode and no sound, when the shot asks for the finish", async () => {
+    const run = async (onDisk: (p: string) => boolean) => {
+      const api = vi.fn(async (body) => {
+        if (body.action === "claim") {
+          return {
+            render: { id: "job-f", settings: { method_id: "meditate-crane", inputs: { ...craneInputs, fg_dir: "him/fg", fg_distance: 2.2461, finish: { grain: 1.2 } } } },
+            upload: { signedUrl: "https://example.test/upload" },
+          };
+        }
+        return { ok: true };
+      });
+      const spawnImpl = vi.fn((bin: string) => spawnOk(bin));
+      const uploadFile = vi.fn(async () => ({ sha256: "cd".repeat(32), bytes: 12, durationSeconds: null }));
+      const result = await pollOnce({ api, workerId: "mac", root: "/studio", blender: "blender", python: "py", exists: onDisk, spawnImpl, outDir: "/tmp/out", findFrames: () => null, uploadFile });
+      return { api, spawnImpl, uploadFile, result };
+    };
+    const disk = (p: string) => craneOnDisk(p) || p === "/studio/him/fg";
+    const ok = await run((p) => disk(p) || p === "/tmp/out/finish/finished.mp4");
+    expect(ok.result.ok).toBe(true);
+    const finish = ok.spawnImpl.mock.calls.find((call) => call[0] === "py" && String(call[1][1]).endsWith("crane_finish.py"));
+    expect(finish).toBeTruthy();
+    const encodes = ok.spawnImpl.mock.calls.filter((call) => call[0] === "ffmpeg");
+    expect(encodes).toHaveLength(1);
+    expect(encodes[0][1]).toEqual(["-y", "-i", "/tmp/out/finish/finished.mp4", "-an", "-c:v", "copy", "/tmp/out/review.mp4"]);
+    const done = ok.api.mock.calls.map((c) => c[0]).find((b) => b.action === "complete");
+    expect(done.probe.finished).toBe(true);
+    expect(done.probe.finish.grain).toBe(1.2);
+    expect(done.probe.finish.f_stop).toBe(11);
+    expect(done.probe.silent).toBe(true);
+    // a finish that wrote nothing fails the job: the unfinished picture is never uploaded in its place
+    const none = await run(disk);
+    expect(none.result.ok).toBe(false);
+    expect(none.uploadFile).not.toHaveBeenCalled();
+    expect(none.api.mock.calls.map((c) => c[0]).find((b) => b.action === "fail").error).toContain("The finish ran and wrote no file");
   });
 
   it("fails the job when the aim lock has no point and the detector crashes", async () => {
@@ -324,5 +360,16 @@ describe("the set's soft-edge line", () => {
     const out = "Blender 5.3\nterrace_relief faces 10 of 20\nSOFT_EDGE 1.0 px: the band is 27352 still pixels of 4227072\nsoft edge lower case is not it\nrendered 192 frames";
     expect(softEdgeLines(out)).toEqual(["SOFT_EDGE 1.0 px: the band is 27352 still pixels of 4227072"]);
     expect(softEdgeLines(undefined)).toEqual([]);
+  });
+});
+
+describe("the finish's lines", () => {
+  it("are picked out of the finish's output for the job log", () => {
+    const out = "pictures change on 192 of 192 frames\nFINISH inputs: 192 frames, his distance 0.95 to 2.25 m, lens zoom 1.00 to 2.00, f/11\nwrote comp.mp4\nFINISH wrote /tmp/x/finish/finished.mp4: wrap 0.15\nFINISHED is not it";
+    expect(finishLines(out)).toEqual([
+      "FINISH inputs: 192 frames, his distance 0.95 to 2.25 m, lens zoom 1.00 to 2.00, f/11",
+      "FINISH wrote /tmp/x/finish/finished.mp4: wrap 0.15",
+    ]);
+    expect(finishLines(null)).toEqual([]);
   });
 });

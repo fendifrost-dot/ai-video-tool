@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { cameraMoveArgs, planCommands, reliefScriptPath, repoTerracePath, studioPath } from "./allowlist.mjs";
+import { cameraMoveArgs, planCommands, reliefScriptPath, repoTerracePath, studioPath, FINISH_TRACK_POINT, finishScriptPath } from "./allowlist.mjs";
 import { C16_REGRESSION_INPUTS, sampleMove } from "./craneMove.mjs";
 
 const craneSettings = {
@@ -320,6 +320,85 @@ describe("blender allowlist", () => {
     const old = planWith({ soft_edge: 1 }, (path: string) => path !== repoSet && (craneExists(path) || path === "/studio/STUDIO/terrace/terrace_set2.py"));
     expect(old.ok).toBe(false);
     if (!old.ok) expect(old.error).toContain("The soft edge needs AVT's own terrace_set2.py");
+  });
+
+  it("adds the finish only when the shot switches it on, on the full-size render, after the three passes", () => {
+    const fgDir = "terrace/c16/fg";
+    const exists = (path: string) => craneExists(path) || path === `/studio/${fgDir}`;
+    const planWith = (extra: Record<string, unknown>, has = exists) =>
+      planCommands("meditate-crane", { root: "/studio", blender: "blender", python: "py", outDir: "/tmp/out", settings: { ...craneSettings, pct: 200, fg_dir: fgDir, fg_distance: 2.2461, ...extra }, exists: has });
+    const off = planWith({});
+    expect(off.ok).toBe(true);
+    if (!off.ok) return;
+    expect(off.finishFile).toBeNull();
+    expect(off.commands.map((argv) => argv.join(" ")).join(" ")).not.toContain("crane_finish.py");
+    expect(off.commands.map((argv) => argv.join(" ")).join(" ")).not.toContain("--track");
+
+    const on = planWith({ finish: {}, passes: ["env"] });
+    expect(on.ok).toBe(true);
+    if (!on.ok) return;
+    // the scene, the distance and his card are all rendered, then the finish runs last
+    const passes = on.commands.filter((argv) => argv.includes("--pass")).map((argv) => argv[argv.indexOf("--pass") + 1]);
+    expect([...passes].sort()).toEqual(["depth", "env", "fg"]);
+    const last = on.commands[on.commands.length - 1];
+    expect(last.slice(0, 3)).toEqual(["py", "-I", finishScriptPath()]);
+    expect(last.slice(3, 13)).toEqual(["--env", "/tmp/out/env", "--depth", "/tmp/out/depth", "--fg", "/tmp/out/fg", "--out", "/tmp/out/finish", "--frames", "192"]);
+    expect(on.finishFile).toBe("/tmp/out/finish/finished.mp4");
+    // an empty finish is the chain's own numbers, every one of them written on the command
+    expect(JSON.parse(last[last.indexOf("--settings") + 1])).toEqual({
+      scene_gain_rgb: [0.701, 0.724, 0.679], white_plate: [163, 161, 157], white_source: [163, 161, 157], ppm: 1190, eye: 0.8, exposure: 0,
+      f_stop: 11, wrap: 0.15, softness: 0, edge_tween: 6, edge_colour: 3, edge_choke: 0.15, grain: 1.7, vignette: 0.15,
+    });
+    // his pass writes the track the finish reads; the scene passes do not, and the camera move is the same on all three
+    const pass = (name: string) => on.commands.find((argv) => argv[argv.indexOf("--pass") + 1] === name) ?? [];
+    expect(pass("fg").join(" ")).toContain(`--track ${FINISH_TRACK_POINT}`);
+    expect(pass("env").join(" ")).not.toContain("--track");
+    expect(cameraMoveArgs(pass("fg"))).toEqual(cameraMoveArgs(pass("env")));
+    expect(cameraMoveArgs(pass("depth"))).toEqual(cameraMoveArgs(pass("env")));
+    // the passes themselves are the ones an unfinished render makes
+    const plain = planWith({ passes: ["env", "depth", "fg"] });
+    if (!plain.ok) return;
+    const noTrack = (argv: string[]) => argv.filter((part, i) => part !== "--track" && argv[i - 1] !== "--track");
+    expect(on.commands.slice(0, -1).map(noTrack).sort()).toEqual([...plain.commands].sort());
+
+    // a shot's own numbers replace the chain's, one by one
+    const own = planWith({ finish: { f_stop: 8, grain: 0, wrap: 0.1, scene_gain_rgb: [1, 1, 1] } });
+    expect(own.ok).toBe(true);
+    if (!own.ok) return;
+    const sent = JSON.parse(own.commands[own.commands.length - 1].at(-1) ?? "{}");
+    expect([sent.f_stop, sent.grain, sent.wrap, sent.scene_gain_rgb, sent.edge_tween]).toEqual([8, 0, 0.1, [1, 1, 1], 6]);
+    // he is never softened and his colour is not changed here, whatever the job row says
+    const pushy = planWith({ finish: { softness: 3, exposure: 1, white_plate: [255, 0, 0] } });
+    if (!pushy.ok) return;
+    const kept = JSON.parse(pushy.commands[pushy.commands.length - 1].at(-1) ?? "{}");
+    expect([kept.softness, kept.exposure, kept.white_plate]).toEqual([0, 0, [163, 161, 157]]);
+
+    for (const bad of [{ wrap: 0.5 }, { f_stop: 0 }, { grain: 99 }, { scene_gain_rgb: [1, 1] }, { scene_gain_rgb: [1, 1, 9] }]) expect(planWith({ finish: bad }).ok).toBe(false);
+    const small = planWith({ finish: {}, pct: 100 });
+    expect(small.ok).toBe(false);
+    if (!small.ok) expect(small.error).toContain("2160×3840");
+    const noCard = planCommands("meditate-crane", { root: "/studio", blender: "blender", python: "py", outDir: "/tmp/out", settings: { ...craneSettings, pct: 200, finish: {} }, exists: craneExists });
+    expect(noCard.ok).toBe(false);
+    if (!noCard.ok) expect(noCard.error).toContain("no card of him");
+    const repoSet = repoTerracePath();
+    const old = planWith({ finish: {} }, (path: string) => path !== repoSet && (exists(path) || path === "/studio/STUDIO/terrace/terrace_set2.py"));
+    expect(old.ok).toBe(false);
+    if (!old.ok) expect(old.error).toContain("The finish needs AVT's own terrace_set2.py");
+  });
+
+  it("leaves a preview unfinished and says so", () => {
+    const fgDir = "terrace/c16/fg";
+    const plan = planCommands("meditate-crane", {
+      root: "/studio", blender: "blender", python: "py", outDir: "/tmp/out",
+      settings: { ...craneSettings, fg_dir: fgDir, fg_distance: 2.2461, preview: true, finish: { f_stop: 8 } },
+      exists: (path: string) => craneExists(path) || path === `/studio/${fgDir}`,
+    });
+    expect(plan.ok).toBe(true);
+    if (!plan.ok) return;
+    expect(plan.finishFile).toBeNull();
+    expect(plan.commands.map((argv) => argv.join(" ")).join(" ")).not.toContain("crane_finish.py");
+    expect(plan.commands.some((argv) => argv[argv.indexOf("--pass") + 1] === "depth")).toBe(false);
+    expect(plan.notes).toContain("The finish runs on the full render only. This preview is unfinished.");
   });
 
   it("does not put the soft edge on his card's pass", () => {
