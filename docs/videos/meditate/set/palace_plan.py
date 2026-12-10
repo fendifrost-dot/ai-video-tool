@@ -94,7 +94,7 @@ M.update({
     "drum_skin": {"kind": "cloth", "colour": [0.82, 0.76, 0.62], "roughness": 0.6, "scale": 0.01, "seed": 3, "sheen": 0.1},
     "dais_wood": {"kind": "aged_wood", "colour": [0.33, 0.24, 0.17], "roughness": 0.8, "scale": 0.3, "seed": 31, "grain": 0.8},
     "joint_earth": {"kind": "plain", "colour": [0.3, 0.26, 0.21], "roughness": 0.97},
-    "iron": {"kind": "metal", "colour": [0.2, 0.19, 0.18], "roughness": 0.62, "scale": 0.1, "seed": 2, "metallic": 1},
+    "iron": {"kind": "plain", "colour": [0.3, 0.29, 0.28], "roughness": 0.55, "metallic": 0.5},
     "rack_wood": {"kind": "aged_wood", "colour": [0.55, 0.46, 0.36], "roughness": 0.85, "scale": 0.22, "seed": 12, "grain": 0.8},
     "cushion_white": {"kind": "cloth", "colour": [0.88, 0.87, 0.84], "roughness": 0.7, "scale": 0.004, "seed": 6, "sheen": 0.2},
 })
@@ -103,7 +103,8 @@ M.update({
 M["flagstone"].update({"colour": [0.72, 0.68, 0.6], "colour2": [0.58, 0.54, 0.47], "roughness": 0.92})
 M["railing_wood"].update({"colour": [0.6, 0.5, 0.38], "roughness": 0.85})
 # no haze by distance in the tool yet: the far range is paler than rock so its shaded faces do not read black
-M["rock_and_snow"].update({"colour": [0.6, 0.6, 0.64], "snow_line": 900})
+M["rock_and_snow"].update({"colour": [0.55, 0.52, 0.5], "snow_line": 1900, "snow_blend": 500})
+M["crimson_silk"].update({"roughness": 0.9, "sheen": 0.05})
 M["valley_floor"]["colour"] = [0.6, 0.57, 0.5]
 
 TEX = "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/"
@@ -224,6 +225,10 @@ for i, (y0, y1) in enumerate(((BACK_Y + 0.1, -4.4), (-3.0, -1.2), (-1.0, 1.6), (
     O.append(flagline(f"flags_left_{i + 1}", [rail_x(y0) - 0.02, y0, 0.66], [rail_x(y1) - 0.02, y1, 0.66], 0.07, int(round((y1 - y0) / 0.15)), pennant=(0.1, 0.13)))
 
 SPEAR = [[0.012, 0], [0.03, 0.06], [0.018, 0.16], [0, 0.28]]
+GLAIVE = [[0.012, 0], [0.05, 0.07], [0.046, 0.28], [0.02, 0.4], [0, 0.46]]
+BROAD = [[0.014, 0], [0.07, 0.06], [0.066, 0.24], [0.03, 0.34], [0, 0.4]]
+AXE = [[0, 0], [0.09, 0.05], [0.11, 0.12], [0.09, 0.19], [0, 0.24]]
+FLAT = [1, 0.12, 1]              # a turned profile pressed flat: a blade
 
 
 def weapon(tag, kind, dx, length, y=-0.07):
@@ -233,12 +238,12 @@ def weapon(tag, kind, dx, length, y=-0.07):
         parts.append(lathe(f"{tag}_head", SPEAR, [dx, y, length], "iron", segments=8))
     elif kind == "glaive":
         parts.append(box(f"{tag}_collar", [0.05, 0.03, 0.04], [dx, y, length - 0.02], "iron"))
-        parts.append(box(f"{tag}_blade", [0.085, 0.012, 0.42], [dx + 0.022, y, length], "iron", rotate=[0, 4, 0], bevel=0.004))
+        parts.append(lathe(f"{tag}_blade", GLAIVE, [dx + 0.02, y, length], "iron", segments=12, scale=FLAT))
     elif kind == "broad":
-        parts.append(box(f"{tag}_blade", [0.12, 0.012, 0.36], [dx - 0.03, y, length - 0.04], "iron", rotate=[0, -5, 0], bevel=0.004))
+        parts.append(lathe(f"{tag}_blade", BROAD, [dx - 0.02, y, length - 0.03], "iron", segments=12, scale=FLAT))
     elif kind in ("halberd", "crescent"):
         side = 0.06 if kind == "halberd" else -0.06
-        parts.append(box(f"{tag}_blade", [0.16, 0.012, 0.22], [dx + side, y, length - 0.25], "iron", bevel=0.004))
+        parts.append(lathe(f"{tag}_blade", AXE, [dx + side, y, length - 0.26], "iron", segments=12, scale=FLAT))
         parts.append(lathe(f"{tag}_spike", [[0.012, 0], [0, 0.3]], [dx, y, length], "iron", segments=8))
     elif kind == "trident":
         parts.append(box(f"{tag}_bar", [0.18, 0.02, 0.025], [dx, y, length - 0.02], "iron"))
@@ -611,7 +616,7 @@ plan["notes"] = {
                 "The wall's first block ends at Y -0.6 and the second block's face stands back at X -1.75, clear of cameras 6548 and 6549.",
                 "The terrace floor ends at Y 4.0, at the top of the steps. Nothing past Y 3 was in any record.",
                 "Views 6549 and 6550: their positions are in no record; each is placed 1.2 m from him back along its own heading. Views 6548 and 6549 use camera 6547's lens.",
-                "The sun: the records put it 40 to 51 degrees up; 45 is used, behind him and slightly to frame right."],
+                "The sun: the records put it 40 to 51 degrees up; 45 is used, behind him and slightly to frame right (bearing 264, so the monastery's shadow stays 0.6 m clear of him)."],
     "kept_clips": "The guards' hall is drawn from the kept clips: H crane ceb2051f, pickup 8264e7db, invasion 9f577ca5, the fight 134e82e8. Red columns on stone bases, banded slab floor, painted beams, red paper lanterns, the drum, lattice doors over gold under a whitewashed wall, a rack at the lattice, a low rail on the cliff side, a wooden dais with a white cushion.",
     "monks": {"say": "Seated monks are not modelled. Their places on the terrace, for later:", "row": [[0.21, -5.44], [-0.5, -5.44], [-1.23, -5.44]], "single": [[1.1, -1.73]], "pair": [[-1.4, -1.9], [-1.45, -1.5]]},
     "not_in_the_set": ["The performer.", "Monks, guards and the men in black.", "Trees.", "Ropes and grapples on the east wall."],
@@ -620,7 +625,9 @@ plan["notes"] = {
 # height; frames developed on a film curve, with bounce light. Tuned on two stills-only builds (10 Dec 2026):
 # at sun strength 4 against sky 0.2 the set read overcast (job 63ea8952); at 14 against 0.16 it reads as sunlight
 # (job 57589007). Judged by the agent from half-size stills, not by Fendi.
-plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], strength=14, angle=1.5, colour=[1.0, 0.95, 0.86]),
+# The sun's bearing: the record says behind him and slightly to frame right. At 258 the monastery's shadow edge ran
+# along his shoulder; at 264 it falls 0.6 m clear of him. Still behind him, still slightly to frame right.
+plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], azimuth=264, strength=14, angle=1.5, colour=[1.0, 0.95, 0.86]),
                "strength": 0.16, "air": 1.0, "dust": 1.2, "ozone": 1.0, "altitude": 3600}
 plan["look"] = {"film": "agx", "contrast": "high", "exposure": 0.0, "bounce": True}
 

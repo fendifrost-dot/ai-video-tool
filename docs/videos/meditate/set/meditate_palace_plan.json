@@ -14,7 +14,7 @@
    "The wall's first block ends at Y -0.6 and the second block's face stands back at X -1.75, clear of cameras 6548 and 6549.",
    "The terrace floor ends at Y 4.0, at the top of the steps. Nothing past Y 3 was in any record.",
    "Views 6549 and 6550: their positions are in no record; each is placed 1.2 m from him back along its own heading. Views 6548 and 6549 use camera 6547's lens.",
-   "The sun: the records put it 40 to 51 degrees up; 45 is used, behind him and slightly to frame right."
+   "The sun: the records put it 40 to 51 degrees up; 45 is used, behind him and slightly to frame right (bearing 264, so the monastery's shadow stays 0.6 m clear of him)."
   ],
   "kept_clips": "The guards' hall is drawn from the kept clips: H crane ceb2051f, pickup 8264e7db, invasion 9f577ca5, the fight 134e82e8. Red columns on stone bases, banded slab floor, painted beams, red paper lanterns, the drum, lattice doors over gold under a whitewashed wall, a rack at the lattice, a low rail on the cliff side, a wooden dais with a white cushion.",
   "monks": {
@@ -206,10 +206,10 @@
     0.05,
     0.08
    ],
-   "roughness": 0.45,
+   "roughness": 0.9,
    "scale": 0.004,
    "seed": 1,
-   "sheen": 0.8
+   "sheen": 0.05
   },
   "gold_piping": {
    "kind": "cloth",
@@ -297,9 +297,9 @@
   "rock_and_snow": {
    "kind": "rock_snow",
    "colour": [
-    0.6,
-    0.6,
-    0.64
+    0.55,
+    0.52,
+    0.5
    ],
    "snow_colour": [
     0.93,
@@ -309,8 +309,8 @@
    "roughness": 0.9,
    "scale": 300,
    "seed": 7,
-   "snow_line": 900,
-   "snow_blend": 260,
+   "snow_line": 1900,
+   "snow_blend": 500,
    "snow_slope": 0.55
   },
   "hillside": {
@@ -581,16 +581,14 @@
    "roughness": 0.97
   },
   "iron": {
-   "kind": "metal",
+   "kind": "plain",
    "colour": [
-    0.2,
-    0.19,
-    0.18
+    0.3,
+    0.29,
+    0.28
    ],
-   "roughness": 0.62,
-   "scale": 0.1,
-   "seed": 2,
-   "metallic": 1
+   "roughness": 0.55,
+   "metallic": 0.5
   },
   "rack_wood": {
    "kind": "aged_wood",
@@ -2507,24 +2505,41 @@
     },
     {
      "name": "rack_L_broad_1_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      -0.405,
+      -0.395,
       -0.07,
-      1.58
+      1.59
      ],
-     "rotate": [
-      0.0,
-      -5.0,
-      0.0
-     ],
-     "size": [
-      0.12,
-      0.012,
-      0.36
+     "profile": [
+      [
+       0.014,
+       0.0
+      ],
+      [
+       0.07,
+       0.06
+      ],
+      [
+       0.066,
+       0.24
+      ],
+      [
+       0.03,
+       0.34
+      ],
+      [
+       0.0,
+       0.4
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_L_spear_2_shaft",
@@ -2583,19 +2598,41 @@
     },
     {
      "name": "rack_L_crescent_3_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
       -0.135,
       -0.07,
-      1.53
+      1.52
      ],
-     "size": [
-      0.16,
-      0.012,
-      0.22
+     "profile": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.09,
+       0.05
+      ],
+      [
+       0.11,
+       0.12
+      ],
+      [
+       0.09,
+       0.19
+      ],
+      [
+       0.0,
+       0.24
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_L_crescent_3_spike",
@@ -2716,24 +2753,41 @@
     },
     {
      "name": "rack_L_glaive_5_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      0.247,
+      0.245,
       -0.07,
       1.58
      ],
-     "rotate": [
-      0.0,
-      4.0,
-      0.0
-     ],
-     "size": [
-      0.085,
-      0.012,
-      0.42
+     "profile": [
+      [
+       0.012,
+       0.0
+      ],
+      [
+       0.05,
+       0.07
+      ],
+      [
+       0.046,
+       0.28
+      ],
+      [
+       0.02,
+       0.4
+      ],
+      [
+       0.0,
+       0.46
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_L_staff_6_shaft",
@@ -3231,24 +3285,41 @@
     },
     {
      "name": "rack_R_glaive_3_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      -0.051,
+      -0.053,
       -0.07,
       1.56
      ],
-     "rotate": [
-      0.0,
-      4.0,
-      0.0
-     ],
-     "size": [
-      0.085,
-      0.012,
-      0.42
+     "profile": [
+      [
+       0.012,
+       0.0
+      ],
+      [
+       0.05,
+       0.07
+      ],
+      [
+       0.046,
+       0.28
+      ],
+      [
+       0.02,
+       0.4
+      ],
+      [
+       0.0,
+       0.46
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_R_halberd_4_shaft",
@@ -3265,19 +3336,41 @@
     },
     {
      "name": "rack_R_halberd_4_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
       0.133,
       -0.07,
-      1.51
+      1.5
      ],
-     "size": [
-      0.16,
-      0.012,
-      0.22
+     "profile": [
+      [
+       0.0,
+       0.0
+      ],
+      [
+       0.09,
+       0.05
+      ],
+      [
+       0.11,
+       0.12
+      ],
+      [
+       0.09,
+       0.19
+      ],
+      [
+       0.0,
+       0.24
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_R_halberd_4_spike",
@@ -3357,24 +3450,41 @@
     },
     {
      "name": "rack_R_broad_6_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      0.335,
+      0.345,
       -0.07,
-      1.56
+      1.57
      ],
-     "rotate": [
-      0.0,
-      -5.0,
-      0.0
-     ],
-     "size": [
-      0.12,
-      0.012,
-      0.36
+     "profile": [
+      [
+       0.014,
+       0.0
+      ],
+      [
+       0.07,
+       0.06
+      ],
+      [
+       0.066,
+       0.24
+      ],
+      [
+       0.03,
+       0.34
+      ],
+      [
+       0.0,
+       0.4
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     }
    ]
   },
@@ -3579,24 +3689,41 @@
     },
     {
      "name": "rack_side_glaive_1_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      -0.063,
+      -0.065,
       -0.07,
       1.6
      ],
-     "rotate": [
-      0.0,
-      4.0,
-      0.0
-     ],
-     "size": [
-      0.085,
-      0.012,
-      0.42
+     "profile": [
+      [
+       0.012,
+       0.0
+      ],
+      [
+       0.05,
+       0.07
+      ],
+      [
+       0.046,
+       0.28
+      ],
+      [
+       0.02,
+       0.4
+      ],
+      [
+       0.0,
+       0.46
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_side_broad_2_shaft",
@@ -3613,24 +3740,41 @@
     },
     {
      "name": "rack_side_broad_2_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      -0.03,
+      -0.02,
       -0.07,
-      1.74
+      1.75
      ],
-     "rotate": [
-      0.0,
-      -5.0,
-      0.0
-     ],
-     "size": [
-      0.12,
-      0.012,
-      0.36
+     "profile": [
+      [
+       0.014,
+       0.0
+      ],
+      [
+       0.07,
+       0.06
+      ],
+      [
+       0.066,
+       0.24
+      ],
+      [
+       0.03,
+       0.34
+      ],
+      [
+       0.0,
+       0.4
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     },
     {
      "name": "rack_side_glaive_3_shaft",
@@ -3662,24 +3806,41 @@
     },
     {
      "name": "rack_side_glaive_3_blade",
-     "kind": "box",
+     "kind": "lathe",
      "at": [
-      0.107,
+      0.105,
       -0.07,
       1.52
      ],
-     "rotate": [
-      0.0,
-      4.0,
-      0.0
-     ],
-     "size": [
-      0.085,
-      0.012,
-      0.42
+     "profile": [
+      [
+       0.012,
+       0.0
+      ],
+      [
+       0.05,
+       0.07
+      ],
+      [
+       0.046,
+       0.28
+      ],
+      [
+       0.02,
+       0.4
+      ],
+      [
+       0.0,
+       0.46
+      ]
      ],
      "material": "iron",
-     "bevel": 0.004
+     "segments": 12,
+     "scale": [
+      1,
+      0.12,
+      1
+     ]
     }
    ]
   },
@@ -10606,7 +10767,7 @@
   "kind": "physical",
   "sun": {
    "elevation": 45,
-   "azimuth": 258,
+   "azimuth": 264,
    "strength": 14,
    "angle": 1.5,
    "colour": [
