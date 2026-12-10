@@ -172,7 +172,7 @@ describe("the 3D subject card on Setup", () => {
     expect(rows[2].textContent).not.toMatch(/Failed\. Failed/);
 
     const reportLines = [...rows[1].querySelectorAll('[data-testid="setup-subject-3d-report"] li')].map((li) => li.textContent);
-    expect(reportLines).toEqual(["Face about 38 cm behind his shins, back about 55 cm", "No seated view of his back: a camera that passes behind him has no real pixels to show", "A note from the build."]);
+    expect(reportLines).toEqual(["Face about 38 cm behind his shins, back about 55 cm", "No view from behind him was given. The relief shows his front take alone, so a camera cannot go behind him", "A note from the build."]);
     const sheet = (await screen.findByTestId("setup-subject-3d-sheet")) as HTMLImageElement;
     expect(sheet.src).toBe("https://signed.test/u/p/subjects/s2/report.jpg");
     // only the ready one has a report and a sheet

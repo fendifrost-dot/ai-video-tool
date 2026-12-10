@@ -193,8 +193,8 @@ export function subject3dReportLines(report: unknown, nameOf: TakeNameOf = () =>
     // the build's own sentence when it wrote one; the same thing in the page's words when it did not
     const note = text(back.note);
     if (note) lines.push(note);
-    else if (back.seatedBackView === false) lines.push("No seated view of his back: a camera that passes behind him has no real pixels to show");
-    else if (back.seatedBackView === true) lines.push("A take shows his back: a camera that passes behind him has his real pixels to show");
+    else if (back.seatedBackView === false) lines.push("No view from behind him was given. The relief shows his front take alone, so a camera cannot go behind him");
+    else if (back.seatedBackView === true) lines.push("A take shows his back. It is used to measure his depth only: the relief shows his front take alone, so a camera cannot go behind him");
   }
 
   for (const n of list(r.notes)) {

@@ -325,7 +325,7 @@ def main(argv):
         "crossCheck": cross,
         "poseMismatch": pose,
         "mouth": mouth,
-        "back": {"seatedBackView": bool(behind), "note": "A view from behind him was given." if behind else "None of these views is from behind him. A camera that passes behind him has no real pixels to show there."},
+        "back": {"seatedBackView": bool(behind), "note": "A view from behind him was given. It measures his depth only: the relief shows his front take alone." if behind else "None of these views is from behind him. The relief shows his front take alone, so a camera cannot go behind him."},
         "notes": notes + [
             "The takes are separate performances. Only his shape is taken from the side view; his picture in a shot is always the front take's own pixels.",
             f"Centimetres here assume he measures {NOMINAL_HEIGHT_M:.2f} m seated. A shot uses the size its own placement gives.",
