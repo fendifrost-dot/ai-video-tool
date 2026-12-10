@@ -110,10 +110,17 @@ M["valley_floor"]["colour"] = [0.6, 0.57, 0.5]
 TEX = "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/"
 
 
-def pbr(stem, size, scale, tint=None, bump=1.0):
-    """A scanned surface from the project's texture folder (Poly Haven, CC0): colour, roughness and an OpenGL normal."""
-    m = {"kind": "pbr", "base_colour": f"{TEX}{stem}_colour_{size}.jpg", "roughness_map": f"{TEX}{stem}_rough_{size}.jpg",
-         "normal": f"{TEX}{stem}_normal_{size}.jpg", "scale": scale, "bump": bump}
+def pbr(stem, size, scale, tint=None, bump=1.0, rough=None):
+    """A scanned surface from the project's texture folder (Poly Haven, CC0): colour, roughness and an OpenGL normal.
+
+    rough, when given, is one roughness for the whole surface in place of the scan's roughness picture: dry stone in
+    low sun reads polished with the scan's own (mean 0.63)."""
+    m = {"kind": "pbr", "base_colour": f"{TEX}{stem}_colour_{size}.jpg", "normal": f"{TEX}{stem}_normal_{size}.jpg",
+         "scale": scale, "bump": bump}
+    if rough is None:
+        m["roughness_map"] = f"{TEX}{stem}_rough_{size}.jpg"
+    else:
+        m["roughness"] = rough
     if tint:
         m["tint"] = tint
     return m
@@ -121,16 +128,16 @@ def pbr(stem, size, scale, tint=None, bump=1.0):
 
 if "--textures" in sys.argv:
     # scanned surfaces in place of the worked-out ones, where a scan is the same kind of surface
-    M["flagstone"] = pbr("rock_boulder_dry", "4k", 2.0, [1.0, 0.98, 0.94])
-    M["court_flag"] = pbr("rock_boulder_dry", "4k", 2.6, [0.9, 0.88, 0.84])
-    M["whitewash"] = pbr("white_rough_plaster", "4k", 2.5)
+    M["flagstone"] = pbr("rock_boulder_dry", "4k", 1.0, [0.93, 0.9, 0.84], bump=1.6, rough=0.93)
+    M["court_flag"] = pbr("rock_boulder_dry", "4k", 1.3, [0.86, 0.83, 0.78], bump=1.6, rough=0.93)
+    M["whitewash"] = pbr("white_rough_plaster", "4k", 1.4, [1.0, 0.99, 0.96])
     M["red_band"] = pbr("red_plaster_weathered", "2k", 2.0, [0.8, 0.62, 0.6])
     M["railing_wood"] = pbr("rough_wood", "4k", 0.9, [1.0, 0.9, 0.78])
     M["rack_wood"] = pbr("rough_wood", "4k", 0.7, [0.82, 0.74, 0.64])
     M["timber"] = pbr("weathered_brown_planks", "4k", 1.2, [0.7, 0.62, 0.55])
     M["dais_wood"] = pbr("weathered_brown_planks", "4k", 1.6)
     M["crimson_silk"] = pbr("velour_velvet", "2k", 0.5, [0.62, 0.07, 0.08])
-    M["joint_earth"] = pbr("dry_ground_rocks", "2k", 1.5, [0.75, 0.7, 0.64])
+    M["joint_earth"] = pbr("dry_ground_rocks", "2k", 0.8, [0.6, 0.64, 0.7], rough=0.95)
 
 # ---- the terrace, fitted to the approved terrace picture of camera 6547 ----------------------------
 #
