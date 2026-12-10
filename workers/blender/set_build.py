@@ -11,6 +11,10 @@ The plan is version 1 (README.md, "A built set"): metres, Z up. Every object in 
 the scene, so a camera can stand anywhere. Nothing about one video is written here: the plan is the
 set. The maths is set_geometry.py, which has no Blender in it and its own tests.
 
+Three things a plan may ask for and none does unless it says so (README.md): a paving of hand-laid
+worn stones (`irregular`), haze by distance (`sky.haze`, laid over every material) and the bright sky
+round the sun (`sky.sun.glow`, in the world). None of them changes what is counted.
+
 It writes, into DIR:
   set.blend                 the scene: every object, the ground, the sky and sun, one camera per view
                             and one keyed camera per orbit
@@ -59,6 +63,8 @@ SHIFT_PROP = "set_shift3"      # where this object's texture picture starts, a p
 HEIGHT_METRES = 0.02           # a height file shades as if the surface rose this far, per metre of picture, at bump 1
 BOX_BLEND = 0.15             # how far two sides of the box projection fade into each other at an edge
 TONE_SHIFT = (17.31, 29.17, 7.73)   # metres one paving flag's picture is moved from its neighbour's, per unit of tone
+HAZE_SKY_ELEVATION = 2.0     # degrees above the horizon at which the haze reads the sky's colour
+HAZE_NEARLY = 3.0            # at sky.haze.full the haze is 1 - e^-3 of its strength: 95%, "nearly whole"
 
 
 def say(progress, words):
@@ -386,8 +392,76 @@ def pbr_surface(n, bsdf, name, spec, pictures):
     return base, normal, rough is not None, files
 
 
-def make_material(name, spec, flat, pictures=None, textured=None):
-    """One of the plan's materials. Procedural, but for a pbr material, which reads its picture files."""
+def sun_direction(sun):
+    """The way to the sun from anywhere in the set, as a unit vector."""
+    elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
+    return Vector((math.cos(elevation) * math.cos(azimuth), math.cos(elevation) * math.sin(azimuth), math.sin(elevation)))
+
+
+def glow_light(n, sun, direction):
+    """The sun's glow in one direction (sky.sun.glow): (its share, its colour as light, its strength).
+
+    The share is 1 toward the sun and falls with the angle from it: 1 / (1 + (angle / size)^2). So it is a
+    half at `size` degrees from the sun, a fifth at twice that and a tenth at three times. The colour is the
+    glow's own, or the sun's when it gives none."""
+    glow = sun["glow"]
+    cosine = n.vmath("DOT_PRODUCT", n.vmath("NORMALIZE", direction), tuple(sun_direction(sun)))
+    angle = n.math("ARCCOSINE", n.math("MAXIMUM", n.math("MINIMUM", cosine, 1.0), -1.0))
+    ratio = n.math("DIVIDE", angle, math.radians(float(glow["size"])))
+    share = n.math("DIVIDE", 1.0, n.math("ADD", n.math("MULTIPLY", ratio, ratio), 1.0))
+    share.node.name = "glow share"
+    colour = glow.get("colour") if glow.get("colour") is not None else sun.get("colour")
+    return share, lin(colour, (1.0, 1.0, 1.0))[:3], float(glow["strength"])
+
+
+def haze_over(n, out, sky):
+    """Haze by distance (sky.haze), laid over whatever surface this material already is.
+
+    The surface is mixed with plain light of the haze's colour, by how far the point is from the camera
+    that is looking (Camera Data, View Distance): nothing nearer than `start`, then
+    strength x (1 - e^(-3 x (distance - start) / (full - start))), which is 95% of `strength` at `full`.
+
+    The colour is the plan's, or else the sky as the camera sees it 2 degrees above the horizon in the
+    direction of the point: the same nodes the world is made of (sky_colour, glow_light), fed that
+    direction. So a far object fades into the sky that stands behind it.
+
+    It changes no geometry and makes nothing see-through: the surface was opaque and plain light is opaque,
+    so the coverage picture that is counted reads the same with it as without.
+
+    The nodes a test reads are named: "haze distance", "haze amount", "haze air", "haze"."""
+    haze = sky["haze"]
+    start, full, strength = float(haze["start"]), float(haze["full"]), float(haze["strength"])
+    if not full > start:
+        raise ValueError("sky.haze.full must be further than sky.haze.start")
+    surface = out.inputs["Surface"].links[0].from_socket
+    distance = n.new("ShaderNodeCameraData", name="haze distance").outputs["View Distance"]
+    along = n.math("DIVIDE", n.math("MAXIMUM", n.math("SUBTRACT", distance, start), 0.0), full - start)
+    amount = n.math("MULTIPLY", n.math("SUBTRACT", 1.0, n.math("EXPONENT", n.math("MULTIPLY", along, -HAZE_NEARLY))), strength)
+    amount.node.name = "haze amount"
+    if haze.get("colour") is not None:
+        colour = lin(haze["colour"])
+    else:
+        toward = n.vmath("SCALE", n.new("ShaderNodeNewGeometry").outputs["Incoming"], scale=-1.0)
+        level = n.vmath("NORMALIZE", n.vmath("MULTIPLY", toward, (1.0, 1.0, 0.0)))
+        lift = math.radians(HAZE_SKY_ELEVATION)
+        direction = n.vmath("ADD", n.vmath("SCALE", level, scale=math.cos(lift)), (0.0, 0.0, math.sin(lift)))
+        colour = n.vmath("SCALE", sky_colour(n, sky, direction), scale=float(sky.get("strength", 1.0)))
+        if sky["sun"].get("glow") is not None:
+            share, tint, power = glow_light(n, sky["sun"], direction)
+            colour = n.vmath("ADD", colour, n.vmath("SCALE", tint, scale=n.math("MULTIPLY", share, power)))
+    air = n.new("ShaderNodeEmission", name="haze air")
+    n.put(air.inputs["Color"], colour)
+    air.inputs["Strength"].default_value = 1.0
+    mix = n.new("ShaderNodeMixShader", name="haze")
+    n.put(mix.inputs[0], amount)
+    n.tree.links.new(surface, mix.inputs[1])
+    n.tree.links.new(air.outputs[0], mix.inputs[2])
+    n.tree.links.new(mix.outputs[0], out.inputs["Surface"])
+
+
+def make_material(name, spec, flat, pictures=None, textured=None, air=None):
+    """One of the plan's materials. Procedural, but for a pbr material, which reads its picture files.
+    `air` is the plan's sky when it asks for haze by distance: the haze is then laid over the material."""
     kind = spec.get("kind")
     mat = bpy.data.materials.new(name)
     mat["set_kind"] = str(kind)
@@ -468,6 +542,8 @@ def make_material(name, spec, flat, pictures=None, textured=None):
     bsdf.inputs["Metallic"].default_value = metallic
     if normal is not None:
         n.tree.links.new(normal, bsdf.inputs["Normal"])
+    if air is not None:
+        haze_over(n, out, air)
     # what the viewport shows before its shaders are ready
     mat.diffuse_color = colour
     return mat
@@ -555,16 +631,35 @@ class SetBuilder:
         elif kind == "paving":
             flag = node["flag"]
             thickness = float(node["thickness"])
-            flags = G.flagstone_layout(node["region"], flag[0], flag[1], node["joint"], int(node.get("seed", 0)), float(node.get("angle", 0.0)))
-            verts, faces, tones = G.paving_mesh(flags, thickness, float(node.get("height_jitter", 0.0)), float(node.get("bevel", 0.0)), int(node.get("seed", 0)))
-            mesh = new_mesh(name, verts, faces, self.material(node))
+            worn = float(node.get("irregular", 0.0))
+            if worn > 0:
+                # hand-laid worn stones: no rectangles, rolled edges, tops a little tilted (set_geometry.irregular_layout)
+                flags = G.flagstone_layout(node["region"], flag[0], flag[1], node["joint"], int(node.get("seed", 0)), float(node.get("angle", 0.0)), irregular=worn)
+                verts, faces, tones, normals = G.worn_paving_mesh(flags, thickness, float(node.get("height_jitter", 0.0)), float(node.get("bevel", 0.0)), int(node.get("seed", 0)), worn)
+                mesh = new_mesh(name, verts, faces, self.material(node))
+                # shaded by each stone's own normals: a flat top, an edge that turns round with no hard line
+                mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+                mesh.normals_split_custom_set_from_vertices([tuple(v) for v in normals])
+                mesh.update()
+                mesh["set_irregular"] = worn
+            else:
+                flags = G.flagstone_layout(node["region"], flag[0], flag[1], node["joint"], int(node.get("seed", 0)), float(node.get("angle", 0.0)))
+                verts, faces, tones = G.paving_mesh(flags, thickness, float(node.get("height_jitter", 0.0)), float(node.get("bevel", 0.0)), int(node.get("seed", 0)))
+                mesh = new_mesh(name, verts, faces, self.material(node))
             if len(mesh.polygons) == len(tones):
                 mesh.attributes.new("tone", "FLOAT", "FACE").data.foreach_set("value", tones)
             mesh["set_flags"] = len(flags)
             parts.append(("", mesh, same))
             if node.get("joint_material") is not None:
                 # the bed the flags sit in: it shows in every joint, a little below the flags' tops
-                bed = new_mesh(f"{name}.bed", *G.extrude_mesh(node["region"], thickness * 0.8), self.material(node, "joint_material"))
+                # (a fifth of the thickness below, or joint_depth when the plan gives it)
+                fill = thickness * 0.8
+                if node.get("joint_depth") is not None:
+                    depth = float(node["joint_depth"])
+                    if not 0.0 <= depth < thickness:
+                        raise ValueError("joint_depth has to be 0 or more and less than the thickness")
+                    fill = thickness - depth
+                bed = new_mesh(f"{name}.bed", *G.extrude_mesh(node["region"], fill), self.material(node, "joint_material"))
                 parts.append((".bed", bed, same))
         elif kind == "flagline":
             line = G.catenary_points(node["from"], node["to"], node["sag"], 32)
@@ -640,22 +735,52 @@ def build_sky(sky):
     out = n.new("ShaderNodeOutputWorld")
     background = n.new("ShaderNodeBackground")
     n.tree.links.new(background.outputs[0], out.inputs["Surface"])
-    if sky.get("kind", "gradient") == "physical":
-        physical_sky(n, background, sky)
-        return place_sun(sky["sun"])
-    # the colour runs from the horizon's up to the sky's, by how far up the eye looks
-    up = n.axis(n.new("ShaderNodeTexCoord").outputs["Generated"], "Z")
-    n.put(background.inputs["Color"], n.mix(n.math("MULTIPLY", up, 2.5, clamp=True), lin(sky.get("horizon_colour"), (0.74, 0.8, 0.88)), lin(sky.get("colour"), (0.25, 0.45, 0.85))))
+    n.put(background.inputs["Color"], sky_colour(n, sky))
     background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
+    if sky["sun"].get("glow") is not None:
+        sun_glow(n, out, background, sky["sun"])
     return place_sun(sky["sun"])
+
+
+def sky_colour(n, sky, direction=None):
+    """The sky's colour in one direction, before sky.strength, as nodes in `n`.
+
+    With no direction it is the direction the world is looked at in: the world's own tree, the nodes it
+    always had. With one (haze_over) it is the same sky read in that direction from inside a material."""
+    if sky.get("kind", "gradient") == "physical":
+        node = physical_sky(n, sky)
+        if direction is not None:
+            n.tree.links.new(direction, node.inputs["Vector"])
+        return node.outputs[0]
+    # the colour runs from the horizon's up to the sky's, by how far up the eye looks
+    up = n.axis(n.new("ShaderNodeTexCoord").outputs["Generated"] if direction is None else direction, "Z")
+    return n.mix(n.math("MULTIPLY", up, 2.5, clamp=True), lin(sky.get("horizon_colour"), (0.74, 0.8, 0.88)), lin(sky.get("colour"), (0.25, 0.45, 0.85)))
+
+
+def sun_glow(n, out, background, sun):
+    """The bright sky round the sun (sky.sun.glow), added to the sky the camera sees.
+
+    A second background is added to the sky's own, only on the rays the camera looks along (Light Path, Is
+    Camera Ray): it is a picture in the sky and lights nothing. The lamp is not touched, so the shadows are
+    the lamp's. The coverage picture is rendered with the world left out, so the glow is sky to the count,
+    as the sky under it is. The nodes a test reads are named: "sun glow", "glow share"."""
+    seen = n.new("ShaderNodeLightPath").outputs["Is Camera Ray"]
+    share, colour, strength = glow_light(n, sun, n.new("ShaderNodeTexCoord").outputs["Generated"])
+    halo = n.new("ShaderNodeBackground", name="sun glow")
+    halo.inputs["Color"].default_value = (colour[0], colour[1], colour[2], 1.0)
+    n.put(halo.inputs["Strength"], n.math("MULTIPLY", n.math("MULTIPLY", share, seen), strength))
+    both = n.new("ShaderNodeAddShader")
+    n.tree.links.new(background.outputs[0], both.inputs[0])
+    n.tree.links.new(halo.outputs[0], both.inputs[1])
+    n.tree.links.new(both.outputs[0], out.inputs["Surface"])
 
 
 # the same model under the name each Blender gives it; all three take the sun's height and the air
 SKY_MODELS = ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING")
 
 
-def physical_sky(n, background, sky):
-    """A sky worked out from the sun's height and the air. The sun's own disc is left to the lamp, which casts the shadows."""
+def physical_sky(n, sky):
+    """A sky worked out from the sun's height and the air, as one node. The sun's own disc is left to the lamp, which casts the shadows."""
     node = n.new("ShaderNodeTexSky")
     model = None
     for name in SKY_MODELS:
@@ -678,10 +803,9 @@ def physical_sky(n, background, sky):
     node.air_density = float(sky.get("air", 1.0))
     node.aerosol_density = float(sky.get("dust", 1.0))
     node.ozone_density = float(sky.get("ozone", 1.0))
-    n.tree.links.new(node.outputs[0], background.inputs["Color"])
-    background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
     # read back by run() for the report: which sky a frame was lit by
     bpy.context.scene["set_sky_model"] = model
+    return node
 
 
 def place_sun(sun):
@@ -691,9 +815,8 @@ def place_sun(sun):
     lamp.angle = math.radians(float(sun.get("angle", 0.53)))
     lamp.color = lin(sun.get("colour"), (1.0, 1.0, 1.0))[:3]
     obj = bpy.data.objects.new("Set sun", lamp)
-    elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
     # a sun lamp shines along its own -Z, so its +Z points at the sun
-    to_sun = Vector((math.cos(elevation) * math.cos(azimuth), math.cos(elevation) * math.sin(azimuth), math.sin(elevation)))
+    to_sun = sun_direction(sun)
     obj.rotation_euler = to_sun.to_track_quat("Z", "Y").to_euler()
     obj.location = to_sun * 50.0
     obj["set_kind"] = "sun"
@@ -1099,6 +1222,16 @@ def clear_scene():
     bpy.context.scene.unit_settings.scale_length = 1.0
 
 
+def air_record(sky):
+    """What a build did about the air, for the report: the haze by distance and the sun's glow, or None for each."""
+    haze, glow = sky.get("haze"), sky["sun"].get("glow")
+    return {
+        "haze": None if haze is None else {"start": float(haze["start"]), "full": float(haze["full"]), "strength": float(haze["strength"]),
+                                           "colour": "the plan's" if haze.get("colour") is not None else "the sky at the horizon"},
+        "glow": None if glow is None else {"size": float(glow["size"]), "strength": float(glow["strength"])},
+    }
+
+
 def read_textures(path):
     """The record the worker wrote: a texture's path in Storage to the file it downloaded. No file, no textures."""
     if not path:
@@ -1132,8 +1265,14 @@ def run(args):
     say(0.01, f"building {instances} objects from {nodes} in the plan")
     clear_scene()
     builder = SetBuilder(plan, Pictures(read_textures(args.textures)))
+    sky = plan["sky"]
+    if sky.get("haze") is not None and not isinstance(sky["haze"], dict):
+        raise ValueError("sky.haze is not a record")
+    if sky["sun"].get("glow") is not None and not isinstance(sky["sun"]["glow"], dict):
+        raise ValueError("sky.sun.glow is not a record")
+    hazed = sky if sky.get("haze") is not None else None
     for name, spec in plan["materials"].items():
-        builder.materials[name] = make_material(name, spec, builder.flat_materials, builder.pictures, builder.textured_materials)
+        builder.materials[name] = make_material(name, spec, builder.flat_materials, builder.pictures, builder.textured_materials, hazed)
     say(0.04, f"{len(builder.materials)} materials made, {len(builder.textured_materials)} of them from {len(builder.pictures.read)} picture files")
     top_level = plan["objects"]
     for i, node in enumerate(top_level):
@@ -1173,6 +1312,7 @@ def run(args):
         "samples": args.samples,
         "engine": engine,
         "look": look,
+        "air": air_record(sky),
         "blender": bpy.app.version_string,
         "planned": {"objects": nodes, "instances": instances},
         "scene": record,

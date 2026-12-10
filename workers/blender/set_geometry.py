@@ -9,8 +9,10 @@ Blender is here, so it is proven by set_geometry_test.py on any machine:
   cylinder_mesh     a cylinder or a cone standing on its base
   sphere_mesh       a ball about its centre
   extrude_mesh      a footprint raised to a height: walls, slabs, steps
-  flagstone_layout  a convex floor filled with irregular flags, a joint between every two
+  flagstone_layout  a convex floor filled with flags in courses, a joint between every two; with
+                    `irregular` they are hand-laid worn stones: no rectangles, some five-sided
   slab_mesh         one flag: a prism with its top edge cut back
+  worn_slab_mesh    one worn stone: its top edge rolled over, its top a little tilted
   repeat_positions  points along a line, by count or by spacing
   catenary_points   a line that sags between two points
   pennants_along    where the small flags hang on that line
@@ -43,6 +45,10 @@ MAX_SEGMENTS = 64
 MAX_TERRAIN_CELLS = 40000
 MAX_TERRAIN_CELLS_TOTAL = 200000
 MAX_DEPTH = 6
+IRREGULAR_FLAG_WEIGHT = 4    # an irregular flag counts as this many toward MAX_FLAGS and MAX_FLAGS_TOTAL:
+                             # it has up to 3.3 times the points of a bevelled one (32 to 40 against 12)
+IRREGULAR_TILT = 0.004       # metres an irregular flag's tilted top rises or falls from its own middle, at irregular 1
+IRREGULAR_MAX_JITTER = 0.02  # the most height_jitter an irregular paving takes: it is a floor to stand on
 MAX_TEXTURE_SIDE = 16384                         # a texture picture's longer side, in pixels
 MAX_TEXTURE_PIXELS_TOTAL = 64 * 4096 * 4096      # one build's pictures together, each use counted
 MAX_TEXTURE_BYTES_TOTAL = 768 * 1024 * 1024      # one build's texture files together, as packed into set.blend
@@ -411,13 +417,16 @@ def paving_cells(region, flag_min, flag_max, angle=0.0):
     return cols * rows
 
 
-def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_area=None):
-    """A convex floor filled with irregular flags.
+def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_area=None, irregular=0.0):
+    """A convex floor filled with flags.
 
     The flags are laid in courses. Each course has its own depth and each flag its own length, both
     drawn between flag_min and flag_max, so no two courses line up. `joint` is the gap left between
     every two flags and round the edge of the floor. `angle` turns the courses, in degrees. A flag
     the edge of the floor cuts down to less than `min_area` is left out (the bed shows there).
+
+    `irregular` (0 to 1) lays hand-laid worn stones in the same places (irregular_layout). At 0 the
+    flags are the rectangles this always laid, point for point.
 
     Returns a list of outlines, each a list of (x, y), all inside the region.
     """
@@ -429,8 +438,16 @@ def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_a
         raise ValueError("a flag size needs a smallest side above 0 and a largest side no smaller")
     if gap < 0 or gap >= lo:
         raise ValueError("a joint has to be 0 or more, and narrower than the smallest flag")
-    if not paving_cells(pts, lo, hi, angle) <= MAX_FLAGS:
+    wear = float(irregular)
+    if not 0.0 <= wear <= 1.0:
+        raise ValueError("irregular has to be between 0 and 1")
+    weight = IRREGULAR_FLAG_WEIGHT if wear > 0 else 1
+    if not paving_cells(pts, lo, hi, angle) * weight <= MAX_FLAGS:
+        if weight > 1:
+            raise ValueError(f"this irregular paving could lay more than {MAX_FLAGS // weight} flags over the box its region fills (an irregular flag counts as {weight}); use larger flags, a smaller region, or split the floor")
         raise ValueError(f"this paving could lay more than {MAX_FLAGS} flags over the box its region fills; use larger flags, a smaller region, or split a long slanted floor")
+    if wear > 0:
+        return irregular_layout(pts, lo, hi, gap, int(seed), float(angle), min_area, wear)
     floor = _inset_convex(pts, gap / 2.0) if gap > 0 else pts
     if not floor:
         return []
@@ -476,6 +493,242 @@ def paving_mesh(flags, thickness, height_jitter=0.0, bevel=0.0, seed=0):
             faces.append(tuple(base + i for i in face))
             tones.append(tone)
     return verts, faces, tones
+
+
+# ---- irregular paving: hand-laid, worn stones -------------------------------------------------
+
+def _unit2(a, b):
+    """The direction from a to b in the flat, and how far apart they are."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(dx, dy)
+    if length < 1e-12:
+        return (0.0, 0.0), 0.0
+    return (dx / length, dy / length), length
+
+
+def _drop_short_edges(points, shortest):
+    """A convex outline with no side shorter than `shortest`: a corner at the end of such a side is taken
+    out. Taking a corner out of a convex outline leaves a convex outline inside it."""
+    pts = list(points)
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        for i in range(len(pts)):
+            j = (i + 1) % len(pts)
+            if math.hypot(pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]) < shortest:
+                pts.pop(j)
+                changed = True
+                break
+    return pts
+
+
+def worn_outline(cell, gap, amount, rng):
+    """One hand-laid stone inside its cell. `cell` is a convex four-sided outline, anticlockwise.
+
+    Every corner is set back from the two sides of the cell it lies on by its own two distances, each
+    between 0.3 of the joint and half the joint plus `amount` x 9% of the cell's shortest side: so no
+    corner is a right angle, and the joint to the next stone is wider in one place than another. Some
+    stones (4 in 10 at amount 1) lose one corner whole and are five-sided. Every corner is then worn:
+    cut by a short side of its own length.
+
+    Every point of the stone is inside the cell, so two stones in two cells never overlap. Returns the
+    outline (convex, anticlockwise), or None when the cell is too small to hold a stone.
+    """
+    n = len(cell)
+    short = min(_unit2(cell[i], cell[(i + 1) % n])[1] for i in range(n))
+    least, most = 0.3 * gap, 0.5 * gap + amount * 0.09 * short
+    pts = []
+    for i in range(n):
+        p = cell[i]
+        (ax, ay), _ = _unit2(p, cell[(i + 1) % n])
+        (bx, by), _ = _unit2(p, cell[i - 1])
+        t1, t2 = rng.uniform(least, most), rng.uniform(least, most)
+        pts.append((p[0] + ax * t1 + bx * t2, p[1] + ay * t1 + by * t2))
+    five = rng.random() < 0.4 * amount
+    corner, cut1, cut2 = rng.randrange(n), rng.uniform(0.18, 0.42), rng.uniform(0.18, 0.42)
+    if polygon_area(pts) <= 1e-9 or not is_convex(pts):
+        return None
+    if five:
+        p, before, after = pts[corner], pts[corner - 1], pts[(corner + 1) % n]
+        pts[corner:corner + 1] = [(p[0] + (before[0] - p[0]) * cut1, p[1] + (before[1] - p[1]) * cut1),
+                                  (p[0] + (after[0] - p[0]) * cut2, p[1] + (after[1] - p[1]) * cut2)]
+    # worn corners: each corner gives way to two points on its own two sides, never past 0.3 of a side,
+    # so the points stay in order on the outline they came from and the stone stays convex
+    worn = []
+    m = len(pts)
+    for i in range(m):
+        p = pts[i]
+        for other in (pts[i - 1], pts[(i + 1) % m]):
+            (dx, dy), length = _unit2(p, other)
+            cut = min(0.3 * length, short * rng.uniform(0.05, 0.05 + 0.09 * amount))
+            worn.append((p[0] + dx * cut, p[1] + dy * cut))
+    if polygon_area(worn) <= 1e-9 or not is_convex(worn):
+        return None
+    return worn
+
+
+def irregular_layout(region, lo, hi, gap, seed, angle, min_area, amount):
+    """The floor of flagstone_layout, laid with hand-laid worn stones.
+
+    The courses and the lengths are the ones flagstone_layout draws for this seed: the same cells in the
+    same places. Then, with a second run of numbers from the same seed:
+      - the line between two stones of one course leans: each of its two ends is moved along the course
+        by up to `amount` x 18% of the smallest flag, so of the two stones it parts one is pushed out
+        and the other in;
+      - each stone is drawn inside its cell by worn_outline: corners set back by their own distances (so
+        the joints vary in width), some stones five-sided, every corner worn.
+    A stone lies inside its own cell and two cells share only a side, so no two stones overlap. Between
+    two stones the joint is nowhere under about 0.55 of `joint` (0.3 from each, measured square to a
+    side that leans up to about 20 degrees), and on average it is wider than `joint`.
+    """
+    floor = _inset_convex(region, gap / 2.0) if gap > 0 else region
+    if not floor:
+        return []
+    if min_area is None:
+        min_area = (lo * lo) * 0.12
+    rng = random.Random(int(seed))
+    shape = random.Random(int(seed) * 2 + 104729)
+    a = math.radians(float(angle))
+    ca, sa = math.cos(a), math.sin(a)
+    turned = [(x * ca + y * sa, -x * sa + y * ca) for x, y in floor]
+    u0, u1 = min(p[0] for p in turned), max(p[0] for p in turned)
+    v0, v1 = min(p[1] for p in turned), max(p[1] for p in turned)
+    lean = amount * 0.18 * lo
+    flags = []
+    v = v0 - rng.uniform(0.0, lo)
+    while v < v1:
+        depth = rng.uniform(lo, hi)
+        u = u0 - rng.uniform(0.0, hi)
+        cuts = [u]
+        while u < u1:
+            u += rng.uniform(lo, hi)
+            cuts.append(u)
+        leans = [(shape.uniform(-lean, lean), shape.uniform(-lean, lean)) for _ in cuts]
+        for k in range(len(cuts) - 1):
+            cell = [(cuts[k] + leans[k][0], v), (cuts[k + 1] + leans[k + 1][0], v),
+                    (cuts[k + 1] + leans[k + 1][1], v + depth), (cuts[k] + leans[k][1], v + depth)]
+            stone = worn_outline(cell, gap, amount, shape)
+            if stone is None:
+                continue
+            piece = clip_convex(stone, turned)
+            if piece:
+                piece = _drop_short_edges(piece, 0.004)
+            if piece and len(piece) >= 3 and polygon_area(piece) >= min_area:
+                flags.append([(x * ca - y * sa, x * sa + y * ca) for x, y in piece])
+                if len(flags) * IRREGULAR_FLAG_WEIGHT > MAX_FLAGS:
+                    raise ValueError(f"this irregular paving would lay more than {MAX_FLAGS // IRREGULAR_FLAG_WEIGHT} flags; use larger flags or a smaller region")
+        v += depth
+    return flags
+
+
+def worn_slab_mesh(outline, z0, top, radius=0.0, slope=(0.0, 0.0)):
+    """One worn stone: a convex outline from z0 up to its top, the top edge rolled over `radius`.
+
+    The top is flat and may tilt: its height at (x, y) is `top` + slope . ((x, y) - the outline's
+    middle). The edge is rolled, not cut: the wall stops `radius` below the top, and two bands carry it
+    round to the top face, which is smaller than the outline by `radius` on every side. A radius the
+    stone cannot take is halved until it can, and dropped (a square edge) when none fits.
+
+    Returns (verts, faces, normals): one normal a vertex, for shading. The wall's points look straight
+    out, the top's straight up from the tilted top, the ring between looks half way: shaded with these
+    the top is flat and the edge is round, with no hard line.
+    """
+    pts = anticlockwise(outline)
+    n = len(pts)
+    if n < 3:
+        raise ValueError("a slab needs at least three corners")
+    z0, top = float(z0), float(top)
+    cx, cy = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+    sx, sy = float(slope[0]), float(slope[1])
+
+    def height(p):
+        return top + sx * (p[0] - cx) + sy * (p[1] - cy)
+
+    lowest = min(height(p) for p in pts)
+    if lowest <= z0:
+        raise ValueError("a slab's top has to be above its base")
+    up = _norm((-sx, -sy, 1.0))
+    out = []
+    for i in range(n):
+        (ax, ay), _ = _unit2(pts[i - 1], pts[i])
+        (bx, by), _ = _unit2(pts[i], pts[(i + 1) % n])
+        nx, ny = ay + by, -(ax + bx)                       # the two sides' outward directions, added
+        length = math.hypot(nx, ny)
+        out.append((nx / length, ny / length, 0.0) if length > 1e-9 else (0.0, 0.0, 0.0))
+    r = max(0.0, float(radius))
+    mid = inner = None
+    while r > 1e-4:
+        if lowest - r > z0:
+            mid, inner = _inset_convex(pts, 0.366 * r), _inset_convex(pts, r)
+            if mid is not None and inner is not None and len(mid) == n and len(inner) == n:
+                break
+        mid = inner = None
+        r /= 2.0
+    verts = [(x, y, z0) for x, y in pts]
+    normals = list(out)
+    faces = [tuple(range(n - 1, -1, -1))]
+    if inner is None:
+        verts += [(p[0], p[1], height(p)) for p in pts]
+        normals += [up] * n
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((i, j, n + j, n + i))
+        faces.append(tuple(range(n, 2 * n)))
+        return verts, faces, normals
+    # the roll: from the wall (looking out) by two bands, 30 degrees a turn, to the top (looking up)
+    verts += [(p[0], p[1], height(p) - r) for p in pts]
+    normals += out
+    verts += [(p[0], p[1], height(p) - 0.366 * r) for p in mid]
+    normals += [_norm((o[0] + up[0], o[1] + up[1], o[2] + up[2])) for o in out]
+    verts += [(p[0], p[1], height(p)) for p in inner]
+    normals += [up] * n
+    for ring in range(3):
+        for i in range(n):
+            j = (i + 1) % n
+            faces.append((ring * n + i, ring * n + j, (ring + 1) * n + j, (ring + 1) * n + i))
+    faces.append(tuple(range(3 * n, 4 * n)))
+    return verts, faces, normals
+
+
+def worn_paving_mesh(flags, thickness, height_jitter=0.0, radius=0.0, seed=0, irregular=1.0):
+    """Every stone of an irregular paving as its own worn slab in one mesh.
+
+    Each stone has the lift and the tone paving_mesh gives the flag in its place (the same run of
+    numbers). Then its own tilt: its top is a flat face leaning one way, its highest and lowest points
+    no more than `irregular` x IRREGULAR_TILT (4 mm at 1) from its own middle. And its own edge:
+    `radius` x 0.6 to 1.4, held to 0.4 of the thickness.
+
+    So every point of every top lies between thickness - irregular x 0.004 and
+    thickness + height_jitter + irregular x 0.004.
+
+    Returns (verts, faces, tones, normals): one tone a face, one normal a vertex.
+    """
+    rng = random.Random(int(seed) + 7919)
+    wear = random.Random(int(seed) * 2 + 15485863)
+    amount = max(0.0, min(1.0, float(irregular)))
+    thick = float(thickness)
+    if float(height_jitter) > IRREGULAR_MAX_JITTER + 1e-12:
+        raise ValueError(f"an irregular paving takes a height_jitter of at most {IRREGULAR_MAX_JITTER}: it is a floor to stand on")
+    verts, faces, tones, normals = [], [], [], []
+    for outline in flags:
+        lift = rng.uniform(0.0, max(0.0, float(height_jitter)))
+        tone = rng.random()
+        way = wear.uniform(0.0, 2.0 * math.pi)
+        reach = amount * IRREGULAR_TILT * wear.uniform(0.2, 1.0)
+        edge = min(0.4 * thick, max(0.0, float(radius)) * wear.uniform(0.6, 1.4))
+        n = len(outline)
+        cx, cy = sum(p[0] for p in outline) / n, sum(p[1] for p in outline) / n
+        dx, dy = math.cos(way), math.sin(way)
+        far = max(abs(dx * (p[0] - cx) + dy * (p[1] - cy)) for p in outline)
+        lean = reach / far if far > 1e-9 else 0.0
+        v, f, nm = worn_slab_mesh(outline, 0.0, thick + lift, edge, (dx * lean, dy * lean))
+        base = len(verts)
+        verts.extend(v)
+        normals.extend(nm)
+        for face in f:
+            faces.append(tuple(base + i for i in face))
+            tones.append(tone)
+    return verts, faces, tones, normals
 
 
 # ---- lines ----------------------------------------------------------------------------------
@@ -889,9 +1142,15 @@ def count_nodes(objects, depth=1, mult=1, heavy=None):
                 cells = paving_cells([(float(x), float(y)) for x, y in region], flag[0], flag[1], node.get("angle") or 0.0)
             except (TypeError, ValueError, IndexError, ZeroDivisionError):
                 raise ValueError("a paving needs a region of [x, y] points and a flag of [smallest, largest]")
-            if not cells <= MAX_FLAGS:
+            wear = node.get("irregular") or 0
+            if isinstance(wear, bool) or not isinstance(wear, (int, float)) or not 0 <= wear <= 1:
+                raise ValueError("a paving's irregular has to be a number between 0 and 1")
+            weight = IRREGULAR_FLAG_WEIGHT if wear > 0 else 1
+            if not cells * weight <= MAX_FLAGS:
+                if weight > 1:
+                    raise ValueError(f"an irregular paving could lay more than {MAX_FLAGS // weight} flags over the box its region fills (an irregular flag counts as {weight}); use larger flags, a smaller region, or split the floor")
                 raise ValueError(f"a paving could lay more than {MAX_FLAGS} flags over the box its region fills; use larger flags, a smaller region, or split a long slanted floor")
-            heavy["flags"] += min(area + 1, cells) * mult
+            heavy["flags"] += min(area + 1, cells) * weight * mult
         elif kind == "terrain":
             instances += 1
             around, outward = node.get("segments") or (96, 24)

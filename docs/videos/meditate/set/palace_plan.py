@@ -102,7 +102,8 @@ M.update({
 # the terrace's stone and railing as the approved picture has them: pale flags, pale weathered wood
 M["flagstone"].update({"colour": [0.72, 0.68, 0.6], "colour2": [0.58, 0.54, 0.47], "roughness": 0.92})
 M["railing_wood"].update({"colour": [0.6, 0.5, 0.38], "roughness": 0.85})
-# no haze by distance in the tool yet: the far range is paler than rock so its shaded faces do not read black
+# the far range is paler than rock so its shaded faces do not read black. It was set so before the tool had haze
+# by distance; with --textures the plan now asks for haze too (below) and this has not been re-tuned against it
 M["rock_and_snow"].update({"colour": [0.55, 0.52, 0.5], "snow_line": 1900, "snow_blend": 500})
 M["crimson_silk"].update({"roughness": 0.9, "sheen": 0.05})
 M["valley_floor"]["colour"] = [0.6, 0.57, 0.5]
@@ -195,10 +196,18 @@ stupas["from"], stupas["to"] = [1.15, -5.9, 0], [-1.85, -5.9, 0]
 stupas["note"] = "Two whitewashed stupas, 1.65 m tall with a spire, in front of the back railing as the approved picture has them."
 O.append(stupas)
 
-O.append(paving("terrace_floor_back", [[rail_x(BACK_Y), BACK_Y], [rail_x(A_END_Y), A_END_Y], [A_END_X, A_END_Y], [wall_x(BACK_Y), BACK_Y]],
-                0, "flagstone", [0.35, 0.7], 11, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
-O.append(paving("terrace_floor_front", [[B_X, A_END_Y], [rail_x(A_END_Y), A_END_Y], [rail_x(T_END), T_END], [B_X, T_END]],
-                0, "flagstone", [0.35, 0.7], 12, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
+TERRACE_FLOORS = [("terrace_floor_back", [[rail_x(BACK_Y), BACK_Y], [rail_x(A_END_Y), A_END_Y], [A_END_X, A_END_Y], [wall_x(BACK_Y), BACK_Y]], 11),
+                  ("terrace_floor_front", [[B_X, A_END_Y], [rail_x(A_END_Y), A_END_Y], [rail_x(T_END), T_END], [B_X, T_END]], 12)]
+for floor_name, floor_region, floor_seed in TERRACE_FLOORS:
+    if "--textures" in sys.argv:
+        # the approved picture's floor: hand-laid worn slabs from about 0.3 to over 1 m, no two alike, rounded edges,
+        # earth in the joints nearly flush. Tops within 3 mm under and 9 mm over the floor's Z 0 (README, "Irregular
+        # paving"). First values, read off the picture by the agent; no render of them has been judged.
+        slabs = paving(floor_name, floor_region, 0, "flagstone", [0.32, 1.05], floor_seed, joint=0.035, jitter=0.006, bevel=0.014, joint_mat="joint_earth")
+        slabs.update({"irregular": 0.8, "joint_depth": 0.006})
+        O.append(slabs)
+    else:
+        O.append(paving(floor_name, floor_region, 0, "flagstone", [0.35, 0.7], floor_seed, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
 
 RAIL_TOP = 0.50                  # the top of the top rail
 BALUSTER = [[0.02, 0], [0.02, 0.03], [0.032, 0.09], [0.018, 0.17], [0.028, 0.22], [0.018, 0.27], [0.032, 0.32], [0.02, 0.36], [0.02, 0.38]]
@@ -637,6 +646,16 @@ plan["notes"] = {
 plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], azimuth=264, strength=14, angle=1.5, colour=[1.0, 0.95, 0.86]),
                "strength": 0.16, "air": 1.0, "dust": 1.2, "ozone": 1.0, "altitude": 3600}
 plan["look"] = {"film": "agx", "contrast": "high", "exposure": 0.0, "bounce": True}
+if "--textures" in sys.argv:
+    # The air. Camera 6547 faces the sun (bearing 264, 45 degrees up, above the top of its frame). In the approved
+    # picture the far range is pale blue-grey and the top of the frame is a broad bright haze.
+    # Haze by distance: nothing on the terrace or the palace (under 200 m), about half at the range's near foot
+    # (9 km) and three quarters at its far peaks (24 km); its colour is the sky's at the horizon, the glow included.
+    # The sun's glow: half its strength 18 degrees from the sun, so about 0.6 of it at the top of 6547's frame and
+    # 0.14 at its horizon. First values, worked out from those distances and angles by the agent; no render of them
+    # has been made or judged (workers/blender/README.md, "Haze by distance" and "The sun's glow").
+    plan["sky"]["haze"] = {"start": 200, "full": 30000, "strength": 0.85}
+    plan["sky"]["sun"]["glow"] = {"size": 18, "strength": 4}
 
 if "--stills-only" in sys.argv:
     # a quick build for judging the light: the stills, no orbit

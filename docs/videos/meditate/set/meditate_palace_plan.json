@@ -1625,17 +1625,19 @@
     ]
    ],
    "flag": [
-    0.35,
-    0.7
+    0.32,
+    1.05
    ],
-   "joint": 0.04,
+   "joint": 0.035,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
-   "height_jitter": 0.01,
-   "bevel": 0.012,
+   "height_jitter": 0.006,
+   "bevel": 0.014,
    "seed": 11,
-   "angle": 0
+   "angle": 0,
+   "irregular": 0.8,
+   "joint_depth": 0.006
   },
   {
    "name": "terrace_floor_front",
@@ -1664,17 +1666,19 @@
     ]
    ],
    "flag": [
-    0.35,
-    0.7
+    0.32,
+    1.05
    ],
-   "joint": 0.04,
+   "joint": 0.035,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
-   "height_jitter": 0.01,
-   "bevel": 0.012,
+   "height_jitter": 0.006,
+   "bevel": 0.014,
    "seed": 12,
-   "angle": 0
+   "angle": 0,
+   "irregular": 0.8,
+   "joint_depth": 0.006
   },
   {
    "name": "rail_left_posts",
@@ -10767,13 +10771,22 @@
     1.0,
     0.95,
     0.86
-   ]
+   ],
+   "glow": {
+    "size": 18,
+    "strength": 4
+   }
   },
   "strength": 0.16,
   "air": 1.0,
   "dust": 1.2,
   "ozone": 1.0,
-  "altitude": 3600
+  "altitude": 3600,
+  "haze": {
+   "start": 200,
+   "full": 30000,
+   "strength": 0.85
+  }
  },
  "views": [
   {
