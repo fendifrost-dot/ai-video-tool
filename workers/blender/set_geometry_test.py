@@ -453,6 +453,27 @@ def jpeg_header(width, height, frame=0xC0):
             + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([1, 1, 0x11, 0]))
 
 
+class AnObjectsPictureStartsAtItsOwnPlace(unittest.TestCase):
+    """Where an object's texture starts in the repeat: from its name, the same every build, never alike by distance."""
+
+    def test_it_is_a_part_of_one_repeat_on_each_axis_and_the_same_every_time(self):
+        for name in ("post", "post.002", "wall_north", "terrace_floor", ""):
+            shift = G.picture_shift(name)
+            self.assertEqual(len(shift), 3)
+            self.assertTrue(all(0.0 <= v < 1.0 for v in shift), shift)
+            self.assertEqual(shift, G.picture_shift(name))
+        # worked out once by hand from sha256("post"): a build on another day and another machine gives the same
+        self.assertEqual(G.picture_shift("post"), tuple(int.from_bytes(__import__("hashlib").sha256(b"post").digest()[4 * i:4 * i + 4], "big") / 2 ** 32 for i in range(3)))
+
+    def test_two_objects_do_not_start_alike(self):
+        names = [f"post.{i:03d}" for i in range(2, 202)] + ["post"]
+        shifts = [G.picture_shift(name) for name in names]
+        self.assertEqual(len(set(shifts)), len(names))
+        # and not nearly alike on every axis at once: the closest pair of 201 is still apart
+        closest = min(max(abs(a[k] - b[k]) for k in range(3)) for i, a in enumerate(shifts) for b in shifts[i + 1:])
+        self.assertGreater(closest, 0.005)
+
+
 class APictureSizeIsReadFromItsHeader(unittest.TestCase):
     """What a texture file declares, with nothing decoded: the same reading as setBuild.mjs pictureSize."""
 
@@ -469,6 +490,15 @@ class APictureSizeIsReadFromItsHeader(unittest.TestCase):
     def test_bytes_with_no_readable_header_say_nothing(self):
         for data in (b"", b"<html>", G.PNG_MAGIC, G.PNG_MAGIC + b"no first chunk here at all", b"\xff\xd8\xff\xd9", b"\xff\xd8\xff\xda\x00\x08123456", b"\xff\xd8\xff\xe0\x00\x01", jpeg_header(64, 64)[:24]):
             self.assertIsNone(G.picture_size(data), data)
+
+    def test_a_whole_file_ends_the_way_its_kind_ends(self):
+        end = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        self.assertTrue(G.picture_ends_whole(png_header(8, 8, b"data" + end)))
+        self.assertFalse(G.picture_ends_whole(png_header(8, 8, b"data")))
+        self.assertTrue(G.picture_ends_whole(jpeg_header(8, 8) + b"scan\xff\xd9"))
+        self.assertTrue(G.picture_ends_whole(jpeg_header(8, 8) + b"scan\xff\xd9\x00\x00"))
+        self.assertFalse(G.picture_ends_whole(jpeg_header(8, 8) + b"scan"))
+        self.assertFalse(G.picture_ends_whole(b"<html>"))
 
     def test_the_limits_are_the_ones_a_scene_file_and_memory_can_hold(self):
         self.assertEqual(G.MAX_TEXTURE_SIDE, 16384)

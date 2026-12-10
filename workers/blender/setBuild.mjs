@@ -16,13 +16,15 @@
 // no flat colour in its place. What a hostile or careless file could cost is bounded before Blender starts: a
 // redirect is refused, a picture's size in pixels is read from its header and held to LIMITS.textureSide, all the
 // files of one build have TEXTURES_TIMEOUT_MS together, and together they may not pass LIMITS.textureBytesTotal
-// (they are packed into set.blend, which AVT takes up to BLEND_MAX_BYTES) or LIMITS.texturePixelsTotal.
+// (they are packed into set.blend, which AVT takes up to BLEND_MAX_BYTES) or LIMITS.texturePixelsTotal. A file used
+// as colour and as data counts twice in both: Blender holds it as two pictures and packs its bytes with each.
+// Each file's size and sha256 are kept and checked against the report set_build.py writes, which is what AVT keeps.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { setBuildCommand } from "./allowlist.mjs";
-import { LIMITS, texturePaths, validatePlan } from "./setPlan.mjs";
+import { LIMITS, texturePaths, textureUses, validatePlan } from "./setPlan.mjs";
 import { buildEnv, lastReason, readBuildResult, readProgressLine, uploadUrlOk } from "./subject3d.mjs";
 import { repoRoot, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 
@@ -322,6 +324,7 @@ export async function runSetBuild(
 
   // the texture files first: a file that is missing stops the job here, before a long build
   let texturesFile = null;
+  const fetched = [];
   if (handed.textures.length > 0) {
     await say("progress", { detail: `fetching ${handed.textures.length} texture ${handed.textures.length === 1 ? "file" : "files"}`, progress: 0.01 });
     const dir = join(root, "textures");
@@ -331,11 +334,15 @@ export async function runSetBuild(
     const deadlineAt = Date.now() + texturesTimeoutMs;
     let bytesAll = 0;
     let pixelsAll = 0;
+    // a file used as colour and as data is two pictures in Blender, each packed with the file: it counts twice
+    const packs = new Map(textureUses(handed.plan).map((use) => [use.path, use.packs]));
     for (let i = 0; i < handed.textures.length; i++) {
       const texture = handed.textures[i];
       const got = await fetchTexture(texture, dir, i + 1, { fetchImpl, deadlineAt, allMs: texturesTimeoutMs });
-      bytesAll += got.bytes;
-      pixelsAll += got.width * got.height;
+      const times = packs.get(texture.path) ?? 1;
+      bytesAll += got.bytes * times;
+      pixelsAll += got.width * got.height * times;
+      fetched.push({ path: texture.path, bytes: got.bytes, sha256: got.sha256 });
       // the pictures are packed into set.blend, and AVT takes a scene file up to BLEND_MAX_BYTES: stop now, not after the build
       if (bytesAll > textureBytesTotal) {
         throw new Error(`texture file ${texture.path} takes this build's texture files past ${megabytes(textureBytesTotal)} together, the most one build reads (they are packed into the scene file, and AVT takes a scene file up to ${megabytes(BLEND_MAX_BYTES)}). Use smaller pictures (4K JPEGs are enough for a set), or texture fewer materials, then build again from Setup.`);
@@ -381,6 +388,15 @@ export async function runSetBuild(
   }
   if (!reportFile) throw new Error("the build finished and wrote no report. Nothing was saved. Build it again from Setup.");
   const report = readSetReport(reportFile);
+  // The report names each texture file with the size and sha256 the build read. They must be the files this job
+  // downloaded: the report is what is kept, and it is how a file written over later is told from this one.
+  const read = new Map((Array.isArray(report.textures) ? report.textures : []).filter(isRecord).map((row) => [row.path, row]));
+  for (const file of fetched) {
+    const row = read.get(file.path);
+    if (!row || row.sha256 !== file.sha256 || row.bytes !== file.bytes) {
+      throw new Error(`the build's report does not give texture file ${file.path} as it was downloaded (its size and sha256). Nothing was saved. Update the worker on the Studio (pull and restart), then build again from Setup.`);
+    }
+  }
 
   const stills = [];
   for (const view of handed.uploads.views) {

@@ -15,6 +15,7 @@ import {
   setBuildSummary,
   setMatchesJob,
   setTextureFiles,
+  textureBudget,
   texturedMaterials,
 } from "./builtSet.ts";
 
@@ -150,19 +151,66 @@ describe("a set build reads only its own project's texture files", () => {
     expect(setTextureFiles(textured({ base_colour: at("ok.jpg") }), { userId: UID, projectId: "" }).ok).toBe(false);
   });
 
+  it("weighs a plan's texture files before a link is signed, as the scene file will pack them", () => {
+    const MB = 1024 * 1024;
+    const one = textured({ base_colour: at("a.jpg"), normal: at("a_nor.png") });
+    expect(textureBudget(one, { [at("a.jpg")]: 6 * MB, [at("a_nor.png")]: 9 * MB })).toEqual({ ok: true, bytes: 15 * MB });
+    expect(textureBudget(plan, {})).toEqual({ ok: true, bytes: 0 });
+    // one file past the most a file may be
+    expect(textureBudget(one, { [at("a.jpg")]: 32 * MB + 1, [at("a_nor.png")]: MB })).toEqual({ ok: false, error: `texture file ${at("a.jpg")} is 32 MB; 32 MB is the most a texture file may be. Use a smaller picture (a 4K JPEG is enough for a set), then build the set again.` });
+    expect(textureBudget(one, { [at("a.jpg")]: 40 * MB, [at("a_nor.png")]: MB })).toMatchObject({ ok: false, error: expect.stringMatching(/a\.jpg is 40 MB; 32 MB is the most/) });
+    // a file whose size Storage does not give is not weighed as nothing
+    for (const sizes of [{ [at("a.jpg")]: MB }, { [at("a.jpg")]: MB, [at("a_nor.png")]: NaN }, { [at("a.jpg")]: MB, [at("a_nor.png")]: 0 }, { [at("a.jpg")]: MB, [at("a_nor.png")]: "9" }]) {
+      expect(textureBudget(one, sizes as never)).toEqual({ ok: false, error: `texture file ${at("a_nor.png")} has no size in AVT's Storage. Upload it again, then build the set again.` });
+    }
+    // 25 files of 31 MB are 775 MB: each is allowed, together they are more than a scene file can pack
+    const many = { ...plan, materials: { ...(plan.materials as Record<string, unknown>), ...Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`m${i}`, { kind: "pbr", base_colour: at(`m${i}.jpg`) }])) } };
+    const each = (bytes: number) => Object.fromEntries(Array.from({ length: 25 }, (_, i) => [at(`m${i}.jpg`), bytes]));
+    expect(textureBudget(many, each(30 * MB))).toEqual({ ok: true, bytes: 750 * MB });
+    const over = textureBudget(many, { ...each(31 * MB), [at("m7.jpg")]: 32 * MB });
+    expect(over).toEqual({
+      ok: false,
+      error: `this plan's texture files come to 776 MB as the scene file packs them; 768 MB is the most one build reads, so the scene file stays under the 1 GB AVT takes. The largest: ${at("m7.jpg")} (32 MB), ${at("m0.jpg")} (31 MB), ${at("m1.jpg")} (31 MB). Use smaller pictures (4K JPEGs are enough for a set) or texture fewer materials, then build the set again.`,
+    });
+    // a file used as colour and as data is packed twice, and is counted twice
+    const twice = { ...many, materials: { ...(many.materials as Record<string, unknown>), m0: { kind: "pbr", base_colour: at("m0.jpg"), roughness_map: at("m0.jpg") } } };
+    expect(textureBudget(many, each(30 * MB)).ok).toBe(true);
+    const doubled = textureBudget(twice, each(30 * MB));
+    expect(doubled.ok).toBe(false);
+    expect(doubled).toMatchObject({ error: expect.stringMatching(/come to 780 MB as the scene file packs them; 768 MB is the most.*m0\.jpg \(60 MB, packed twice: it is used as colour and as data\)/) });
+    // and the most it lets through leaves room under what AVT takes as a scene file
+    expect(768 * MB).toBeLessThanOrEqual(BLEND_MAX_BYTES - 256 * MB);
+  });
+
   it("files a build only when every textured material was drawn from its files", () => {
     const set = textured({ base_colour: at("paving_diff.jpg"), normal: at("paving_nor_gl.png"), scale: 2 }, { scan: { kind: "pbr", colour: [0.5, 0.5, 0.5] } });
     expect(texturedMaterials(set)).toEqual([{ name: "paving", scale: 2, files: { base_colour: at("paving_diff.jpg"), normal: at("paving_nor_gl.png") } }]);
+    const textures = [
+      { path: at("paving_diff.jpg"), width: 4096, height: 4096, bytes: 6_000_000, sha256: HASH, loads: 1 },
+      { path: at("paving_nor_gl.png"), width: 4096, height: 4096, bytes: 9_000_000, sha256: HASH.replace("f4", "0a"), loads: 1 },
+    ];
     // an older worker's build: the picture was named and a flat colour was drawn
     const old = acceptSetBuild(body({ flat_materials: [{ name: "paving", why: "flat" }] }), set);
     expect(old).toEqual({ ok: false, error: "the build did not draw material paving from its picture files. Update the worker on the Studio (pull and restart), then build the set again." });
     expect(acceptSetBuild(body(), set).ok).toBe(false);
-    expect(acceptSetBuild(body({ textured_materials: [{ name: "paving" }], flat_materials: [{ name: "paving", why: "flat" }] }), set).ok).toBe(false);
+    expect(acceptSetBuild(body({ textured_materials: [{ name: "paving" }], flat_materials: [{ name: "paving", why: "flat" }], textures }), set).ok).toBe(false);
+    // each file the plan names is in the report with its size and its sha256, or the build is not filed
+    const unnamed = (rows: unknown) => acceptSetBuild(body({ textured_materials: [{ name: "paving" }], textures: rows }), set);
+    const missing = (path: string) => ({ ok: false, error: `the build's report does not give texture file ${path} with its size and sha256. Update the worker on the Studio (pull and restart), then build the set again.` });
+    expect(unnamed([])).toEqual(missing(at("paving_diff.jpg")));
+    expect(acceptSetBuild(body({ textured_materials: [{ name: "paving" }] }), set)).toEqual(missing(at("paving_diff.jpg")));
+    expect(unnamed([textures[0]])).toEqual(missing(at("paving_nor_gl.png")));
+    expect(unnamed([textures[0], { ...textures[1], sha256: "abc" }])).toEqual(missing(at("paving_nor_gl.png")));
+    expect(unnamed([textures[0], { path: textures[1].path, bytes: textures[1].bytes }])).toEqual(missing(at("paving_nor_gl.png")));
+    expect(unnamed([textures[0], { ...textures[1], bytes: 0 }])).toEqual(missing(at("paving_nor_gl.png")));
+    expect(unnamed([textures[0], { ...textures[1], bytes: 33 * 1024 * 1024 }])).toEqual(missing(at("paving_nor_gl.png")));
     // the list kept on the set is the plan's own, whatever else the worker wrote beside the name
-    const got = acceptSetBuild(body({ textured_materials: [{ name: "paving", scale: 99, files: { base_colour: "elsewhere.jpg" } }], flat_materials: [{ name: "scan", why: "no picture" }] }), set);
+    const got = acceptSetBuild(body({ textured_materials: [{ name: "paving", scale: 99, files: { base_colour: "elsewhere.jpg" } }], flat_materials: [{ name: "scan", why: "no picture" }], textures: [...textures, { path: "someone/else.jpg", bytes: 1, sha256: HASH }, { ...textures[0], extra: "words" }] }), set);
     expect(got.ok).toBe(true);
     if (!got.ok) return;
     expect(got.value.report.textured_materials).toEqual(texturedMaterials(set));
+    // and so is the list of files: the plan's paths, each with the size and sha256 the build read
+    expect(got.value.report.textures).toEqual(textures);
     expect(got.value.complete).toBe(true);
     expect(got.value.words).toMatch(/1 material is drawn as a flat colour: scan\./);
     expect(got.value.words).toMatch(/1 material is drawn from picture files: paving\.$/);

@@ -30,6 +30,7 @@ The render settings are the ones the terrace set uses: EEVEE, the Standard view 
 Cycles and no device setting: Cycles on Metal hangs on the Studio.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -54,6 +55,8 @@ PBR_NO_PICTURE = "a pbr material that names no base_colour file is drawn as its 
 TEXTURE_FIELDS = ("base_colour", "roughness_map", "normal", "displacement")
 # every object carries its own size here, so a picture laid in metres is not stretched by a scaled group
 SCALE_PROP = "set_scale3"
+SHIFT_PROP = "set_shift3"      # where this object's texture picture starts, a part of one repeat on each axis
+HEIGHT_METRES = 0.02           # a height file shades as if the surface rose this far, per metre of picture, at bump 1
 BOX_BLEND = 0.15             # how far two sides of the box projection fade into each other at an edge
 TONE_SHIFT = (17.31, 29.17, 7.73)   # metres one paving flag's picture is moved from its neighbour's, per unit of tone
 
@@ -195,6 +198,34 @@ class Pictures:
         self.pixels = 0
         self.bytes = 0
 
+    @staticmethod
+    def fault(local, data):
+        """Why a picture file cannot be read to its last row, or "" when it can. Blender itself opens a JPEG that
+        was cut short and draws the missing part grey, without a word; this reads every row with the picture
+        library Blender ships (OpenImageIO) and takes its error. Without that library, the file's own end is
+        checked instead."""
+        try:
+            import OpenImageIO as oiio
+        except Exception:  # noqa: BLE001
+            return "" if G.picture_ends_whole(data) else "the file ends before the picture does"
+        source = oiio.ImageInput.open(local)
+        if source is None:
+            return "it could not be opened as a picture"
+
+        def said():
+            words = str(source.geterror() or "").split(' ("')[0].split("\n")[0].strip()
+            return words[:100] or "a row could not be read"
+        try:
+            spec = source.spec()
+            last = spec.y + spec.height
+            for row in range(spec.y, last, 256):
+                rows = source.read_scanlines(row, min(row + 256, last), 0, 0, spec.nchannels, "uint8")
+                if rows is None or source.has_error:
+                    return said()
+            return said() if source.has_error else ""
+        finally:
+            source.close()
+
     def sized(self, who, width, height):
         """Refuse a picture too large to hold, by the file's name."""
         if width < 1 or height < 1:
@@ -215,7 +246,8 @@ class Pictures:
         # the size the file's own header declares, before Blender decodes a pixel of it: a file of a few
         # kilobytes can declare a picture that takes gigabytes of memory to open
         with open(local, "rb") as fh:
-            declared = G.picture_size(fh.read())
+            held = fh.read()
+        declared = G.picture_size(held)
         if declared is None:
             raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
         self.sized(who, *declared)
@@ -224,6 +256,10 @@ class Pictures:
             raise ValueError(f"{who} takes this build's pictures past {G.MAX_TEXTURE_PIXELS_TOTAL // 1000000} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice). Use smaller pictures, or texture fewer materials")
         if self.bytes + size > G.MAX_TEXTURE_BYTES_TOTAL:
             raise ValueError(f"{who} takes this build's texture files past {G.MAX_TEXTURE_BYTES_TOTAL // (1024 * 1024)} MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
+        # every row of it, before the build takes it: a file cut short would otherwise be drawn with grey in it
+        fault = self.fault(local, held)
+        if fault:
+            raise ValueError(f"{who} is cut short or damaged and cannot be read to its last row ({fault}). Upload the file again, then build again")
         try:
             image = bpy.data.images.load(local, check_existing=False)
         except Exception as e:  # noqa: BLE001
@@ -232,9 +268,14 @@ class Pictures:
         try:
             # again on what Blender read: its reader is the one that counts, and it may not agree with the header
             self.sized(who, width, height)
+            if not image.has_data:
+                raise ValueError(f"{who} could not be read as a picture: Blender opened it and holds no pixels of it")
         except ValueError:
             bpy.data.images.remove(image)
             raise
+        # A picture with an alpha channel is read as its colour alone: Blender would otherwise multiply the
+        # colour by the alpha, and a see-through part of a base colour would be drawn black.
+        image.alpha_mode = "NONE"
         self.pixels += width * height
         self.bytes += size
         image.name = f'{os.path.basename(path)}{".data" if data else ""}'
@@ -242,7 +283,7 @@ class Pictures:
         image.colorspace_settings.name = "Non-Color" if data else "sRGB"
         image.pack()
         self.loaded[key] = image
-        row = self.read.setdefault(path, {"path": path, "width": width, "height": height, "bytes": size, "loads": 0})
+        row = self.read.setdefault(path, {"path": path, "width": width, "height": height, "bytes": size, "sha256": hashlib.sha256(held).hexdigest(), "loads": 0})
         row["loads"] += 1
         return image
 
@@ -252,16 +293,22 @@ def pbr_surface(n, bsdf, name, spec, pictures):
     a UV map. Returns (base colour, normal or None, whether roughness has a file, the files used).
 
     Where a point falls on the picture: its place in its own object, in metres (the object's own size is carried
-    on the object, SCALE_PROP), moved by where the object stands, so two posts side by side do not show the same
-    patch, and moved again by a paving flag's own tone, so two flags of one paving do not either."""
+    on the object, SCALE_PROP), moved by a paving flag's own tone, so two flags of one paving do not show the same
+    patch, and started at the object's own place in the repeat (SHIFT_PROP, from the object's name), so two
+    objects do not either. The start is a part of one repeat, not the object's place in the set: two posts that
+    stand a whole number of repeats apart would otherwise show the identical patch. Every part of this is fixed to
+    the object, so the picture does not move when the camera or the object does.
+
+    The nodes a test reads are named: "object scale", "object shift", "flag tone", "picture <field>",
+    "relief right", "relief up", "height"."""
     size = float(spec.get("scale", 1.0))
     relief = float(spec.get("bump", 1.0))
     own = n.new("ShaderNodeTexCoord").outputs["Object"]
-    scale = n.new("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=SCALE_PROP).outputs["Vector"]
-    stands = n.new("ShaderNodeObjectInfo").outputs["Location"]
-    tone = n.new("ShaderNodeAttribute", attribute_name="tone").outputs["Fac"]
-    metres = n.vmath("ADD", n.vmath("ADD", n.vmath("MULTIPLY", own, scale), stands), n.vmath("SCALE", TONE_SHIFT, scale=tone))
-    where = n.vmath("SCALE", metres, scale=1.0 / size)
+    scale = n.new("ShaderNodeAttribute", name="object scale", attribute_type="OBJECT", attribute_name=SCALE_PROP).outputs["Vector"]
+    shift = n.new("ShaderNodeAttribute", name="object shift", attribute_type="OBJECT", attribute_name=SHIFT_PROP).outputs["Vector"]
+    tone = n.new("ShaderNodeAttribute", name="flag tone", attribute_name="tone").outputs["Fac"]
+    metres = n.vmath("ADD", n.vmath("MULTIPLY", own, scale), n.vmath("SCALE", TONE_SHIFT, scale=tone))
+    where = n.vmath("ADD", n.vmath("SCALE", metres, scale=1.0 / size), shift)
     files = {}
 
     def picture(field, data):
@@ -269,9 +316,10 @@ def pbr_surface(n, bsdf, name, spec, pictures):
         if path is None:
             return None
         image = pictures.load(name, field, path, data)
-        node = n.new("ShaderNodeTexImage", image=image, projection="BOX", projection_blend=BOX_BLEND, extension="REPEAT")
+        node = n.new("ShaderNodeTexImage", name=f"picture {field}", image=image, projection="BOX", projection_blend=BOX_BLEND, extension="REPEAT")
         n.tree.links.new(where, node.inputs["Vector"])
         files[field] = path
+        # the colour alone: a picture's alpha is not read (Pictures.load)
         return node.outputs["Color"]
 
     base = n.vmath("MULTIPLY", picture("base_colour", False), lin(spec.get("tint"), (1.0, 1.0, 1.0))[:3])
@@ -292,18 +340,21 @@ def pbr_surface(n, bsdf, name, spec, pictures):
         up = n.vmath("NORMALIZE", n.vmath("SUBTRACT", axis, n.vmath("SCALE", facing, scale=n.vmath("DOT_PRODUCT", axis, facing))))
         right = n.vmath("CROSS_PRODUCT", up, facing)
         lean = n.vmath("SUBTRACT", n.vmath("SCALE", bend, scale=2.0), (1.0, 1.0, 1.0))
-        bent = n.vmath("ADD", n.vmath("ADD",
-                                      n.vmath("SCALE", right, scale=n.math("MULTIPLY", n.axis(lean, "X"), relief)),
-                                      n.vmath("SCALE", up, scale=n.math("MULTIPLY", n.axis(lean, "Y"), relief))),
+        along_right = n.math("MULTIPLY", n.axis(lean, "X"), relief)
+        along_up = n.math("MULTIPLY", n.axis(lean, "Y"), relief)
+        along_right.node.name, along_up.node.name = "relief right", "relief up"
+        bent = n.vmath("ADD", n.vmath("ADD", n.vmath("SCALE", right, scale=along_right), n.vmath("SCALE", up, scale=along_up)),
                        n.vmath("SCALE", facing, scale=n.axis(lean, "Z")))
         normal = n.vmath("NORMALIZE", n.turn(n.vmath("NORMALIZE", bent), "NORMAL", "OBJECT", "WORLD"))
     height = picture("displacement", True)
     if height is not None:
-        # the height file moves no point: it shades the surface as if it rose and fell by up to 2 cm a metre of picture
-        node = n.new("ShaderNodeBump")
+        # The height file moves no point: it shades the surface as if it rose and fell by up to 2 cm a metre of
+        # picture, times `bump`. The node's own Strength stops at 1, so `bump` is carried by the distance, where
+        # 2 is twice the relief of 1 and 0 is none: the same meaning it has for the normal map above.
+        node = n.new("ShaderNodeBump", name="height")
         n.tree.links.new(height, node.inputs["Height"])
-        node.inputs["Strength"].default_value = max(0.0, min(1.0, relief))
-        node.inputs["Distance"].default_value = 0.02 * size
+        node.inputs["Strength"].default_value = 1.0
+        node.inputs["Distance"].default_value = HEIGHT_METRES * size * relief
         if normal is not None:
             n.tree.links.new(normal, node.inputs["Normal"])
         normal = node.outputs["Normal"]
@@ -449,6 +500,8 @@ class SetBuilder:
         obj.matrix_world = matrix
         # read by a pbr material: a picture is laid in metres whatever size a group gives this object
         obj[SCALE_PROP] = [abs(float(v)) for v in matrix.to_scale()]
+        # and started at this object's own place in the repeat: no two objects show the same patch
+        obj[SHIFT_PROP] = list(G.picture_shift(obj.name))
         obj["set_node"] = node["name"]
         obj["set_kind"] = kind or node["kind"]
         obj["set_top"] = top

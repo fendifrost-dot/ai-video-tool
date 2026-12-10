@@ -26,6 +26,7 @@ A heading is in degrees about Z. Heading 0 looks toward -Y, and a positive headi
 toward +X (terrace_set2.py's pan). A tilt is in degrees and positive looks down (--tilt-cam).
 A direction for the sun or a mountain arc is the usual angle of a map: 0 is +X, 90 is +Y.
 """
+import hashlib
 import math
 import random
 
@@ -47,6 +48,24 @@ MAX_TEXTURE_PIXELS_TOTAL = 64 * 4096 * 4096      # one build's pictures together
 MAX_TEXTURE_BYTES_TOTAL = 768 * 1024 * 1024      # one build's texture files together, as packed into set.blend
 
 KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group")
+
+
+def picture_shift(name):
+    """Where one object's texture picture starts: a part of one repeat on each of the three axes, each 0 up to 1,
+    worked out from the object's name. The same name gives the same start in every build, so nothing swims, and
+    two objects never start alike because they stand a whole number of repeats apart."""
+    digest = hashlib.sha256(str(name).encode("utf-8")).digest()
+    return tuple(int.from_bytes(digest[4 * i:4 * i + 4], "big") / 4294967296.0 for i in range(3))
+
+
+def picture_ends_whole(data):
+    """Whether a picture file ends the way a whole one does: a JPEG with its end marker, a PNG with its last
+    chunk. A file cut short in a download ends in neither. Used where no decoder is at hand to read every row."""
+    if data[:8] == PNG_MAGIC:
+        return data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+    if data[:3] == b"\xff\xd8\xff":
+        return data.rstrip(b"\x00").endswith(b"\xff\xd9")
+    return False
 
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"

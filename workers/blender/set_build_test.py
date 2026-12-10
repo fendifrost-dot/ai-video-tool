@@ -14,9 +14,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import set_geometry as G  # noqa: E402  (no Blender in it)
+
 FIXTURE = os.path.join(HERE, "__fixtures__", "meditate_terrace_plan.json")
 SCRIPT = os.path.join(HERE, "set_build.py")
 APP = re.compile(r"^Blender(?: ?(\d+(?:\.\d+)*))?\.app$")
@@ -592,6 +596,17 @@ def centre_light(path):
     return float(middle.reshape(-1, 3).mean(0).sum())
 
 
+def ripple(path):
+    """How uneven the light is across the middle half of a picture, 0 for a flat floor: the larger of the spread of
+    its column means and of its row means (R + G + B, 0 to 765)."""
+    import cv2
+
+    image = cv2.imread(path).astype(float).sum(2)
+    height, width = image.shape
+    middle = image[height // 4:height * 3 // 4, width // 4:width * 3 // 4]
+    return float(max(middle.mean(0).std(), middle.mean(1).std()))
+
+
 def stripes_down_the_middle(path):
     """Along the middle column: how many pixels read red, how many green, and how often one follows the other."""
     import cv2
@@ -608,10 +623,49 @@ def stripes_down_the_middle(path):
     return kinds.count("red"), kinds.count("green"), changes
 
 
+
+NODE_PROBE = """
+import bpy, json, sys
+def upstream(socket):
+    seen, todo = set(), [socket]
+    while todo:
+        for link in todo.pop().links:
+            node = link.from_node
+            if node.name in seen:
+                continue
+            seen.add(node.name)
+            todo.extend(node.inputs)
+    return sorted(seen)
+def told(name):
+    mat = bpy.data.materials[name]
+    nodes = mat.node_tree.nodes
+    bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+    row = {"bsdf": {key: ([l.from_node.name for l in bsdf.inputs[key].links] or None) for key in ("Base Color", "Roughness", "Normal")}}
+    row["normal_from"] = upstream(bsdf.inputs["Normal"])
+    row["colour_from"] = upstream(bsdf.inputs["Base Color"])
+    row["attributes"] = {n.name: [n.attribute_type, n.attribute_name] for n in nodes if n.type == "ATTRIBUTE"}
+    row["pictures"] = {n.name: {"image": n.image.name, "space": n.image.colorspace_settings.name, "alpha": n.image.alpha_mode, "projection": n.projection,
+                                "vector_from": upstream(n.inputs["Vector"]), "alpha_used": bool(n.outputs["Alpha"].links)} for n in nodes if n.type == "TEX_IMAGE"}
+    if "height" in nodes:
+        bump = nodes["height"]
+        row["height"] = {"strength": bump.inputs["Strength"].default_value, "distance": bump.inputs["Distance"].default_value,
+                         "height_from": [l.from_node.name for l in bump.inputs["Height"].links], "normal_from": upstream(bump.inputs["Normal"])}
+    row["relief"] = {n.name: n.inputs[1].default_value for n in nodes if n.name in ("relief right", "relief up")}
+    return row
+out = {"materials": {name: told(name) for name in sys.argv[sys.argv.index("--") + 2:]}}
+out["objects"] = {o.name: {"shift": list(o.get("set_shift3", [])), "scale": list(o.get("set_scale3", []))} for o in bpy.data.objects if o.type == "MESH"}
+paved = bpy.data.objects["paved"].data
+tones = [round(d.value, 6) for d in paved.attributes["tone"].data]
+out["paved"] = {"faces": len(paved.polygons), "tones": len(tones), "different": len(set(tones)), "flags": paved["set_flags"]}
+open(sys.argv[sys.argv.index("--") + 1], "w").write(json.dumps(out))
+"""
+
+
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
 class RendersATexturedSet(unittest.TestCase):
     """A pbr material's picture files, on real frames, 64 pixels a side. The pictures are made here: red and green
-    stripes, and four normal maps that each lean the surface one known way. One build, thirteen views."""
+    stripes, four normal maps that each lean the surface one known way, and a grey picture that is see-through all
+    over. One build, seventeen views, and the saved scene's node trees read back."""
 
     FOLDER = "u1/p1/textures"
     LEANS = {"plus_u": (204, 128, 230), "minus_u": (51, 128, 230), "plus_v": (128, 204, 230), "minus_v": (128, 51, 230)}
@@ -635,8 +689,25 @@ class RendersATexturedSet(unittest.TestCase):
         materials["stripes_4m"] = {"kind": "pbr", "base_colour": stripes, "scale": 4}
         materials["no_picture"] = {"kind": "pbr", "colour": [0.6, 0.6, 0.6]}
         materials["tinted"] = {"kind": "pbr", "base_colour": grey, "tint": [1.0, 0.2, 0.2]}
+        materials["plain"] = {"kind": "pbr", "base_colour": grey}
+        # the same grey with an alpha channel that says every pixel is see-through
+        clear = f"{cls.FOLDER}/clear.png"
+        local[clear] = os.path.join(cls.folder, "clear.png")
+        import cv2
+        import numpy as np
+        cv2.imwrite(local[clear], np.dstack([np.full((64, 64, 3), 180, np.uint8), np.zeros((64, 64, 1), np.uint8)]))
+        materials["see_through"] = {"kind": "pbr", "base_colour": clear}
+        # every file a material can name, with a scale and a relief that are not the defaults
+        rough = picture("rough", lambda u, v: (90, 90, 90))
+        height = picture("height", lambda u, v: (int(255 * u),) * 3)
+        materials["full"] = {"kind": "pbr", "base_colour": grey, "roughness_map": rough, "normal": f"{cls.FOLDER}/lean_plus_u.png", "displacement": height, "scale": 2, "bump": 1.5}
         for name, colour in cls.LEANS.items():
             materials[f"lean_{name}"] = {"kind": "pbr", "base_colour": grey, "normal": picture(f"lean_{name}", lambda u, v, c=colour: c), "scale": 1}
+        materials["lean_plus_u_flat"] = dict(materials["lean_plus_u"], bump=0)
+        # a height file of smooth waves, two to a repeat, at three reliefs
+        waves = picture("waves", lambda u, v: (int(127.5 + 127.5 * math.sin(4 * math.pi * u)),) * 3)
+        for relief in (0, 1, 2):
+            materials[f"waves_{relief}"] = {"kind": "pbr", "base_colour": grey, "displacement": waves, "scale": 2, "bump": relief}
         ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
         ground.pop("note", None)
         view = {"focal": 64, "focal_width": 64, "frame": [64, 64]}
@@ -649,8 +720,20 @@ class RendersATexturedSet(unittest.TestCase):
                 {"name": "floor_doubled", "kind": "box", "at": [0, 0, 0], "size": [5, 5, 0.1], "material": "stripes_2m"}]},
             {"name": "floor_flat", "kind": "box", "at": [30, 60, 0], "size": [10, 10, 0.2], "material": "no_picture"},
             {"name": "floor_tinted", "kind": "box", "at": [50, 60, 0], "size": [10, 10, 0.2], "material": "tinted"},
+            # the 2 m floor again, 20 m away: a whole number of repeats, so only its own start can tell the two apart
+            {"name": "floor_2m_far", "kind": "box", "at": [-30, 80, 0], "size": [10, 10, 0.2], "material": "stripes_2m"},
+            {"name": "floor_plain", "kind": "box", "at": [-10, 80, 0], "size": [10, 10, 0.2], "material": "plain"},
+            {"name": "floor_clear", "kind": "box", "at": [10, 80, 0], "size": [10, 10, 0.2], "material": "see_through"},
+            {"name": "tile_flat_relief", "kind": "box", "at": [-9, -10, 0], "size": [4, 4, 0.2], "material": "lean_plus_u_flat"},
+            {"name": "tile_full", "kind": "box", "at": [-3, -10, 0], "size": [4, 4, 0.2], "material": "full"},
+            {"name": "paved", "kind": "paving", "at": [9, -10, 0], "region": [[-2, -2], [2, -2], [2, 2], [-2, 2]], "flag": [0.4, 0.8], "joint": 0.02, "thickness": 0.05, "material": "stripes_2m"},
         ]
-        views = [down("over_2m", -30, 60), down("over_4m", -10, 60), down("over_doubled", 10, 60), down("over_flat", 30, 60), down("over_tinted", 50, 60)]
+        views = [down("over_2m", -30, 60), down("over_4m", -10, 60), down("over_doubled", 10, 60), down("over_flat", 30, 60), down("over_tinted", 50, 60),
+                 down("over_2m_far", -30, 80), down("over_plain", -10, 80), down("over_clear", 10, 80)]
+        views.append(dict(view, name="tile_flat_relief", at=[-9, -10, 6], heading=0, tilt=89))
+        for i, relief in enumerate((0, 1, 2)):
+            objects.append({"name": f"tile_waves_{relief}", "kind": "box", "at": [-9 + 6 * i, -20, 0], "size": [4, 4, 0.2], "material": f"waves_{relief}"})
+            views.append(dict(view, name=f"tile_waves_{relief}", at=[-9 + 6 * i, -20, 6], heading=0, tilt=89))
         for i, name in enumerate(cls.LEANS):
             x = -9 + 6 * i
             objects.append({"name": f"tile_{name}", "kind": "box", "at": [x, 0, 0], "size": [4, 4, 0.2], "material": f"lean_{name}"})
@@ -706,6 +789,87 @@ class RendersATexturedSet(unittest.TestCase):
         doubled = stripes_down_the_middle(self.still("over_doubled"))[2]
         self.assertLessEqual(abs(fine - doubled), 1, f"{fine} changes on the plain floor, {doubled} on the doubled one")
 
+    def test_two_objects_a_whole_number_of_repeats_apart_do_not_show_the_same_patch(self):
+        import cv2
+        import numpy as np
+
+        near = cv2.imread(self.still("over_2m")).astype(int)
+        far = cv2.imread(self.still("over_2m_far")).astype(int)
+        # the same floor, the same camera over it, the same sun: only where the picture starts differs
+        self.assertEqual(stripes_down_the_middle(self.still("over_2m_far"))[2], stripes_down_the_middle(self.still("over_2m"))[2])
+        self.assertGreater(float(np.abs(near - far).mean()), 20.0)
+
+    def test_a_see_through_base_colour_is_drawn_as_its_colour_not_black(self):
+        plain = centre_light(self.still("over_plain"))
+        clear = centre_light(self.still("over_clear"))
+        self.assertGreater(plain, 150, plain)
+        self.assertLess(abs(plain - clear), 12, (plain, clear))
+
+    def test_bump_sets_how_far_a_normal_map_leans_the_surface(self):
+        # the same normal map at bump 0 is a flat floor: between the map leaning to the sun and away from it
+        light = {name: centre_light(self.still(f"tile_{name}")) for name in ("plus_u", "minus_u", "flat_relief")}
+        plain = centre_light(self.still("over_plain"))
+        self.assertGreater(light["plus_u"], light["flat_relief"] + 25, light)
+        self.assertGreater(light["flat_relief"], light["minus_u"] + 25, light)
+        self.assertLess(abs(light["flat_relief"] - plain), 12, (light, plain))
+
+    def test_bump_sets_how_far_a_height_file_leans_the_surface_and_2_is_more_than_1(self):
+        uneven = {relief: ripple(self.still(f"tile_waves_{relief}")) for relief in (0, 1, 2)}
+        self.assertLess(uneven[0], 2.0, uneven)
+        self.assertGreater(uneven[1], uneven[0] + 4.0, uneven)
+        self.assertGreater(uneven[2], uneven[1] * 1.4, uneven)
+
+    def test_the_saved_scene_links_every_file_to_the_shader_and_starts_each_object_and_flag_at_its_own_place(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+        probe = os.path.join(self.folder, "nodes.py")
+        with open(probe, "w") as fh:
+            fh.write(NODE_PROBE)
+        answer = os.path.join(self.folder, "nodes.json")
+        ran = run_blender([os.path.join(self.out, "set.blend"), "-P", probe, "--", answer, "full", "lean_plus_u", "stripes_2m"])
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        with open(answer) as fh:
+            got = json.load(fh)
+        full = got["materials"]["full"]
+        # the roughness file drives the roughness; the height file's node is the last word on the normal, and the
+        # normal map reaches the shader through it: neither replaces the other
+        self.assertEqual(full["bsdf"]["Roughness"], ["picture roughness_map"])
+        self.assertEqual(full["bsdf"]["Normal"], ["height"])
+        self.assertEqual(full["height"]["height_from"], ["picture displacement"])
+        self.assertIn("picture normal", full["height"]["normal_from"])
+        self.assertIn("picture normal", full["normal_from"])
+        self.assertIn("picture displacement", full["normal_from"])
+        self.assertIn("picture base_colour", full["colour_from"])
+        # bump 1.5 on a 2 m picture: the normal map's lean is multiplied by it, and so is the height's reach
+        self.assertEqual(full["relief"], {"relief right": 1.5, "relief up": 1.5})
+        self.assertTrue({"relief right", "relief up"} <= set(full["height"]["normal_from"]), full["height"]["normal_from"])
+        self.assertAlmostEqual(full["height"]["distance"], 0.02 * 2 * 1.5, places=6)
+        self.assertEqual(full["height"]["strength"], 1.0)
+        # every picture is laid on by the object's own size, the object's own start and the flag's own tone
+        self.assertEqual(full["attributes"], {"object scale": ["OBJECT", "set_scale3"], "object shift": ["OBJECT", "set_shift3"], "flag tone": ["GEOMETRY", "tone"]})
+        self.assertEqual(sorted(full["pictures"]), ["picture base_colour", "picture displacement", "picture normal", "picture roughness_map"])
+        for name, picture in full["pictures"].items():
+            self.assertTrue({"object scale", "object shift", "flag tone"} <= set(picture["vector_from"]), (name, picture["vector_from"]))
+            self.assertEqual([picture["projection"], picture["alpha"], picture["alpha_used"]], ["BOX", "NONE", False], name)
+            self.assertEqual(picture["space"], "sRGB" if name == "picture base_colour" else "Non-Color", name)
+        # a material with a normal map and no height file: the map itself is the normal
+        lean = got["materials"]["lean_plus_u"]
+        self.assertNotIn("height", lean)
+        self.assertIn("picture normal", lean["normal_from"])
+        self.assertEqual(lean["bsdf"]["Roughness"], None)
+        self.assertEqual(lean["relief"], {"relief right": 1.0, "relief up": 1.0})
+        # two objects of one material start the picture at different places, each a part of one repeat
+        shifts = {name: tuple(row["shift"]) for name, row in got["objects"].items()}
+        self.assertTrue(all(len(s) == 3 and all(0.0 <= v < 1.0 for v in s) for s in shifts.values()), shifts)
+        self.assertNotEqual(shifts["floor_2m"], shifts["floor_2m_far"])
+        self.assertEqual(len(set(shifts.values())), len(shifts))
+        self.assertEqual(shifts["floor_2m"], tuple(G.picture_shift("floor_2m")))
+        # and two flags of one paving carry different tones, which move the picture flag by flag
+        paved = got["paved"]
+        self.assertEqual(paved["tones"], paved["faces"])
+        self.assertGreater(paved["flags"], 8)
+        self.assertGreater(paved["different"], paved["flags"] // 2)
+        self.assertIn("flag tone", got["materials"]["stripes_2m"]["pictures"]["picture base_colour"]["vector_from"])
+
     def test_a_tint_multiplies_the_picture(self):
         # the same grey picture: untinted it is grey, tinted [1, 0.2, 0.2] it is red
         plain = mean_colour(self.still("tile_plus_v"))
@@ -730,12 +894,19 @@ class RendersATexturedSet(unittest.TestCase):
     def test_the_report_names_every_textured_material_and_file_and_the_scene_holds_the_pictures(self):
         self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
         textured = {m["name"]: m for m in self.report["textured_materials"]}
-        self.assertEqual(sorted(textured), ["lean_minus_u", "lean_minus_v", "lean_plus_u", "lean_plus_v", "stripes_2m", "stripes_4m", "tinted"])
+        self.assertEqual(sorted(textured), ["full", "lean_minus_u", "lean_minus_v", "lean_plus_u", "lean_plus_u_flat", "lean_plus_v", "plain", "see_through", "stripes_2m", "stripes_4m", "tinted", "waves_0", "waves_1", "waves_2"])
+        self.assertEqual(textured["full"], {"name": "full", "scale": 2.0, "files": {"base_colour": f"{self.FOLDER}/grey.png", "roughness_map": f"{self.FOLDER}/rough.png", "normal": f"{self.FOLDER}/lean_plus_u.png", "displacement": f"{self.FOLDER}/height.png"}})
         self.assertEqual(textured["stripes_4m"], {"name": "stripes_4m", "scale": 4.0, "files": {"base_colour": f"{self.FOLDER}/stripes.png"}})
         self.assertEqual(textured["lean_plus_u"]["files"], {"base_colour": f"{self.FOLDER}/grey.png", "normal": f"{self.FOLDER}/lean_plus_u.png"})
         self.assertEqual([m["name"] for m in self.report["flat_materials"]], ["no_picture"])
         self.assertEqual([t["path"] for t in self.report["textures"]], sorted(self.local))
         self.assertTrue(all(t["width"] == 64 and t["height"] == 64 and t["bytes"] > 50 for t in self.report["textures"]))
+        # each file as the build read it: its size and its sha256, so a file written over later leaves a trace
+        import hashlib
+        for row in self.report["textures"]:
+            with open(self.local[row["path"]], "rb") as fh:
+                data = fh.read()
+            self.assertEqual([row["bytes"], row["sha256"]], [len(data), hashlib.sha256(data).hexdigest()], row["path"])
         # each file here has one use, colour or data: read once, packed once, and the report says how much
         self.assertEqual([t["loads"] for t in self.report["textures"]], [1] * len(self.local))
         self.assertEqual(self.report["texture_loads"], len(self.local))
@@ -750,7 +921,7 @@ class RendersATexturedSet(unittest.TestCase):
         self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
         with open(listed) as fh:
             images = json.load(fh)
-        self.assertEqual(len(images), 6)
+        self.assertEqual(len(images), 10)
         self.assertTrue(all(packed for _, packed, _ in images), images)
         self.assertEqual(sorted({space for _, _, space in images}), ["Non-Color", "sRGB"])
 
@@ -806,6 +977,36 @@ class RefusesATextureItCannotRead(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(saved)
         self.assertIn(f"material scan: its base_colour file {self.PATH} could not be read as a picture", last)
+
+    def test_half_a_jpeg_stops_it_by_name(self):
+        # Blender opens a JPEG that was cut short and draws the missing half grey, without a word
+        def handed(folder):
+            import cv2
+            import numpy as np
+
+            whole = os.path.join(folder, "whole.jpg")
+            cv2.imwrite(whole, np.random.default_rng(3).integers(0, 255, (256, 256, 3), np.uint8))
+            with open(whole, "rb") as fh:
+                data = fh.read()
+            local = os.path.join(folder, "paving.jpg")
+            with open(local, "wb") as fh:
+                fh.write(data[:len(data) // 2])
+            return {self.PATH: local}
+        code, last, saved = self.build(handed)
+        self.assertEqual(code, 1)
+        self.assertFalse(saved)
+        self.assertEqual(last, f"The set was not built: material scan: its base_colour file {self.PATH} is cut short or damaged and cannot be read to its last row (JPEG error: Premature end of JPEG file). Upload the file again, then build again. Change the plan on Setup, save it and build again.")
+
+    def test_a_whole_jpeg_is_taken(self):
+        def handed(folder):
+            import cv2
+            import numpy as np
+
+            local = os.path.join(folder, "paving.jpg")
+            cv2.imwrite(local, np.random.default_rng(3).integers(0, 255, (256, 256, 3), np.uint8))
+            return {self.PATH: local}
+        code, last, saved = self.build(handed)
+        self.assertEqual([code, saved], [0, True], last)
 
     def test_a_small_file_that_declares_a_huge_picture_stops_it_by_name_before_it_is_opened(self):
         # 33 bytes that say they are 60000 by 60000 pixels: about fourteen gigabytes once opened
@@ -869,7 +1070,8 @@ class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
     def test_a_file_used_as_colour_and_as_data_is_read_twice_and_counted_twice(self):
         got = self.ask("load('base_colour', False)\nload('roughness_map', True)\nload('base_colour', False)\n")
         self.assertEqual(got["said"], ["", "", ""])
-        self.assertEqual(got["read"], {self.PATH: {"path": self.PATH, "width": 64, "height": 64, "bytes": got["size"], "loads": 2}})
+        self.assertEqual({k: v for k, v in got["read"][self.PATH].items() if k != "sha256"}, {"path": self.PATH, "width": 64, "height": 64, "bytes": got["size"], "loads": 2})
+        self.assertRegex(got["read"][self.PATH]["sha256"], "^[0-9a-f]{64}$")
         self.assertEqual([got["pixels"], got["bytes"], got["images"]], [2 * 64 * 64, 2 * got["size"], 2])
 
     def test_the_pictures_of_one_build_together_stop_at_a_count_of_pixels(self):

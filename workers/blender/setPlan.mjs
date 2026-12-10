@@ -43,7 +43,9 @@ export const LIMITS = {
   reach: 200_000,
   textures: 64,
   textureBytes: 32 * 1024 * 1024,
-  // one build's texture files together: they are packed into set.blend, and AVT takes a scene file up to 1 GB
+  // one build's texture files together, as set.blend packs them: a file used both as colour and as data is packed
+  // twice (Blender keeps one colour space a picture, and a copy of a picture packs its file again; measured on
+  // Blender 5.3). AVT takes a scene file up to 1 GB, so this leaves 256 MB for the geometry.
   textureBytesTotal: 768 * 1024 * 1024,
   // a picture's longer side in pixels, and one build's pictures together (64 pictures of 4096 by 4096): a small
   // file can declare a huge picture, and Blender holds every pixel of it in memory
@@ -145,7 +147,7 @@ function readMaterial(mat, where, r) {
   if (mat.kind === "pbr") {
     for (const key of TEXTURE_FIELDS) {
       if (mat[key] === undefined) continue;
-      if (!storagePathOk(mat[key])) r.fail(`${where}.${key}`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+      if (!storagePathOk(mat[key])) r.fail(`${where}.${key}`, storagePathRule(mat[key]));
       else if (!texturePathOk(mat[key])) r.fail(`${where}.${key}`, `must be a file in this project's folder of the ${TEXTURE_BUCKET} bucket, written <your user id>/<the project's id>/.../<name>, ending in ${TEXTURE_TYPES.join(", ")}, with no folder named "."`);
     }
     // the three data files change how the picture is lit; with no picture there is nothing for them to change
@@ -191,6 +193,61 @@ export function textureOwnedBy(path, userId, projectId) {
   if (!texturePathOk(path) || typeof userId !== "string" || typeof projectId !== "string" || !userId || !projectId) return false;
   const [user, project] = path.split("/");
   return user === userId && project === projectId;
+}
+
+/**
+ * How many times set.blend packs each texture file a plan names: once when every material uses it as colour
+ * (base_colour) or every one uses it as data (roughness_map, normal, displacement), twice when it is used as
+ * both, because Blender holds a colour picture and a data picture as two pictures and packs the file with each.
+ * [{ path, packs }] in the order of texturePaths. Pure.
+ */
+export function textureUses(plan) {
+  const uses = new Map();
+  const materials = isRecord(plan?.materials) ? plan.materials : {};
+  for (const mat of Object.values(materials)) {
+    if (!isRecord(mat) || mat.kind !== "pbr") continue;
+    for (const key of TEXTURE_FIELDS) {
+      if (!texturePathOk(mat[key])) continue;
+      const row = uses.get(mat[key]) ?? { colour: false, data: false };
+      if (key === "base_colour") row.colour = true;
+      else row.data = true;
+      uses.set(mat[key], row);
+    }
+  }
+  return [...uses].map(([path, row]) => ({ path, packs: (row.colour ? 1 : 0) + (row.data ? 1 : 0) }));
+}
+
+/**
+ * What a texture file may weigh, checked on sizes known before anything is downloaded (AVT reads them from
+ * Storage at the claim). `sizes` is path to bytes. Answers { ok, bytes } with the bytes set.blend will pack, or
+ * { ok: false, error } naming the file that is too large or the files that are too much together. Pure.
+ */
+export function textureBudget(plan, sizes) {
+  const mb = (bytes) => `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
+  let packed = 0;
+  const rows = [];
+  for (const { path, packs } of textureUses(plan)) {
+    const bytes = sizes?.[path];
+    if (!Number.isInteger(bytes) || bytes < 1) return { ok: false, error: `texture file ${path} has no size in AVT's Storage. Upload it again, then build the set again.` };
+    if (bytes > LIMITS.textureBytes) return { ok: false, error: `texture file ${path} is ${mb(bytes)}; ${mb(LIMITS.textureBytes)} is the most a texture file may be. Use a smaller picture (a 4K JPEG is enough for a set), then build the set again.` };
+    packed += bytes * packs;
+    rows.push({ path, bytes: bytes * packs, packs });
+  }
+  if (packed > LIMITS.textureBytesTotal) {
+    const largest = rows
+      .sort((a, b) => b.bytes - a.bytes)
+      .slice(0, 3)
+      .map((r) => `${r.path} (${mb(r.bytes)}${r.packs > 1 ? ", packed twice: it is used as colour and as data" : ""})`)
+      .join(", ");
+    return { ok: false, error: `this plan's texture files come to ${mb(packed)} as the scene file packs them; ${mb(LIMITS.textureBytesTotal)} is the most one build reads, so the scene file stays under the 1 GB AVT takes. The largest: ${largest}. Use smaller pictures (4K JPEGs are enough for a set) or texture fewer materials, then build the set again.` };
+  }
+  return { ok: true, bytes: packed };
+}
+
+/** The rule a Storage path is held to, and the path that broke it, as the end of a sentence. */
+export function storagePathRule(path) {
+  const shown = typeof path === "string" ? `"${(path.length > 120 ? `${path.slice(0, 120)}...` : path).replace(/[^\x20-\x7e]/g, "?")}"` : path === undefined ? "nothing" : JSON.stringify(path);
+  return `must be a path inside AVT's Storage, written with letters, digits and _ . / + - only (no space, no bracket, no other mark), starting with a letter or a digit, at most 240 characters, with no web address, no leading slash, no .. and no //. It is ${shown}`;
 }
 
 /** A path inside AVT's Storage, and nothing that could leave it. */
@@ -389,7 +446,7 @@ function readNode(node, where, ctx, depth) {
     if (cells && (cells[0] < 3 || cells[0] * cells[1] > LIMITS.terrainCells)) r.fail(`${label}.segments`, `is [around, outward]: at least 3 around, and no more than ${LIMITS.terrainCells} cells in all`);
     else state.terrainCells += (cells ? cells[0] * cells[1] : 96 * 24) * mult;
   } else if (kind === "mesh") {
-    if (!storagePathOk(node.path)) r.fail(`${label}.path`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
+    if (!storagePathOk(node.path)) r.fail(`${label}.path`, storagePathRule(node.path));
     else if (!/\.glb$/i.test(node.path)) r.fail(`${label}.path`, "must name a .glb file");
   } else if (kind === "group") {
     if (!Array.isArray(node.children) || node.children.length < 1) r.fail(`${label}.children`, "must list at least one object");

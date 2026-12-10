@@ -278,6 +278,11 @@ describe("a set build's texture files on the worker", () => {
     Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1"), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(height), u16(width), Buffer.from([1, 1, 0x11, 0]), Buffer.from(rest)]);
   const JPG = jpgOf(64, 64, "a picture of paving");
   const PNG_FILE = pngOf(32, 32, "a picture of a normal map");
+  /** What set_build.py writes in its report for the two files: each as it read it. */
+  const READ = [
+    { path: at("paving_diff.jpg"), width: 64, height: 64, bytes: JPG.length, sha256: sha(JPG), loads: 1 },
+    { path: at("paving_nor_gl.png"), width: 32, height: 32, bytes: PNG_FILE.length, sha256: sha(PNG_FILE), loads: 1 },
+  ];
   const textured = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, paving: { kind: "pbr", base_colour: at("paving_diff.jpg"), normal: at("paving_nor_gl.png"), scale: 2 } } };
   const signed = [at("paving_diff.jpg"), at("paving_nor_gl.png")].map((path) => ({ path, signedUrl: link(path) }));
   const texturedClaim = (textures: unknown = signed) => ({ ...claimOf({ plan: textured }), textures });
@@ -305,7 +310,7 @@ describe("a set build's texture files on the worker", () => {
   it("downloads each into the job's own folder and hands Blender the record of where", async () => {
     const { workDir, said, base } = setup();
     const seen: Seen & { textures?: Record<string, string>; held?: Record<string, Buffer> } = {};
-    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }] } }, seen);
+    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }], textures: READ } }, seen);
     const spawnImpl = (bin: string, args: string[], opts: { env: Record<string, string> }) => {
       seen.textures = JSON.parse(readFileSync(args[args.indexOf("--textures") + 1], "utf8"));
       seen.held = Object.fromEntries(Object.entries(seen.textures as Record<string, string>).map(([path, file]) => [path, readFileSync(file)]));
@@ -326,7 +331,57 @@ describe("a set build's texture files on the worker", () => {
     expect(JSON.stringify(said)).not.toMatch(/token|SECRET|object\/sign/);
     expect(said.map((s) => s.detail)).toContain("fetching 2 texture files");
     expect(said.map((s) => s.detail)).toContain("building Meditate terrace: 343 objects, 4 views, 96 orbit frames, 2 texture files, preview size");
-    expect(edge.acceptSetBuild(body.set, textured as never)).toMatchObject({ ok: true, value: { complete: true } });
+    const filed = edge.acceptSetBuild(body.set, textured as never);
+    expect(filed).toMatchObject({ ok: true, value: { complete: true } });
+    // each file's size and sha256, as downloaded, reach the report AVT keeps
+    expect(filed.ok && filed.value.report.textures).toEqual(READ);
+  });
+
+  it("counts a file used as colour and as data twice: Blender packs it with each of the two pictures", async () => {
+    const { base } = setup();
+    const both = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, paving: { kind: "pbr", base_colour: at("paving_diff.jpg"), roughness_map: at("paving_diff.jpg") } } };
+    const once = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, paving: { kind: "pbr", base_colour: at("paving_diff.jpg") } } };
+    const claim = (set: unknown) => ({ ...claimOf({ plan: set }), textures: [signed[0]] });
+    const run = (set: unknown, over: Record<string, unknown>) => {
+      const spawnImpl = vi.fn(() => {
+        throw new Error("Blender was reached");
+      });
+      return runSetBuild(claim(set), { ...base, workDir: setup().workDir, fetchImpl: storage({ [at("paving_diff.jpg")]: JPG }) as never, spawnImpl: spawnImpl as never, ...over }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    };
+    const twice = 2 * JPG.length;
+    expect(await run(both, { textureBytesTotal: twice - 1 })).toMatch(new RegExp(`^texture file ${at("paving_diff.jpg")} takes this build's texture files past 0 MB together`));
+    expect(await run(both, { textureBytesTotal: twice })).toBe("Blender was reached");
+    expect(await run(once, { textureBytesTotal: twice - 1 })).toBe("Blender was reached");
+    // 64 by 64 pixels, held twice
+    expect(await run(both, { texturePixelsTotal: 2 * 64 * 64 - 1 })).toMatch(/takes this build's pictures past 0 million pixels together/);
+    expect(await run(once, { texturePixelsTotal: 2 * 64 * 64 - 1 })).toBe("Blender was reached");
+  });
+
+  it("sends nothing when the report does not give each file as it was downloaded", async () => {
+    const fetchImpl = storage({ [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: PNG_FILE });
+    const run = async (textures: unknown) => {
+      const fresh = setup();
+      const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }], textures } });
+      const said = await runSetBuild(texturedClaim(), { ...fresh.base, fetchImpl: fetchImpl as never, spawnImpl: fake as never }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+      // every file is sent, or none is
+      expect(fresh.sent.length).toBe(said === "" ? 7 : 0);
+      return said;
+    };
+    const not = (path: string) => `the build's report does not give texture file ${path} as it was downloaded (its size and sha256). Nothing was saved. Update the worker on the Studio (pull and restart), then build again from Setup.`;
+    expect(await run(READ)).toBe("");
+    // an older build script: no list, or a list with no sha256
+    expect(await run(undefined)).toBe(not(at("paving_diff.jpg")));
+    expect(await run(READ.map(({ sha256: _, ...row }) => row))).toBe(not(at("paving_diff.jpg")));
+    expect(await run([READ[0]])).toBe(not(at("paving_nor_gl.png")));
+    // another file stood there when Blender read it
+    expect(await run([READ[0], { ...READ[1], sha256: sha("something else") }])).toBe(not(at("paving_nor_gl.png")));
+    expect(await run([READ[0], { ...READ[1], bytes: READ[1].bytes + 1 }])).toBe(not(at("paving_nor_gl.png")));
   });
 
   it("stops before Blender, naming the file and never its link, when one does not arrive or is not a picture", async () => {
@@ -493,21 +548,20 @@ describe("a set build's texture files on the worker", () => {
   });
 
   it("says so before anything is sent when the scene file, its pictures packed in, is larger than AVT takes", async () => {
-    const { base } = setup();
-    const uploadFile = vi.fn(base.uploadFile);
+    const { base, sent } = setup();
     const fetchImpl = storage({ [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: PNG_FILE });
-    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }] } });
+    const fake = blender({ report: { ...report(), textured_materials: [{ name: "paving" }], textures: READ } });
     // the fake scene file is 29 bytes
-    const said = await runSetBuild(texturedClaim(), { ...base, uploadFile, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 28 }).then(
+    const said = await runSetBuild(texturedClaim(), { ...base, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 28 }).then(
       () => "",
       (e: Error) => e.message,
     );
     expect(said).toBe("the scene file came to 1 MB with its texture files packed in; AVT takes a scene file up to 0 MB. Nothing was saved. Use smaller texture files (4K JPEGs are enough for a set) or texture fewer materials, then build again from Setup.");
-    expect(uploadFile).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
     // at the limit it is sent
-    const sent = vi.fn(base.uploadFile);
-    await runSetBuild(texturedClaim(), { ...base, workDir: setup().workDir, uploadFile: sent, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 29 });
-    expect(sent).toHaveBeenCalled();
+    const again = setup();
+    await runSetBuild(texturedClaim(), { ...again.base, fetchImpl: fetchImpl as never, spawnImpl: fake as never, blendMaxBytes: 29 });
+    expect(again.sent.map((s) => s.file.split("/").pop())).toContain("set.blend");
   });
 });
 

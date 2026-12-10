@@ -83,6 +83,7 @@ import {
   setBuildSummary,
   setMatchesJob,
   setTextureFiles,
+  textureBudget,
 } from "../_shared/builtSet.ts";
 
 const json = (status: number, body: unknown) =>
@@ -433,6 +434,24 @@ serve(async (req) => {
       if (wanted.paths.length > 0 && !(Array.isArray(body.can) && body.can.includes(SET_TEXTURES_CAN))) {
         return await stop("This set's plan names texture files and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then build the set again.");
       }
+      // What the files weigh, from Storage's own record of each, before a link is signed and so before anything
+      // is downloaded: every file is packed into set.blend, and a build that ends in a scene file AVT cannot
+      // take is stopped here, not after the whole build (textureBudget; the worker counts again as it reads).
+      const sizes: Record<string, number> = {};
+      for (const path of wanted.paths) {
+        const cut = path.lastIndexOf("/");
+        const name = path.slice(cut + 1);
+        const { data: listed, error: listErr } = await db.storage.from(TEXTURE_BUCKET).list(path.slice(0, cut), { search: name, limit: 1000 });
+        // a look-up that failed is not "the file is not there"
+        if (listErr) return await stop(`texture file ${path} could not be looked up in the ${TEXTURE_BUCKET} bucket (${listErr.message}). Build the set again.`);
+        const found = Array.isArray(listed) ? listed.find((o: { name: string }) => o.name === name) : null;
+        if (!found) {
+          return await stop(`texture file ${path} was not found in the ${TEXTURE_BUCKET} bucket. Put the file in the project's folder at that path, then build the set again.`);
+        }
+        sizes[path] = Number(found.metadata?.size ?? found.metadata?.contentLength ?? NaN);
+      }
+      const budget = textureBudget(bound.plan, sizes);
+      if (!budget.ok) return await stop(budget.error);
       const textures: { path: string; signedUrl: string }[] = [];
       for (const path of wanted.paths) {
         const { data, error } = await db.storage.from(TEXTURE_BUCKET).createSignedUrl(path, SIGN_TTL_SECONDS);

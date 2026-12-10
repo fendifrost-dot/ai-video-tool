@@ -10,14 +10,14 @@
 // database; the worker's own words are only counts, and those are checked here. What the counts mean is worked
 // out here from the numbers (setPlan.ts voidVerdict), never taken from the worker. No network. Used by
 // edit-render-worker-api and tested in builtSet.test.ts.
-import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
+import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureBudget, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
 
 export const SET_BUILD_METHOD = "set-build";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
 export const SET_BUILD_CAN = "set_build";
 /** What a worker says in `can` when it downloads a plan's texture files. A plan that names one goes to no other. */
 export const SET_TEXTURES_CAN = "set_textures";
-export { TEXTURE_BUCKET };
+export { TEXTURE_BUCKET, textureBudget };
 /** The most one texture file may weigh. The worker stops a download that passes it. */
 export const TEXTURE_MAX_BYTES: number = LIMITS.textureBytes;
 /** Check clips play at this rate (the worker's review file rate). */
@@ -321,10 +321,24 @@ export function acceptSetBuild(raw: unknown, plan: Rec): { ok: true; value: SetB
     }
   }
 
+  // Each texture file the plan names is in the report with its size and its sha256, as the build read it: the
+  // path alone does not say which picture stood there on the day, and a file can be written over later.
+  const readFiles = new Map<string, Rec>();
+  for (const row of (Array.isArray(report.textures) ? report.textures : []).map(recordOf)) if (row && typeof row.path === "string") readFiles.set(row.path, row);
+  const textureFiles: Rec[] = [];
+  for (const path of texturePaths(plan) as string[]) {
+    const row = readFiles.get(path);
+    const file = row ? fileOf(row, `texture file ${path}`, LIMITS.textureBytes) : null;
+    if (!row || !file || !file.ok) {
+      return { ok: false, error: `the build's report does not give texture file ${path} with its size and sha256. Update the worker on the Studio (pull and restart), then build the set again.` };
+    }
+    textureFiles.push({ path, bytes: file.bytes, sha256: file.sha256, width: whole(row.width, 1, LIMITS.textureSide) ? row.width : null, height: whole(row.height, 1, LIMITS.textureSide) ? row.height : null, loads: row.loads === 2 ? 2 : 1 });
+  }
+
   // kept as given where it is only a record for a person (the scene's counts, the engine, the checks); the
   // counted parts are the checked copies, and the verdict is this function's own
   const kept = JSON.parse(reportText) as Rec;
-  const clean: Rec = { ...kept, views, orbits, skipped: listed(report.skipped), flat_materials: flat, textured_materials: textured };
+  const clean: Rec = { ...kept, views, orbits, skipped: listed(report.skipped), flat_materials: flat, textured_materials: textured, textures: textureFiles };
   const verdict = voidVerdict(clean);
   clean.verdict = { complete: verdict.complete === true, words: verdict.words, void_pixels: verdict.voidPixels, frames: verdict.frames };
   return {
