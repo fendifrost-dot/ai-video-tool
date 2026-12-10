@@ -161,6 +161,529 @@ class Paving(unittest.TestCase):
         self.assertGreater(len(set(tones)), len(flags) * 0.9)
 
 
+def gap_between(a, b):
+    """The least distance between two convex outlines that do not overlap."""
+    def to_side(p, q, r):
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(p[0] - (q[0] + dx * t), p[1] - (q[1] + dy * t))
+    return min(min(to_side(p, y[i], y[(i + 1) % len(y)]) for p in x for i in range(len(y))) for x, y in ((a, b), (b, a)))
+
+
+def turns_of(outline):
+    """How far the outline turns at each of its points, in degrees: 0 on a straight line, 90 at a square corner."""
+    out = []
+    for i in range(len(outline)):
+        (ax, ay), _ = G._unit2(outline[i - 1], outline[i])
+        (bx, by), _ = G._unit2(outline[i], outline[(i + 1) % len(outline)])
+        out.append(math.degrees(math.atan2(ax * by - ay * bx, ax * bx + ay * by)))
+    return out
+
+
+def corner_cuts(outline, turning=10.0, chord=0.02):
+    """How a four-cornered stone's corners are made: (corners cut off by one straight line, sharp corners,
+    round corners, the lengths of the cuts).
+
+    A point is a corner point when the outline turns more than `turning` degrees at it. A stone whose four
+    corners are each cut off by one straight line has 8 of them, and a sharp corner is one point in place
+    of two, so 8 less the count is the sharp corners. A round corner is three or more corner points in a
+    row joined by lines all shorter than `chord`: an arc drawn in short lines. The cuts are every other
+    line between corner points: the set that is shorter in all."""
+    n = len(outline)
+    turns = turns_of(outline)
+    points = [i for i in range(n) if abs(turns[i]) > turning]
+    lines = [G._unit2(outline[points[k]], outline[points[(k + 1) % len(points)]])[1] for k in range(len(points))]
+    joined = [(points[(k + 1) % len(points)] - points[k]) % n == 1 for k in range(len(points))]
+    round_ones = sum(1 for k in range(len(points)) if joined[k] and joined[k - 1] and lines[k] < chord and lines[k - 1] < chord)
+    if round_ones or len(points) > 8 or len(points) < 4:
+        return 0, 0, max(1, round_ones), []
+    if len(points) < 8:
+        return len(points) - 4, 8 - len(points), 0, []
+    even, odd = lines[0::2], lines[1::2]
+    return 4, 0, 0, (even if sum(even) < sum(odd) else odd)
+
+
+def sides_of(outline, turning=10.0, least=0.06):
+    """The long sides of a stone: its outline cut at every point that turns more than `turning` degrees, each
+    piece as (first point, last point). A kink of less than that stays inside its side. Pieces shorter than
+    `least` (a corner's cut) are left out."""
+    n = len(outline)
+    turns = turns_of(outline)
+    cuts = [i for i in range(n) if abs(turns[i]) > turning]
+    out = []
+    for k in range(len(cuts)):
+        a, b = cuts[k], cuts[(k + 1) % len(cuts)]
+        if G._unit2(outline[a], outline[b])[1] >= least:
+            out.append((outline[a], outline[b]))
+    return out
+
+
+def on_edge(p, q, edge, within):
+    """Does the line from p to q lie along one side of the outline `edge`, within `within` of it?"""
+    for (ax, ay), (bx, by) in zip(edge, edge[1:] + edge[:1]):
+        length = math.hypot(bx - ax, by - ay)
+        if all(abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / length < within for x, y in (p, q)):
+            return True
+    return False
+
+
+def point_to_outline(p, outline):
+    """The distance from a point outside a convex outline to it."""
+    best = None
+    for i in range(len(outline)):
+        q, r = outline[i], outline[(i + 1) % len(outline)]
+        dx, dy = r[0] - q[0], r[1] - q[1]
+        t = max(0.0, min(1.0, ((p[0] - q[0]) * dx + (p[1] - q[1]) * dy) / (dx * dx + dy * dy)))
+        d = math.hypot(p[0] - (q[0] + dx * t), p[1] - (q[1] + dy * t))
+        best = d if best is None else min(best, d)
+    return best
+
+
+def straight_runs(flags, floor, joint, along=0.09, aside=0.015, bend=6.0):
+    """The longest straight joint of a paving, as (stones along it, metres). `floor` is the paving's region:
+    a side a stone has along the floor's own edge is not a joint and is left out.
+
+    Every long side of every stone is a piece of joint. A side of another stone carries it on when it
+    starts within `along` of where this one ends, lies within `aside` of this one's line there, points the
+    same way within `bend` degrees, and its stone is on the same side of the line. A run is sides carried
+    on one after another; its count is the stones on that side of the joint."""
+    sides, edge = [], G.anticlockwise(floor)
+    for index, flag in enumerate(flags):
+        for p, q in sides_of(flag):
+            if not on_edge(p, q, edge, joint / 2.0 + 0.002):
+                sides.append((p, q, index))
+    cell = 0.25
+    grid = {}
+    for k, (p, q, index) in enumerate(sides):
+        grid.setdefault((int(math.floor(p[0] / cell)), int(math.floor(p[1] / cell))), []).append(k)
+    follows = {}
+    for k, (p, q, index) in enumerate(sides):
+        (dx, dy), length = G._unit2(p, q)
+        gx, gy = int(math.floor(q[0] / cell)), int(math.floor(q[1] / cell))
+        best = None
+        for ix in range(gx - 1, gx + 2):
+            for iy in range(gy - 1, gy + 2):
+                for other in grid.get((ix, iy), []):
+                    p2, q2, index2 = sides[other]
+                    if index2 == index:
+                        continue
+                    ahead = (p2[0] - q[0]) * dx + (p2[1] - q[1]) * dy
+                    off = abs(-(p2[0] - q[0]) * dy + (p2[1] - q[1]) * dx)
+                    (ex, ey), _ = G._unit2(p2, q2)
+                    turn = math.degrees(math.acos(max(-1.0, min(1.0, dx * ex + dy * ey))))
+                    if -0.01 <= ahead <= along and off <= aside and turn <= bend and (best is None or ahead < best[0]):
+                        best = (ahead, other)
+        if best:
+            follows[k] = best[1]
+    longest = (1, 0.0)
+    for k in range(len(sides)):
+        count, metres, at, seen = 1, G._unit2(sides[k][0], sides[k][1])[1], k, {k}
+        first = sides[k][0]
+        while at in follows and follows[at] not in seen:
+            at = follows[at]
+            seen.add(at)
+            count += 1
+            metres = G._unit2(first, sides[at][1])[1]
+        if count > longest[0] or (count == longest[0] and metres > longest[1]):
+            longest = (count, metres)
+    return longest
+
+
+def joint_widths(flags, floor, joint, reach=0.12, at=(0.15, 0.3, 0.5, 0.7, 0.85)):
+    """How wide the joints are: from five points along every long side of every stone, the distance to the
+    nearest other stone. A side along the floor's own edge is not a joint and is left out, as is a point with
+    no stone within `reach`."""
+    edge = G.anticlockwise(floor)
+    boxes = [(min(p[0] for p in f), min(p[1] for p in f), max(p[0] for p in f), max(p[1] for p in f)) for f in flags]
+    out = []
+    for i, flag in enumerate(flags):
+        near = [j for j in range(len(flags)) if j != i and boxes[j][0] < boxes[i][2] + reach and boxes[j][2] > boxes[i][0] - reach and boxes[j][1] < boxes[i][3] + reach and boxes[j][3] > boxes[i][1] - reach]
+        for p, q in sides_of(flag):
+            if on_edge(p, q, edge, joint / 2.0 + 0.002):
+                continue
+            for share in at:
+                point = (p[0] + (q[0] - p[0]) * share, p[1] + (q[1] - p[1]) * share)
+                best = min((point_to_outline(point, flags[j]) for j in near), default=None)
+                if best is not None and best <= reach:
+                    out.append(best)
+    return sorted(out)
+
+
+class IrregularPaving(unittest.TestCase):
+    """`irregular` on a paving: hand-laid stones in a pattern of their own. Off, the paving is the one always laid."""
+    REGION = Paving.REGION
+    JOINT = 0.012
+    FLAG = (0.28, 0.75)
+    SEEDS = (11, 12, 13, 14, 15, 16)
+
+    def laid(self, amount=1.0, seed=11, region=None, angle=0.0, flag=None, joint=None):
+        lo, hi = flag or self.FLAG
+        return G.flagstone_layout(region or self.REGION, lo, hi, self.JOINT if joint is None else joint, seed=seed, angle=angle, irregular=amount)
+
+    def whole(self, flags, region=None, joint=None):
+        """The stones the floor's edge did not cut."""
+        edge = G.anticlockwise(region or self.REGION)
+        clear = (self.JOINT if joint is None else joint) / 2.0 + 0.001
+
+        def inside(x, y):
+            return all(((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / math.hypot(bx - ax, by - ay) > clear for (ax, ay), (bx, by) in zip(edge, edge[1:] + edge[:1]))
+        return [f for f in flags if all(inside(x, y) for x, y in f)]
+
+    def test_at_0_the_flags_and_the_mesh_are_the_ones_always_laid(self):
+        # The two digests were taken from this module as it stood before `irregular` (commit 9c90b2df), for these
+        # very arguments. Courses along X (angle 0), so no sine or cosine is in them and they hold on any machine.
+        import hashlib
+        digest = lambda value: hashlib.sha256(repr(value).encode()).hexdigest()
+        flags = G.flagstone_layout(self.REGION, 0.35, 0.75, 0.012, seed=11)
+        self.assertEqual(len(flags), 99)
+        self.assertEqual(digest(flags), "179c6bdab748df7ae1569d96d0e97b79d2e9134b04e3d44be55c1e497e626472")
+        self.assertEqual(digest(G.paving_mesh(flags, 0.06, height_jitter=0.008, bevel=0.006, seed=11)), "cdf655c9cf38075507138809cadbc086d5293ffa6975d6eef4375fac8f07c5d2")
+        self.assertEqual(G.flagstone_layout(self.REGION, 0.35, 0.75, 0.012, seed=11, irregular=0.0), flags)
+        self.assertEqual(G.flagstone_layout(self.REGION, 0.35, 0.75, 0.012, seed=5, angle=30.0, irregular=0), G.flagstone_layout(self.REGION, 0.35, 0.75, 0.012, seed=5, angle=30.0))
+
+    def test_no_two_stones_overlap_and_no_joint_is_narrower_than_the_plans(self):
+        square = [(0, 0), (7, 0), (7, 5), (0, 5)]
+        cases = [dict(seed=s) for s in self.SEEDS] + [dict(seed=3, angle=30.0), dict(seed=4, angle=-71.0, region=square), dict(seed=5, amount=0.4),
+                                                      dict(seed=6, flag=(0.3, 0.3), region=square), dict(seed=7, joint=0.04, region=square), dict(seed=8, joint=0.0, region=square)]
+        for case in cases:
+            flags = self.laid(**case)
+            joint = case.get("joint", self.JOINT)
+            region = G.anticlockwise(case.get("region", self.REGION))
+            self.assertGreater(len(flags), 30, case)
+            boxes = [(min(p[0] for p in f), min(p[1] for p in f), max(p[0] for p in f), max(p[1] for p in f)) for f in flags]
+            least = None
+            for i in range(len(flags)):
+                self.assertTrue(G.is_convex(flags[i]), case)
+                for x, y in flags[i]:
+                    for k in range(len(region)):
+                        (ax, ay), (bx, by) = region[k], region[(k + 1) % len(region)]
+                        self.assertGreaterEqual(((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / math.hypot(bx - ax, by - ay), joint / 2.0 - 1e-6, case)
+                for j in range(i + 1, len(flags)):
+                    if boxes[j][0] > boxes[i][2] + 0.1 or boxes[j][2] < boxes[i][0] - 0.1 or boxes[j][1] > boxes[i][3] + 0.1 or boxes[j][3] < boxes[i][1] - 0.1:
+                        continue
+                    shared = G.clip_convex(flags[i], flags[j])
+                    self.assertTrue(not shared or G.polygon_area(shared) < 1e-12, (case, i, j))
+                    gap = gap_between(flags[i], flags[j])
+                    least = gap if least is None else min(least, gap)
+            # the plan's joint is the narrowest any joint gets, and somewhere the joint is that narrow, give or take a millimetre
+            self.assertGreaterEqual(least, joint - 1e-9, case)
+            self.assertLess(least, joint + 0.002, case)
+            # the stones cover most of the floor: the rest is joint, filled by the bed
+            self.assertGreater(sum(G.polygon_area(f) for f in flags) / G.polygon_area(region), 0.84 if joint <= 0.012 else 0.7, case)
+
+    def test_most_joints_are_tight_and_a_few_open_wide(self):
+        # the measure, on the cut flags: every joint is the plan's 12 mm, give or take nothing
+        cut = joint_widths(G.flagstone_layout(self.REGION, 0.28, 0.75, self.JOINT, seed=11), self.REGION, self.JOINT)
+        self.assertGreater(len(cut), 1000)
+        self.assertAlmostEqual(cut[0], self.JOINT, places=6)
+        self.assertAlmostEqual(cut[int(len(cut) * 0.95)], self.JOINT, places=6)
+        widths = []
+        for seed in self.SEEDS:
+            widths += joint_widths(self.laid(seed=seed), self.REGION, self.JOINT)
+        widths.sort()
+        self.assertGreater(len(widths), 10000)
+        at = lambda share: widths[int(len(widths) * share)]
+        # Measured over six floors, 18,003 places: never under the plan's 12 mm; a quarter under 17.1 mm, half under 19.9,
+        # three quarters under 29.3, nine tenths under 41.7; one place in four over 30 mm (beside a cut corner, or a wide
+        # patch); the widest 119 mm.
+        self.assertGreaterEqual(widths[0], self.JOINT - 1e-9)
+        self.assertLess(widths[0], self.JOINT + 0.001)
+        self.assertLess(at(0.25), 0.018)
+        self.assertLess(at(0.5), 0.022)
+        self.assertGreater(at(0.5), 0.015)
+        self.assertLess(at(0.75), 0.033)
+        self.assertLess(at(0.9), 0.047)
+        wide = sum(1 for w in widths if w > 0.03) / len(widths)
+        self.assertGreater(wide, 0.16)
+        self.assertLess(wide, 0.32)
+        self.assertGreater(at(0.99), 0.05)
+        self.assertGreater(widths[-1], 0.09)
+
+    def test_no_joint_runs_straight_past_more_than_four_stones(self):
+        self.assertEqual(G.IRREGULAR_RUN, 4)
+        # the measure sees a straight course when there is one: a cut floor's courses run its whole length (25 stones, 11.8 m)
+        cut = straight_runs(G.flagstone_layout(self.REGION, 0.28, 0.75, self.JOINT, seed=11, angle=90.0), self.REGION, self.JOINT)
+        self.assertGreaterEqual(cut[0], 20)
+        self.assertGreater(cut[1], 11.0)
+        big = [(0, 0), (14, 0), (14, 9), (0, 9)]
+        longest = (0, 0.0)
+        for case in [dict(seed=s) for s in self.SEEDS] + [dict(seed=s, angle=90.0) for s in self.SEEDS] + [dict(seed=21, region=big)]:
+            run = straight_runs(self.laid(**case), case.get("region", self.REGION), self.JOINT)
+            self.assertLessEqual(run[0], G.IRREGULAR_RUN, case)
+            longest = max(longest, run)
+        # and it is reached: some joint does run past four stones (2.50 m at most here), never 3 m of it (four of the largest)
+        self.assertEqual(longest[0], 4)
+        self.assertLess(longest[1], 3.0)
+        # A stone two courses deep interrupts a course line. Let a run carry on across such a stone (a gap of up to 0.85 m)
+        # when the line beyond lies on the same line within 15 mm: a cut floor's course is still 25 stones, and here the
+        # longest is 5 (2.2 m), because past the stone the line is at least half a step (28 mm) higher or lower
+        self.assertGreaterEqual(straight_runs(G.flagstone_layout(self.REGION, 0.28, 0.75, self.JOINT, seed=11, angle=90.0), self.REGION, self.JOINT, along=0.85)[0], 20)
+        across = max(straight_runs(self.laid(**case), case.get("region", self.REGION), self.JOINT, along=0.85) for case in [dict(seed=s) for s in self.SEEDS] + [dict(seed=21, region=big)])
+        self.assertLessEqual(across[0], 5)
+        self.assertLess(across[1], 3.0)
+
+    def test_every_corner_is_cut_by_one_straight_line_of_its_own_length_and_nothing_is_round(self):
+        # the measure, on what it must tell apart: a square (4 sharp), a square with its corners cut (4 cut), and one
+        # with its corners drawn as arcs of 30 mm radius in five short lines (round)
+        self.assertEqual(corner_cuts([(0, 0), (1, 0), (1, 1), (0, 1)])[:3], (0, 4, 0))
+        self.assertEqual(corner_cuts([(0.05, 0), (0.9, 0), (1, 0.1), (1, 0.95), (0.95, 1), (0.1, 1), (0, 0.9), (0, 0.05)])[:3], (4, 0, 0))
+        arcs = []
+        for cx, cy, start in ((0.97, 0.03, -90), (0.97, 0.97, 0), (0.03, 0.97, 90), (0.03, 0.03, 180)):
+            arcs += [(cx + 0.03 * math.cos(math.radians(start + 22.5 * k)), cy + 0.03 * math.sin(math.radians(start + 22.5 * k))) for k in range(5)]
+        self.assertGreater(corner_cuts(arcs)[2], 0)
+        counts = [0, 0, 0]
+        cuts, turns_at_cuts, kinks, kinked, stones = [], [], [], 0, 0
+        for seed in self.SEEDS:
+            for stone in self.whole(self.laid(seed=seed)):
+                stones += 1
+                turns = turns_of(stone)
+                # every point turns the same way: a kink bends out, never in
+                self.assertGreater(min(turns), -1e-6)
+                slight = [t for t in turns if 0.05 < t <= 10.0]
+                kinks += slight
+                kinked += 1 if slight else 0
+                turns_at_cuts += [t for t in turns if t > 10.0]
+                made = corner_cuts(stone)
+                for k in range(3):
+                    counts[k] += made[k]
+                cuts += made[3]
+                self.assertLessEqual(len(stone), 12)
+        # Measured over six floors, 523 whole stones: all 2,092 corners cut by one straight line, none sharp, none round.
+        self.assertGreater(stones, 400)
+        self.assertEqual(counts, [4 * stones, 0, 0])
+        self.assertEqual(len(cuts), 4 * stones)
+        cuts.sort()
+        # The cuts are of very different lengths: from 8.9 mm, half under 23 mm, three quarters under 29 mm, and about one
+        # in five (21 in 100) a broken corner of 50 mm or more, up to 218 mm.
+        self.assertGreater(cuts[0], 0.004)
+        self.assertLess(cuts[len(cuts) // 2], 0.026)
+        self.assertLess(cuts[int(len(cuts) * 0.75)], 0.032)
+        broken = sum(1 for c in cuts if c > 0.05) / len(cuts)
+        self.assertGreater(broken, 0.15)
+        self.assertLess(broken, 0.28)
+        self.assertGreater(cuts[-1], 0.15)
+        # and they are not all at 45 degrees: the two legs of a cut are each their own length (a cut turns the outline by
+        # 15 to 82 degrees at each of its ends; 47 in 100 of those are more than 10 degrees off 45)
+        self.assertGreater(sum(1 for a in turns_at_cuts if abs(a - 45.0) > 10.0) / len(turns_at_cuts), 0.4)
+        # nine stones in ten have a side that is two straight lines meeting at a slight kink: half of them under 2.4
+        # degrees, none over 7
+        self.assertGreater(kinked / stones, 0.85)
+        self.assertLess(max(kinks), 10.0)
+        self.assertGreater(min(turns_at_cuts), 10.0)
+        # at a lower setting there is less of it: at 0.3 most cuts would be under 4 mm and are not made, so more than
+        # half the corners stay sharp, and still none is round
+        fewer = [0, 0, 0]
+        for seed in self.SEEDS:
+            for stone in self.whole(self.laid(amount=0.3, seed=seed)):
+                made = corner_cuts(stone)
+                for k in range(3):
+                    fewer[k] += made[k]
+        self.assertGreater(fewer[1], fewer[0])
+        self.assertGreater(fewer[0], 200)
+        self.assertEqual(fewer[2], 0)
+
+    def test_the_stones_are_of_very_different_sizes_and_some_are_two_courses_deep(self):
+        areas, depths, lengths = [], [], []
+        for seed in self.SEEDS:
+            for stone in self.whole(self.laid(seed=seed, angle=90.0)):
+                areas.append(G.polygon_area(stone))
+                # courses run along Y at 90 degrees: a stone's depth is its extent in X, its length its extent in Y
+                depths.append(max(p[0] for p in stone) - min(p[0] for p in stone))
+                lengths.append(max(p[1] for p in stone) - min(p[1] for p in stone))
+        areas.sort()
+        depths.sort()
+        lengths.sort()
+        at = lambda values, share: values[int(len(values) * share)]
+        # Measured over six floors, 450 whole stones, flags of 0.28 to 0.75 m: areas from 0.064 to 0.587 m2 (9 times),
+        # a tenth under 0.102 and a tenth over 0.346 (3.4 times).
+        self.assertGreater(len(areas), 400)
+        self.assertGreater(areas[-1] / areas[0], 6.0)
+        self.assertGreater(at(areas, 0.9) / at(areas, 0.1), 2.6)
+        self.assertLess(at(areas, 0.1), 0.12)
+        self.assertGreater(at(areas, 0.9), 0.28)
+        # lengths along the course are the plan's, give or take a lean: 0.25 to 0.78 m
+        self.assertGreater(lengths[0], 0.28 - 0.012 - 0.05)
+        self.assertLess(lengths[-1], 0.75 + 0.06)
+        self.assertGreater(lengths[-1] / lengths[0], 2.4)
+        # A course is 0.28 to 0.45 m deep (the smallest flag to six tenths of the largest), and its line steps by up to
+        # 34 mm either way. 23 stones in 100 are deeper than any one course can be: they are two courses deep, up to 0.89 m.
+        deep = sum(1 for d in depths if d > 0.56) / len(depths)
+        self.assertGreater(deep, 0.15)
+        self.assertLess(deep, 0.32)
+        self.assertGreater(depths[-1], 0.75)
+        self.assertLess(depths[-1], 2 * 0.45 + 2 * 0.034)
+        self.assertGreater(depths[0], 0.28 - 2 * 0.034 - 0.012 - 0.02)
+        # the cut flags have none: every one is one course deep
+        cut = [max(p[0] for p in f) - min(p[0] for p in f) for f in self.whole(G.flagstone_layout(self.REGION, 0.28, 0.75, self.JOINT, seed=11, angle=90.0))]
+        self.assertLess(max(cut), 0.75 + 1e-6)
+
+    def test_a_seed_repeats_the_floor_and_there_are_never_more_stones_than_places_counted(self):
+        self.assertEqual(self.laid(), self.laid())
+        self.assertNotEqual(self.laid(), self.laid(seed=12))
+        self.assertNotEqual(self.laid(1.0), self.laid(0.3))
+        regions = [self.REGION, [(0, 0), (7, 0), (7, 5), (0, 5)], [(0, 0), (0.5, 0), (0.5, 0.4), (0, 0.4)], [(0, 0), (30, 0), (30, 0.6), (0, 0.6)], [(0, 0), (0.9, 0), (0.9, 12), (0, 12)]]
+        most, tried = 0.0, 0
+        for region in regions:
+            for lo, hi in ((0.28, 0.75), (0.3, 0.3), (0.2, 1.2)):
+                for angle in (0.0, 33.0, 90.0):
+                    for seed in range(8):
+                        for joint in (0.0, 0.012):
+                            places = G.paving_cells(region, lo, hi, angle)
+                            if places * G.IRREGULAR_FLAG_WEIGHT > G.MAX_FLAGS:
+                                continue
+                            flags = G.flagstone_layout(region, lo, hi, joint, seed=seed, angle=angle, irregular=1.0, min_area=0.0)
+                            self.assertLessEqual(len(flags), places, (region, lo, hi, angle, seed))
+                            most = max(most, len(flags) / places)
+                            tried += 1
+        # the count of places is the most a cut floor can lay; an irregular one lays at most 0.77 of it here
+        self.assertGreater(tried, 500)
+        self.assertGreater(most, 0.3)
+        self.assertLess(most, 0.85)
+
+    def test_every_top_stays_within_the_stated_height_and_each_stone_has_its_own_lift_and_tilt(self):
+        amount, thick, jitter = 0.8, 0.06, 0.006
+        flags = self.laid(amount)
+        verts, faces, tones, normals = G.worn_paving_mesh(flags, thick, height_jitter=jitter, radius=0.004, seed=11, irregular=amount)
+        self.assertEqual(len(faces), len(tones))
+        self.assertEqual(len(verts), len(normals))
+        self.assertTrue(closed(faces))
+        self.assertGreater(volume(verts, faces), 0)
+        self.assertEqual(min(v[2] for v in verts), 0.0)
+        bound = amount * G.IRREGULAR_TILT
+        self.assertEqual(G.IRREGULAR_TILT, 0.004)
+        self.assertLessEqual(max(v[2] for v in verts), thick + jitter + bound + 1e-9)
+        middles, leans = [], set()
+        # walk the mesh stone by stone: the last face of each stone is its top
+        for index in range(len(faces)):
+            last = index == len(faces) - 1 or min(faces[index + 1]) > max(faces[index])
+            if not last:
+                continue
+            top = faces[index]
+            zs = [verts[i][2] for i in top]
+            # the walkable top: never under the plan's top by more than the tilt, never over it by more than lift and tilt
+            self.assertGreaterEqual(min(zs), thick - bound - 1e-9)
+            self.assertLessEqual(max(zs), thick + jitter + bound + 1e-9)
+            middles.append(sum(zs) / len(zs))
+            # a top is one flat face: all its points share one normal, a unit one, and they lie in its plane
+            normal = normals[top[0]]
+            self.assertAlmostEqual(sum(c * c for c in normal), 1.0, places=9)
+            for i in top:
+                self.assertEqual(normals[i], normal)
+                self.assertAlmostEqual(sum(normal[k] * (verts[i][k] - verts[top[0]][k]) for k in range(3)), 0.0, places=9)
+            leans.add(normal)
+        self.assertEqual(len(middles), len(flags))
+        # the tops sit at different heights (millimetres apart, not all at one level) and lean different ways
+        self.assertGreater(max(middles) - min(middles), 0.003)
+        self.assertGreater(len(leans), len(flags) * 0.9)
+        self.assertTrue(all(n[2] > 0.99 for n in leans))
+        with self.assertRaisesRegex(ValueError, "at most 0.02"):
+            G.worn_paving_mesh(flags, thick, height_jitter=0.05, radius=0.004, seed=11, irregular=amount)
+
+    def test_the_edge_is_rolled_not_cut(self):
+        square = [(0, 0), (1, 0), (1, 0.8), (0, 0.8)]
+        verts, faces, normals = G.worn_slab_mesh(square, 0.0, 0.06, radius=0.012)
+        # four rings of four points: the base, the wall's top, the ring half way round, the top
+        self.assertEqual((len(verts), len(faces)), (16, 14))
+        self.assertTrue(closed(faces))
+        self.assertAlmostEqual(verts[4][2], 0.048)
+        self.assertAlmostEqual(verts[12][2], 0.06)
+        self.assertAlmostEqual(verts[8][2], 0.06 - 0.366 * 0.012)
+        # the wall looks out, the top looks up, the ring between looks half way: no hard line anywhere
+        self.assertAlmostEqual(normals[4][2], 0.0)
+        self.assertAlmostEqual(normals[8][2], math.sqrt(0.5), places=6)
+        self.assertEqual(normals[12], (0.0, 0.0, 1.0))
+        # each band turns 30 degrees from the last: the wall stands at 0, the bands lean 30 and 60, the top lies at 90.
+        # Read on the side that runs along X: how far a band goes in (Y) against how far it goes up (Z).
+        lean = lambda a, b: math.degrees(math.atan2(verts[b][1] - verts[a][1], verts[b][2] - verts[a][2]))
+        self.assertAlmostEqual(lean(4, 8), 30.0, delta=0.05)
+        self.assertAlmostEqual(lean(8, 12), 60.0, delta=0.05)
+        # a top that tilts: the top face leans and its normal with it
+        verts, faces, normals = G.worn_slab_mesh(square, 0.0, 0.06, radius=0.012, slope=(0.01, 0.0))
+        self.assertGreater(verts[13][2], verts[12][2])
+        self.assertLess(normals[12][0], 0.0)
+        # a radius the stone cannot take is halved until it can, and a stone too thin for any keeps a square edge
+        self.assertEqual(len(G.worn_slab_mesh(square, 0.0, 0.06, radius=0.3)[0]), 16)
+        self.assertEqual(len(G.worn_slab_mesh(square, 0.0, 0.00005, radius=0.3)[0]), 8)
+        with self.assertRaisesRegex(ValueError, "above its base"):
+            G.worn_slab_mesh(square, 0.0, 0.0)
+
+    def test_a_stones_edge_is_its_own_and_never_rolls_more_than_four_tenths_of_the_thickness(self):
+        squares = [[(x, 0.0), (x + 0.9, 0.0), (x + 0.9, 0.8), (x, 0.8)] for x in range(12)]
+
+        def rolls(thick, radius):
+            # no lift and no tilt (irregular 0), so a stone's roll is its top less the height its wall stops at
+            verts, _faces, _tones, _normals = G.worn_paving_mesh(squares, thick, 0.0, radius, 5, 0.0)
+            self.assertEqual(len(verts), 16 * len(squares))
+            return [thick - verts[16 * i + 4][2] for i in range(len(squares))]
+        # a roll the slab can take: each stone's is its own, between 0.6 and 1.4 of the plan's
+        free = rolls(0.06, 0.004)
+        self.assertGreaterEqual(min(free), 0.6 * 0.004 - 1e-12)
+        self.assertLessEqual(max(free), 1.4 * 0.004 + 1e-12)
+        self.assertGreater(max(free) - min(free), 0.001)
+        self.assertEqual(len({round(r, 9) for r in free}), len(squares))
+        # a roll far past what a thin slab can take: every stone's is held to exactly 0.4 of the thickness
+        for roll in rolls(0.03, 0.05):
+            self.assertAlmostEqual(roll, 0.4 * 0.03, places=12)
+        # on the line: 0.6 to 1.4 of 0.02 is 0.012 to 0.028, and 0.4 of 0.05 is 0.02, so some are held and some are not
+        mixed = rolls(0.05, 0.02)
+        self.assertAlmostEqual(max(mixed), 0.02, places=12)
+        self.assertLess(min(mixed), 0.0199)
+        self.assertGreater(sum(1 for r in mixed if abs(r - 0.02) < 1e-12), 1)
+
+    def test_an_irregular_flag_costs_four_and_is_counted_so(self):
+        flags = self.laid(1.0)
+        verts, faces, _tones, _normals = G.worn_paving_mesh(flags, 0.06, 0.006, 0.004, 11, 1.0)
+        # what it costs: about 40 points a stone against 12 for a bevelled flag, with fewer stones than places
+        self.assertEqual(G.IRREGULAR_FLAG_WEIGHT, 4)
+        places = G.paving_cells(self.REGION, *self.FLAG)
+        self.assertLessEqual(len(verts), G.IRREGULAR_FLAG_WEIGHT * 12 * places)
+        self.assertGreater(len(verts) / len(flags), 30)
+        self.assertLess(len(verts) / len(flags), 48)
+        self.assertLessEqual(max(len(f) for f in flags), 12)
+        # so a floor a plain paving may lay can be too large for an irregular one
+        big = [[0, 0], [60, 0], [60, 60], [0, 60]]
+        self.assertGreater(len(G.flagstone_layout(big, 0.5, 0.6, 0.01)), 10000)
+        with self.assertRaisesRegex(ValueError, "more than 10000 flags over the box its region fills .an irregular flag counts as 4."):
+            G.flagstone_layout(big, 0.5, 0.6, 0.01, irregular=0.5)
+        floor = {"name": "f", "kind": "paving", "region": big, "flag": [0.5, 0.6]}
+        self.assertEqual(G.count_nodes([floor]), (1, 1))
+        with self.assertRaisesRegex(ValueError, "an irregular paving could lay more than 10000 flags"):
+            G.count_nodes([dict(floor, irregular=0.5)])
+        # and the plan's total is reached four times sooner
+        small = {"name": "s", "kind": "paving", "region": [[0, 0], [30, 0], [30, 30], [0, 30]], "flag": [0.5, 0.6]}
+        five = {"name": "r", "kind": "repeat", "from": [0, 0, 0], "to": [120, 0, 0], "count": 5, "child": small}
+        self.assertEqual(G.count_nodes([five]), (2, 5))
+        with self.assertRaisesRegex(ValueError, "more than 60000 flags in all"):
+            G.count_nodes([dict(five, child=dict(small, irregular=1))])
+        with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+            G.count_nodes([dict(small, irregular=2)])
+        with self.assertRaisesRegex(ValueError, "between 0 and 1"):
+            G.flagstone_layout(self.REGION, 0.32, 1.05, 0.03, irregular=1.5)
+
+    def test_an_irregular_paving_no_thicker_than_its_tilt_is_refused_before_anything_is_built(self):
+        floor = {"name": "f", "kind": "paving", "region": [[0, 0], [6, 0], [6, 6], [0, 6]], "flag": [0.4, 1.1]}
+        # a stone's top tilts by up to irregular x 4 mm from its middle: no thicker than that, its low side would be
+        # under its base, and the mesh refuses it. The plan is refused first, in words that name the cause.
+        for thick, wear in ((0.004, 1), (0.002, 1), (0.0032, 0.8), (0.001, 0.5)):
+            with self.assertRaisesRegex(ValueError, "thicker than irregular x 0.004 m"):
+                G.count_nodes([dict(floor, irregular=wear, thickness=thick)])
+        with self.assertRaisesRegex(ValueError, r"\(0\.0032 here\)"):
+            G.count_nodes([dict(floor, irregular=0.8, thickness=0.003)])
+        # just thicker passes, and so does a cut paving however thin
+        for thick, wear in ((0.0041, 1), (0.0033, 0.8), (0.0021, 0.5), (0.001, 0), (0.001, None)):
+            node = dict(floor, thickness=thick) if wear is None else dict(floor, irregular=wear, thickness=thick)
+            self.assertEqual(G.count_nodes([node]), (1, 1))
+        # what the refusal keeps out: the mesh's own, deep in the build
+        flags = G.flagstone_layout(floor["region"], 0.4, 1.1, 0.02, seed=3, irregular=1.0)
+        with self.assertRaisesRegex(ValueError, "above its base"):
+            G.worn_paving_mesh(flags, 0.002, 0.0, 0.0, 3, 1.0)
+        # and every paving it lets through builds, at any seed: the tilt is always under irregular x 4 mm
+        for seed in range(40):
+            verts = G.worn_paving_mesh(flags, 0.0041, 0.0, 0.004, seed, 1.0)[0]
+            self.assertGreater(min(v[2] for i, v in enumerate(verts) if v[2] > 0.0), 0.0)
+            self.assertEqual(min(v[2] for v in verts), 0.0)
+
+
 class Lines(unittest.TestCase):
     def test_posts_by_spacing_land_on_both_ends_and_never_stand_further_apart_than_asked(self):
         posts = G.repeat_positions((1.08, -5.34, 0), (1.08, 6.5, 0), spacing=0.6)

@@ -560,17 +560,13 @@
    "roughness_map": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/weathered_brown_planks_rough_4k.jpg"
   },
   "joint_earth": {
-   "kind": "pbr",
-   "base_colour": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/dry_ground_rocks_colour_2k.jpg",
-   "normal": "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/dry_ground_rocks_normal_2k.jpg",
-   "scale": 0.8,
-   "bump": 1.0,
-   "roughness": 0.95,
-   "tint": [
-    0.6,
-    0.64,
-    0.7
-   ]
+   "kind": "plain",
+   "colour": [
+    0.46,
+    0.42,
+    0.36
+   ],
+   "roughness": 0.97
   },
   "iron": {
    "kind": "plain",
@@ -1625,17 +1621,19 @@
     ]
    ],
    "flag": [
-    0.35,
-    0.7
+    0.26,
+    0.6
    ],
-   "joint": 0.04,
+   "joint": 0.018,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
-   "height_jitter": 0.01,
-   "bevel": 0.012,
+   "height_jitter": 0.005,
+   "bevel": 0.004,
    "seed": 11,
-   "angle": 0
+   "angle": 0,
+   "irregular": 1.0,
+   "joint_depth": 0.006
   },
   {
    "name": "terrace_floor_front",
@@ -1664,17 +1662,19 @@
     ]
    ],
    "flag": [
-    0.35,
-    0.7
+    0.26,
+    0.6
    ],
-   "joint": 0.04,
+   "joint": 0.018,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
-   "height_jitter": 0.01,
-   "bevel": 0.012,
+   "height_jitter": 0.005,
+   "bevel": 0.004,
    "seed": 12,
-   "angle": 0
+   "angle": 0,
+   "irregular": 1.0,
+   "joint_depth": 0.006
   },
   {
    "name": "rail_left_posts",
@@ -10767,13 +10767,27 @@
     1.0,
     0.95,
     0.86
-   ]
+   ],
+   "glow": {
+    "size": 14,
+    "strength": 1.4
+   }
   },
   "strength": 0.16,
   "air": 1.0,
   "dust": 1.2,
   "ozone": 1.0,
-  "altitude": 3600
+  "altitude": 3600,
+  "haze": {
+   "start": 200,
+   "full": 30000,
+   "strength": 0.5,
+   "colour": [
+    0.66,
+    0.74,
+    0.84
+   ]
+  }
  },
  "views": [
   {

@@ -12,6 +12,9 @@ export const PLAN_VERSION = 1;
 
 /** How the sky is made. "gradient": two colours, the plan's. "physical": worked out from the sun's height and the air. */
 export const SKY_KINDS = ["gradient", "physical"];
+/** The numbers of sky.haze (objects fade toward one colour with distance) and of sky.sun.glow (the bright sky round the sun). */
+export const HAZE_FIELDS = ["start", "full", "strength", "colour"];
+export const GLOW_FIELDS = ["size", "strength", "colour"];
 /** How a frame is developed. "standard" is the display's own curve; "agx" and "filmic" roll bright light off like film. */
 export const FILMS = ["standard", "agx", "filmic"];
 export const CONTRASTS = ["none", "low", "medium", "high"];
@@ -26,6 +29,12 @@ export const LIMITS = {
   depth: 6,
   flags: 40000,
   flagsTotal: 60000,
+  // an irregular flag (a hand-laid stone with cut corners and a rolled edge) has up to 4 times the points of a bevelled
+  // one, so it counts as this many toward flags and flagsTotal; its paving is a floor to stand on, so its height_jitter
+  // is held; and each stone's top tilts by up to irregular x irregularTilt metres, so the paving has to be thicker than that
+  irregularFlagWeight: 4,
+  irregularJitter: 0.02,
+  irregularTilt: 0.004,
   profilePoints: 64,
   footprintPoints: 256,
   regionPoints: 64,
@@ -85,12 +94,15 @@ function makeReader(errors) {
     if (errors.length < 60) errors.push(`${where} ${words}`);
     return null;
   };
-  const number = (v, where, { min = -LIMITS.reach, max = LIMITS.reach, above = null, integer = false } = {}) => {
+  const number = (v, where, { min = null, max = LIMITS.reach, above = null, integer = false } = {}) => {
     const n = strictNumber(v);
     if (n === null) return fail(where, v === undefined ? "is missing" : "must be a number");
     if (integer && !Number.isInteger(n)) return fail(where, "must be a whole number");
     if (above !== null && !(n > above)) return fail(where, `must be above ${above}`);
-    if (n < min || n > max) return fail(where, `must be between ${min} and ${max}`);
+    // a number with a floor it has to be above and no least value of its own: say that floor, not the plan's reach
+    if (above !== null && min === null) return n > max ? fail(where, `must be above ${above} and at most ${max}`) : n;
+    const least = min === null ? -LIMITS.reach : min;
+    if (n < least || n > max) return fail(where, `must be between ${least} and ${max}`);
     return n;
   };
   const optional = (v, where, opts) => (v === undefined ? undefined : number(v, where, opts));
@@ -299,7 +311,7 @@ const NODE_FIELDS = {
   sphere: ["material", "radius", "segments"],
   lathe: ["material", "profile", "segments"],
   extrude: ["material", "footprint", "height"],
-  paving: ["material", "region", "flag", "joint", "thickness", "height_jitter", "bevel", "seed", "angle", "joint_material"],
+  paving: ["material", "region", "flag", "joint", "thickness", "height_jitter", "bevel", "seed", "angle", "joint_material", "irregular", "joint_depth"],
   repeat: ["child", "from", "to", "count", "spacing", "ends"],
   flagline: ["from", "to", "sag", "pennants", "pennant", "colours", "line_material", "line_radius"],
   terrain: ["material", "distance", "height", "arc", "centre", "seed", "ridge", "segments"],
@@ -383,8 +395,21 @@ function readNode(node, where, ctx, depth) {
     const region = r.points(node.region, `${label}.region`, 2, { min: 3, max: LIMITS.regionPoints });
     const flag = r.list(node.flag, `${label}.flag`, 2, { above: 0, max: 100 });
     const joint = r.number(node.joint, `${label}.joint`, { min: 0, max: 1 });
-    r.number(node.thickness, `${label}.thickness`, { above: 0, max: 10 });
-    r.optional(node.height_jitter, `${label}.height_jitter`, { min: 0, max: 1 });
+    const thickness = r.number(node.thickness, `${label}.thickness`, { above: 0, max: 10 });
+    const jitter = r.optional(node.height_jitter, `${label}.height_jitter`, { min: 0, max: 1 });
+    // hand-laid stones in a pattern of their own in place of cut flags: 0 (or left out) is the cut flags this always laid
+    const irregular = r.optional(node.irregular, `${label}.irregular`, { min: 0, max: 1 });
+    const weight = typeof irregular === "number" && irregular > 0 ? LIMITS.irregularFlagWeight : 1;
+    if (weight > 1 && thickness !== null && !(thickness > irregular * LIMITS.irregularTilt)) {
+      r.fail(`${label}.thickness`, `must be above ${+(irregular * LIMITS.irregularTilt).toFixed(6)} on a paving of irregular ${irregular}: each stone's top tilts by up to irregular x ${LIMITS.irregularTilt * 1000} mm, and it has to stay above the stone's base`);
+    }
+    if (weight > 1 && typeof jitter === "number" && jitter > LIMITS.irregularJitter) r.fail(`${label}.height_jitter`, `may be at most ${LIMITS.irregularJitter} on an irregular paving: it is a floor to stand on, and its tops stay within that and 4 mm of tilt`);
+    if (node.joint_depth !== undefined) {
+      // how far below the paving's top the joint's filling lies; left out, a fifth of the thickness
+      const depth = r.number(node.joint_depth, `${label}.joint_depth`, { min: 0, max: 10 });
+      if (node.joint_material === undefined) r.fail(`${label}.joint_depth`, "is read only when the paving names a joint_material: that is what fills the joint");
+      else if (depth !== null && thickness !== null && depth >= thickness) r.fail(`${label}.joint_depth`, "must be less than the thickness: the filling lies inside the paving");
+    }
     r.optional(node.bevel, `${label}.bevel`, { min: 0, max: 1 });
     r.optional(node.seed, `${label}.seed`, { min: 0, max: 1_000_000, integer: true });
     r.optional(node.angle, `${label}.angle`, { min: -360, max: 360 });
@@ -395,8 +420,10 @@ function readNode(node, where, ctx, depth) {
       // the layout walks the region's whole box, course by course, in the courses' own axes. That box, cut into the
       // smallest flags, is the most it can lay and what it costs: a long thin floor on a slant has a small area and a huge box
       const most = pavingCells(region, flag, typeof node.angle === "number" ? node.angle : 0);
-      if (!(most <= LIMITS.flags)) r.fail(`${label}.flag`, `could lay up to ${Math.round(most)} flags over the box its region fills; ${LIMITS.flags} is the most one paving takes. Use larger flags, a smaller region, or split a long slanted floor`);
-      else state.flags += Math.min(most, Math.abs(signedArea(region)) / (flag[0] * flag[0]) + 1) * mult;
+      if (!(most * weight <= LIMITS.flags)) r.fail(`${label}.flag`, weight > 1
+        ? `could lay up to ${Math.round(most)} flags over the box its region fills; ${LIMITS.flags / weight} is the most one irregular paving takes (an irregular flag counts as ${weight}). Use larger flags, a smaller region, or split the floor`
+        : `could lay up to ${Math.round(most)} flags over the box its region fills; ${LIMITS.flags} is the most one paving takes. Use larger flags, a smaller region, or split a long slanted floor`);
+      else state.flags += Math.min(most, Math.abs(signedArea(region)) / (flag[0] * flag[0]) + 1) * weight * mult;
     }
   } else if (kind === "repeat") {
     const from = r.list(node.from, `${label}.from`, 3);
@@ -598,7 +625,7 @@ export function validatePlan(plan) {
 
   if (!isRecord(plan.sky)) r.fail("sky", "is missing: the sun and the sky that light the set");
   else {
-    r.keys(plan.sky, "sky", ["kind", "sun", "strength", "colour", "horizon_colour", "air", "dust", "ozone", "altitude"]);
+    r.keys(plan.sky, "sky", ["kind", "sun", "strength", "colour", "horizon_colour", "air", "dust", "ozone", "altitude", "haze"]);
     r.number(plan.sky.strength, "sky.strength", { min: 0, max: 20 });
     const skyKind = plan.sky.kind === undefined ? "gradient" : plan.sky.kind;
     if (!SKY_KINDS.includes(skyKind)) r.fail("sky.kind", `must be one of ${SKY_KINDS.join(", ")}`);
@@ -615,12 +642,37 @@ export function validatePlan(plan) {
     const sun = plan.sky.sun;
     if (!isRecord(sun)) r.fail("sky.sun", "is missing: where the sun stands and how strong it is");
     else {
-      r.keys(sun, "sky.sun", ["elevation", "azimuth", "strength", "angle", "colour"]);
+      r.keys(sun, "sky.sun", ["elevation", "azimuth", "strength", "angle", "colour", "glow"]);
       r.number(sun.elevation, "sky.sun.elevation", { min: 0.5, max: 90 });
       r.number(sun.azimuth, "sky.sun.azimuth", { min: -360, max: 720 });
       r.number(sun.strength, "sky.sun.strength", { min: 0, max: 50 });
       r.number(sun.angle, "sky.sun.angle", { min: 0.01, max: 30 });
       r.colour(sun.colour, "sky.sun.colour");
+      if (sun.glow !== undefined) {
+        // the bright sky round the sun, as the camera sees it: a picture in the sky. It lights nothing, the lamp
+        // and its shadows are not changed by it, and it is sky to the count
+        if (!isRecord(sun.glow)) r.fail("sky.sun.glow", "must be a record with a size and a strength");
+        else {
+          r.keys(sun.glow, "sky.sun.glow", GLOW_FIELDS);
+          r.number(sun.glow.size, "sky.sun.glow.size", { min: 1, max: 90 });
+          r.number(sun.glow.strength, "sky.sun.glow.strength", { min: 0, max: 50 });
+          r.colour(sun.glow.colour, "sky.sun.glow.colour");
+        }
+      }
+    }
+    if (plan.sky.haze !== undefined) {
+      // the air between the camera and a far object: the object fades toward the sky's colour at the horizon.
+      // It is in the materials, so it is in the scene file; it covers nothing and uncovers nothing
+      const haze = plan.sky.haze;
+      if (!isRecord(haze)) r.fail("sky.haze", "must be a record with a start, a full and a strength");
+      else {
+        r.keys(haze, "sky.haze", HAZE_FIELDS);
+        const start = r.number(haze.start, "sky.haze.start", { min: 0, max: LIMITS.reach });
+        const full = r.number(haze.full, "sky.haze.full", { above: 0, max: 10 * LIMITS.reach });
+        r.number(haze.strength, "sky.haze.strength", { min: 0, max: 1 });
+        r.colour(haze.colour, "sky.haze.colour");
+        if (start !== null && full !== null && full <= start) r.fail("sky.haze.full", "must be further than sky.haze.start: it is the distance at which the haze is nearly whole");
+      }
     }
   }
 

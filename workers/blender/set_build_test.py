@@ -6,6 +6,10 @@ Blender is found the way the worker finds it: AVT_BLENDER when it is set, otherw
 versioned Blender app under /Applications. With no Blender on the machine every test here is
 skipped. The terrace is built with --no-render. One tiny set (a crate on a floor, 64 pixels a side)
 is rendered, to run the measuring code on real frames. No video is made.
+
+The last four classes render the three things a plan may ask for and none does unless it says so: haze by
+distance, the sun's glow and a paving of worn stones, each measured on small frames, and a plan that asks for none
+of them against the build as git holds it from before they existed.
 """
 import json
 import math
@@ -1208,6 +1212,868 @@ class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
         self.assertEqual(got["said"][0], "")
         self.assertEqual(got["said"][1], f"material scan: its roughness_map file {self.PATH} takes this build's texture files past 0 MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
         self.assertEqual([got["read"][self.PATH]["loads"], got["bytes"]], [1, got["size"]])
+
+# ---- haze by distance, the sun's glow, worn stones: three things a plan may ask for --------------------------
+
+AIR_PROBE = """
+import bpy, json, sys
+from mathutils import Vector
+out = {"materials": {}, "meshes": {}}
+for mat in bpy.data.materials:
+    tree = mat.node_tree
+    surface = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL").inputs["Surface"].links[0].from_node
+    air = tree.nodes.get("haze air")
+    out["materials"][mat.name] = {"types": sorted({n.type for n in tree.nodes}), "named": sorted(n.name for n in tree.nodes if n.name.startswith(("haze", "glow"))),
+                                  "surface": surface.name, "surface_type": surface.type, "under": [link.from_node.type for socket in surface.inputs for link in socket.links],
+                                  "air": None if air is None else [round(c, 5) for c in air.inputs["Color"].default_value][:3],
+                                  "air_wired": None if air is None else sum(len(socket.links) for socket in air.inputs)}
+world = bpy.context.scene.world.node_tree
+out["world"] = {"types": sorted(n.type for n in world.nodes), "named": sorted(n.name for n in world.nodes if n.name in ("sun glow", "glow share")),
+                "surface": next(n for n in world.nodes if n.type == "OUTPUT_WORLD").inputs["Surface"].links[0].from_node.type}
+sun = bpy.data.objects["Set sun"]
+out["sun"] = {"energy": sun.data.energy, "angle": round(sun.data.angle, 6), "colour": [round(c, 6) for c in sun.data.color], "shadow": bool(sun.data.use_shadow),
+              "to_sun": [round(v, 5) for v in (sun.matrix_world.to_3x3() @ Vector((0, 0, 1)))]}
+for obj in bpy.data.objects:
+    if obj.type == "MESH" and obj.get("set_kind") == "paving":
+        heights = [(obj.matrix_world @ v.co).z for v in obj.data.vertices]
+        out["meshes"][obj.name] = {"verts": len(obj.data.vertices), "faces": len(obj.data.polygons), "custom_normals": bool(obj.data.has_custom_normals),
+                                   "smooth": sum(1 for p in obj.data.polygons if p.use_smooth), "low": min(heights), "high": max(heights),
+                                   "materials": [m.name for m in obj.data.materials if m], "flags": obj.data.get("set_flags"), "irregular": obj.data.get("set_irregular")}
+with open(sys.argv[sys.argv.index("--") + 1], "w") as fh:
+    json.dump(out, fh)
+"""
+
+
+def light_of(path):
+    """A frame developed on the standard film, as light: rows by columns by (R, G, B), 0 to 1, the screen's curve taken off."""
+    import cv2
+    import numpy as np
+
+    image = cv2.imread(path)[:, :, ::-1].astype(np.float64) / 255.0
+    return np.where(image <= 0.04045, image / 12.92, ((image + 0.055) / 1.055) ** 2.4)
+
+
+def pixels_of(path):
+    """A frame as written: rows by columns by (R, G, B), 0 to 255."""
+    import cv2
+
+    return cv2.imread(path)[:, :, ::-1].astype(int)
+
+
+class Builds:
+    """Several small plans built and rendered, 64 pixels a side unless a view says otherwise."""
+
+    SAMPLES = "4"
+
+    @classmethod
+    def build_all(cls, plans, textures=None, script=SCRIPT, prefix="avt-set-air-test-"):
+        cls.folder = tempfile.mkdtemp(prefix=prefix)
+        cls.ran, cls.report, cls.out = {}, {}, {}
+        handed = None
+        if textures:
+            handed = os.path.join(cls.folder, "textures.json")
+            with open(handed, "w") as fh:
+                json.dump(textures(cls.folder), fh)
+        for name, plan in plans.items():
+            cls.build_one(name, plan, handed, script)
+
+    @classmethod
+    def build_one(cls, name, plan, handed=None, script=SCRIPT):
+        path = os.path.join(cls.folder, f"{name}.json")
+        with open(path, "w") as fh:
+            json.dump(plan, fh)
+        cls.out[name] = os.path.join(cls.folder, name)
+        cls.ran[name] = run_blender(["-P", script, "--", "--plan", path, "--out", cls.out[name], "--pct", "100", "--samples", cls.SAMPLES] + (["--textures", handed] if handed else []))
+        if cls.ran[name].returncode == 0:
+            with open(os.path.join(cls.out[name], "report.json")) as fh:
+                cls.report[name] = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def still(self, plan, view):
+        self.assertEqual(self.ran[plan].returncode, 0, plan + ": " + self.ran[plan].stderr[-2000:])
+        row = next(v for v in self.report[plan]["views"] if v["name"] == view)
+        return os.path.join(self.out[plan], row["file"])
+
+    def counts(self, plan):
+        self.assertEqual(self.ran[plan].returncode, 0, plan + ": " + self.ran[plan].stderr[-2000:])
+        return [(v["name"], v["object"], v["sky"], v["void"], v["inside"]) for v in self.report[plan]["views"]]
+
+    def scene(self, plan):
+        """What the saved scene of one plan holds (AIR_PROBE), read once."""
+        cache = self.__class__.__dict__.get("_scenes")
+        if cache is None:
+            cache = {}
+            setattr(self.__class__, "_scenes", cache)
+        if plan not in cache:
+            self.assertEqual(self.ran[plan].returncode, 0, plan + ": " + self.ran[plan].stderr[-2000:])
+            probe, seen = os.path.join(self.folder, "air_probe.py"), os.path.join(self.folder, f"{plan}_scene.json")
+            with open(probe, "w") as fh:
+                fh.write(AIR_PROBE)
+            ran = subprocess.run([BLENDER, "--python-exit-code", "1", "-b", os.path.join(self.out[plan], "set.blend"), "-P", probe, "--", seen], capture_output=True, text=True, timeout=600)
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+            with open(seen) as fh:
+                cache[plan] = json.load(fh)
+        return cache[plan]
+
+
+VIEW64 = {"focal": 64, "focal_width": 64, "frame": [64, 64]}
+# In a 64 pixel frame with a 64 pixel focal length, a face 4 wide and 4 tall, 10 away, half its width off the middle:
+# its middle is these rows and columns (and the same for a face 200 times the size, 200 times as far).
+ROWS, LEFT, RIGHT = slice(24, 40), slice(8, 24), slice(40, 56)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class RendersHazeByDistance(Builds, unittest.TestCase):
+    """sky.haze on real frames. A dark and a light face stand 10 m off, and the same two faces 200 times the size
+    stand 2 km off, so both pairs fill the same pixels of their view. Each plan differs from "clear" in its sky only."""
+
+    START, FULL, FAR = 100.0, 1500.0, 2000.0
+    SKY = {"colour": [0.2, 0.3, 0.6], "horizon_colour": [0.6, 0.65, 0.7], "strength": 1.0}
+    # 40 degrees up, between +Y and -X: it lights the near faces (which look toward +Y) and the far ones (toward -X)
+    SUN = {"elevation": 40, "azimuth": 135, "strength": 3.0, "angle": 2.0, "colour": [1, 1, 1]}
+    TINT = [0.9, 0.5, 0.2]
+    GLOW = {"size": 60, "strength": 0.5}
+    STRONG = {"size": 60, "strength": 5.0}
+
+    @classmethod
+    def setUpClass(cls):
+        def textures(folder):
+            write_picture(os.path.join(folder, "bars.png"), lambda u, v: (40, 40, 40) if u < 0.5 else (220, 220, 220))
+            return {"u1/p1/textures/bars.png": os.path.join(folder, "bars.png")}
+
+        materials = {
+            "dark": {"kind": "plain", "colour": [0.3, 0.3, 0.3]}, "light": {"kind": "plain", "colour": [0.8, 0.8, 0.8]},
+            "floor": {"kind": "stone_flags", "colour": [0.45, 0.45, 0.45]}, "edge": {"kind": "whitewash", "colour": [0.5, 0.5, 0.5]},
+            # one repeat of the bars is 400 m: at 2 km a bar is about 6 pixels wide
+            "bars": {"kind": "pbr", "base_colour": "u1/p1/textures/bars.png", "scale": 400},
+        }
+        far = cls.FAR
+        objects = [
+            {"name": "near_dark", "kind": "box", "at": [2.5, -10, 0], "size": [4, 1, 4], "material": "dark"},
+            {"name": "near_light", "kind": "box", "at": [-2.5, -10, 0], "size": [4, 1, 4], "material": "light"},
+            {"name": "far_dark", "kind": "box", "at": [far, 500, 0], "size": [1, 800, 800], "material": "dark"},
+            {"name": "far_light", "kind": "box", "at": [far, -500, 0], "size": [1, 800, 800], "material": "light"},
+            {"name": "far_bars", "kind": "box", "at": [-far, 0, 0], "size": [1, 1600, 800], "material": "bars"},
+        ]
+        views = [dict(VIEW64, name="near", at=[0, 0, 2], heading=0, tilt=0),
+                 # 400 m up, level: the far faces fill the same pixels the near ones do, and past the ground's edge there is void
+                 dict(VIEW64, name="far", at=[0, 0, 400], heading=90, tilt=0),
+                 dict(VIEW64, name="far_bars", at=[0, 0, 400], heading=270, tilt=0)]
+        ground = {"level": -1.0, "radius": 5000.0, "material": "floor", "horizon_material": "edge", "horizon_top": 20.0}
+        # an orbit 400 m up that looks level across its middle: one of its two frames faces the far pair, the other the far bars
+        orbits = [dict(VIEW64, name="high", centre=[0, 0], radius=20, height=400, look_at_height=400, frames=2)]
+        common = {"version": 1, "name": "haze", "materials": materials, "ground": ground, "objects": objects, "views": views, "orbits": orbits}
+        haze = {"start": cls.START, "full": cls.FULL, "strength": 0.8}
+        physical = {"kind": "physical", "sun": cls.SUN, "strength": 0.2}
+        agx = {"film": "agx", "contrast": "medium"}
+        cls.build_all({
+            "clear": dict(common, sky=dict(cls.SKY, sun=cls.SUN)),
+            "haze": dict(common, sky=dict(cls.SKY, sun=cls.SUN, haze=haze)),
+            "haze_colour": dict(common, sky=dict(cls.SKY, sun=cls.SUN, haze=dict(haze, strength=1.0, colour=cls.TINT))),
+            "haze_glow": dict(common, sky=dict(cls.SKY, sun=dict(cls.SUN, glow=cls.GLOW), haze=haze)),
+            "physical_clear": dict(common, sky=physical, look=agx),
+            "physical_haze": dict(common, sky=dict(physical, haze=haze), look=agx),
+            "clear_bounce": dict(common, sky=dict(cls.SKY, sun=cls.SUN), look={"bounce": True}),
+            "haze_bounce": dict(common, sky=dict(cls.SKY, sun=cls.SUN, haze=haze), look={"bounce": True}),
+            "clear_bounce_strong": dict(common, sky=dict(cls.SKY, sun=dict(cls.SUN, glow=cls.STRONG)), look={"bounce": True}),
+            "haze_bounce_strong": dict(common, sky=dict(cls.SKY, sun=dict(cls.SUN, glow=cls.STRONG), haze=haze), look={"bounce": True}),
+            "clear_strong": dict(common, sky=dict(cls.SKY, sun=dict(cls.SUN, glow=cls.STRONG))),
+            "haze_strong": dict(common, sky=dict(cls.SKY, sun=dict(cls.SUN, glow=cls.STRONG), haze=haze)),
+        }, textures)
+
+    def share(self, strength):
+        """How much of a far face is haze, by the rule the README gives, at the middle of the face's patch."""
+        import math as m
+        distance = (self.FAR - 0.5) * m.hypot(1.0, 16.0 / 64.0)
+        return strength * (1.0 - m.exp(-3.0 * (distance - self.START) / (self.FULL - self.START)))
+
+    def horizon(self):
+        """The two-colour sky as light, 2 degrees above the horizon: what the haze takes its colour from."""
+        low, high = ([G.srgb_to_linear(c) for c in self.SKY[key]] for key in ("horizon_colour", "colour"))
+        up = min(1.0, math.sin(math.radians(2.0)) * 2.5)
+        return [l + (h - l) * up for l, h in zip(low, high)]
+
+    def ring_glow(self, glow):
+        """The sun's glow 2 degrees above the horizon, averaged all the way round (72 directions): what it adds to the
+        haze's one colour. Worked out here from the README's rule, not with the build's own code."""
+        sun = (math.cos(math.radians(40)) * math.cos(math.radians(135)), math.cos(math.radians(40)) * math.sin(math.radians(135)), math.sin(math.radians(40)))
+        shares = []
+        for k in range(72):
+            toward = (math.cos(math.radians(2)) * math.cos(math.radians(5 * k)), math.cos(math.radians(2)) * math.sin(math.radians(5 * k)), math.sin(math.radians(2)))
+            angle = math.degrees(math.acos(sum(a * b for a, b in zip(sun, toward))))
+            shares.append(1.0 / (1.0 + (angle / glow["size"]) ** 2))
+        return glow["strength"] * sum(shares) / len(shares)
+
+    def patch(self, plan, view, columns, rows=ROWS):
+        return light_of(self.still(plan, view))[rows, columns].reshape(-1, 3).mean(0)
+
+    def test_a_near_face_does_not_change(self):
+        clear = pixels_of(self.still("clear", "near"))
+        for plan in ("haze", "haze_colour", "haze_glow"):
+            hazed = pixels_of(self.still(plan, "near"))
+            # the two faces 10 m off, and the floor from the camera's feet out to about 11 m
+            for name, rows, columns in (("dark", ROWS, LEFT), ("light", ROWS, RIGHT), ("floor", slice(50, 64), slice(0, 64))):
+                self.assertLessEqual(int(abs(hazed[rows, columns] - clear[rows, columns]).max()), 1, f"{plan}: the near {name}")
+        # and the faces are what they were meant to be: one dark, one light, far apart
+        self.assertGreater(self.patch("clear", "near", RIGHT).mean(), 2.0 * self.patch("clear", "near", LEFT).mean())
+
+    def test_a_far_face_moves_toward_the_horizons_colour_by_the_share_the_rule_gives(self):
+        import numpy as np
+
+        horizon, share = np.array(self.horizon()), self.share(0.8)
+        self.assertAlmostEqual(share, 0.786, delta=0.01)
+        for columns, name in ((LEFT, "dark"), (RIGHT, "light")):
+            clear, hazed = self.patch("clear", "far", columns), self.patch("haze", "far", columns)
+            expected = (1.0 - share) * clear + share * horizon
+            self.assertLess(float(abs(hazed - expected).max()), 0.02, f"{name}: {hazed} against {expected}")
+            # nearer the horizon's colour than it was, by a long way
+            self.assertLess(float(np.linalg.norm(hazed - horizon)), 0.35 * float(np.linalg.norm(clear - horizon)), name)
+
+    def test_far_contrast_falls(self):
+        gap = lambda plan: float(abs(self.patch(plan, "far", RIGHT) - self.patch(plan, "far", LEFT)).mean())
+        clear, hazed = gap("clear"), gap("haze")
+        self.assertGreater(clear, 0.1)
+        # what is left of the contrast is what the haze does not cover: 1 - 0.786
+        self.assertAlmostEqual(hazed / clear, 1.0 - self.share(0.8), delta=0.05)
+
+    def test_the_plans_own_colour_is_used_when_it_gives_one(self):
+        import numpy as np
+
+        tint, share = np.array([G.srgb_to_linear(c) for c in self.TINT]), self.share(1.0)
+        self.assertGreater(share, 0.97)
+        for columns in (LEFT, RIGHT):
+            expected = (1.0 - share) * self.patch("clear", "far", columns) + share * tint
+            self.assertLess(float(abs(self.patch("haze_colour", "far", columns) - expected).max()), 0.02)
+
+    def test_the_haze_is_one_colour_the_sky_at_the_horizon_all_the_way_round_with_the_suns_glow_in_it(self):
+        import numpy as np
+
+        # The far faces stand toward +X, 131 degrees from the sun: the glow there is 0.087. All the way round it is 0.186.
+        # The haze is the second: one colour for the build, not the sky behind each thing.
+        toward, around = self.GLOW["strength"] / (1.0 + (131.1 / self.GLOW["size"]) ** 2), self.ring_glow(self.GLOW)
+        self.assertAlmostEqual(toward, 0.087, delta=0.002)
+        self.assertAlmostEqual(around, 0.186, delta=0.002)
+        share = self.share(0.8)
+        colour = np.array(self.horizon()) + around
+        for columns in (LEFT, RIGHT):
+            expected = (1.0 - share) * self.patch("clear", "far", columns) + share * colour
+            self.assertLess(float(abs(self.patch("haze_glow", "far", columns) - expected).max()), 0.02)
+        # the report says the colour, as light: with no glow the horizon's, with a glow that and the glow's share
+        self.assertLess(float(abs(np.array(self.report["haze_glow"]["air"]["haze"]["light"]) - colour).max()), 0.0005)
+        self.assertLess(float(abs(np.array(self.report["haze"]["air"]["haze"]["light"]) - np.array(self.horizon())).max()), 0.0005)
+        # and the same face is hazed toward the same colour whichever way the camera faces: the orbit's second frame looks
+        # at the far bars, 180 degrees from the far faces, and its haze is the same light
+        self.still("haze_glow", "far")
+        bars_clear = light_of(os.path.join(self.out["clear"], "orbit_high", "f_0002.png"))[ROWS, 10:54].reshape(-1, 3).mean(0)
+        bars_hazed = light_of(os.path.join(self.out["haze_glow"], "orbit_high", "f_0002.png"))[ROWS, 10:54].reshape(-1, 3).mean(0)
+        self.assertLess(float(abs(bars_hazed - ((1.0 - share) * bars_clear + share * colour)).max()), 0.03)
+
+    def test_a_pbr_material_is_hazed_like_any_other(self):
+        import numpy as np
+
+        def spread(plan):
+            light = light_of(self.still(plan, "far_bars"))[ROWS, 10:54].mean(2)
+            return float(np.percentile(light, 90) - np.percentile(light, 10))
+        clear, hazed = spread("clear"), spread("haze")
+        # the bars are there without haze, and most of their contrast is gone with it
+        self.assertGreater(clear, 0.02)
+        self.assertAlmostEqual(hazed / clear, 1.0 - self.share(0.8), delta=0.08)
+
+    def test_with_bounce_light_on_the_haze_is_the_same_haze(self):
+        gap = lambda plan: float(abs(self.patch(plan, "far", RIGHT) - self.patch(plan, "far", LEFT)).mean())
+        self.assertTrue(self.report["haze_bounce"]["look"]["bounce"])
+        self.assertAlmostEqual(gap("haze_bounce") / gap("clear_bounce"), 1.0 - self.share(0.8), delta=0.05)
+        clear, hazed = pixels_of(self.still("clear_bounce", "near")), pixels_of(self.still("haze_bounce", "near"))
+        # the near faces are 10 m off, under the haze's start. With bounce on, light from the hazed far ground may reach
+        # them: 1 level of 255 here
+        for rows, columns in ((ROWS, LEFT), (ROWS, RIGHT), (slice(50, 64), slice(0, 64))):
+            self.assertLessEqual(int(abs(hazed[rows, columns] - clear[rows, columns]).max()), 1)
+
+    def near_change(self, clear, hazed):
+        """The most any pixel of the near faces and the near floor differs between two plans, in levels of 255."""
+        a, b = pixels_of(self.still(clear, "near")), pixels_of(self.still(hazed, "near"))
+        return max(int(abs(a[rows, columns] - b[rows, columns]).max()) for rows, columns in ((ROWS, LEFT), (ROWS, RIGHT), (slice(50, 64), slice(0, 64))))
+
+    def test_haze_under_a_strong_glow_brightens_near_things_only_with_bounce_light_on_and_by_this_much(self):
+        # A LIMIT the README states. A glow of strength 5 makes the haze's one colour 1.9 brighter than the horizon, so
+        # the far ground and faces are brighter with haze than without. Bounce light (Eevee's ray tracing) reads the
+        # picture itself, so that brightness reaches near things: 3 levels of 255 here. With bounce off, nothing.
+        self.assertAlmostEqual(self.ring_glow(self.STRONG), 1.86, delta=0.02)
+        self.assertEqual(self.near_change("clear_strong", "haze_strong"), 0)
+        with_bounce = self.near_change("clear_bounce_strong", "haze_bounce_strong")
+        self.assertGreaterEqual(with_bounce, 1)
+        self.assertLessEqual(with_bounce, 4)
+
+    def test_an_orbits_frames_are_hazed_as_a_still_is(self):
+        import numpy as np
+
+        def spread(plan, frame):
+            self.still(plan, "far")
+            light = light_of(os.path.join(self.out[plan], "orbit_high", f"f_{frame:04d}.png"))[ROWS, 10:54].mean(2)
+            return float(np.percentile(light, 90) - np.percentile(light, 10))
+        for frame in (1, 2):
+            clear, hazed = spread("clear", frame), spread("haze", frame)
+            self.assertGreater(clear, 0.02, frame)
+            self.assertAlmostEqual(hazed / clear, 1.0 - self.share(0.8), delta=0.08, msg=f"frame {frame}")
+        self.assertEqual(self.report["haze"]["orbits"], self.report["clear"]["orbits"])
+        self.assertEqual(self.report["haze"]["orbits"][0]["frames"], 2)
+
+    def test_under_a_physical_sky_a_far_face_moves_toward_the_sky_at_the_horizon_beside_it(self):
+        import numpy as np
+
+        # the sky just above the horizon at the frame's two edges, beside the far faces, in the clear frame
+        frame = pixels_of(self.still("physical_clear", "far")).astype(float)
+        beside = np.concatenate([frame[26:31, 0:2].reshape(-1, 3), frame[26:31, 62:64].reshape(-1, 3)]).mean(0)
+        for columns, name in ((LEFT, "dark"), (RIGHT, "light")):
+            clear = pixels_of(self.still("physical_clear", "far"))[ROWS, columns].reshape(-1, 3).mean(0)
+            hazed = pixels_of(self.still("physical_haze", "far"))[ROWS, columns].reshape(-1, 3).mean(0)
+            self.assertGreater(float(np.linalg.norm(clear - beside)), 40.0, name)
+            self.assertLess(float(np.linalg.norm(hazed - beside)), 0.5 * float(np.linalg.norm(clear - beside)), f"{name}: {hazed} beside {beside}, from {clear}")
+        near_clear, near_hazed = pixels_of(self.still("physical_clear", "near")), pixels_of(self.still("physical_haze", "near"))
+        for rows, columns in ((ROWS, LEFT), (ROWS, RIGHT)):
+            self.assertLessEqual(int(abs(near_hazed[rows, columns] - near_clear[rows, columns]).max()), 1)
+
+    def test_nothing_that_is_counted_changes_and_there_is_void_to_count(self):
+        clear = self.counts("clear")
+        for plan in self.ran:
+            self.assertEqual(self.counts(plan), clear, plan)
+        self.assertEqual(len(self.ran), 12)
+        far = next(row for row in clear if row[0] == "far")
+        self.assertGreater(far[1], 1000)
+        self.assertGreater(far[2], 1000)
+        self.assertGreater(far[3], 20)
+
+    def test_the_haze_is_in_every_material_of_the_saved_scene_and_in_none_without_it(self):
+        clear, hazed = self.scene("clear"), self.scene("haze")
+        self.assertEqual(sorted(clear["materials"]), sorted(hazed["materials"]))
+        for name, row in clear["materials"].items():
+            self.assertEqual(row["named"], [], name)
+            self.assertEqual(row["surface_type"], "BSDF_PRINCIPLED", name)
+            for kind in ("MIX_SHADER", "CAMERA", "EMISSION"):
+                self.assertNotIn(kind, row["types"], name)
+        for name, row in hazed["materials"].items():
+            self.assertEqual(row["named"], ["haze", "haze air", "haze amount", "haze distance"], name)
+            self.assertEqual((row["surface"], row["surface_type"]), ("haze", "MIX_SHADER"), name)
+            self.assertEqual(sorted(row["under"]), ["BSDF_PRINCIPLED", "EMISSION", "MATH"], name)
+        self.assertEqual(clear["world"], hazed["world"])
+        self.assertEqual(clear["sun"], hazed["sun"])
+
+    def test_the_hazes_colour_is_one_plain_value_in_every_material_with_nothing_wired_into_it(self):
+        # What made a physical sky cost seconds a render was a sky wired into every material. Now the colour is worked out
+        # once and written into each material as a value: under either sky no material holds a sky, a mix of colours or
+        # a direction for its haze, and every material of a build holds the same value, the one the report gives.
+        for plan, plain in (("haze", "clear"), ("haze_glow", "clear"), ("haze_colour", "clear"), ("physical_haze", "physical_clear")):
+            scene, before = self.scene(plan), self.scene(plain)
+            light = self.report[plan]["air"]["haze"]["light"]
+            self.assertEqual(len(scene["materials"]), 5)
+            for name, row in scene["materials"].items():
+                self.assertEqual(row["air_wired"], 0, f"{plan}: {name}")
+                for a, b in zip(row["air"], light):
+                    self.assertAlmostEqual(a, b, places=4, msg=f"{plan}: {name}")
+                # what the haze adds to a material is the same kinds of node whatever the sky is: the camera's distance,
+                # the sum that makes a share of it (a kind some materials hold already), the light, the mix
+                added = set(row["types"]) - set(before["materials"][name]["types"])
+                self.assertEqual(sorted(added - {"MATH"}), ["CAMERA", "EMISSION", "MIX_SHADER"], f"{plan}: {name}")
+                self.assertNotIn("TEX_SKY", row["types"], f"{plan}: {name}")
+            self.assertTrue(all(row["air"] is None for row in before["materials"].values()))
+        # the physical sky's was read off one small render, and nothing of that render is left in the scene or the folder
+        self.assertEqual(self.report["physical_haze"]["air"]["haze"]["colour"], "the sky at the horizon, measured once")
+        self.assertEqual(self.scene("physical_haze")["world"], self.scene("physical_clear")["world"])
+        self.assertFalse(os.path.exists(os.path.join(self.out["physical_haze"], "tmp_sky.exr")))
+        light = self.report["physical_haze"]["air"]["haze"]["light"]
+        self.assertTrue(all(0.02 < v < 20.0 for v in light), light)
+
+    def test_the_report_says_what_was_done_about_the_air(self):
+        self.still("clear", "near")
+        self.assertEqual(self.report["clear"]["air"], {"haze": None, "glow": None})
+        self.still("haze_glow", "near")
+        air = self.report["haze_glow"]["air"]
+        self.assertEqual(air["glow"], {"size": 60.0, "strength": 0.5})
+        self.assertEqual({k: v for k, v in air["haze"].items() if k != "light"}, {"start": 100.0, "full": 1500.0, "strength": 0.8, "colour": "the sky at the horizon, worked out"})
+        self.assertEqual(len(air["haze"]["light"]), 3)
+        self.still("haze_colour", "near")
+        self.assertEqual(self.report["haze_colour"]["air"]["haze"]["colour"], "the plan's")
+        for got, want in zip(self.report["haze_colour"]["air"]["haze"]["light"], [G.srgb_to_linear(c) for c in self.TINT]):
+            self.assertAlmostEqual(got, want, places=4)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class HazeGoesByTheStraightLine(Builds, unittest.TestCase):
+    """The haze goes by how far a point is from the camera, not by how deep it is along the lens. One flat wall stands
+    square to a wide lens, 300 m off: every point of it is the same depth, and its ends are 2.1 times as far as its middle."""
+
+    START, FULL, OFF = 100.0, 1500.0, 300.0
+    # a focal length of 16 pixels in a frame of 64: the frame's edge is 63 degrees off the middle
+    WIDE = {"focal": 16, "focal_width": 64, "frame": [64, 64]}
+
+    @classmethod
+    def setUpClass(cls):
+        materials = {"dark": {"kind": "plain", "colour": [0.12, 0.12, 0.12]}, "floor": {"kind": "stone_flags", "colour": [0.45, 0.45, 0.45]}, "edge": {"kind": "whitewash", "colour": [0.5, 0.5, 0.5]}}
+        # toward -Y of the camera, 1400 m wide and 800 m tall: it fills the frame from edge to edge
+        objects = [{"name": "wall", "kind": "box", "at": [0, -cls.OFF - 0.5, 0], "size": [1400, 1, 800], "material": "dark"}]
+        views = [dict(cls.WIDE, name="wide", at=[0, 0, 400], heading=0, tilt=0)]
+        ground = {"level": -1.0, "radius": 5000.0, "material": "floor", "horizon_material": "edge", "horizon_top": 20.0}
+        sky = {"colour": [0.2, 0.3, 0.6], "horizon_colour": [0.6, 0.65, 0.7], "strength": 1.0, "sun": {"elevation": 40, "azimuth": 250, "strength": 3.0}}
+        common = {"version": 1, "name": "wide", "materials": materials, "ground": ground, "objects": objects, "views": views, "orbits": []}
+        cls.build_all({"clear": dict(common, sky=sky), "haze": dict(common, sky=dict(sky, haze={"start": cls.START, "full": cls.FULL, "strength": 0.8}))})
+
+    def share(self, columns):
+        """How much of the wall is haze in these columns of the middle rows, read off the two frames."""
+        import numpy as np
+
+        rows = slice(30, 34)
+        clear = light_of(self.still("clear", "wide"))[rows, columns].reshape(-1, 3).mean(0)
+        hazed = light_of(self.still("haze", "wide"))[rows, columns].reshape(-1, 3).mean(0)
+        colour = np.array(self.report["haze"]["air"]["haze"]["light"])
+        self.assertGreater(float(abs(colour - clear).min()), 0.15)
+        return float(((hazed - clear) / (colour - clear)).mean())
+
+    def rule(self, column):
+        distance = self.OFF * math.hypot(1.0, (column - 32.0) / 16.0)
+        return 0.8 * (1.0 - math.exp(-3.0 * (distance - self.START) / (self.FULL - self.START)))
+
+    def test_the_whole_wall_is_one_depth_and_its_ends_are_hazed_twice_as_much_as_its_middle(self):
+        self.assertEqual(self.counts("haze"), self.counts("clear"))
+        # the middle rows are wall from edge to edge
+        self.assertGreater(self.counts("clear")[0][1], 3000)
+        middle, left, right = self.share(slice(30, 34)), self.share(slice(1, 5)), self.share(slice(59, 63))
+        # by the rule: 0.28 at the middle (300 m), 0.54 at columns 1 to 4 and 59 to 62 (621 m)
+        self.assertAlmostEqual(self.rule(32.0), 0.279, delta=0.002)
+        self.assertAlmostEqual(self.rule(3.0), 0.538, delta=0.002)
+        self.assertAlmostEqual(middle, self.rule(32.0), delta=0.02)
+        self.assertAlmostEqual(left, self.rule(3.0), delta=0.03)
+        self.assertAlmostEqual(right, self.rule(61.0), delta=0.03)
+        # by depth along the lens they would all be 0.28
+        self.assertGreater(min(left, right) - middle, 0.2)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class WorksTheHazesColourOutOnce(unittest.TestCase):
+    """The one small render a physical sky's haze colour is read off (measured_horizon), held against skies whose answer
+    is known: the two-colour sky, where the same colour is worked out with no render (two_colour_horizon)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-set-haze-colour-test-")
+        probe = os.path.join(cls.folder, "probe.py")
+        with open(probe, "w") as fh:
+            fh.write(
+                "import bpy, json, os, sys\n"
+                f"sys.path.insert(0, {os.path.dirname(SCRIPT)!r})\n"
+                "import set_build as B\n"
+                f"OUT = {cls.folder!r}\n"
+                "B.clear_scene()\n"
+                "scene = bpy.context.scene\n"
+                "scene.render.resolution_x, scene.render.resolution_y, scene.render.filepath = 321, 123, '//kept'\n"
+                "def state():\n"
+                "    r = scene.render\n"
+                "    return [r.engine, r.resolution_x, r.resolution_y, r.resolution_percentage, r.film_transparent, r.filter_size, r.filepath, r.image_settings.file_format,\n"
+                "            r.image_settings.color_mode, r.image_settings.color_depth, scene.eevee.taa_render_samples, scene.camera.name if scene.camera else None,\n"
+                "            scene.world.name if scene.world else None, len(bpy.data.worlds), len(bpy.data.objects), len(bpy.data.cameras), len(bpy.data.images)]\n"
+                "before = state()\n"
+                "rows = []\n"
+                "for sun in ({'elevation': 40, 'azimuth': 135, 'strength': 3.0}, {'elevation': 5, 'azimuth': 20, 'strength': 3.0, 'colour': [1.0, 0.8, 0.6]}):\n"
+                "    for glow in (None, {'size': 60, 'strength': 0.5}, {'size': 14, 'strength': 1.4, 'colour': [1.0, 0.5, 0.25]}):\n"
+                "        for strength in (1.0, 0.3):\n"
+                "            sky = {'colour': [0.2, 0.3, 0.6], 'horizon_colour': [0.6, 0.65, 0.7], 'strength': strength, 'sun': dict(sun)}\n"
+                "            if glow:\n"
+                "                sky['sun']['glow'] = glow\n"
+                "            rows.append({'worked': list(B.two_colour_horizon(sky)), 'measured': list(B.measured_horizon(sky, os.path.join(OUT, 'probe.exr'))), 'glow': bool(glow), 'strength': strength})\n"
+                "physical = []\n"
+                "for elevation in (45, 8):\n"
+                "    sky = {'kind': 'physical', 'strength': 0.2, 'sun': {'elevation': elevation, 'azimuth': 264, 'strength': 14}}\n"
+                "    physical.append(list(B.measured_horizon(sky, os.path.join(OUT, 'probe.exr'))))\n"
+                "    physical.append(list(B.haze_colour(dict(sky, haze={'start': 0, 'full': 10, 'strength': 1}), os.path.join(OUT, 'probe.exr'))[0]))\n"
+                "after = state()\n"
+                "words = [B.haze_colour(dict(rows and {'colour': [0.2, 0.3, 0.6], 'horizon_colour': [0.6, 0.65, 0.7], 'strength': 1.0, 'sun': {'elevation': 40, 'azimuth': 135, 'strength': 3.0}}, haze=h), os.path.join(OUT, 'probe.exr'))\n"
+                "         for h in ({'start': 0, 'full': 10, 'strength': 1}, {'start': 0, 'full': 10, 'strength': 1, 'colour': [0.9, 0.5, 0.2]})]\n"
+                "bpy.ops.mesh.primitive_cube_add()\n"
+                "try:\n"
+                "    B.measured_horizon({'kind': 'physical', 'strength': 0.2, 'sun': {'elevation': 45, 'azimuth': 264, 'strength': 14}}, os.path.join(OUT, 'probe.exr'))\n"
+                "    late = ''\n"
+                "except ValueError as e:\n"
+                "    late = str(e)\n"
+                "out = dict(rows=rows, physical=physical, before=before, after=after, left=os.path.exists(os.path.join(OUT, 'probe.exr')), late=late,\n"
+                "           words=[[list(w[0]), w[1]] for w in words])\n"
+                "open(os.path.join(OUT, 'answer.json'), 'w').write(json.dumps(out))\n"
+            )
+        cls.ran = run_blender(["-P", probe])
+        cls.answer = None
+        if cls.ran.returncode == 0:
+            with open(os.path.join(cls.folder, "answer.json")) as fh:
+                cls.answer = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+
+    def test_the_render_reads_the_colour_that_can_be_worked_out_for_a_two_colour_sky(self):
+        rows = self.answer["rows"]
+        self.assertEqual(len(rows), 12)
+        for row in rows:
+            for measured, worked in zip(row["measured"], row["worked"]):
+                # within 1 per cent, with and without a glow, at two suns and two strengths (0.51% at most, on a glow 14
+                # degrees wide whose sun stands 3 degrees off the ring that is read)
+                self.assertAlmostEqual(measured / worked, 1.0, delta=0.01, msg=str(row))
+        # the skies do differ, so a render that read the same thing every time would not pass: the glow adds, the strength scales
+        plain, glowing, dim = rows[0], rows[2], rows[1]
+        self.assertGreater(glowing["worked"][0], plain["worked"][0] + 0.1)
+        self.assertAlmostEqual(dim["worked"][0] / plain["worked"][0], 0.3, places=6)
+        # and it is the ring 2 degrees up that is read, not higher: there the sky is 8.7% of the way from the horizon's
+        # colour to the zenith's (10 degrees up it would be 43%)
+        low, high = G.srgb_to_linear(0.7), G.srgb_to_linear(0.6)
+        self.assertAlmostEqual(plain["measured"][2], low + (high - low) * math.sin(math.radians(2.0)) * 2.5, delta=0.002)
+
+    def test_a_physical_sky_gives_a_colour_that_follows_the_sun_and_haze_colour_returns_it(self):
+        high, high_again, low, low_again = self.answer["physical"]
+        self.assertEqual(high, high_again)
+        self.assertEqual(low, low_again)
+        self.assertTrue(all(0.02 < v < 50.0 for v in high + low), (high, low))
+        # a high sun: the horizon is paler blue; a low sun: the horizon all round is dimmer in blue against red
+        self.assertGreater(high[2], high[0])
+        self.assertGreater(low[0] / low[2], 1.3 * high[0] / high[2])
+
+    def test_it_leaves_the_scene_as_it_found_it_and_refuses_once_something_is_built(self):
+        self.assertEqual(self.answer["after"], self.answer["before"])
+        self.assertEqual(self.answer["before"][1:3], [321, 123])
+        self.assertFalse(self.answer["left"])
+        self.assertIn("before anything is built", self.answer["late"])
+        (worked, where), (given, whose) = self.answer["words"]
+        self.assertEqual(where, "the sky at the horizon, worked out")
+        self.assertEqual(whose, "the plan's")
+        for got, want in zip(given, [G.srgb_to_linear(c) for c in (0.9, 0.5, 0.2)]):
+            self.assertAlmostEqual(got, want, places=6)
+        self.assertEqual(worked, self.answer["rows"][0]["worked"])
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class RendersTheSunsGlow(Builds, unittest.TestCase):
+    """sky.sun.glow on real frames. Two cameras look up 40 degrees, one toward +Y and one toward +X, so a sun
+    40 degrees up in that direction is at the very middle of the frame. A third looks level at a crate on a floor."""
+
+    SKY = {"colour": [0.05, 0.08, 0.2], "horizon_colour": [0.2, 0.25, 0.3], "strength": 1.0}
+    GLOW = {"size": 10, "strength": 0.6}
+
+    @classmethod
+    def setUpClass(cls):
+        with open(FIXTURE) as fh:
+            base = json.load(fh)
+        ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
+        ground.pop("note", None)
+        crate = next(name for name, spec in base["materials"].items() if spec["kind"] == "aged_wood")
+        views = [dict(VIEW64, name="up_plus_y", at=[0, 0, 1.5], heading=180, tilt=-40),
+                 dict(VIEW64, name="up_plus_x", at=[0, 0, 1.5], heading=90, tilt=-40),
+                 dict(VIEW64, name="level", at=[0, 0, 1.5], heading=0, tilt=0)]
+        common = {"version": 1, "name": "glow", "materials": base["materials"], "ground": ground, "views": views, "orbits": [],
+                  "objects": [{"name": "crate", "kind": "box", "at": [0, -10, 0], "size": [4, 4, 4], "material": crate}]}
+        sun = lambda azimuth, **more: dict({"elevation": 40, "azimuth": azimuth, "strength": 4.0, "angle": 2.0, "colour": [1, 1, 1]}, **more)
+        cls.build_all({
+            "plain_y": dict(common, sky=dict(cls.SKY, sun=sun(90))),
+            "glow_y": dict(common, sky=dict(cls.SKY, sun=sun(90, glow=cls.GLOW))),
+            "plain_x": dict(common, sky=dict(cls.SKY, sun=sun(0))),
+            "glow_x": dict(common, sky=dict(cls.SKY, sun=sun(0, glow=cls.GLOW))),
+            "tinted_y": dict(common, sky=dict(cls.SKY, sun=sun(90, glow=dict(cls.GLOW, colour=[1.0, 0.5, 0.25])))),
+            "plain_bounce": dict(common, sky=dict(cls.SKY, sun=sun(90)), look={"bounce": True}),
+            "glow_bounce": dict(common, sky=dict(cls.SKY, sun=sun(90, glow=dict(cls.GLOW, strength=5.0))), look={"bounce": True}),
+            # a physical sky kept dim, on the standard film, so no pixel toward the sun is burnt out and light can be read off the frame
+            "physical_plain": dict(common, sky={"kind": "physical", "sun": sun(90), "strength": 0.015}),
+            "physical_glow": dict(common, sky={"kind": "physical", "sun": sun(90, glow={"size": 10, "strength": 0.3}), "strength": 0.015}),
+        }, prefix="avt-set-glow-test-")
+
+    @staticmethod
+    def angles():
+        """How far each pixel of an "up" frame looks from the frame's middle, in degrees."""
+        import numpy as np
+
+        across = np.arange(64) + 0.5 - 32.0
+        return np.degrees(np.arctan(np.hypot(across[None, :], across[:, None]) / 64.0))
+
+    def added(self, glow, plain, view):
+        """The light the glow adds to each pixel of a view (mean of R, G, B)."""
+        return (light_of(self.still(glow, view)) - light_of(self.still(plain, view))).mean(2)
+
+    def test_the_glow_is_brightest_at_the_sun_and_falls_with_the_angle_as_the_rule_says(self):
+        import numpy as np
+
+        angle = self.angles()
+        for glow, plain, view in (("glow_y", "plain_y", "up_plus_y"), ("glow_x", "plain_x", "up_plus_x")):
+            added = self.added(glow, plain, view)
+            peak = np.unravel_index(int(added.argmax()), added.shape)
+            self.assertLess(float(angle[peak]), 2.0, f"{view}: brightest at {peak}")
+            # strength / (1 + (angle / size)^2): a half at `size` degrees, a fifth at twice that
+            expected = self.GLOW["strength"] / (1.0 + (angle / self.GLOW["size"]) ** 2)
+            self.assertLess(float(abs(added - expected).max()), 0.03, view)
+            rings = [float(added[(angle >= lo) & (angle < hi)].mean()) for lo, hi in ((0, 3), (9, 11), (19, 21), (29, 31))]
+            self.assertEqual(rings, sorted(rings, reverse=True), view)
+            self.assertAlmostEqual(rings[1] / self.GLOW["strength"], 0.5, delta=0.04)
+            self.assertAlmostEqual(rings[2] / self.GLOW["strength"], 0.2, delta=0.03)
+
+    def test_it_stands_where_the_sun_stands_and_not_at_the_middle_of_any_frame(self):
+        import numpy as np
+
+        # the sun is toward +Y; the camera looking toward +X has +Y on frame-left, 66 degrees from its middle
+        added = self.added("glow_y", "plain_y", "up_plus_x")
+        self.assertLess(float(added[28:36, 28:36].mean()), 0.03)
+        self.assertLess(np.unravel_index(int(added.argmax()), added.shape)[1], 4)
+        # and the other way about: the sun toward +X, the camera toward +Y has +X on frame-right
+        added = self.added("glow_x", "plain_x", "up_plus_y")
+        self.assertGreater(np.unravel_index(int(added.argmax()), added.shape)[1], 59)
+
+    def test_its_colour_is_the_suns_or_its_own(self):
+        middle = lambda glow: (light_of(self.still(glow, "up_plus_y")) - light_of(self.still("plain_y", "up_plus_y")))[30:34, 30:34].reshape(-1, 3).mean(0)
+        white, tinted = middle("glow_y"), middle("tinted_y")
+        self.assertLess(float(white.max() - white.min()), 0.02)
+        for got, want in zip(tinted, [0.6 * G.srgb_to_linear(c) for c in (1.0, 0.5, 0.25)]):
+            self.assertAlmostEqual(float(got), want, delta=0.03)
+
+    def test_it_lights_nothing_and_the_lamp_and_its_shadows_are_what_they_were(self):
+        for glow, plain in (("glow_y", "plain_y"), ("glow_x", "plain_x"), ("physical_glow", "physical_plain")):
+            with_it, without = pixels_of(self.still(glow, "level")), pixels_of(self.still(plain, "level"))
+            # everything below the horizon is the floor, the crate and the crate's shadow on the floor
+            self.assertLessEqual(int(abs(with_it[34:, :] - without[34:, :]).max()), 1, glow)
+            self.assertEqual(self.scene(glow)["sun"], self.scene(plain)["sun"], glow)
+        self.assertTrue(self.scene("glow_y")["sun"]["shadow"])
+        # the sun toward +X throws the crate's shadow across the floor in this view: the two suns do light it differently
+        self.assertGreater(int(abs(pixels_of(self.still("plain_x", "level"))[34:, :] - pixels_of(self.still("plain_y", "level"))[34:, :]).max()), 20)
+
+    def test_with_bounce_light_on_a_strong_glow_still_lights_nothing(self):
+        self.assertTrue(self.report["glow_bounce"]["look"]["bounce"])
+        with_it, without = pixels_of(self.still("glow_bounce", "level")), pixels_of(self.still("plain_bounce", "level"))
+        self.assertLessEqual(int(abs(with_it[34:, :] - without[34:, :]).max()), 1)
+        # and the glow is there: the sky toward the sun is far brighter with it
+        up = (light_of(self.still("glow_bounce", "up_plus_y")) - light_of(self.still("plain_bounce", "up_plus_y")))[30:34, 30:34].mean()
+        self.assertGreater(float(up), 0.5)
+
+    def test_nothing_that_is_counted_changes(self):
+        plain = self.counts("plain_y")
+        for plan in self.ran:
+            self.assertEqual(self.counts(plan), plain, plan)
+        up = next(row for row in plain if row[0] == "up_plus_y")
+        self.assertEqual((up[1], up[2], up[3]), (0, 64 * 64, 0))
+
+    def test_under_a_physical_sky_the_same_glow_is_added_to_the_sky(self):
+        import numpy as np
+
+        angle = self.angles()
+        plain = pixels_of(self.still("physical_plain", "up_plus_y"))
+        # without the glow the sky toward the sun is not burnt out, and with it neither: the light can be read
+        self.assertLess(int(pixels_of(self.still("physical_glow", "up_plus_y")).max()), 250)
+        self.assertGreater(int(plain.max()), 20)
+        added = self.added("physical_glow", "physical_plain", "up_plus_y")
+        self.assertLess(float(abs(added - 0.3 / (1.0 + (angle / 10.0) ** 2)).max()), 0.03)
+        rings = [float(added[(angle >= lo) & (angle < hi)].mean()) for lo, hi in ((0, 3), (9, 11), (19, 21))]
+        self.assertEqual(rings, sorted(rings, reverse=True))
+        self.assertAlmostEqual(rings[1] / rings[0], 0.5, delta=0.06)
+
+    def test_the_glow_is_in_the_world_of_the_saved_scene_and_no_material_knows_of_it(self):
+        plain, glow = self.scene("plain_y"), self.scene("glow_y")
+        self.assertEqual(plain["world"]["named"], [])
+        self.assertEqual(plain["world"]["surface"], "BACKGROUND")
+        self.assertNotIn("LIGHT_PATH", plain["world"]["types"])
+        self.assertEqual(glow["world"]["named"], ["glow share", "sun glow"])
+        self.assertEqual(glow["world"]["surface"], "ADD_SHADER")
+        self.assertIn("LIGHT_PATH", glow["world"]["types"])
+        self.assertEqual(plain["materials"], glow["materials"])
+        self.assertEqual(self.report["glow_y"]["air"], {"haze": None, "glow": {"size": 10.0, "strength": 0.6}})
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class BuildsAndRendersWornStones(Builds, unittest.TestCase):
+    """`irregular` on a paving, built and looked at from above. The stones are red, the joint's filling blue and the
+    ground under the floor green, so a pixel says which of the three it saw."""
+
+    THICK, JITTER, DEPTH, AMOUNT = 0.06, 0.006, 0.006, 0.8
+
+    @classmethod
+    def setUpClass(cls):
+        materials = {"stone": {"kind": "plain", "colour": [0.8, 0.1, 0.1]}, "fill": {"kind": "plain", "colour": [0.1, 0.1, 0.8]},
+                     "under": {"kind": "plain", "colour": [0.1, 0.8, 0.1]}}
+        floor = {"name": "yard", "kind": "paving", "region": [[-3, -3], [3, -3], [3, 3], [-3, 3]], "flag": [0.4, 1.1], "joint": 0.05, "thickness": cls.THICK,
+                 "height_jitter": cls.JITTER, "bevel": 0.014, "seed": 3, "material": "stone", "joint_material": "fill"}
+        # 5 m above the floor's middle, looking down: the frame holds 5 m of a 6 m floor, so every pixel is floor
+        views = [{"name": "over", "at": [0, 0, 5], "heading": 0, "tilt": 89, "focal": 128, "focal_width": 128, "frame": [128, 128]}]
+        common = {"version": 1, "name": "yard", "materials": materials, "views": views, "orbits": [],
+                  "sky": {"colour": [0.5, 0.5, 0.5], "horizon_colour": [0.5, 0.5, 0.5], "strength": 1.0, "sun": {"elevation": 80, "azimuth": 30, "strength": 2.0, "angle": 2.0}},
+                  "ground": {"level": -1.0, "radius": 100.0, "material": "under", "horizon_material": "under", "horizon_top": 20.0}}
+        cls.build_all({
+            "cut": dict(common, objects=[floor]),
+            "worn": dict(common, objects=[dict(floor, irregular=cls.AMOUNT, joint_depth=cls.DEPTH)]),
+        }, prefix="avt-set-stones-test-")
+
+    def seen(self, plan):
+        """The share of the frame that is stone, joint filling and ground."""
+        frame = pixels_of(self.still(plan, "over")).reshape(-1, 3)
+        red, green, blue = frame[:, 0], frame[:, 1], frame[:, 2]
+        total = float(len(frame))
+        return {"stone": float(((red > green) & (red > blue)).sum()) / total, "fill": float(((blue > red) & (blue > green)).sum()) / total,
+                "under": float(((green > red) & (green > blue)).sum()) / total}
+
+    def test_the_joints_are_filled_with_the_joints_own_material_nearly_flush(self):
+        worn, cut = self.scene("worn")["meshes"], self.scene("cut")["meshes"]
+        # the filling is its own object in its own material, 6 mm under the plan's top; without joint_depth it is a fifth of the thickness under
+        self.assertEqual(worn["yard.bed"]["materials"], ["fill"])
+        self.assertEqual(worn["yard"]["materials"], ["stone"])
+        self.assertAlmostEqual(worn["yard.bed"]["high"], self.THICK - self.DEPTH, places=5)
+        self.assertAlmostEqual(cut["yard.bed"]["high"], self.THICK * 0.8, places=5)
+        seen = self.seen("worn")
+        # from above every pixel is stone or filling: nothing shows through a joint
+        self.assertEqual(seen["under"], 0.0)
+        # (a pixel half stone and half filling can read as neither: a few in sixteen thousand)
+        self.assertGreater(seen["stone"] + seen["fill"], 0.995)
+        self.assertGreater(seen["fill"], 0.12)
+        self.assertLess(seen["fill"], 0.45)
+        self.assertGreater(seen["fill"], self.seen("cut")["fill"])
+
+    def test_the_tops_stay_within_the_stated_height_of_the_plans_top(self):
+        yard = self.scene("worn")["meshes"]["yard"]
+        tilt = self.AMOUNT * G.IRREGULAR_TILT
+        self.assertAlmostEqual(yard["low"], 0.0, places=6)
+        self.assertLessEqual(yard["high"], self.THICK + self.JITTER + tilt + 1e-6)
+        self.assertGreater(yard["high"], self.THICK + 0.002)
+        self.assertLess(self.THICK + self.JITTER + tilt - self.THICK, 0.0101)
+
+    def test_the_stones_carry_their_own_normals_and_cost_what_the_readme_says(self):
+        worn, cut = self.scene("worn")["meshes"]["yard"], self.scene("cut")["meshes"]["yard"]
+        self.assertTrue(worn["custom_normals"])
+        self.assertEqual(worn["smooth"], worn["faces"])
+        self.assertEqual(worn["irregular"], self.AMOUNT)
+        self.assertFalse(cut["custom_normals"])
+        self.assertEqual(cut["smooth"], 0)
+        self.assertIsNone(cut["irregular"])
+        self.assertGreater(worn["flags"], 30)
+        self.assertEqual(self.report["worn"]["scene"]["flags"], worn["flags"])
+        # a bevelled flag is 12 points; a hand-laid stone 32 to 48 (35 or so on average), never more than four times a bevelled one
+        self.assertEqual(cut["verts"], 12 * cut["flags"])
+        self.assertGreater(worn["verts"] / worn["flags"], 24)
+        self.assertLessEqual(worn["verts"], 40 * worn["flags"])
+        self.assertLessEqual(worn["verts"], G.IRREGULAR_FLAG_WEIGHT * 12 * worn["flags"])
+
+    def test_nothing_that_is_counted_changes(self):
+        self.assertEqual(self.counts("worn"), self.counts("cut"))
+        self.assertEqual(self.counts("worn"), [("over", 128 * 128, 0, 0, "")])
+        for plan in ("worn", "cut"):
+            self.assertEqual(self.report[plan]["scene"]["by_kind"], {"paving": 2})
+
+
+BEFORE = "9c90b2df"
+
+
+def before_these_options(folder):
+    """set_build.py and set_geometry.py as they stood at commit BEFORE (the last one before `irregular`, sky.haze and
+    sky.sun.glow), written into `folder`. Answers the old build script's path, or None when git cannot give them."""
+    for name in ("set_build.py", "set_geometry.py"):
+        try:
+            shown = subprocess.run(["git", "-C", HERE, "show", f"{BEFORE}:workers/blender/{name}"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if shown.returncode != 0 or not shown.stdout:
+            return None
+        with open(os.path.join(folder, name), "w") as fh:
+            fh.write(shown.stdout)
+    return os.path.join(folder, "set_build.py")
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class APlanThatAsksForNoneOfThemRendersAsItDidBefore(unittest.TestCase):
+    """Two plans that use none of the three options, built by this build and by the build as it stood before them
+    (read from git at commit BEFORE): the same counts, the same scene, the same pixels in every frame.
+
+    Skipped where git cannot give that commit. It holds this change to the build before it and is not meant to
+    outlive it: a later change that means to alter what an old plan renders takes this test out."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-set-before-test-")
+        os.makedirs(os.path.join(cls.folder, "before"))
+        cls.old = before_these_options(os.path.join(cls.folder, "before"))
+        if cls.old is None:
+            return
+        with open(FIXTURE) as fh:
+            base = json.load(fh)
+        write_picture(os.path.join(cls.folder, "bars.png"), lambda u, v: (200, 60, 40) if u < 0.5 else (60, 160, 90))
+        handed = os.path.join(cls.folder, "textures.json")
+        with open(handed, "w") as fh:
+            json.dump({"u1/p1/textures/bars.png": os.path.join(cls.folder, "bars.png")}, fh)
+        ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
+        ground.pop("note", None)
+        materials = dict(base["materials"], bars={"kind": "pbr", "base_colour": "u1/p1/textures/bars.png", "scale": 2})
+        named = lambda kind: next(name for name, spec in base["materials"].items() if spec["kind"] == kind)
+        objects = [
+            {"name": "crate", "kind": "box", "at": [0, -10, 0], "size": [4, 4, 4], "material": named("aged_wood")},
+            {"name": "wall", "kind": "box", "at": [6, -10, 0], "size": [4, 1, 3], "material": "bars"},
+            {"name": "yard", "kind": "paving", "at": [0, 0, -0.9], "region": [[-6, -8], [6, -8], [6, -2], [-6, -2]], "flag": [0.5, 1.0], "joint": 0.03, "thickness": 0.06,
+             "height_jitter": 0.008, "bevel": 0.006, "seed": 4, "angle": 20, "material": named("stone_flags"), "joint_material": named("plain")},
+            {"name": "hills", "kind": "terrain", "distance": [60, 90], "height": [-1, 25], "arc": [200, 340], "material": named("rock_snow"), "segments": [24, 6]},
+        ]
+        views = [dict(VIEW64, name="level", at=[0, 0, 1.5], heading=0, tilt=0), dict(VIEW64, name="down", at=[0, 0, 3], heading=0, tilt=35),
+                 dict(VIEW64, name="up", at=[0, 0, 1.5], heading=160, tilt=-30)]
+        orbits = [dict(VIEW64, name="round", centre=[0, -8], radius=9, height=3, look_at_height=1, frames=2)]
+        common = {"version": 1, "name": "as before", "materials": materials, "ground": ground, "objects": objects, "views": views, "orbits": orbits}
+        sun = {"elevation": 35, "azimuth": 60, "strength": 4.0, "angle": 2.0, "colour": [1, 0.95, 0.9]}
+        cls.plans = {
+            "two_colours": dict(common, sky=dict(base["sky"], sun=sun)),
+            "physical": dict(common, sky={"kind": "physical", "sun": sun, "strength": 0.2, "dust": 2.0}, look={"film": "agx", "contrast": "medium", "bounce": True}),
+        }
+        cls.ran, cls.report, cls.out = {}, {}, {}
+        for name, plan in cls.plans.items():
+            path = os.path.join(cls.folder, f"{name}.json")
+            with open(path, "w") as fh:
+                json.dump(plan, fh)
+            for which, script in (("now", SCRIPT), ("before", cls.old)):
+                key = (name, which)
+                cls.out[key] = os.path.join(cls.folder, f"{name}_{which}")
+                cls.ran[key] = run_blender(["-P", script, "--", "--plan", path, "--textures", handed, "--out", cls.out[key], "--pct", "100", "--samples", "4"])
+                if cls.ran[key].returncode == 0:
+                    with open(os.path.join(cls.out[key], "report.json")) as fh:
+                        cls.report[key] = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        if self.old is None:
+            self.skipTest(f"git cannot give the build as it stood at {BEFORE}")
+        for key, ran in self.ran.items():
+            self.assertEqual(ran.returncode, 0, f"{key}: {ran.stderr[-2000:]}")
+
+    def test_the_old_build_is_the_old_build(self):
+        with open(self.old) as fh:
+            old = fh.read()
+        for word in ("irregular", "haze", "sun_glow", "worn_paving_mesh"):
+            self.assertNotIn(word, old)
+        with open(SCRIPT) as fh:
+            self.assertIn("haze_over", fh.read())
+
+    def test_the_report_counts_and_the_scene_are_the_same(self):
+        for name in self.plans:
+            now, before = dict(self.report[(name, "now")]), dict(self.report[(name, "before")])
+            self.assertEqual(now.pop("air"), {"haze": None, "glow": None})
+            for report in (now, before):
+                report.pop("seconds")
+                report.pop("blend_bytes")
+            self.assertEqual(now, before, name)
+            self.assertGreater(now["scene"]["flags"], 50)
+
+    def test_every_frame_has_the_same_pixels(self):
+        import cv2
+        import numpy as np
+
+        for name in self.plans:
+            frames = [v["file"] for v in self.report[(name, "now")]["views"]] + [os.path.join("orbit_round", f"f_{i:04d}.png") for i in (1, 2)]
+            self.assertEqual(len(frames), 5)
+            for frame in frames:
+                now, before = (cv2.imread(os.path.join(self.out[(name, which)], frame), cv2.IMREAD_UNCHANGED) for which in ("now", "before"))
+                self.assertEqual(now.shape, before.shape, f"{name} {frame}")
+                self.assertTrue(np.array_equal(now, before), f"{name} {frame}: {int((now != before).sum())} values differ, the largest by {int(abs(now.astype(int) - before.astype(int)).max())}")
+            # and the frames are pictures of something: not one flat colour
+            self.assertGreater(float(cv2.imread(os.path.join(self.out[(name, 'now')], frames[0])).std()), 10.0)
 
 
 if __name__ == "__main__":

@@ -472,7 +472,7 @@ holds the same size limits inside Blender).
 **What one plan may ask for.** 600 objects written and 6,000 placed once every repeat is laid out, nested 6 deep. A
 repeat is held by its own number of places, whatever its child is, and a repeat that lays out nothing is refused. A
 paving is held by the box its region fills in the courses' own axes, cut into its smallest flags: 40,000 at most, so
-a long thin floor on a slant is split into shorter pavings, and a floor that passes the check is one the layout lays. All pavings together lay at most 60,000 flags and all
+a long thin floor on a slant is split into shorter pavings, and a floor that passes the check is one the layout lays. All pavings together lay at most 60,000 flags (a flag of an `irregular` paving counts as 4 toward both numbers) and all
 terrains together 200,000 cells, repeats counted. 12 views, 4 orbits, 480 frames an orbit and 960 in all, and 2,500
 million pixels in all at full size. A plan has to build at least one object. A camera stands above `ground.level`,
 its lens is 1 mm or longer on a 36 mm frame, and two cameras cannot have names that differ only by capitals or end
@@ -688,12 +688,75 @@ their own position; a box is centred on X and Y; a sphere is centred on its posi
 | `sphere` | `radius`, `material`, `segments` (24) | A sphere. |
 | `lathe` | `profile` (2 to 64 points [radius, z], bottom to top), `material`, `segments` (24) | A profile turned about Z: a finial, a dome, a hillside. |
 | `extrude` | `footprint` (3 to 256 points [x, y]), `height`, `material` | A floor plan raised to a height: a building, a wall. |
-| `paving` | `region` (a convex outline, 3 to 64 points), `flag` [smallest, largest], `joint`, `thickness`, `material`, `joint_material`, `height_jitter` (0), `bevel` (0), `seed` (0), `angle` (0) | Stone flags laid in courses, each one its own piece with its own height, over a bed in the joint material. At most 40,000 flags. |
+| `paving` | `region` (a convex outline, 3 to 64 points), `flag` [smallest, largest], `joint`, `thickness`, `material`, `joint_material`, `height_jitter` (0), `bevel` (0), `seed` (0), `angle` (0), `irregular` (0), `joint_depth` (a fifth of `thickness`) | Stone flags laid in courses, each one its own piece with its own height, over a bed in the joint material. At most 40,000 flags. With `irregular` above 0 the floor is hand-laid stones in a pattern of their own (below), and each counts as 4. |
 | `repeat` | `child` (one object), `from`, `to`, and `count` or `spacing`, `ends` (`both`, `start`, `end`, `none`; default `both`) | The child placed along a line: railing posts, balusters, windows. |
 | `flagline` | `from`, `to`, `sag`, `pennants` (0 to 200), `pennant` [width, height], `colours` (1 to 12 materials, in order), `line_material`, `line_radius` (0.004) | A line that hangs in a catenary, with pennants along it. |
 | `terrain` | `distance` [near, far], `height` [low, high], `arc` [from, to], `material`, `centre` ([0, 0]), `seed` (0), `ridge` (2500), `segments` ([96, 24]) | A ring of mountains. Placed by its own fields, so it takes no `at`, `rotate` or `scale`. `arc` is in map degrees: 0 is +X, 90 is +Y. |
 | `group` | `children` | Objects that move together. |
 | `mesh` | `path` (a GLB in AVT Storage) | For later. Accepted and checked; not loaded, and the report lists it under `skipped`. |
+
+**Irregular paving.** `irregular` (0 to 1) on a `paving` lays hand-laid stones in place of cut flags. Left out or
+0, the paving is the cut flags it always was, point for point (a test holds a digest of them taken before this
+option existed). Above 0 the floor is laid in a pattern of its own: not the cut flags worn down, a different
+layout, and any value above 0 lays it. The number sets how far its lines move, how far its joints open and how many
+corners are cut or broken. The same `seed` lays the same floor. The numbers below are for `irregular` 1 and were
+measured on six test floors (flags 0.28 to 0.75 m, `joint` 12 mm; `set_geometry_test.py IrregularPaving`).
+
+- **Courses with stones two courses deep.** The stones lie in courses along `angle`, each course between
+  `flag[0]` and 0.6 x `flag[1]` deep. About a quarter of the stones (23 in 100) are two courses deep. Along a
+  course line there are 3 or 4 stones between two of those, and past one the line carries on higher or lower, by at
+  least 10% of `flag[0]` and with its own slight tilt. Measured: no joint runs straight past more than 4 stones (2.5
+  m at most); on a cut floor of the same flags a course runs 25 stones, 11.8 m. Counting a line that carries on
+  beyond a stone that interrupts it, within 15 mm of the same line: 5 stones at most (2.2 m).
+- **Upright joints do not carry on.** The stones above a stretch of course line are laid afresh, their lengths
+  between `flag[0]` and `flag[1]`, and drawn again (up to 12 times) until no upright joint is within 0.45 x
+  `flag[0]` of one in the course below. Each upright joint leans, by up to 11 degrees.
+- **Angular stones.** A stone's sides are straight lines; about half of them have one slight outward kink (half
+  of the kinks under 2.4 degrees, none over 7). Every corner is cut off by one straight line of its own length:
+  short on most (half of the cuts under 23 mm), and about one corner in five is a broken corner of 50 mm or more
+  (up to 218 mm). The two ends of a cut differ, so it is seldom at 45 degrees. Nothing is round: no corner is an
+  arc. At a low `irregular` a cut that would be under 4 mm is not made and the corner stays sharp (more than half
+  of them at 0.3).
+- **Joints.** `joint` is the narrowest a joint gets, anywhere, not its usual width: each stone is drawn at least
+  half of `joint` inside every side of its own cell, and this is checked on the finished stone, so no two stones
+  overlap and none is nearer another than `joint`. Each side is then set in a little more at each end by its own
+  amount, so a joint opens and closes along its length, and about one side in eight is set in by a further 15 to 45
+  mm at one end: a patch of earth. Measured at 18,003 places along the joints: a quarter under 17 mm, half under 20
+  mm, three quarters under 30 mm, nine tenths under 42 mm, the widest 119 mm. A quarter of the places are over 30
+  mm; they are beside a cut corner or a wide patch.
+- **Sizes.** Lengths along the course run over the whole of `flag` (0.25 to 0.78 m measured, a lean adding or
+  taking a little); areas from 0.064 to 0.587 square metres, 9 times; a tenth of the stones under 0.10 and a tenth
+  over 0.35. A two-course stone is up to 0.89 m deep. Give a wide `flag` for sizes that vary a lot.
+- `bevel` is read as the radius of a rolled edge, not a cut one: each stone takes 0.6 to 1.4 times `bevel` (at most
+  0.4 of `thickness`), carried round in two bands and shaded with the stone's own normals. Keep it to a few
+  millimetres: a large one makes a cushion of a stone.
+- Each stone has the lift a cut flag has (0 to `height_jitter`) and its own tilt: its top is one flat face that leans
+  one way, its high and low points no more than `irregular` x 4 mm from its own middle. So every point of every top
+  lies between `thickness` - `irregular` x 0.004 and `thickness` + `height_jitter` + `irregular` x 0.004 above the
+  paving's base. `height_jitter` above 0.02 is refused on an irregular paving: at the most the plan allows, a top is
+  4 mm under the plan's top or 24 mm over it. A `thickness` of `irregular` x 0.004 or less is refused too, by the
+  validator and by the build, with the field named: a stone's low side would be under its base.
+- The joint is filled by the bed, which is its own object in `joint_material`. `joint_depth` is how far its top lies
+  under the plan's top, in metres: left out, a fifth of `thickness` (what it always was); 0.005 or so is nearly
+  flush. It is read on a cut paving too, is refused without `joint_material`, and has to be less than `thickness`.
+  With no `joint_material` there is no bed and the joints are open, as on a cut paving.
+
+What it costs: a stone's outline has 8 to 12 points (10 on average), so the stone is 32 to 48 points (35 on average)
+and 26 to 38 faces, against 12 and 10 for a bevelled flag, and the mesh carries one normal a point. So an irregular
+flag counts as 4: one irregular paving may fill a box of 10,000 smallest flags, and a plan holds 15,000 irregular
+flags in all where it would hold 60,000 cut ones. At that weight the largest irregular paving has no more points
+than the largest bevelled one may have (10,000 x 48 against 40,000 x 12). The count is of places, as for a cut
+floor, and an irregular floor lays fewer stones than places (0.77 of them at the most, over 500 floors
+tried; a fifth on the test floor). The validator, `set_geometry.py check_plan` and the layout hold the same number.
+
+Its limits. It is coursed paving, not crazy paving: a reader still sees rows, stepped and interrupted, running in
+the direction of `angle`. Every stone is convex with straight clean sides: nothing is broken out of the middle of a
+side, no edge is ragged, nothing is cracked, and a top is flat, not dished. The filling is one material at one
+height. The region still has to be convex. The picture on the stones is the material's (a `pbr` scan or the
+procedural stone); this option shapes the stones and draws nothing on them. OBSERVED once by the agent (10 Dec 2026,
+the Meditate palace's camera 6547 at half size through the test harness, plain materials in place of the scans,
+beside the approved picture): it reads as hand-laid coursed paving with earth joints; the picture's stones are
+rougher in outline and in surface, and its joints vary more. No picture of it has been judged by the owner.
 
 **Sky.** `sun`: `elevation` (degrees above the horizon), `azimuth` (the map direction the sun stands in: 0 is +X, 90 is
 +Y), `strength`, `angle` (how wide the sun is; a wider sun gives softer shadows), `colour`. Then `strength`, `colour`
@@ -706,6 +769,90 @@ and the plan is refused if it gives them. The sun's own disc is left to the lamp
 sky is far brighter than the two-colour one: start from `strength` 0.2 with `look.film` `"agx"`. At `strength` 1 with
 the standard film every frame is white (measured on the test set, 10 Dec 2026).
 
+**Haze by distance** (`sky.haze`, optional): `start` and `full` (metres from the camera; `start` 0 to 200 km, `full`
+above 0, further than `start` and at most 2,000 km), `strength` (0 to 1) and optionally `colour`. Every object fades toward the haze's colour by how far it is
+from the camera that is looking: nothing nearer than `start`, then
+`strength` x (1 - e^(-3 x (distance - `start`) / (`full` - `start`))), which is 95% of `strength` at `full` and never
+quite all of it. The distance is the straight line from the camera to the point, not the depth along the lens: a
+flat wall square to a wide lens is hazed more at its ends than at its middle (a test holds this).
+
+The haze is ONE colour for the whole build. With a `colour` it is that colour. With none it is the sky as a camera
+sees it 2 degrees above the horizon, averaged all the way round (72 directions), with `sky.strength` and the sun's
+glow in it. It is not the sky behind each object: a ridge toward the sun and a ridge away from it fade toward the
+same colour. That colour is worked out once, before any material is made: for a two-colour sky from the plan's
+numbers; for a physical sky by reading it off one render of the sky alone (128 pixels a side, looking straight up
+through a lens wide enough to hold that ring, about 0.1 s, removed afterwards). The same reading, made on two-colour
+skies where the answer is known, is within 1% of it (a test holds this on 12 skies). The report's `air.haze` gives
+the colour as light (`light`) and where it came from (`colour`).
+
+It is under `sky` and not under `look` because it is the air of the set: it is in the scene file (`set.blend`), any
+camera put into that scene sees it, and its colour comes from the sky. `look` is how a frame is developed. How it is
+made: every material's surface is mixed with plain light of the haze's colour, by the camera's distance to the point
+(Camera Data, View Distance). That works for a `pbr` material and a procedural one alike, in a still and in an orbit
+frame. It adds no geometry and makes nothing see-through, so the coverage picture that is counted, the two-pass
+render and the check of the measurement read the same with it as without (a test holds the counts equal). Three other
+ways were weighed and not taken; none of them was tried, so these are reasons and not measurements. A mist pass
+mixed in the compositor is not in the scene file, would also run on the coverage pass unless it were taken out for it, cannot tell the sky from a far object on a frame whose film is not
+see-through, and mixes after the pixel filter, which leaves a fringe where a near edge crosses a far one. A volume
+(real fog) reaches only as far as Eevee's volume range, costs the most render time, and would be an object the
+coverage picture has to leave out or count.
+
+What it costs: four nodes in every material (the distance, the sum, the light, the mix) and one plain value for the
+colour; nothing of the sky is in a material. OBSERVED on the Studio, Blender 5.3, 10 Dec 2026 (`set_build.py` run by
+the test harness, 4 samples, the least of 3 runs; seconds for each further still, from builds of 2 and of 12):
+
+| Sky, haze | 10 materials, 160 x 90 | the palace's 43 materials, 160 x 90 | the palace, 960 x 540 (least of 2) |
+|---|---|---|---|
+| two-colour, none | 0.15 | 0.52 | |
+| two-colour, haze (with a `colour` or without) | 0.16 | 0.55 | |
+| physical, none | 0.29 | 0.66 | 0.750 |
+| physical, haze with a `colour` | 0.29 | 0.68 | 0.775 |
+| physical, haze with no `colour` | 0.29 | 0.68 | 0.800 |
+| physical, haze with no `colour`, a glow | 0.29 | 0.68 | 0.775 |
+
+So haze adds 0.01 to 0.05 s a still (about 4%, 7% at the most read), the same with a `colour` or without and under
+either sky, and reading a physical sky's colour adds about 0.1 s once a build. Before this was so (commit
+`8a8f698c`, where every material held its own copy of the sky), a physical sky with no `colour` cost 2.22 s a
+further still at 10 materials and 9.15 s at 43, on the same runs. At what is left, haze cannot take a plan past the
+worker's 90-minute stop that would have finished without it: 960 frames of 64 materials gain under a minute. Not
+measured: the Studio's full frame (1080 x 1920), the worker's own sample count, a plan with scanned textures.
+
+Its limits. It is not fog: it has no height (a valley floor and a peak at one distance get the same haze), casts and
+takes no shadow, shows no shafts of light, and does not dim the sun on a far object; the hazed part of a surface is
+plain light that the lamp does not shade. It is one colour: the air toward the sun is not brighter than the air away
+from it, and the colour is read 2 degrees up whatever the object's height. The sky itself is not hazed (a physical
+sky's own `dust` does that), but the far ground and the horizon band are, as objects.
+
+With `bounce` on, haze can brighten near things. The haze on a far surface is light in the picture, and Eevee's
+bounce light is taken from the picture, so where the haze is brighter than what it covers, some of that reaches
+the near ground and near faces. Measured on the test set (near faces 10 m off and the floor to 11 m, levels of 255,
+against the same plan with no haze): 0 with `bounce` off, in every case; with `bounce` on, 1 with no glow and with a
+glow of strength 0.5; 3 with a glow of strength 5; 9 with a glow of strength 20 (a glow adds to the haze's colour:
+1.9 and 7.4 at those strengths, size 60). A test holds the 0 and the 3. Making the haze light the camera alone
+(Light Path, Is Camera Ray) was tried and changes none of these numbers. To keep it down: give the haze a `colour`
+no brighter than the far things, or a glow of modest strength. No picture of it has been judged by the owner.
+
+**The sun's glow** (`sky.sun.glow`, optional): `size` (degrees, 1 to 90), `strength` (0 to 50) and optionally
+`colour` (the sun's when left out). It is the bright sky round the sun as the camera sees it: light of
+`strength` / (1 + (angle from the sun / `size`)^2) is added to the sky, so the glow is `strength` at the sun, a half
+of it at `size` degrees away, a fifth at twice that and a tenth at three times. `strength` is in the units of the
+sky after `sky.strength`, and `sky.strength` does not scale it. A physical sky at `strength` 0.2 is roughly 4 to 9 of
+those units toward a sun 40 degrees up (worked out from where the test frames burn out, not read directly), so a
+glow under 1 will hardly show against it.
+
+It is a second background in the world, added only on the rays the camera looks along. So it lights nothing (a test
+holds the floor, the crate and the crate's shadow unchanged to the last level with it on, and within 1 level of 255
+with `bounce` on and a glow of strength 5), the sun lamp and its
+shadows are untouched, and it is sky to the count: the coverage picture is rendered with the world left out. It costs
+a dozen nodes in the world and no measured time (0.7 s with and without on the test set).
+
+Its limits. The camera still sees no disc of the sun: the lamp is not drawn in the sky, and the glow is one smooth
+bump with one fall-off. It is made not to show in a reflection (a wet floor should not mirror it; no test holds
+that) and, lighting nothing, it
+puts no flare, bloom or veil over objects in front of the sun: a railing against the glow keeps its own exposure. It
+does reach far objects when the plan also has haze with no `colour`, because that haze's one colour is the sky's all
+the way round with the glow's share in it (the same on every side, not brighter toward the sun). No picture of it has been judged by the owner.
+
 **Look.** Optional, and it changes no object and nothing that is counted. `film`: `"standard"` (the default, the
 display's own curve), `"agx"` or `"filmic"` (bright light rolls off as on film). `contrast`: `"none"`, `"low"`,
 `"medium"`, `"high"`, read only with `agx` or `filmic`. `exposure`: stops, -10 to 10. `bounce`: `true` turns on Eevee's
@@ -717,7 +864,10 @@ The sun lamp's `strength` and `colour` are still the plan's own numbers. A physi
 a sun that disagree are possible: keep the sun near white and tune `sky.strength` against it.
 
 The report's `look` says what a build used: the film, the contrast, the exposure, what `bounce` turned on, and the sky
-(`"gradient"` or the sky model's name).
+(`"gradient"` or the sky model's name). The report's `air` says what was done about the haze and the glow:
+`{"haze": null, "glow": null}` for a plan that asks for neither, else the numbers used, the haze's one colour as
+light (`light`) and where it came from (`colour`: `"the plan's"`, `"the sky at the horizon, worked out"` for a
+two-colour sky, `"the sky at the horizon, measured once"` for a physical one).
 
 **Ground.** `level` (Z of the far floor), `radius` (how far it runs, 100 m to 200 km), `material`, `horizon_material`
 and `horizon_top` (the far band rises from `level` to this height, above every camera). The report gives the lowest
@@ -793,6 +943,45 @@ crate or cutting into its face is named, and that a camera close to a surface an
 floor, is not. It does not run in CI (no Blender there). Not proven by any test: a frame at the Studio job's size, the
 look of any material, and the worker's clip encode. Those are proven only by a live job.
 
+Six more classes run Blender, for the three options a plan may ask for (first run 10 Dec 2026 on Blender 5.3).
+`RendersHazeByDistance`: a dark and a light face 10 m off and the same two faces 200 times the size 2 km off, so both
+pairs fill the same pixels, and a two-frame orbit. With haze the near faces and the near floor differ from the clear frame by at most 1
+level of 255; the far faces land within 0.02 (linear light) of (1 - share) x clear + share x the haze's colour, with
+the share the rule gives (0.79); the contrast between the far pair falls to 0.21 of what it was; the plan's own
+colour is used when given; with a glow the colour is the horizon's plus the glow averaged all the way round (0.186
+here, not the 0.087 the glow is in the far faces' own direction), and the orbit frame that faces the other way is
+hazed toward the same colour; a `pbr` wall loses the same share of its contrast, and so do both frames of the orbit;
+under a physical sky with AgX the far faces move to within half the distance of the sky beside them; the counts of
+object, sky and void are the same in every plan, on a view that has all three; the saved scene has the haze nodes in
+every material with haze and in none without; under either sky the colour is one plain value in every material, the
+one the report gives, with nothing wired into it and no sky in any material; and with `bounce` on, haze under a glow
+of strength 5 changes the near faces and floor by 1 to 4 levels (3 measured) where it changes nothing with `bounce`
+off. `HazeGoesByTheStraightLine`: one flat wall square to a lens 127 degrees wide, 300 m off. Its middle is hazed by
+0.28 and its ends, 621 m from the camera at the same depth, by 0.54, each within 0.03 of the rule.
+`WorksTheHazesColourOutOnce`: the one render a physical sky's colour is read off, made on 12 two-colour skies whose
+answer is known (two suns, with and without a glow, two strengths): within 1% of it every time; it leaves the scene's
+settings, worlds, cameras, images and files as it found them, and refuses to run once anything is built.
+`RendersTheSunsGlow`: two cameras look up at where the sun stands. The added light peaks within 2
+degrees of the sun, matches the rule within 0.03 at every pixel, is a half at `size` and a fifth at twice `size`,
+stands at the sun and not at the frame's middle (seen from a camera turned 90 degrees away), takes the sun's colour or
+its own, is the same under a physical sky, and leaves the floor, the crate, the crate's shadow, the lamp and every
+count unchanged. `BuildsAndRendersWornStones`: a floor seen from above with red stones, a blue filling and green
+ground: no green shows, every pixel is stone or filling, the filling's top is `joint_depth` under the plan's top, the
+stones' tops stay inside the stated height, and the mesh carries its own normals.
+`APlanThatAsksForNoneOfThemRendersAsItDidBefore` builds two plans (a two-colour sky; a physical sky with AgX and
+`bounce`), each with a procedural material, a `pbr` material, a paving and a terrain, with this build and with the
+build as git holds it at commit `9c90b2df`, and holds the reports equal and every one of five frames equal pixel for
+pixel. It is skipped where git cannot give that commit, and it is to be taken out by the first later change that
+means to alter what an old plan renders. `set_geometry_test.py IrregularPaving` holds the stones themselves, each
+measure first shown to tell a cut floor from an irregular one: no overlap and no joint under the plan's on 12 floors;
+the spread of joint widths; the longest straight joint (4 stones against a cut floor's 25); every corner cut by one
+straight line and none round (the measure calls a corner drawn as an arc round); the spread of areas and the
+two-course stones; a seed repeating the floor; never more stones than places counted; the height bound; the rolled
+edge's 30 and 60 degree bands and its hold at 0.4 of the thickness; the cost; and the refusal of a paving no thicker
+than its tilt. None of these holds how any of the three looks: that a hazed mountain, a glow or a hand-laid floor
+reads as real is for the owner's eye on a live job. Not held: haze at the Studio's frame size, a mirror-like floor
+under a glow, what `bounce` does with haze on a real set. None of the six runs in CI (no Blender there).
+
 ### Not yet
 
 - A crane job does not read a built set. A shot's move is still rendered from `terrace_set2.py`.
@@ -812,6 +1001,12 @@ look of any material, and the worker's clip encode. Those are proven only by a l
 - Nothing checks at save that a texture file is in Storage: a missing file is first said when the build is claimed.
 - EXR and 16-bit TIFF maps are not read. A 16-bit PNG is read by Blender; none has been tried.
 - A paving region has to be convex.
+- An irregular paving is coursed paving, not crazy paving: rows show, stepped and interrupted. Its stones are convex
+  with straight clean sides and flat tops, and nothing is cracked, ragged or broken out of a side.
+- Haze by distance is not fog: no height, no shadows, no shafts of light, and one colour on every side. With `bounce`
+  on and a strong glow it brightens near things by a few levels. The sun's glow shows no disc, is not reflected, and
+  puts no flare over objects. Neither has been through a live job, and no picture of irregular paving, haze or glow
+  has been judged by the owner.
 - Nothing is generated. No asset is downloaded from anywhere but this project's own Storage folder.
 
 **What the Meditate plan shows before any render** (OBSERVED, 10 Dec 2026, `set_build.py --no-render` on Blender 5.3).

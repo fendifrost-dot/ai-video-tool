@@ -37,6 +37,7 @@ import set_geometry as G
 print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, flagsTotal=G.MAX_FLAGS_TOTAL,
   terrainCellsTotal=G.MAX_TERRAIN_CELLS_TOTAL, profilePoints=G.MAX_PROFILE_POINTS,
   textureSide=G.MAX_TEXTURE_SIDE, texturePixelsTotal=G.MAX_TEXTURE_PIXELS_TOTAL, textureBytesTotal=G.MAX_TEXTURE_BYTES_TOTAL,
+  irregularFlagWeight=G.IRREGULAR_FLAG_WEIGHT, irregularJitter=G.IRREGULAR_MAX_JITTER,
   footprintPoints=G.MAX_FOOTPRINT_POINTS, segments=G.MAX_SEGMENTS, terrainCells=G.MAX_TERRAIN_CELLS, depth=G.MAX_DEPTH, version=G.VERSION, kinds=sorted(G.KINDS))))
 `], { encoding: "utf8" }));
     const { version, kinds, ...limits } = got;
@@ -153,6 +154,134 @@ describe("the sky and the look of a set are the plan's", () => {
     expect(errorsOf(withSky({ kind: "physical" }, { bounce: "yes" }))).toMatch(/look\.bounce must be true or false/);
     expect(errorsOf(withSky({ kind: "physical" }, { grade: 1 }))).toMatch(/look\.grade is not a field of the plan here/);
     expect(errorsOf(withSky({ kind: "physical" }, [1]))).toMatch(/look must be a record/);
+  });
+});
+
+describe("three things a plan may ask for and none does unless it says so: worn stones, haze by distance, the sun's glow", () => {
+  const paved = (more: Record<string, unknown> = {}, region = [[0, 0], [6, 0], [6, 6], [0, 6]]) => {
+    const plan = small();
+    plan.objects = [{ name: "yard", kind: "paving", material: "stone", joint_material: "haze", flag: [0.4, 1.1], joint: 0.04, thickness: 0.06, region, ...more }] as never;
+    return plan;
+  };
+  const withSky = (more: Record<string, unknown>, sun: Record<string, unknown> = {}) => {
+    const plan = small() as Record<string, unknown>;
+    const sky = plan.sky as Record<string, unknown>;
+    plan.sky = { ...sky, sun: { ...(sky.sun as Record<string, unknown>), ...sun }, ...more };
+    return plan;
+  };
+  const python = (plan: unknown) => execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import set_geometry as G
+try:
+    print(json.dumps(G.check_plan(json.loads(sys.stdin.read()))))
+except ValueError as e:
+    print(e)
+`], { encoding: "utf8", input: JSON.stringify(plan), timeout: 20000 });
+
+  it("a plan that names none of them is checked and counted as it always was", () => {
+    expect(worker.validatePlan(paved())).toEqual(worker.validatePlan(paved({ irregular: 0 })));
+    expect(worker.validatePlan(paved()).ok).toBe(true);
+    const plan = fixture();
+    expect([plan.sky.haze, plan.sky.sun.glow]).toEqual([undefined, undefined]);
+    expect(JSON.stringify(plan.objects)).not.toMatch(/"irregular"|"joint_depth"/);
+    expect(worker.validatePlan(plan).ok).toBe(true);
+    expect(errorsOf(paved({ worn: 1 }))).toMatch(/"yard".worn is not a field/);
+    expect([worker.HAZE_FIELDS, worker.GLOW_FIELDS]).toEqual([["start", "full", "strength", "colour"], ["size", "strength", "colour"]]);
+  });
+
+  it("takes an irregular paving and how deep its joint's filling lies", () => {
+    expect(errorsOf(paved({ irregular: 0.8, joint_depth: 0.006, height_jitter: 0.006, bevel: 0.014, seed: 3 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 1, height_jitter: 0.02 }))).toBe("");
+    expect(errorsOf(paved({ joint_depth: 0 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 1.2 }))).toMatch(/"yard".irregular must be between 0 and 1/);
+    expect(errorsOf(paved({ irregular: "0.8" }))).toMatch(/"yard".irregular must be a number/);
+    expect(errorsOf(paved({ irregular: 0.5, height_jitter: 0.03 }))).toMatch(/"yard".height_jitter may be at most 0.02 on an irregular paving/);
+    // An irregular paving no thicker than its stones' tilt: the build would refuse it ("a slab's top has to be above its
+    // base"), so the plan is refused here first, with the field named. Just thicker, it passes; cut flags are not held to it.
+    expect(errorsOf(paved({ irregular: 1, thickness: 0.004, joint_depth: 0.001 }))).toMatch(/"yard".thickness must be above 0.004 on a paving of irregular 1: each stone's top tilts by up to irregular x 4 mm/);
+    expect(errorsOf(paved({ irregular: 0.8, thickness: 0.003, joint_depth: 0.001 }))).toMatch(/"yard".thickness must be above 0.0032 on a paving of irregular 0.8/);
+    expect(errorsOf(paved({ irregular: 0.8, thickness: 0.0033, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 1, thickness: 0.0041, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ thickness: 0.003, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 0, thickness: 0.003, joint_depth: 0.001 }))).toBe("");
+    expect(worker.LIMITS.irregularTilt).toBe(0.004);
+    // a cut paving keeps the height_jitter it always could have
+    expect(errorsOf(paved({ height_jitter: 0.03 }))).toBe("");
+    expect(errorsOf(paved({ joint_depth: 0.06 }))).toMatch(/"yard".joint_depth must be less than the thickness/);
+    expect(errorsOf(paved({ joint_depth: -0.01 }))).toMatch(/"yard".joint_depth must be between 0 and 10/);
+    const bare = paved({ joint_depth: 0.01 });
+    delete (bare.objects[0] as Record<string, unknown>).joint_material;
+    expect(errorsOf(bare)).toMatch(/"yard".joint_depth is read only when the paving names a joint_material/);
+  });
+
+  it("counts an irregular flag as four, in the worker and in the Python build alike", () => {
+    const big = [[0, 0], [40, 0], [40, 40], [0, 40]];
+    // a floor a cut paving may lay is too large for an irregular one
+    expect(errorsOf(paved({ flag: [0.4, 0.9] }, big))).toBe("");
+    expect(errorsOf(paved({ flag: [0.4, 0.9], irregular: 0.5 }, big))).toMatch(/"yard".flag could lay up to \d+ flags over the box its region fills; 10000 is the most one irregular paving takes \(an irregular flag counts as 4\)/);
+    expect(python(paved({ flag: [0.4, 0.9], irregular: 0.5 }, big))).toMatch(/an irregular paving could lay more than 10000 flags/);
+    // what passes here, the layout lays
+    const fits = paved({ flag: [0.4, 0.9], irregular: 1, joint: 0.03 }, [[0, 0], [20, 0], [20, 20], [0, 20]]);
+    expect(errorsOf(fits)).toBe("");
+    expect(python(fits)).toBe("[1, 1]\n");
+    const laid = Number(execFileSync("python3", ["-c", `
+import sys
+sys.path.insert(0, "workers/blender")
+import set_geometry as G
+print(len(G.flagstone_layout([[0, 0], [20, 0], [20, 20], [0, 20]], 0.4, 0.9, 0.03, irregular=1.0)))
+`], { encoding: "utf8", timeout: 60000 }));
+    expect(laid).toBeGreaterThan(500);
+    expect(laid * worker.LIMITS.irregularFlagWeight).toBeLessThanOrEqual(worker.LIMITS.flags);
+    // and the plan's total is reached four times sooner
+    const rows = (child: Record<string, unknown>) => {
+      const plan = small();
+      plan.objects = [{ name: "rows", kind: "repeat", from: [0, 0, 0], to: [120, 0, 0], count: 5,
+        child: { name: "floor", kind: "paving", material: "stone", flag: [0.5, 0.6], joint: 0.01, thickness: 0.05, region: [[0, 0], [30, 0], [30, 30], [0, 30]], ...child } }] as never;
+      return plan;
+    };
+    expect(errorsOf(rows({}))).toBe("");
+    expect(errorsOf(rows({ irregular: 1 }))).toMatch(/flags in all once every repeat is counted; 60000 is the most/);
+    expect(python(rows({ irregular: 1 }))).toMatch(/more than 60000 flags in all/);
+  });
+
+  it("takes haze by distance under either sky, with or without its own colour", () => {
+    expect(errorsOf(withSky({ haze: { start: 200, full: 30000, strength: 0.85 } }))).toBe("");
+    expect(errorsOf(withSky({ kind: "physical", haze: { start: 0, full: 500, strength: 1, colour: [0.7, 0.75, 0.8] } }))).toBe("");
+    expect(errorsOf(withSky({ haze: { start: 200, full: 200, strength: 0.5 } }))).toMatch(/sky\.haze\.full must be further than sky\.haze\.start/);
+    expect(errorsOf(withSky({ haze: { start: 200, strength: 0.5 } }))).toMatch(/sky\.haze\.full is missing/);
+    expect(errorsOf(withSky({ haze: { full: 900, strength: 0.5 } }))).toMatch(/sky\.haze\.start is missing/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 900 } }))).toMatch(/sky\.haze\.strength is missing/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1.5 } }))).toMatch(/sky\.haze\.strength must be between 0 and 1/);
+    expect(errorsOf(withSky({ haze: { start: -1, full: 900, strength: 1 } }))).toMatch(/sky\.haze\.start must be between 0 and 200000(?: \||$)/);
+    // the real bounds of full: above 0 (and past start), at most ten times the plan's reach. Never "between -200000 and"
+    expect(errorsOf(withSky({ haze: { start: 0, full: 2_000_001, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0 and at most 2000000(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 0, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: -5, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 200000, full: 2_000_000, strength: 1 } }))).toBe("");
+    // and so for every number that has a floor to be above: a flag 101 m long, a thickness of 11 m
+    expect(errorsOf(paved({ flag: [0.4, 101] }))).toMatch(/"yard".flag\[1\] must be above 0 and at most 100(?: \||$)/);
+    expect(errorsOf(paved({ thickness: 11 }))).toMatch(/"yard".thickness must be above 0 and at most 10(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1, colour: [2, 0, 0] } }))).toMatch(/sky\.haze\.colour/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1, falloff: 2 } }))).toMatch(/sky\.haze\.falloff is not a field of the plan here/);
+    expect(errorsOf(withSky({ haze: 0.5 }))).toMatch(/sky\.haze must be a record with a start, a full and a strength/);
+  });
+
+  it("takes the sun's glow under either sky, and holds its size and strength", () => {
+    expect(errorsOf(withSky({}, { glow: { size: 18, strength: 4 } }))).toBe("");
+    expect(errorsOf(withSky({ kind: "physical" }, { glow: { size: 18, strength: 4, colour: [1, 0.9, 0.8] } }))).toBe("");
+    expect(errorsOf(withSky({}, { glow: { size: 0.5, strength: 4 } }))).toMatch(/sky\.sun\.glow\.size must be between 1 and 90/);
+    expect(errorsOf(withSky({}, { glow: { size: 120, strength: 4 } }))).toMatch(/sky\.sun\.glow\.size must be between 1 and 90/);
+    expect(errorsOf(withSky({}, { glow: { size: 18, strength: 51 } }))).toMatch(/sky\.sun\.glow\.strength must be between 0 and 50/);
+    expect(errorsOf(withSky({}, { glow: { size: 18 } }))).toMatch(/sky\.sun\.glow\.strength is missing/);
+    expect(errorsOf(withSky({}, { glow: { size: 18, strength: 4, shadows: true } }))).toMatch(/sky\.sun\.glow\.shadows is not a field of the plan here/);
+    expect(errorsOf(withSky({}, { glow: true }))).toMatch(/sky\.sun\.glow must be a record with a size and a strength/);
+  });
+
+  it("is checked the same way by the edge copy", () => {
+    for (const plan of [paved({ irregular: 0.8, joint_depth: 0.006 }), paved({ irregular: 2 }), withSky({ haze: { start: 5, full: 2, strength: 1 } }, { glow: { size: 18, strength: 4 } })]) {
+      expect(edge.validatePlan(plan)).toEqual(worker.validatePlan(plan));
+    }
   });
 });
 
