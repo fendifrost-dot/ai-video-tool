@@ -30,7 +30,7 @@ export const MUX_TIMEOUT_MS = 2 * 60 * 1000;
 /** A reason as one plain line: no line break, no link (a signed link must never reach a log), not long. */
 export function plainWhy(e) {
   const text = e instanceof Error ? e.message : String(e ?? "");
-  return text.replace(/[\r\n]+/g, " ").replace(/https?:\/\/\S+/gi, "[link]").trim().slice(0, 240) || "no reason was given";
+  return text.replace(/[\r\n]+/g, " ").replace(/https?:\/\/\S+/gi, "[link]").replace(/\btoken=\S+/gi, "token=[hidden]").trim().slice(0, 240) || "no reason was given";
 }
 
 /** Seconds as ffmpeg reads them: up to six decimals, no exponent. */
@@ -38,15 +38,19 @@ function seconds(n) {
   return String(Number(n.toFixed(6)));
 }
 
+/** The check that the copy has sound is one ffprobe of a small file. One that has not answered by now is given up. */
+export const SOUND_CHECK_TIMEOUT_MS = 30 * 1000;
+
 /**
- * The stretch of the song that sits under the clip: from the shot's start on the song, for frames / fps.
- * A preview that painted fewer frames and holds each one still stands for the same shot frames.
+ * The stretch of the song that sits under the clip: from the shot's start on the song, for as long as the review
+ * file itself runs. A quick-check preview holds each painted frame and can run a few frames past frames / fps, so
+ * the file's own length is used when it was read; frames / fps stands in when it was not.
  */
-export function songWindow({ startSeconds, frames, fps = 24 } = {}) {
+export function songWindow({ startSeconds, frames, fps = 24, reviewSeconds = null } = {}) {
   if (typeof startSeconds !== "number" || !Number.isFinite(startSeconds) || startSeconds < 0) return { ok: false, why: "the shot's start on the song does not read as a time" };
   if (typeof frames !== "number" || !Number.isInteger(frames) || frames < 1) return { ok: false, why: "the clip's picture count does not read" };
   if (typeof fps !== "number" || !Number.isFinite(fps) || fps <= 0) return { ok: false, why: "the clip's frame rate does not read" };
-  const duration = frames / fps;
+  const duration = typeof reviewSeconds === "number" && Number.isFinite(reviewSeconds) && reviewSeconds > 0 ? reviewSeconds : frames / fps;
   return { ok: true, start: startSeconds, duration, end: startSeconds + duration, frames, fps };
 }
 
@@ -95,6 +99,44 @@ export async function fetchSong(claim, { workDir, fetchOne = fetchInput, fetchIm
   }
 }
 
+/**
+ * Whether a file has a sound stream: true, false, or null when ffprobe could not say in time. ffmpeg exits 0 and
+ * writes pictures only when the song has already ended at the shot's start, so a made file is not proof of sound.
+ */
+export function soundIn(ffprobe, file, { spawnImpl = spawn, timeoutMs = SOUND_CHECK_TIMEOUT_MS } = {}) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawnImpl(ffprobe, ["-v", "error", "-select_streams", "a", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file], { stdio: ["ignore", "pipe", "ignore"] });
+    } catch {
+      resolve(null);
+      return;
+    }
+    let out = "";
+    let settled = false;
+    const done = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      try {
+        child.kill?.("SIGKILL");
+      } catch {
+        // already gone
+      }
+      done(null);
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    child.stdout?.on("data", (chunk) => {
+      out = `${out}${chunk}`.slice(-2000);
+    });
+    child.on("error", () => done(null));
+    child.on("close", (code) => done(code === 0 ? /\baudio\b/.test(out) : null));
+  });
+}
+
 /** Run the mux, and stop it when it does not finish in time. Rejects with ffmpeg's last lines when it fails. */
 export function runMux(argv, { spawnImpl = spawn, cwd, timeoutMs = MUX_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
@@ -138,11 +180,11 @@ export function runMux(argv, { spawnImpl = spawn, cwd, timeoutMs = MUX_TIMEOUT_M
  * Returns { ok, file, bytes, window } or { ok: false, why }. The silent review and the song are only read. A copy
  * that was not finished is removed, so a part of a file is never taken for the copy.
  */
-export async function makeSongCopy({ song, review, workDir, frames, fps = 24, ffmpeg = "ffmpeg", run = runMux, exists = existsSync, stat = statSync, remove = (f) => rmSync(f, { force: true }) } = {}) {
+export async function makeSongCopy({ song, review, workDir, frames, fps = 24, reviewSeconds = null, ffmpeg = "ffmpeg", ffprobe = "ffprobe", run = runMux, hasSound = (f) => soundIn(ffprobe, f), exists = existsSync, stat = statSync, remove = (f) => rmSync(f, { force: true }) } = {}) {
   let file = null;
   try {
     if (!song?.ok) return { ok: false, why: song?.why || "there is no song for this job" };
-    const window = songWindow({ startSeconds: song.startSeconds, frames, fps });
+    const window = songWindow({ startSeconds: song.startSeconds, frames, fps, reviewSeconds });
     if (!window.ok) return window;
     const out = join(workDir, SONG_COPY_FILE);
     const argv = songCopyArgv(ffmpeg, review, song.path, out, window);
@@ -151,6 +193,12 @@ export async function makeSongCopy({ song, review, workDir, frames, fps = 24, ff
     file = out;
     await run(argv);
     if (!exists(file)) return { ok: false, why: "ffmpeg finished and wrote no song copy" };
+    // a copy with no sound is never passed on as "with the song"
+    const sound = await hasSound(file);
+    if (sound !== true) {
+      remove(file);
+      return { ok: false, why: sound === false ? "the song has already ended where this shot starts, so there is no sound to lay under it" : "the copy could not be checked for sound" };
+    }
     return { ok: true, file, bytes: stat(file).size, window };
   } catch (e) {
     if (file) {

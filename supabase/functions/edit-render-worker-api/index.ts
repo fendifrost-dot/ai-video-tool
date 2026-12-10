@@ -762,7 +762,8 @@ serve(async (req) => {
             storedBytes: async (songPath) => {
               const { data: signedSong, error: signedSongErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(songPath, 60);
               if (signedSongErr || !signedSong) return null;
-              const res = await fetch(signedSong.signedUrl, { headers: { Range: "bytes=0-0" } });
+              // bounded: this read sits before the job row is closed, and a stalled read must not cost the silent file
+              const res = await fetch(signedSong.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(10_000) });
               const total = res.ok ? totalBytesOf(res.status, res.headers.get("content-range"), res.headers.get("content-length")) : null;
               await res.body?.cancel().catch(() => {});
               return total;

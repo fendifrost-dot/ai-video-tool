@@ -29,7 +29,7 @@ const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object"
 /** A reason as one plain line: no line break, no link (a signed link must never reach a log), not long. */
 export function plainWhy(e: unknown): string {
   const text = e instanceof Error ? e.message : String(e ?? "");
-  return text.replace(/[\r\n]+/g, " ").replace(/https?:\/\/\S+/gi, "[link]").trim().slice(0, 240) || "no reason was given";
+  return text.replace(/[\r\n]+/g, " ").replace(/https?:\/\/\S+/gi, "[link]").replace(/\btoken=\S+/gi, "token=[hidden]").trim().slice(0, 240) || "no reason was given";
 }
 
 // deno-lint-ignore no-explicit-any
@@ -138,8 +138,16 @@ export async function songForClaim(
   },
 ): Promise<ClaimSong> {
   if (!isCraneJob(row)) return {};
-  if (!Array.isArray(can) || !can.includes(SONG_COPY_CAN)) return {};
   try {
+    // A record of a handed song is only ever written below. One already on the row (an earlier claim's, or one a
+    // client wrote) is taken off first, so `complete` can never file a copy against a song this claim did not hand.
+    if (rec(row.settings).song_copy !== undefined) {
+      const { song_copy: _stale, ...rest } = rec(row.settings);
+      const cleared = await db.from("edit_renders").update({ settings: rest }).eq("id", row.id);
+      if (cleared.error) return { songNote: `an earlier song record on the job could not be cleared (${plainWhy(cleared.error.message)})` };
+      row = { ...row, settings: rest };
+    }
+    if (!Array.isArray(can) || !can.includes(SONG_COPY_CAN)) return {};
     const found = await craneSongOf(db, { userId: row.user_id, projectId, settings: row.settings }, deps.bucketOf, deps.allowedBuckets);
     if (!found.ok) return { songNote: found.why };
     const path = songCopyPath(row.user_id, projectId, row.id);

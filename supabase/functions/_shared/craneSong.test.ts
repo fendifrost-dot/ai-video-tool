@@ -144,6 +144,26 @@ describe("the song at the claim", () => {
     expect(handedSongOf(wrote.values!.settings)).toEqual({ songAssetId: SONG, startSeconds: 24.9 });
   });
 
+  it("takes a song record that is already on the row off before anything else, whoever wrote it", async () => {
+    const planted = { ...craneSettings, song_copy: { song_asset_id: "9".repeat(8) + SONG.slice(8), start_seconds: 99, song_sha256: HASH } };
+    // a worker that does not make the copy: nothing is handed, and the planted record is gone
+    let db = fakeDb(tables());
+    expect(await songForClaim(db, { ...craneRow, settings: planted }, PID, ["subject3d"], deps())).toEqual({});
+    expect(db.calls.filter((c) => c.table === "edit_renders" && c.op === "update").map((c) => c.values)).toEqual([{ settings: craneSettings }]);
+    // no song in the project: the record is cleared and the reason is given
+    db = fakeDb({ ...tables(), project_assets: { select: { data: null } } });
+    expect(await songForClaim(db, { ...craneRow, settings: planted }, PID, ["song_copy"], deps())).toEqual({ songNote: "this project has no song uploaded" });
+    expect(db.calls.filter((c) => c.table === "edit_renders" && c.op === "update").map((c) => c.values)).toEqual([{ settings: craneSettings }]);
+    // a song is handed: the row ends with this claim's record, not the planted one
+    db = fakeDb(tables());
+    await songForClaim(db, { ...craneRow, settings: planted }, PID, ["song_copy"], deps());
+    const writes = db.calls.filter((c) => c.table === "edit_renders" && c.op === "update").map((c) => c.values);
+    expect(writes[writes.length - 1]).toEqual({ settings: { ...craneSettings, song_copy: { song_asset_id: SONG, start_seconds: 24.9, song_sha256: HASH } } });
+    // the record cannot be cleared: no song is handed
+    db = fakeDb({ ...tables(), edit_renders: { update: { error: { message: "row locked" } } } });
+    expect(await songForClaim(db, { ...craneRow, settings: planted }, PID, ["song_copy"], deps())).toEqual({ songNote: expect.stringContaining("could not be cleared") });
+  });
+
   it("hands nothing to a job that is not a crane job, or a worker that does not make the copy", async () => {
     const d = deps();
     expect(await songForClaim(fakeDb(tables()), { ...craneRow, settings: { method_id: "his-take-in-a-built-plate", shot_id: SHOT } }, PID, ["song_copy"], d)).toEqual({});

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync as makeDir, mkdtempSync as makeTempDir, readFileSync as readFile, rmSync as removeDir } from "node:fs";
+import { existsSync as fileExists, mkdirSync as makeDir, mkdtempSync as makeTempDir, readFileSync as readFile, rmSync as removeDir } from "node:fs";
 import { tmpdir as osTmp } from "node:os";
 import { join as joinPath } from "node:path";
 import { MUX_TIMEOUT_MS, SONG_COPY_FILE, fetchSong, makeSongCopy, plainWhy, runMux, songCopyArgv, songCopyDetail, songWindow } from "./songCopy.mjs";
@@ -109,10 +109,27 @@ describe("making the copy, fail soft", () => {
 
   it("runs the one mux and reports the file", async () => {
     const run = vi.fn(async () => ({ stdout: "", stderr: "" }));
-    const made = await makeSongCopy({ song, review: "/job/review.mp4", workDir: "/job", frames: 192, fps: 24, ffmpeg: "ffmpeg", run, exists: () => true, stat: () => ({ size: 77 }) });
+    const made = await makeSongCopy({ song, review: "/job/review.mp4", workDir: "/job", frames: 192, fps: 24, ffmpeg: "ffmpeg", run, hasSound: async () => true, exists: () => true, stat: () => ({ size: 77 }) });
     expect(made).toMatchObject({ ok: true, file: "/job/review_song.mp4", bytes: 77, window: { start: 24.9, duration: 8, frames: 192 } });
     expect(run).toHaveBeenCalledTimes(1);
     expect(run.mock.calls[0][0]).toEqual(songCopyArgv("ffmpeg", "/job/review.mp4", "/cache/song.wav", "/job/review_song.mp4", songWindow({ startSeconds: 24.9, frames: 192, fps: 24 })));
+  });
+
+  it("lays the song for as long as the review file runs, when its length was read", () => {
+    // a 192-frame quick check paints 49 frames and holds each for 4: the file runs 196 frames
+    expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: 196 / 24 })).toMatchObject({ ok: true, duration: 196 / 24, frames: 192 });
+    expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: null })).toMatchObject({ duration: 8 });
+    expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: Number.NaN })).toMatchObject({ duration: 8 });
+    expect(songWindow({ startSeconds: 24.9, frames: 192, fps: 24, reviewSeconds: 0 })).toMatchObject({ duration: 8 });
+  });
+
+  it("a copy with no sound, or one that cannot be checked, is removed and never passed on", async () => {
+    const run = vi.fn(async () => ({ stdout: "", stderr: "" }));
+    const remove = vi.fn();
+    const base = { song, review: "/job/review.mp4", workDir: "/job", frames: 192, run, exists: () => true, stat: () => ({ size: 77 }), remove };
+    expect(await makeSongCopy({ ...base, hasSound: async () => false })).toEqual({ ok: false, why: "the song has already ended where this shot starts, so there is no sound to lay under it" });
+    expect(await makeSongCopy({ ...base, hasSound: async () => null })).toEqual({ ok: false, why: "the copy could not be checked for sound" });
+    expect(remove.mock.calls).toEqual([["/job/review_song.mp4"], ["/job/review_song.mp4"]]);
   });
 
   it("never throws: no song, a bad window, a failed ffmpeg and a missing file are each a reason", async () => {
@@ -238,16 +255,23 @@ describe("the copy as ffmpeg writes it", () => {
   it.skipIf(!hasFfmpeg)("treats a preview that holds each painted frame the same way", async () => {
     const dir = makeTempDir(joinPath(osTmp(), "avt-song-copy-"));
     try {
-      // 12 painted frames, each held for 4: the clip a 48-frame shot's quick check makes
+      // 13 painted frames (1, 5, ..., 45, 48), each held for 4: the clip a 48-frame shot's quick check makes.
+      // It runs 52 frames, so the song is laid for the file's own length, not for 48 / 24.
       const review = joinPath(dir, "review.mp4");
-      quiet(silentReviewArgv("ffmpeg", makeFrames(dir, 12), review, { fps: 24, hold: 4 }));
+      quiet(silentReviewArgv("ffmpeg", makeFrames(dir, 13), review, { fps: 24, hold: 4 }));
       const songFile = makeSong(dir);
       const pictures = frameMd5(review);
-      const made = await makeSongCopy({ song: { ok: true, path: songFile, startSeconds: 1 }, review, workDir: dir, frames: 48, fps: 24, ffmpeg: "ffmpeg", run });
+      const made = await makeSongCopy({ song: { ok: true, path: songFile, startSeconds: 1 }, review, workDir: dir, frames: 48, fps: 24, reviewSeconds: 52 / 24, ffmpeg: "ffmpeg", run });
       expect(made.ok).toBe(true);
       expect(frameMd5(made.file)).toEqual(pictures);
       const audio = streams(made.file).find((s) => s.codec_type === "audio")!;
-      expect(Math.abs(Number(audio.duration) - 2)).toBeLessThan(0.05);
+      expect(Math.abs(Number(audio.duration) - 52 / 24)).toBeLessThan(0.05);
+      // a shot that starts after the song has ended: ffmpeg writes pictures only, and that is not a song copy
+      const late = joinPath(dir, "late");
+      makeDir(late);
+      const none = await makeSongCopy({ song: { ok: true, path: songFile, startSeconds: 1000 }, review, workDir: late, frames: 48, fps: 24, ffmpeg: "ffmpeg", run });
+      expect(none).toEqual({ ok: false, why: "the song has already ended where this shot starts, so there is no sound to lay under it" });
+      expect(fileExists(joinPath(late, "review_song.mp4"))).toBe(false);
       expect(Math.abs((firstSound(made.file) ?? -1) - 1)).toBeLessThan(0.03);
     } finally {
       removeDir(dir, { recursive: true, force: true });

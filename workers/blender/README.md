@@ -245,18 +245,20 @@ start on the song. It is the copy to post to Fendi, who wants every clip he is s
 2. The worker downloads the song before Blender starts (a signed link lasts two hours) into the input cache, and
    checks it against the sha256 on its asset row, the same way as for `take-song-sync`.
 3. One ffmpeg command (`songCopy.mjs`): the picture stream is copied (`-c:v copy`), never encoded again. The song is
-   cut from the shot's start for frames / 24 seconds and encoded AAC at 192k. No fade, no gain, no filter. A preview
-   at a smaller size, or one that holds painted frames, is treated the same way.
-4. The copy is uploaded to its own path (`renders/<job id>_song.mp4`). `complete` files it as a second asset on the
-   shot: a review draft, `footage_role = reference`, on the shot as an unselected `reference` row, with the note
-   "Crane draft with the song (review copy)". The job's `output_asset_ids` lists both files.
+   cut from the shot's start for as long as the review file itself runs and encoded AAC at 192k. No fade, no gain, no
+   filter. A preview at a smaller size, or one that holds painted frames, is treated the same way. The copy is then
+   checked for a sound stream: a shot that starts after the song has ended gets no copy.
+4. The copy is uploaded to its own path (`renders/<job id>_song.mp4`). `complete` files it as a second asset with
+   its shot's id, as the silent draft is filed: a review draft, `footage_role = reference`, with the note "Crane
+   draft with the song (review copy)". It gets no row on the shot. The job's `output_asset_ids` lists both files.
 5. The job log gets one line: `SONG_COPY wrote review_song.mp4: song 24.900 to 32.900 s under 192 pictures`.
 
 The song file is only read. It is never an output of any command and it is never uploaded. The silent review is only
 read once it is written.
 
 The copy can never fail a job. With no song in the project, no shot on the job, a download that fails, an ffmpeg
-that fails or does not finish in two minutes, or an upload that fails, the job completes with its silent file as
+that fails or does not finish in two minutes, a copy step still running after six minutes, or an upload that fails,
+the job completes with its silent file as
 before and the log says `SONG_COPY not made: …` (or `not filed: …`) with the reason. A worker that has not been
 restarted on this code is handed no song (`WORKER_CAN` carries `song_copy`).
 

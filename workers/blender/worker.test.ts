@@ -547,6 +547,9 @@ describe("the song review copy on a crane job", () => {
     expect(thrown.result.ok).toBe(true);
     expect(thrown.fail).toBeUndefined();
     expect(thrown.done).toEqual(plain.done);
+    // a copy step that never comes back is left behind at its deadline, and the job completes with its silent file
+    const stuck = await run({ songCopyOf: () => new Promise(() => {}), songCopyDeadlineMs: 20 });
+    expectSilentOnly(stuck, /^SONG_COPY not made: the copy was not ready in 0 seconds, so the job finished without it$/);
   });
 
   it("with the worker's own copy step, a mux that writes no file ends as a reason and not a failure", async () => {

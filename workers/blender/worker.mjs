@@ -353,12 +353,33 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
 export const WORKER_CAN = ["subject3d", "finish", "song_copy"];
 
+/** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
+export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
+
+/** The promise's value, or `late()`'s when it has not settled in time. The late promise is left to finish alone. */
+export function withinDeadline(promise, ms, late) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(late()), ms);
+    if (typeof timer.unref === "function") timer.unref();
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
 /**
  * The song review copy of a crane job, after the silent review is uploaded: made, uploaded to its own link, and
  * one line in the job log either way. Returns what `complete` is told about it, or null. Never throws: the job
  * completes with its silent file whatever happens here.
  */
-export async function songReviewCopy({ claim, song, review, workDir, frames, fps = 24, ffmpeg = "ffmpeg", ffprobe = "ffprobe", spawnImpl = spawn, uploadFile, say = async () => {}, make = makeSongCopy } = {}) {
+export async function songReviewCopy({ claim, song, review, workDir, frames, fps = 24, reviewSeconds = null, ffmpeg = "ffmpeg", ffprobe = "ffprobe", spawnImpl = spawn, uploadFile, say = async () => {}, make = makeSongCopy } = {}) {
   try {
     if (!song?.ok) {
       await say("SONG_COPY", { detail: `not made: ${plainWhy(song?.why || "there is no song for this job")}` });
@@ -369,7 +390,7 @@ export async function songReviewCopy({ claim, song, review, workDir, frames, fps
       return null;
     }
     // the mux is stopped when it does not finish in two minutes: a stuck ffmpeg must not hold a finished render
-    const made = await make({ song, review, workDir, frames, fps, ffmpeg, run: (argv) => runMux(argv, { spawnImpl, cwd: workDir }) });
+    const made = await make({ song, review, workDir, frames, fps, reviewSeconds, ffmpeg, ffprobe, run: (argv) => runMux(argv, { spawnImpl, cwd: workDir }) });
     if (!made.ok) {
       await say("SONG_COPY", { detail: `not made: ${plainWhy(made.why)}` });
       return null;
@@ -381,7 +402,8 @@ export async function songReviewCopy({ claim, song, review, workDir, frames, fps
       await say("SONG_COPY", { detail: `not filed: ${SONG_COPY_FILE} is in the job folder and its upload failed (${plainWhy(e)})` });
       return null;
     }
-    const durationSeconds = await probeReviewDuration(ffprobe, made.file, spawnImpl);
+    // the copy holds the review's own picture stream, so it runs as long as the review does
+    const durationSeconds = made.window.duration;
     await say("SONG_COPY", { detail: songCopyDetail(made.window) });
     return {
       sha256: uploaded.sha256,
@@ -444,6 +466,7 @@ export async function pollOnce({
   subject3d = runSubject3dBuild,
   songFor = fetchSong,
   songCopyOf = songReviewCopy,
+  songCopyDeadlineMs = SONG_COPY_DEADLINE_MS,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
@@ -579,8 +602,16 @@ export async function pollOnce({
     const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
     // The silent review is made and uploaded. The song copy is a second file; review.mp4 is only read from here on.
+    // The whole step has one deadline: a stuck upload or probe must not hold a finished, uploaded render open.
     const songCopy = song
-      ? await songCopyOf({ claim, song, review, workDir, frames: plan.frames, fps, ffmpeg, ffprobe, spawnImpl, uploadFile, say }).catch(() => null)
+      ? await withinDeadline(
+          songCopyOf({ claim, song, review, workDir, frames: plan.frames, fps, reviewSeconds: durationSeconds, ffmpeg, ffprobe, spawnImpl, uploadFile, say }).catch(() => null),
+          songCopyDeadlineMs,
+          async () => {
+            await say("SONG_COPY", { detail: `not made: the copy was not ready in ${Math.round(songCopyDeadlineMs / 1000)} seconds, so the job finished without it` }).catch(() => {});
+            return null;
+          },
+        )
       : null;
     clearInterval(beat);
     const done = await api({
