@@ -321,6 +321,88 @@ class BuildsTheMeditateTerrace(unittest.TestCase):
         self.assertTrue(self.seen["world"]["linked"])
 
 
+def mean_colour(path, rows=None):
+    """Mean R, G, B (0 to 255) of a PNG, or of its top `rows` rows."""
+    import cv2
+
+    image = cv2.imread(path)
+    if rows:
+        image = image[:rows]
+    blue, green, red = image.reshape(-1, 3).mean(0)
+    return float(red), float(green), float(blue)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class RendersAPhysicalSkyAndALook(unittest.TestCase):
+    """A physical sky, film colour and bounce light, rendered: the sky is brightest on the sun's side, nothing is
+    clipped to white, and the count of sky and void is the same as under the two-colour sky."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(FIXTURE) as fh:
+            base = json.load(fh)
+        ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
+        ground.pop("note", None)
+        crate = next(name for name, spec in base["materials"].items() if spec["kind"] == "aged_wood")
+        view = {"focal": 64, "focal_width": 64, "frame": [64, 64]}
+        sun = {"elevation": 20, "azimuth": 90, "strength": 4.0, "angle": 2.0, "colour": [1, 1, 1]}
+        # the sun stands in +Y. Heading 0 looks along -Y (away from it), heading 180 looks at it.
+        views = [dict(view, name="to_sun", at=[0, 0, 1.5], heading=180, tilt=-25),
+                 dict(view, name="from_sun", at=[0, 0, 1.5], heading=0, tilt=-25),
+                 dict(view, name="level", at=[0, 0, 1.5], heading=0, tilt=0)]
+        objects = [{"name": "crate", "kind": "box", "at": [0, -10, 0], "size": [4, 4, 4], "material": crate}]
+        common = {"version": 1, "name": "tiny", "materials": base["materials"], "ground": ground, "objects": objects, "views": views, "orbits": []}
+        plans = {
+            "physical": dict(common, sky={"kind": "physical", "sun": sun, "strength": 0.2, "dust": 1.0}, look={"film": "agx", "contrast": "medium", "exposure": 0, "bounce": True}),
+            "gradient": dict(common, sky=dict(base["sky"], sun=sun)),
+        }
+        cls.folder = tempfile.mkdtemp(prefix="avt-set-look-test-")
+        cls.ran, cls.report, cls.out = {}, {}, {}
+        for name, plan in plans.items():
+            path = os.path.join(cls.folder, f"{name}.json")
+            with open(path, "w") as fh:
+                json.dump(plan, fh)
+            cls.out[name] = os.path.join(cls.folder, name)
+            cls.ran[name] = run_blender(["-P", SCRIPT, "--", "--plan", path, "--out", cls.out[name], "--pct", "100", "--samples", "4"])
+            if cls.ran[name].returncode == 0:
+                with open(os.path.join(cls.out[name], "report.json")) as fh:
+                    cls.report[name] = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def picture(self, kind, view):
+        row = next(v for v in self.report[kind]["views"] if v["name"] == view)
+        return os.path.join(self.out[kind], row["file"])
+
+    def test_both_skies_render_and_count_the_same_sky_and_void(self):
+        for name in ("physical", "gradient"):
+            self.assertEqual(self.ran[name].returncode, 0, self.ran[name].stderr[-2000:])
+        counts = lambda kind: [(v["name"], v["object"], v["sky"], v["void"]) for v in self.report[kind]["views"]]
+        self.assertEqual(counts("physical"), counts("gradient"))
+        self.assertGreater(dict((v["name"], v["sky"]) for v in self.report["physical"]["views"])["level"], 300)
+
+    def test_the_physical_sky_is_brightest_on_the_suns_side_and_is_not_clipped(self):
+        self.assertEqual(self.ran["physical"].returncode, 0, self.ran["physical"].stderr[-2000:])
+        to_sun = mean_colour(self.picture("physical", "to_sun"), rows=12)
+        from_sun = mean_colour(self.picture("physical", "from_sun"), rows=12)
+        self.assertGreater(sum(to_sun), sum(from_sun) + 30)
+        for colour in (to_sun, from_sun):
+            self.assertLess(max(colour), 250)      # not burnt out
+            self.assertGreater(min(colour), 20)    # not black: the sky model rendered
+        # away from the sun a clear sky is blue
+        self.assertGreater(from_sun[2], from_sun[0] + 15)
+
+    def test_the_look_changes_the_picture_and_not_the_two_colour_sky(self):
+        self.assertEqual(self.ran["gradient"].returncode, 0, self.ran["gradient"].stderr[-2000:])
+        plain = mean_colour(self.picture("gradient", "from_sun"), rows=12)
+        physical = mean_colour(self.picture("physical", "from_sun"), rows=12)
+        # the two-colour sky is the plan's own blue, untouched by a look it did not ask for
+        self.assertGreater(plain[2], plain[0] + 80)
+        self.assertGreater(abs(sum(plain) - sum(physical)), 20)
+
+
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
 class RendersAndCountsATinySet(unittest.TestCase):
     """The only test that renders: one crate on a floor, 64 pixels a side, so the two-pass render, the check of

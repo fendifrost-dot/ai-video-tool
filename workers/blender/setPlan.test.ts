@@ -115,6 +115,46 @@ describe("the Meditate terrace plan says what was measured", () => {
   });
 });
 
+describe("the sky and the look of a set are the plan's", () => {
+  const withSky = (sky: Record<string, unknown>, look?: unknown) => {
+    const plan = small() as Record<string, unknown>;
+    plan.sky = { sun: (plan.sky as Record<string, unknown>).sun, strength: 0.2, ...sky };
+    if (look !== undefined) plan.look = look;
+    return plan;
+  };
+
+  it("takes a physical sky, with or without its air, and a look", () => {
+    expect(errorsOf(withSky({ kind: "physical" }))).toBe("");
+    expect(errorsOf(withSky({ kind: "physical", air: 1, dust: 2.5, ozone: 1, altitude: 3600 }, { film: "agx", contrast: "medium", exposure: -0.5, bounce: true }))).toBe("");
+    expect(errorsOf(withSky({ kind: "physical" }, {}))).toBe("");
+  });
+
+  it("a plan with no kind and no look is the two-colour sky it always was", () => {
+    const plan = small();
+    expect((plan.sky as Record<string, unknown>).kind).toBeUndefined();
+    expect(errorsOf(plan)).toBe("");
+    expect(errorsOf(withSky({ kind: "gradient", colour: [0.2, 0.4, 0.8], horizon_colour: [0.7, 0.8, 0.9] }))).toBe("");
+  });
+
+  it("refuses a field the chosen sky does not read, so a number is never silently ignored", () => {
+    expect(errorsOf(withSky({ kind: "physical", colour: [0.2, 0.4, 0.8] }))).toMatch(/sky\.colour is not read by a physical sky/);
+    expect(errorsOf(withSky({ kind: "gradient", colour: [0.2, 0.4, 0.8], horizon_colour: [0.7, 0.8, 0.9], dust: 2 }))).toMatch(/sky\.dust is read only when sky\.kind is "physical"/);
+    expect(errorsOf(withSky({ kind: "hdri" }))).toMatch(/sky\.kind must be one of gradient, physical/);
+    expect(errorsOf(withSky({ kind: "physical", dust: 11 }))).toMatch(/sky\.dust must be between 0 and 10/);
+    expect(errorsOf(withSky({ kind: "physical", altitude: "3600" }))).toMatch(/sky\.altitude must be a number/);
+  });
+
+  it("refuses a look it does not know", () => {
+    expect(errorsOf(withSky({ kind: "physical" }, { film: "kodak" }))).toMatch(/look\.film must be one of standard, agx, filmic/);
+    expect(errorsOf(withSky({ kind: "physical" }, { film: "agx", contrast: "punchy" }))).toMatch(/look\.contrast must be one of none, low, medium, high/);
+    expect(errorsOf(withSky({ kind: "physical" }, { contrast: "high" }))).toMatch(/look\.contrast is read only when look\.film is "agx" or "filmic"/);
+    expect(errorsOf(withSky({ kind: "physical" }, { exposure: 11 }))).toMatch(/look\.exposure must be between -10 and 10/);
+    expect(errorsOf(withSky({ kind: "physical" }, { bounce: "yes" }))).toMatch(/look\.bounce must be true or false/);
+    expect(errorsOf(withSky({ kind: "physical" }, { grade: 1 }))).toMatch(/look\.grade is not a field of the plan here/);
+    expect(errorsOf(withSky({ kind: "physical" }, [1]))).toMatch(/look must be a record/);
+  });
+});
+
 describe("a bad plan is refused in plain words that name the field", () => {
   it("passes a small plan and changes nothing in it", () => {
     const plan = small();

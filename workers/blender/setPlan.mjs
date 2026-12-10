@@ -10,6 +10,12 @@
 
 export const PLAN_VERSION = 1;
 
+/** How the sky is made. "gradient": two colours, the plan's. "physical": worked out from the sun's height and the air. */
+export const SKY_KINDS = ["gradient", "physical"];
+/** How a frame is developed. "standard" is the display's own curve; "agx" and "filmic" roll bright light off like film. */
+export const FILMS = ["standard", "agx", "filmic"];
+export const CONTRASTS = ["none", "low", "medium", "high"];
+
 /** The same limits set_geometry.py holds. A plan cannot ask for millions of objects. */
 export const LIMITS = {
   planChars: 400_000,
@@ -414,7 +420,7 @@ export function validatePlan(plan) {
     return { ok: false, errors: ["The plan cannot be written as JSON."], counts };
   }
   if (chars > LIMITS.planChars) return { ok: false, errors: [`The plan is ${chars} characters; ${LIMITS.planChars} is the most a plan may be. Use a repeat for things that recur.`], counts };
-  r.keys(plan, "plan", ["version", "name", "notes", "materials", "objects", "sky", "views", "orbits", "ground"]);
+  r.keys(plan, "plan", ["version", "name", "notes", "materials", "objects", "sky", "look", "views", "orbits", "ground"]);
   if (plan.version !== PLAN_VERSION) r.fail("version", `must be ${PLAN_VERSION}: this is the only plan format the build reads`);
   if (typeof plan.name !== "string" || plan.name.trim().length < 1 || plan.name.length > 80) r.fail("name", "must be 1 to 80 characters");
   if (plan.notes !== undefined) {
@@ -454,12 +460,37 @@ export function validatePlan(plan) {
     if (!(state.terrainCells <= LIMITS.terrainCellsTotal)) r.fail("objects", `ask for ${state.terrainCells} terrain cells in all; ${LIMITS.terrainCellsTotal} is the most one set takes. Use fewer terrains or coarser segments`);
   }
 
+  if (plan.look !== undefined) {
+    // how the frames are developed and lit beyond the sun: nothing here changes what is built or what is counted
+    if (!isRecord(plan.look)) r.fail("look", "must be a record");
+    else {
+      r.keys(plan.look, "look", ["film", "contrast", "exposure", "bounce"]);
+      if (plan.look.film !== undefined && !FILMS.includes(plan.look.film)) r.fail("look.film", `must be one of ${FILMS.join(", ")}`);
+      if (plan.look.contrast !== undefined) {
+        if (!CONTRASTS.includes(plan.look.contrast)) r.fail("look.contrast", `must be one of ${CONTRASTS.join(", ")}`);
+        else if ((plan.look.film ?? "standard") === "standard" && plan.look.contrast !== "none") r.fail("look.contrast", 'is read only when look.film is "agx" or "filmic"');
+      }
+      if (plan.look.exposure !== undefined) r.number(plan.look.exposure, "look.exposure", { min: -10, max: 10 });
+      if (plan.look.bounce !== undefined && typeof plan.look.bounce !== "boolean") r.fail("look.bounce", "must be true or false");
+    }
+  }
+
   if (!isRecord(plan.sky)) r.fail("sky", "is missing: the sun and the sky that light the set");
   else {
-    r.keys(plan.sky, "sky", ["sun", "strength", "colour", "horizon_colour"]);
+    r.keys(plan.sky, "sky", ["kind", "sun", "strength", "colour", "horizon_colour", "air", "dust", "ozone", "altitude"]);
     r.number(plan.sky.strength, "sky.strength", { min: 0, max: 20 });
-    r.colour(plan.sky.colour, "sky.colour");
-    r.colour(plan.sky.horizon_colour, "sky.horizon_colour");
+    const skyKind = plan.sky.kind === undefined ? "gradient" : plan.sky.kind;
+    if (!SKY_KINDS.includes(skyKind)) r.fail("sky.kind", `must be one of ${SKY_KINDS.join(", ")}`);
+    if (skyKind === "physical") {
+      // a sky worked out from the sun's height and the air, so its colour and the light it gives agree with the sun
+      for (const key of ["air", "dust", "ozone"]) if (plan.sky[key] !== undefined) r.number(plan.sky[key], `sky.${key}`, { min: 0, max: 10 });
+      if (plan.sky.altitude !== undefined) r.number(plan.sky.altitude, "sky.altitude", { min: 0, max: 60000 });
+      for (const key of ["colour", "horizon_colour"]) if (plan.sky[key] !== undefined) r.fail(`sky.${key}`, "is not read by a physical sky: leave it out");
+    } else {
+      for (const key of ["air", "dust", "ozone", "altitude"]) if (plan.sky[key] !== undefined) r.fail(`sky.${key}`, 'is read only when sky.kind is "physical"');
+      r.colour(plan.sky.colour, "sky.colour");
+      r.colour(plan.sky.horizon_colour, "sky.horizon_colour");
+    }
     const sun = plan.sky.sun;
     if (!isRecord(sun)) r.fail("sky.sun", "is missing: where the sun stands and how strong it is");
     else {
