@@ -32,8 +32,13 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
 - **A thing is named for what it is.** One view laid on depth is a front-view relief. It is never called "3D". Its
   limit is said wherever it is offered: in the app, in a tool description, in a doc and in a post.
 - **The standard for a Blender build** is the whole set as real geometry that is usable from any camera position, the
-  performer as a real 3D character, camera motion and character motion in the scene, and generation only for what
-  still needs it.
+  performer in the scene in 3D, camera motion and character motion in the scene, and then the generation (next
+  point; the earlier wording here, "generation only for what still needs it", was the agent's reading and is amended).
+- **The 3D scene is the guide; Seedance makes the picture** (Fendi, 10 Dec 2026, about 1:20 PM CT: "we were supposed
+  to build thr 3D scene out with the movements and then generate it inside higgsfield seedance to get precise
+  movements, character and scene continuity"; a "full virtual reality cgi set" with him placed in it "was never the
+  workflow"). The build is judged on layout, position and motion. It is not polished toward a photograph, and its
+  render is not the final picture. One page: [`docs/rules/BLENDER_SCENE_THEN_SEEDANCE.md`](../rules/BLENDER_SCENE_THEN_SEEDANCE.md).
 - **What the full build needs from him is said up front**, before he plans on it: a scan, a shoot, a paid generation.
 - **Until a full 3D result is approved** the workflow is an approved direction in
   [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md#full-3d-set-and-performer) (`full-3d-set-and-performer`) and a gap in

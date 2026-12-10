@@ -28,6 +28,11 @@ of camera 6547 made through the test harness with plain materials in place of th
 picture: the sky is not burnt out, the range shows through the haze, and the floor reads as hand-laid coursed
 paving with earth joints. Not seen: any render with the scans, any full-size render, any other camera. None has
 been judged by Fendi. Without `--textures` the script writes the plan it wrote before, byte for byte.
+**Stopped, 10 Dec 2026, about 1:20 PM CT.** Fendi: the 3D scene with its movements is the guide and Seedance on
+Higgsfield generates the picture from it; a photoreal CGI set with him placed in it "was never the workflow"
+([`../../../rules/BLENDER_SCENE_THEN_SEEDANCE.md`](../../../rules/BLENDER_SCENE_THEN_SEEDANCE.md)). No further look pass is made on this
+set. The set is used as the layout: geometry, positions, cameras. The notes below are the record of what was tried.
+
 **Third pass, on the live tool (10 Dec 2026).** The three options went live with commit `722eab1f` and the plan was
 built through AVT on the stills-only set (`69330a25`, half-size stills), five times: revision 12 as written (job
 `877fe898`), then 13 to 16. Kept (revision 16, job `93f0f710`): the whitewash a warmer white; the racks and the
