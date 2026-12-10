@@ -529,7 +529,8 @@ top) are for people; the build does not read them.
 | `notes` | Optional. Any JSON, at most 8,000 characters. Where the numbers came from. |
 | `materials` | A record of 1 to 64 materials by name. |
 | `objects` | A list of objects. At most 600 written, 6,000 once every repeat is placed, nested 6 deep. |
-| `sky` | The sun and the sky's two colours. |
+| `sky` | The sun, and the sky: two colours, or one worked out from the sun and the air (`kind: "physical"`). |
+| `look` | Optional. How the frames are developed (`film`, `contrast`, `exposure`) and whether light bounces (`bounce`). |
 | `ground` | What lies under and beyond the set, so no view looks into nothing. |
 | `views` | Optional. Up to 12 named cameras. Each is rendered as a check still. |
 | `orbits` | Optional. Up to 4 cameras that circle a point, 960 frames in all. Each is rendered as a check clip. |
@@ -572,7 +573,27 @@ their own position; a box is centred on X and Y; a sphere is centred on its posi
 
 **Sky.** `sun`: `elevation` (degrees above the horizon), `azimuth` (the map direction the sun stands in: 0 is +X, 90 is
 +Y), `strength`, `angle` (how wide the sun is; a wider sun gives softer shadows), `colour`. Then `strength`, `colour`
-(overhead) and `horizon_colour`. The sky is a two-colour gradient, not a sky model.
+(overhead) and `horizon_colour`. With no `kind`, or `kind: "gradient"`, the sky is those two colours and the light it
+gives is one flat tone, which is why shadows under it are a saturated blue.
+
+`kind: "physical"` works the sky out from the sun's height and the air: `air`, `dust` and `ozone` (each 0 to 10, 1 is a
+clear day at sea level; more `dust` is more haze) and `altitude` in metres. It reads no `colour` or `horizon_colour`,
+and the plan is refused if it gives them. The sun's own disc is left to the lamp, which casts the shadows. A physical
+sky is far brighter than the two-colour one: start from `strength` 0.2 with `look.film` `"agx"`. At `strength` 1 with
+the standard film every frame is white (measured on the test set, 10 Dec 2026).
+
+**Look.** Optional, and it changes no object and nothing that is counted. `film`: `"standard"` (the default, the
+display's own curve), `"agx"` or `"filmic"` (bright light rolls off as on film). `contrast`: `"none"`, `"low"`,
+`"medium"`, `"high"`, read only with `agx` or `filmic`. `exposure`: stops, -10 to 10. `bounce`: `true` turns on Eevee's
+ray tracing, its fast bounce light and a soft edge on the sun's shadows; it costs render time. It is screen-space: only
+what a frame can see bounces light, so it is not a path tracer's light. A Blender whose Eevee has no ray tracing
+refuses the plan. No test holds what bounce does to a picture; only that it renders and that the report says it was on.
+
+The sun lamp's `strength` and `colour` are still the plan's own numbers. A physical sky does not set them, so a sky and
+a sun that disagree are possible: keep the sun near white and tune `sky.strength` against it.
+
+The report's `look` says what a build used: the film, the contrast, the exposure, what `bounce` turned on, and the sky
+(`"gradient"` or the sky model's name).
 
 **Ground.** `level` (Z of the far floor), `radius` (how far it runs, 100 m to 200 km), `material`, `horizon_material`
 and `horizon_top` (the far band rises from `level` to this height, above every camera). The report gives the lowest
@@ -601,7 +622,11 @@ repeat spacing, the cameras, the void count. `setPlan.test.ts` holds the worker'
 text and the same limits as Python's. `set_build_test.py` runs Blender headless with `--no-render` on the fixture,
 reopens the saved scene and asserts on its data; it skips when Blender is not installed.
 
-One test renders (`RendersAndCountsATinySet`, first run 10 Dec 2026 on Blender 5.3): a crate on a floor, 64 pixels a
+Two tests render. `RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the side the sun stands in
+(for a sun in +X, +Y and -X), is neither burnt out nor black at the strength named above, that the film alone changes
+the picture, that the report names the sky and look used, and that every one of its plans counts the same object, sky
+and void as the two-colour sky. It does not hold what `bounce` looks like. The other is
+`RendersAndCountsATinySet` (first run 10 Dec 2026 on Blender 5.3): a crate on a floor, 64 pixels a
 side, six views and a three-frame orbit, through the two-pass render, the check of the measurement, the alpha read and
 the count. It holds that open sky reads as sky, that looking past the floor's edge reads as void, that a camera in the
 crate or cutting into its face is named, and that a camera close to a surface and looking away, or low over the

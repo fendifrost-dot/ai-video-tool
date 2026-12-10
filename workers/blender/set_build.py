@@ -390,12 +390,52 @@ def build_sky(sky):
     out = n.new("ShaderNodeOutputWorld")
     background = n.new("ShaderNodeBackground")
     n.tree.links.new(background.outputs[0], out.inputs["Surface"])
+    if sky.get("kind", "gradient") == "physical":
+        physical_sky(n, background, sky)
+        return place_sun(sky["sun"])
     # the colour runs from the horizon's up to the sky's, by how far up the eye looks
     up = n.axis(n.new("ShaderNodeTexCoord").outputs["Generated"], "Z")
     n.put(background.inputs["Color"], n.mix(n.math("MULTIPLY", up, 2.5, clamp=True), lin(sky.get("horizon_colour"), (0.74, 0.8, 0.88)), lin(sky.get("colour"), (0.25, 0.45, 0.85))))
     background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
+    return place_sun(sky["sun"])
 
+
+# the same model under the name each Blender gives it; all three take the sun's height and the air
+SKY_MODELS = ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING")
+
+
+def physical_sky(n, background, sky):
+    """A sky worked out from the sun's height and the air. The sun's own disc is left to the lamp, which casts the shadows."""
+    node = n.new("ShaderNodeTexSky")
+    model = None
+    for name in SKY_MODELS:
+        try:
+            node.sky_type = name
+            model = name
+            break
+        except TypeError:
+            continue
+    if model is None:
+        raise ValueError("this Blender has no physical sky the build knows")
     sun = sky["sun"]
+    elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
+    node.sun_disc = False
+    node.sun_elevation = elevation
+    # the node turns clockwise from +Y as seen from above; the plan's azimuth turns anticlockwise from +X.
+    # Held by set_build_test.RendersAPhysicalSkyAndALook for a sun in +X and a sun in +Y.
+    node.sun_rotation = math.pi / 2.0 - azimuth
+    node.altitude = float(sky.get("altitude", 0.0))
+    node.air_density = float(sky.get("air", 1.0))
+    node.aerosol_density = float(sky.get("dust", 1.0))
+    node.ozone_density = float(sky.get("ozone", 1.0))
+    n.tree.links.new(node.outputs[0], background.inputs["Color"])
+    background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
+    # read back by run() for the report: which sky a frame was lit by
+    bpy.context.scene["set_sky_model"] = model
+
+
+def place_sun(sun):
+    scene = bpy.context.scene
     lamp = bpy.data.lights.new("Set sun", "SUN")
     lamp.energy = float(sun.get("strength", 4.0))
     lamp.angle = math.radians(float(sun.get("angle", 0.53)))
@@ -594,7 +634,50 @@ def inside_of(points, solids, depsgraph):
 
 # ---- rendering ------------------------------------------------------------------------------
 
-def render_setup(samples):
+FILM = {"standard": "Standard", "agx": "AgX", "filmic": "Filmic"}
+CONTRAST = {
+    "AgX": {"none": "None", "low": "AgX - Medium Low Contrast", "medium": "AgX - Base Contrast", "high": "AgX - Medium High Contrast"},
+    "Filmic": {"none": "None", "low": "Medium Low Contrast", "medium": "Medium Contrast", "high": "Medium High Contrast"},
+}
+
+
+def apply_look(look):
+    """How the frames are developed, and whether light bounces. It changes no object and nothing that is counted."""
+    scene = bpy.context.scene
+    look = look or {}
+    film = FILM[look.get("film", "standard")]
+    try:
+        scene.view_settings.view_transform = film
+    except TypeError:
+        raise ValueError(f'this Blender cannot develop a frame as "{look.get("film")}"')
+    wanted = CONTRAST.get(film, {}).get(look.get("contrast", "none"), "None")
+    try:
+        scene.view_settings.look = wanted
+    except TypeError:
+        if wanted != "None":
+            raise ValueError(f'this Blender has no "{look.get("contrast")}" contrast for the film "{look.get("film")}"')
+    scene.view_settings.exposure = float(look.get("exposure", 0.0))
+    bounce = []
+    if look.get("bounce"):
+        # Eevee's screen-space ray tracing and bounce light, and a soft edge on the sun's shadows. Screen-space:
+        # only what the frame can see bounces. A Blender without it is refused, so "bounce" never silently does nothing.
+        if not hasattr(scene.eevee, "use_raytracing"):
+            raise ValueError("this Blender's EEVEE cannot bounce light: take look.bounce out of the plan")
+        scene.eevee.use_raytracing = True
+        bounce.append("ray tracing")
+        if hasattr(scene.eevee, "use_fast_gi"):
+            scene.eevee.use_fast_gi = True
+            bounce.append("fast bounce light")
+        for lamp in bpy.data.lights:
+            if hasattr(lamp, "use_shadow_jitter"):
+                lamp.use_shadow_jitter = True
+                if "soft shadow edges" not in bounce:
+                    bounce.append("soft shadow edges")
+    return {"film": film, "contrast": wanted, "exposure": float(scene.view_settings.exposure), "bounce": bounce,
+            "sky": str(scene.get("set_sky_model", "gradient"))}
+
+
+def render_setup(samples, look=None):
     scene = bpy.context.scene
     engine = None
     for name in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
@@ -606,15 +689,11 @@ def render_setup(samples):
             continue
     if engine is None:
         raise ValueError("this Blender has no EEVEE render engine")
-    scene.view_settings.view_transform = "Standard"
-    try:
-        scene.view_settings.look = "None"
-    except TypeError:
-        pass
+    applied = apply_look(look)
     scene.render.image_settings.file_format = "PNG"
     scene.render.resolution_percentage = 100
     scene.eevee.taa_render_samples = samples
-    return engine
+    return engine, applied
 
 
 def read_coverage(path):
@@ -805,7 +884,7 @@ def run(args):
     scene.render.fps = 24
     if views or orbits:
         scene.camera = (views or orbits)[0]["object"]
-    engine = render_setup(args.samples)
+    engine, look = render_setup(args.samples, plan.get("look"))
     bpy.context.view_layer.update()
 
     record, solids = scene_record(plan)
@@ -829,6 +908,7 @@ def run(args):
         "pct": args.pct,
         "samples": args.samples,
         "engine": engine,
+        "look": look,
         "blender": bpy.app.version_string,
         "planned": {"objects": nodes, "instances": instances},
         "scene": record,

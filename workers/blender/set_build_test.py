@@ -321,6 +321,109 @@ class BuildsTheMeditateTerrace(unittest.TestCase):
         self.assertTrue(self.seen["world"]["linked"])
 
 
+def mean_colour(path, rows=None):
+    """Mean R, G, B (0 to 255) of a PNG, or of its top `rows` rows."""
+    import cv2
+
+    image = cv2.imread(path)
+    if rows:
+        image = image[:rows]
+    blue, green, red = image.reshape(-1, 3).mean(0)
+    return float(red), float(green), float(blue)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class RendersAPhysicalSkyAndALook(unittest.TestCase):
+    """A physical sky and a film look, rendered on a crate and a floor, 64 pixels a side. Each plan differs from
+    the one it is compared with in one thing only."""
+
+    # heading 0 looks along -Y, 90 along +X, 180 along +Y, 270 along -X
+    HEADINGS = {"plus_x": 90, "plus_y": 180, "minus_x": 270, "minus_y": 0}
+
+    @classmethod
+    def setUpClass(cls):
+        with open(FIXTURE) as fh:
+            base = json.load(fh)
+        ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
+        ground.pop("note", None)
+        crate = next(name for name, spec in base["materials"].items() if spec["kind"] == "aged_wood")
+        view = {"focal": 64, "focal_width": 64, "frame": [64, 64]}
+        views = [dict(view, name=name, at=[0, 0, 1.5], heading=heading, tilt=-25) for name, heading in cls.HEADINGS.items()]
+        views.append(dict(view, name="level", at=[0, 0, 1.5], heading=0, tilt=0))
+        objects = [{"name": "crate", "kind": "box", "at": [0, -10, 0], "size": [4, 4, 4], "material": crate}]
+        common = {"version": 1, "name": "tiny", "materials": base["materials"], "ground": ground, "objects": objects, "views": views, "orbits": []}
+        sun = lambda azimuth: {"elevation": 20, "azimuth": azimuth, "strength": 4.0, "angle": 2.0, "colour": [1, 1, 1]}
+        physical = lambda azimuth: {"kind": "physical", "sun": sun(azimuth), "strength": 0.2}
+        agx = {"film": "agx", "contrast": "medium"}
+        plans = {
+            "gradient": dict(common, sky=dict(base["sky"], sun=sun(0))),
+            "sun_plus_x": dict(common, sky=physical(0), look=agx),
+            "sun_plus_y": dict(common, sky=physical(90), look=agx),
+            "sun_minus_x": dict(common, sky=physical(180), look=agx),
+            "standard_film": dict(common, sky=physical(0)),
+            "bounce": dict(common, sky=physical(0), look=dict(agx, bounce=True)),
+        }
+        cls.folder = tempfile.mkdtemp(prefix="avt-set-look-test-")
+        cls.ran, cls.report, cls.out = {}, {}, {}
+        for name, plan in plans.items():
+            path = os.path.join(cls.folder, f"{name}.json")
+            with open(path, "w") as fh:
+                json.dump(plan, fh)
+            cls.out[name] = os.path.join(cls.folder, name)
+            cls.ran[name] = run_blender(["-P", SCRIPT, "--", "--plan", path, "--out", cls.out[name], "--pct", "100", "--samples", "4"])
+            if cls.ran[name].returncode == 0:
+                with open(os.path.join(cls.out[name], "report.json")) as fh:
+                    cls.report[name] = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def sky_of(self, kind, view):
+        """Mean R, G, B of the top 12 rows of a view tilted up 25 degrees: open sky, no object."""
+        self.assertEqual(self.ran[kind].returncode, 0, self.ran[kind].stderr[-2000:])
+        row = next(v for v in self.report[kind]["views"] if v["name"] == view)
+        return mean_colour(os.path.join(self.out[kind], row["file"]), rows=12)
+
+    def test_every_plan_renders_and_counts_the_same_object_sky_and_void(self):
+        for name in self.ran:
+            self.assertEqual(self.ran[name].returncode, 0, name + ": " + self.ran[name].stderr[-2000:])
+        counts = lambda kind: [(v["name"], v["object"], v["sky"], v["void"]) for v in self.report[kind]["views"]]
+        for name in self.ran:
+            self.assertEqual(counts(name), counts("gradient"), name)
+        self.assertGreater(dict((v["name"], v["sky"]) for v in self.report["gradient"]["views"])["level"], 300)
+
+    def test_the_physical_sky_is_brightest_on_the_side_the_sun_stands_in(self):
+        for plan, side in (("sun_plus_x", "plus_x"), ("sun_plus_y", "plus_y"), ("sun_minus_x", "minus_x")):
+            light = {view: sum(self.sky_of(plan, view)) for view in self.HEADINGS}
+            self.assertEqual(max(light, key=light.get), side, f"{plan}: {light}")
+            others = [value for view, value in light.items() if view != side]
+            self.assertGreater(light[side], max(others) + 30, f"{plan}: {light}")
+
+    def test_at_the_strength_the_readme_names_the_sky_is_neither_burnt_out_nor_black_and_is_blue_off_the_sun(self):
+        for view in self.HEADINGS:
+            colour = self.sky_of("sun_plus_x", view)
+            self.assertLess(max(colour), 250, view)
+            self.assertGreater(min(colour), 20, view)
+        away = self.sky_of("sun_plus_x", "minus_x")
+        self.assertGreater(away[2], away[0] + 15)
+
+    def test_the_film_alone_changes_the_picture(self):
+        # the same sky and sun, developed two ways
+        standard = self.sky_of("standard_film", "minus_x")
+        film = self.sky_of("sun_plus_x", "minus_x")
+        self.assertGreater(abs(sum(standard) - sum(film)), 20, f"{standard} against {film}")
+
+    def test_the_report_says_which_sky_and_look_a_build_used(self):
+        self.sky_of("gradient", "level")
+        self.assertEqual(self.report["gradient"]["look"], {"film": "Standard", "contrast": "None", "exposure": 0.0, "bounce": [], "sky": "gradient"})
+        look = self.report["sun_plus_x"]["look"]
+        self.assertEqual((look["film"], look["contrast"], look["bounce"]), ("AgX", "AgX - Base Contrast", []))
+        self.assertIn(look["sky"], ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING"))
+        self.sky_of("bounce", "level")
+        self.assertIn("ray tracing", self.report["bounce"]["look"]["bounce"])
+
+
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
 class RendersAndCountsATinySet(unittest.TestCase):
     """The only test that renders: one crate on a floor, 64 pixels a side, so the two-pass render, the check of
