@@ -23,6 +23,13 @@
 // the front take and the other views named on the row, each with its place on the song (performance_syncs), plus an
 // upload URL for the report sheet; `complete` takes { subject } (the profile, range-checked), files the sheet as a
 // project asset and fills in the subjects_3d row. A failed build marks that row failed too.
+// A BUILT SET (method "set-build", SQL queue_set_build, _shared/builtSet.ts): a set modelled as real geometry from
+// the plan on its built_sets row. The claim reads the plan from that row, checks it again (_shared/setPlan.ts) and
+// hands it over with upload URLs for the scene file, the report, one still per named view and one clip per orbit;
+// `complete` takes { set } (the report's counts, checked against the plan), files the stills and clips as project
+// assets and writes blend_path, the report and complete or incomplete on the row. Incomplete means a rendered frame
+// shows void (a pixel where the camera saw no object and no sky) or was taken from inside an object. A failed build
+// marks that row failed too.
 // A CRANE job (method "meditate-crane", _shared/craneSong.ts) is also handed the project's song, signed for this one
 // claim, with its shot's start on the song, and a second upload URL. The worker lays the song under a copy of the same
 // pictures. The silent file stays the job's output. `complete` files the copy as a second asset when the worker sends
@@ -57,6 +64,7 @@ import {
   totalBytesOf,
   type Subject3dInput,
 } from "../_shared/subject3d.ts";
+import { ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, acceptSetBuild, isSetBuild, setAlreadyFiled, setBuildJob, setBuildPaths, setBuildSummary, setMatchesJob } from "../_shared/builtSet.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -134,6 +142,21 @@ serve(async (req) => {
       .neq("status", "ready");
   };
 
+  // A set build has a second row too, the set. When its job fails the set says so, or it would read "building"
+  // for ever. Only the set that names this job back is touched, and only while it is waiting or building: a set
+  // that is already built, or whose plan was saved again, is left as it is.
+  const failSet = async (jobRow: { id: string; user_id?: unknown; settings?: unknown }, why: string) => {
+    const named = setBuildJob(jobRow.settings);
+    if (!named.ok || typeof jobRow.user_id !== "string") return;
+    await db
+      .from("built_sets")
+      .update({ status: "failed", error: why.slice(0, 2000), updated_at: new Date().toISOString() })
+      .eq("id", named.setId)
+      .eq("user_id", jobRow.user_id)
+      .eq("last_job_id", jobRow.id)
+      .in("status", ["queued", "building"]);
+  };
+
   // WHOSE jobs this worker runs. A job is work done on the worker's own machine — an edit job's plan can carry a
   // command line — so a worker runs only the jobs of the account it belongs to, never a visitor's (found 19 Nov
   // 2026: the claim handed any signed-in visitor's row to the always-on worker; RISK_REGISTER SEC-6). The owner is
@@ -176,6 +199,7 @@ serve(async (req) => {
     if (!serves(row.user_id)) {
       await failRow(row.id, "this worker does not run jobs for this account");
       if (isSubject3dBuild(row)) await failSubject(row, "this worker does not run jobs for this account");
+      if (isSetBuild(row)) await failSet(row, "this worker does not run jobs for this account");
       return json(200, { ok: true, render: null, skipped: row.id });
     }
 
@@ -350,6 +374,75 @@ serve(async (req) => {
       });
     }
 
+    // A set build (SQL queue_set_build) names a set and a plan revision, and nothing else. The plan is read here
+    // from the set's own row, which only the SQL door writes, and is checked again before it leaves. The worker
+    // gets the plan and one upload URL per file it will make: the scene, the report, a still for each named view
+    // and a clip for each orbit, all under one folder that belongs to this job.
+    if (isSetBuild(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        await failSet(row, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      // A worker started before this job existed has no script for it and would fail it with a line about an
+      // unknown method. Say what to do instead.
+      if (!(Array.isArray(body.can) && body.can.includes(SET_BUILD_CAN))) {
+        return await stop("This job builds a set and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then build the set again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = setBuildJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: set, error: setErr } = await db
+        .from("built_sets")
+        .select("id,name,status,plan,plan_revision,last_job_id,built_revision,blend_path")
+        .eq("id", named.setId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      // a read that failed is not "the set was not found"
+      if (setErr) return await stop(`the set could not be read (${setErr.message}). Build it again.`);
+      const bound = setMatchesJob(set, row.id, named);
+      if (!bound.ok) return await stop(bound.error);
+      const paths = setBuildPaths(row.user_id, jobProject, named.setId, row.id, bound.plan);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const blendUp = await sign(paths.blend);
+      const reportUp = await sign(paths.report);
+      if (!blendUp || !reportUp) return await stop("the set's uploads could not be signed. Build it again.");
+      const viewUps = [];
+      for (const view of paths.views) {
+        const up = await sign(view.path);
+        if (!up) return await stop(`the upload for view ${view.name} could not be signed. Build it again.`);
+        viewUps.push({ name: view.name, ...up });
+      }
+      const orbitUps = [];
+      for (const orbit of paths.orbits) {
+        const up = await sign(orbit.path);
+        if (!up) return await stop(`the upload for orbit ${orbit.name} could not be signed. Build it again.`);
+        orbitUps.push({ name: orbit.name, ...up });
+      }
+      const { data: building, error: buildingErr } = await db
+        .from("built_sets")
+        .update({ status: "building", error: null, updated_at: new Date().toISOString() })
+        .eq("id", named.setId)
+        .eq("user_id", row.user_id)
+        .eq("last_job_id", row.id)
+        .eq("plan_revision", named.planRevision)
+        .select("id");
+      if (buildingErr) return await stop(`the set could not be marked as building (${buildingErr.message}). Build it again.`);
+      if (!Array.isArray(building) || building.length !== 1) return await stop("the plan was saved again, or the set was deleted, as this build started. Build the set again.");
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        set: { id: named.setId, name: bound.name, plan: bound.plan, planRevision: named.planRevision, preview: named.preview },
+        uploads: { blend: blendUp, report: reportUp, views: viewUps, orbits: orbitUps },
+      });
+    }
+
     const plan = (row.plan ?? {}) as {
       inputs?: { items?: Item[] };
       sequence?: { projectId?: string };
@@ -482,6 +575,8 @@ serve(async (req) => {
       .eq("id", renderId);
     // the subject this job was building carries the same reason
     if (!error && isSubject3dBuild(row)) await failSubject(row, why);
+    // and so does the set this job was building
+    if (!error && isSetBuild(row)) await failSet(row, why);
     return json(error ? 500 : 200, { ok: !error });
   }
 
@@ -671,6 +766,179 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, subjectId: named.subjectId, assetId, path, views: result.views.length });
+  }
+
+  // A set build finishes with a report and files: the scene, the report, a still per view, a clip per orbit. The
+  // set and its plan are the row's own; the worker's body supplies only counts, checked against the plan, and each
+  // file's hash and size. Every file is looked for in Storage at the path this API signed and has to be the size
+  // the worker says it uploaded. Whether the set is complete is worked out here from the counts.
+  if (body.action === "complete" && isSetBuild(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      await failSet(row, why);
+      return json(400, { ok: false, error: "set_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      await failSet(row, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = setBuildJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    // the set could have been deleted, or its plan saved again, since the claim: read again before anything is filed
+    const { data: set, error: setErr } = await db
+      .from("built_sets")
+      .select("id,name,status,plan,plan_revision,last_job_id,built_revision,blend_path,report")
+      .eq("id", named.setId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (setErr) return json(500, { ok: false, error: "set_read_failed", message: setErr.message });
+    // `complete` sent again after the set was filled in but before the job row was closed: only the job row is
+    // closed. Nothing is counted, filed or overwritten a second time.
+    if (setAlreadyFiled(set, row.id, named)) {
+      const ids = ((set?.report as { outputs?: { asset_ids?: unknown } } | null)?.outputs?.asset_ids ?? []) as unknown;
+      const assetIds = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string" && UUID.test(v)) : [];
+      const { error } = await db
+        .from("edit_renders")
+        .update({ status: "complete", progress: 1, output_bucket: OUTPUT_BUCKET, output_path: set?.blend_path as string, output_asset_id: assetIds[0] ?? null, output_asset_ids: assetIds, finished_at: new Date().toISOString(), error: null })
+        .eq("id", renderId);
+      return json(error ? 500 : 200, { ok: !error, setId: named.setId, status: set?.status, already: true });
+    }
+    const bound = setMatchesJob(set, row.id, named);
+    if (!bound.ok) return await refuse(bound.error);
+    if (body.set === undefined || body.set === null) return await refuse("the worker sent no set");
+    const accepted = acceptSetBuild(body.set, bound.plan);
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = setBuildPaths(row.user_id, jobProject, named.setId, row.id, bound.plan);
+
+    const storedBytes = async (path: string): Promise<number | null> => {
+      const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+      if (checkErr || !check) return null;
+      const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+      const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+      await head.body?.cancel().catch(() => {});
+      return total;
+    };
+    const uploaded: { what: string; path: string; bytes: number }[] = [
+      { what: "the scene file", path: paths.blend, bytes: result.files.blend.bytes },
+      { what: "the report file", path: paths.report, bytes: result.files.report.bytes },
+      ...paths.views.map((v, i) => ({ what: `the still for view ${v.name}`, path: v.path, bytes: result.files.views[i].bytes })),
+      ...paths.orbits.map((o, i) => ({ what: `the clip for orbit ${o.name}`, path: o.path, bytes: result.files.orbits[i].bytes })),
+    ];
+    for (const file of uploaded) {
+      let stored: number | null = null;
+      try {
+        stored = await storedBytes(file.path);
+      } catch {
+        stored = null;
+      }
+      if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
+    }
+
+    // The stills and clips are filed as project assets, so they show in the project like any other review file.
+    // They are check pictures of a set: not a take, not a shot's media, not selected and not approved.
+    const setName = bound.name.slice(0, 80);
+    const size = named.preview ? "preview size" : "full size";
+    const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
+      // `complete` can be sent twice (an answer lost on the way back): the asset filed the first time is used again
+      const { data: filed, error: filedErr } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+      if (filedErr) return { error: filedErr.message };
+      if (Array.isArray(filed) && typeof filed[0]?.id === "string") return { id: filed[0].id };
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({ project_id: jobProject, user_id: row.user_id, footage_role: "reference", file_url: path, ...insert }).select("id").single();
+      if (assetErr || !asset) return { error: assetErr?.message ?? "no asset row came back" };
+      return { id: asset.id as string };
+    };
+    const metaOf = (file: { sha256: string; bytes: number }, extra: Record<string, unknown>) => ({
+      bucket: OUTPUT_BUCKET,
+      sha256: file.sha256,
+      bytes: file.bytes,
+      set_id: named.setId,
+      plan_revision: named.planRevision,
+      preview: named.preview,
+      method_id: SET_BUILD_METHOD,
+      edit_render_id: row.id,
+      review_draft: true,
+      cost_usd: 0,
+      ...extra,
+    });
+    const viewOutputs: { name: string; path: string; asset_id: string }[] = [];
+    for (let i = 0; i < paths.views.length; i++) {
+      const file = result.files.views[i];
+      const made = await fileAsset(paths.views[i].path, {
+        asset_type: "reference_image",
+        sha256: file.sha256,
+        size_bytes: file.bytes,
+        notes: `Built set check still: ${setName || "a set"}, view ${file.name}, plan revision ${named.planRevision}, ${size} ($0, rendered on the Studio, not judged)`,
+        metadata_json: metaOf(file, { view: file.name }),
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      viewOutputs.push({ name: file.name, path: paths.views[i].path, asset_id: made.id });
+    }
+    const orbitOutputs: { name: string; path: string; asset_id: string; frames: number }[] = [];
+    for (let i = 0; i < paths.orbits.length; i++) {
+      const file = result.files.orbits[i];
+      const seconds = file.frames / ORBIT_FPS;
+      const made = await fileAsset(paths.orbits[i].path, {
+        asset_type: "edited_clip",
+        sha256: file.sha256,
+        size_bytes: file.bytes,
+        duration_seconds: seconds,
+        notes: `Built set check clip: ${setName || "a set"}, orbit ${file.name}, plan revision ${named.planRevision}, ${size}, silent ($0, rendered on the Studio, not judged)`,
+        metadata_json: metaOf(file, { orbit: file.name, duration_seconds: seconds }),
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      orbitOutputs.push({ name: file.name, path: paths.orbits[i].path, asset_id: made.id, frames: file.frames });
+    }
+    const assetIds = [...orbitOutputs, ...viewOutputs].map((o) => o.asset_id);
+
+    const now = new Date().toISOString();
+    const status = result.complete ? "complete" : "incomplete";
+    const report = {
+      ...result.report,
+      outputs: {
+        bucket: OUTPUT_BUCKET,
+        blend: { path: paths.blend, ...result.files.blend },
+        report: { path: paths.report, ...result.files.report },
+        views: viewOutputs,
+        orbits: orbitOutputs,
+        asset_ids: assetIds,
+        preview: named.preview,
+        job_id: row.id,
+      },
+    };
+    const { data: done, error: doneErr } = await db
+      .from("built_sets")
+      .update({ status, blend_path: paths.blend, report, built_revision: named.planRevision, error: null, updated_at: now })
+      .eq("id", named.setId)
+      .eq("user_id", row.user_id)
+      .eq("last_job_id", row.id)
+      .eq("plan_revision", named.planRevision)
+      .select("id");
+    if (doneErr) return json(500, { ok: false, error: "set_write_failed", message: doneErr.message });
+    if (!Array.isArray(done) || done.length !== 1) return await refuse("the plan was saved again, or the set was deleted, while it was being built. Build the set again.");
+
+    const summary = setBuildSummary(setName, result);
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        // the orbit clip is what a person plays; a set with no orbit shows its first still; with neither, the scene file
+        output_path: orbitOutputs[0]?.path ?? viewOutputs[0]?.path ?? paths.blend,
+        output_asset_id: assetIds[0] ?? null,
+        output_asset_ids: assetIds,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { set_id: named.setId, status, void_pixels: result.voidPixels, frames: result.frames, blend_sha256: result.files.blend.sha256 } },
+        finished_at: now,
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, setId: named.setId, status, complete: result.complete, words: result.words, blendPath: paths.blend, assetIds });
   }
 
   if (body.action === "complete") {

@@ -1,0 +1,290 @@
+// Building a set as a worker job (method "set-build", SQL queue_set_build).
+//
+// A built set is a film set modelled as real geometry in Blender from a plan stored with the project
+// (built_sets.plan, plan format version 1). The job row carries the set's id and plan revision and nothing else:
+// the plan is read from the set's own row, checked again here, and handed to the worker. The worker builds every
+// object, saves the scene, renders a check still from each named view and a check clip of each orbit, and counts
+// on every frame the pixels where the camera saw no object and no sky (void). A set is complete only when no
+// frame shows void and none was taken from inside an object. At the end the worker API files
+// what was uploaded and fills in the built_sets row. Everything the API trusts comes from the job row or from the
+// database; the worker's own words are only counts, and those are checked here. What the counts mean is worked
+// out here from the numbers (setPlan.ts voidVerdict), never taken from the worker. No network. Used by
+// edit-render-worker-api and tested in builtSet.test.ts.
+import { validatePlan, voidVerdict } from "./setPlan.ts";
+
+export const SET_BUILD_METHOD = "set-build";
+/** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
+export const SET_BUILD_CAN = "set_build";
+/** Check clips play at this rate (the worker's review file rate). */
+export const ORBIT_FPS = 24;
+export const REPORT_MAX_CHARS = 200_000;
+export const BLEND_MAX_BYTES = 1024 * 1024 * 1024;
+export const STILL_MAX_BYTES = 64 * 1024 * 1024;
+export const CLIP_MAX_BYTES = 512 * 1024 * 1024;
+export const REPORT_FILE_MAX_BYTES = 4 * 1024 * 1024;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SHA256 = /^[0-9a-f]{64}$/;
+const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+
+type Fail = { ok: false; error: string };
+type Rec = Record<string, unknown>;
+
+const lower = (v: string) => v.toLowerCase();
+const recordOf = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
+const whole = (v: unknown, min: number, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+const plain = (v: unknown, max: number): string => String(v ?? "").replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+
+export function isSetBuild(row: { job_kind?: unknown; settings?: unknown } | null | undefined): boolean {
+  if (!row || row.job_kind !== "blender") return false;
+  return (recordOf(row.settings) ?? {}).method_id === SET_BUILD_METHOD;
+}
+
+export type SetBuildJob = { setId: string; planRevision: number; preview: boolean };
+
+/** The set and the plan revision a build job names, read from the row and from nowhere else. */
+export function setBuildJob(settings: unknown): ({ ok: true } & SetBuildJob) | Fail {
+  const rec = recordOf(settings) ?? {};
+  if (typeof rec.set_id !== "string" || !UUID.test(rec.set_id)) return { ok: false, error: "the job names no set" };
+  if (!whole(rec.plan_revision, 1, 2_000_000_000)) return { ok: false, error: "the job names no plan revision" };
+  // anything but an outright false is a preview: the small size is the default
+  return { ok: true, setId: rec.set_id, planRevision: rec.plan_revision, preview: rec.preview !== false };
+}
+
+export type BuiltSetRow = {
+  id?: unknown;
+  name?: unknown;
+  status?: unknown;
+  plan?: unknown;
+  plan_revision?: unknown;
+  last_job_id?: unknown;
+  built_revision?: unknown;
+  blend_path?: unknown;
+};
+
+/**
+ * Whether this job is the one that builds this set, at the plan the set holds now. A built_sets row is written
+ * only by the SQL doors, which put the job's id on it; a job row can be made by a client. So the job runs only
+ * when the set it names names it back. A plan saved again since the job was queued is a different plan: the job
+ * stops and says so. A plan that does not pass its check is not handed to a worker.
+ */
+export function setMatchesJob(set: BuiltSetRow | null | undefined, jobId: string, named: SetBuildJob): { ok: true; name: string; plan: Rec } | Fail {
+  if (!set || typeof set.id !== "string") return { ok: false, error: "the set this job builds was not found: it may have been deleted" };
+  if (typeof set.last_job_id !== "string" || lower(set.last_job_id) !== lower(jobId)) return { ok: false, error: "this job is not the one that builds its set" };
+  if (set.plan_revision !== named.planRevision) {
+    return { ok: false, error: `the plan was saved again after this build was queued (the job is for revision ${named.planRevision}, the plan is at revision ${String(set.plan_revision)}). Build the set again.` };
+  }
+  if (set.status === "complete" || set.status === "incomplete") return { ok: false, error: "this set is already built at this plan revision; press Build to build it again" };
+  if (set.status === "failed") return { ok: false, error: "this build has already been marked failed; press Build to build the set again" };
+  const plan = recordOf(set.plan);
+  if (!plan) return { ok: false, error: "the set has no plan" };
+  const checked = validatePlan(plan);
+  if (!checked.ok) return { ok: false, error: `the plan does not pass its check: ${checked.errors.slice(0, 3).join("; ")}. Change the plan on Setup, save it and build again.` };
+  return { ok: true, name: typeof set.name === "string" ? set.name : "", plan };
+}
+
+/** `complete` sent twice: the set is already filled in by this very job, at this revision. */
+export function setAlreadyFiled(set: BuiltSetRow | null | undefined, jobId: string, named: SetBuildJob): boolean {
+  return (
+    !!set &&
+    typeof set.last_job_id === "string" &&
+    lower(set.last_job_id) === lower(jobId) &&
+    (set.status === "complete" || set.status === "incomplete") &&
+    set.built_revision === named.planRevision &&
+    typeof set.blend_path === "string" &&
+    set.blend_path.length > 0
+  );
+}
+
+export type SetBuildPaths = {
+  folder: string;
+  blend: string;
+  report: string;
+  views: { name: string; path: string }[];
+  orbits: { name: string; path: string; frames: number }[];
+};
+
+/**
+ * Where one build's files live in the output bucket. One folder per job, so a later build never writes over a
+ * file an asset row points at. The names come from the plan, which has been checked: letters, digits, dot, dash,
+ * underscore.
+ */
+export function setBuildPaths(userId: string, projectId: string, setId: string, jobId: string, plan: Rec): SetBuildPaths {
+  const folder = `${userId}/${projectId}/sets/${setId}/${jobId}`;
+  const named = (list: unknown) => (Array.isArray(list) ? list : []).map(recordOf).filter((v): v is Rec => !!v && typeof v.name === "string" && NAME.test(v.name));
+  return {
+    folder,
+    blend: `${folder}/set.blend`,
+    report: `${folder}/report.json`,
+    views: named(plan.views).map((v) => ({ name: v.name as string, path: `${folder}/view_${v.name as string}.png` })),
+    orbits: named(plan.orbits).map((o) => ({ name: o.name as string, path: `${folder}/orbit_${o.name as string}.mp4`, frames: whole(o.frames, 1, 100_000) ? o.frames : 0 })),
+  };
+}
+
+export type FileRecord = { sha256: string; bytes: number };
+export type SetBuildResult = {
+  report: Rec;
+  complete: boolean;
+  words: string;
+  voidPixels: number;
+  frames: number;
+  files: { blend: FileRecord; report: FileRecord; views: (FileRecord & { name: string })[]; orbits: (FileRecord & { name: string; frames: number })[] };
+};
+
+/** Only what JSON can hold: no function, no symbol, no number that is not a number, no object with a class. */
+function isJsonValue(v: unknown, depth = 0): boolean {
+  if (v === null || typeof v === "string" || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (typeof v !== "object" || depth > 16) return false;
+  if (Array.isArray(v)) return v.every((item) => isJsonValue(item, depth + 1));
+  const proto = Object.getPrototypeOf(v);
+  if (proto !== Object.prototype && proto !== null) return false;
+  return Object.values(v as Rec).every((item) => isJsonValue(item, depth + 1));
+}
+
+function fileOf(raw: unknown, what: string, maxBytes: number): ({ ok: true } & FileRecord) | Fail {
+  const rec = recordOf(raw);
+  if (!rec) return { ok: false, error: `the worker sent no record of ${what}` };
+  if (typeof rec.sha256 !== "string" || !SHA256.test(rec.sha256)) return { ok: false, error: `${what} has no sha256` };
+  if (!whole(rec.bytes, 1, Number.MAX_SAFE_INTEGER)) return { ok: false, error: `${what} has no size` };
+  if (rec.bytes > maxBytes) return { ok: false, error: `${what} is ${Math.round(rec.bytes / 1048576)} MB; it may be ${Math.round(maxBytes / 1048576)} MB` };
+  return { ok: true, sha256: rec.sha256, bytes: rec.bytes };
+}
+
+/** A plan object's name as the worker gave it, or "" when it is not one. Shown to a person, so it is held to a name. */
+const objectName = (v: unknown): string => (typeof v === "string" && NAME.test(v) ? v : "");
+
+/**
+ * The worker's result, checked against the set's own plan. Anything it does not check is not kept as a count.
+ *
+ * Every view and orbit the plan names must be there, by name and in the plan's order, with counts that add up:
+ * a frame's object, sky and void pixels are its whole picture. The verdict (complete, or incomplete with the
+ * frames) is worked out here from those counts.
+ */
+export function acceptSetBuild(raw: unknown, plan: Rec): { ok: true; value: SetBuildResult } | Fail {
+  const rec = recordOf(raw);
+  if (!rec) return { ok: false, error: "the worker sent no set" };
+  const report = recordOf(rec.report);
+  if (!report) return { ok: false, error: "the build has no report" };
+  if (!isJsonValue(report)) return { ok: false, error: "the report holds something that is not plain data" };
+  const reportText = JSON.stringify(report);
+  if (reportText.length > REPORT_MAX_CHARS) return { ok: false, error: `the report is ${reportText.length} characters; it may be ${REPORT_MAX_CHARS}` };
+  if (report.rendered !== true) return { ok: false, error: "the build was not rendered, so no frame was counted" };
+  const scene = recordOf(report.scene);
+  if (!scene || !whole(scene.objects, 1, 1_000_000)) return { ok: false, error: "the report does not say how many objects were built" };
+
+  const planViews = (Array.isArray(plan.views) ? plan.views : []).map(recordOf);
+  const planOrbits = (Array.isArray(plan.orbits) ? plan.orbits : []).map(recordOf);
+  const gotViews = Array.isArray(report.views) ? report.views.map(recordOf) : [];
+  const gotOrbits = Array.isArray(report.orbits) ? report.orbits.map(recordOf) : [];
+  if (gotViews.length !== planViews.length) return { ok: false, error: `the report counts ${gotViews.length} views; the plan names ${planViews.length}` };
+  if (gotOrbits.length !== planOrbits.length) return { ok: false, error: `the report counts ${gotOrbits.length} orbits; the plan names ${planOrbits.length}` };
+
+  const sized = (v: Rec, who: string): { ok: true; width: number; height: number; pixels: number } | Fail => {
+    if (!whole(v.width, 2, 8192) || !whole(v.height, 2, 8192)) return { ok: false, error: `${who} has no frame size` };
+    if (v.pixels !== v.width * v.height) return { ok: false, error: `${who} does not count every pixel of its ${v.width} by ${v.height} frame` };
+    return { ok: true, width: v.width, height: v.height, pixels: v.pixels as number };
+  };
+
+  const views: Rec[] = [];
+  for (let i = 0; i < planViews.length; i++) {
+    const want = planViews[i]?.name;
+    const got = gotViews[i];
+    if (!got || typeof want !== "string" || got.name !== want) return { ok: false, error: `the report's view ${i + 1} is not the plan's view ${String(want)}` };
+    const size = sized(got, `view ${want}`);
+    if (!size.ok) return size;
+    if (!whole(got.object, 0, size.pixels) || !whole(got.sky, 0, size.pixels) || !whole(got.void, 0, size.pixels) || got.object + got.sky + got.void !== size.pixels) {
+      return { ok: false, error: `view ${want}: its object, sky and void pixels do not add up to its picture` };
+    }
+    views.push({ name: want, width: size.width, height: size.height, pixels: size.pixels, object: got.object, sky: got.sky, void: got.void, void_share: got.void / size.pixels, inside: objectName(got.inside) });
+  }
+
+  const orbits: Rec[] = [];
+  for (let i = 0; i < planOrbits.length; i++) {
+    const want = planOrbits[i]?.name;
+    const frames = planOrbits[i]?.frames;
+    const got = gotOrbits[i];
+    if (!got || typeof want !== "string" || got.name !== want) return { ok: false, error: `the report's orbit ${i + 1} is not the plan's orbit ${String(want)}` };
+    if (!whole(frames, 1, 100_000) || got.frames !== frames) return { ok: false, error: `orbit ${want}: the report counts ${String(got.frames)} frames; the plan asks for ${String(frames)}` };
+    const size = sized(got, `orbit ${want}`);
+    if (!size.ok) return size;
+    if (!Array.isArray(got.void_frames) || got.void_frames.length > frames) return { ok: false, error: `orbit ${want}: the report does not list its void frames` };
+    const voidFrames: { frame: number; void: number; void_share: number }[] = [];
+    let last = 0;
+    for (const item of got.void_frames) {
+      const f = recordOf(item);
+      if (!f || !whole(f.frame, last + 1, frames) || !whole(f.void, 1, size.pixels)) return { ok: false, error: `orbit ${want}: a void frame is out of order, out of range or counts no void` };
+      last = f.frame;
+      voidFrames.push({ frame: f.frame, void: f.void, void_share: f.void / size.pixels });
+    }
+    const insideRaw = got.inside_frames === undefined || got.inside_frames === null ? [] : got.inside_frames;
+    if (!Array.isArray(insideRaw) || insideRaw.length > frames) return { ok: false, error: `orbit ${want}: the list of frames inside an object does not read` };
+    const insideFrames: { frame: number; object: string }[] = [];
+    last = 0;
+    for (const item of insideRaw) {
+      const f = recordOf(item);
+      if (!f || !whole(f.frame, last + 1, frames)) return { ok: false, error: `orbit ${want}: a frame inside an object is out of order or out of range` };
+      last = f.frame;
+      insideFrames.push({ frame: f.frame, object: objectName(f.object) || "an object" });
+    }
+    const worst = voidFrames.reduce<{ frame: number; void: number; void_share: number } | null>((a, b) => (!a || b.void > a.void ? b : a), null);
+    orbits.push({ name: want, frames, width: size.width, height: size.height, pixels: size.pixels, void_pixels: voidFrames.reduce((sum, f) => sum + f.void, 0), void_frames: voidFrames, worst, inside_frames: insideFrames });
+  }
+
+  const listed = (v: unknown): { name: string; why: string }[] =>
+    (Array.isArray(v) ? v : [])
+      .slice(0, 600)
+      .map(recordOf)
+      .filter((s): s is Rec => !!s)
+      .map((s) => ({ name: objectName(s.name) || "unnamed", why: plain(s.why, 120) }));
+
+  const files = recordOf(rec.files);
+  if (!files) return { ok: false, error: "the worker sent no record of the files it uploaded" };
+  const blend = fileOf(files.blend, "the scene file", BLEND_MAX_BYTES);
+  if (!blend.ok) return blend;
+  const reportFile = fileOf(files.report, "the report file", REPORT_FILE_MAX_BYTES);
+  if (!reportFile.ok) return reportFile;
+  const fileViews = Array.isArray(files.views) ? files.views.map(recordOf) : [];
+  const fileOrbits = Array.isArray(files.orbits) ? files.orbits.map(recordOf) : [];
+  if (fileViews.length !== views.length || fileOrbits.length !== orbits.length) return { ok: false, error: "the worker did not upload one still for every view and one clip for every orbit" };
+  const viewFiles: (FileRecord & { name: string })[] = [];
+  for (let i = 0; i < views.length; i++) {
+    const name = views[i].name as string;
+    if (fileViews[i]?.name !== name) return { ok: false, error: `the still for view ${name} is missing or out of order` };
+    const file = fileOf(fileViews[i], `the still for view ${name}`, STILL_MAX_BYTES);
+    if (!file.ok) return file;
+    viewFiles.push({ name, sha256: file.sha256, bytes: file.bytes });
+  }
+  const orbitFiles: (FileRecord & { name: string; frames: number })[] = [];
+  for (let i = 0; i < orbits.length; i++) {
+    const name = orbits[i].name as string;
+    if (fileOrbits[i]?.name !== name) return { ok: false, error: `the clip for orbit ${name} is missing or out of order` };
+    const file = fileOf(fileOrbits[i], `the clip for orbit ${name}`, CLIP_MAX_BYTES);
+    if (!file.ok) return file;
+    orbitFiles.push({ name, sha256: file.sha256, bytes: file.bytes, frames: orbits[i].frames as number });
+  }
+
+  // kept as given where it is only a record for a person (the scene's counts, the engine, the checks); the
+  // counted parts are the checked copies, and the verdict is this function's own
+  const kept = JSON.parse(reportText) as Rec;
+  const clean: Rec = { ...kept, views, orbits, skipped: listed(report.skipped), flat_materials: listed(report.flat_materials) };
+  const verdict = voidVerdict(clean);
+  clean.verdict = { complete: verdict.complete === true, words: verdict.words, void_pixels: verdict.voidPixels, frames: verdict.frames };
+  return {
+    ok: true,
+    value: {
+      report: clean,
+      complete: verdict.complete === true,
+      words: verdict.words,
+      voidPixels: verdict.voidPixels,
+      frames: verdict.frames,
+      files: { blend: { sha256: blend.sha256, bytes: blend.bytes }, report: { sha256: reportFile.sha256, bytes: reportFile.bytes }, views: viewFiles, orbits: orbitFiles },
+    },
+  };
+}
+
+/** One line for the job log: what was built and what the frames show. */
+export function setBuildSummary(name: string, result: SetBuildResult): string {
+  const scene = recordOf(result.report.scene) ?? {};
+  return `set: ${name || "unnamed"}, ${String(scene.objects ?? "?")} objects, ${result.files.views.length} stills, ${result.files.orbits.length} clips, scene file ${result.files.blend.bytes} bytes. ${result.words}`.slice(0, 1200);
+}

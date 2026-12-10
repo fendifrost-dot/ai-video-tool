@@ -1,0 +1,247 @@
+// Build a set as real geometry (method "set-build", SQL queue_set_build). $0. Blender, headless; no generation.
+//
+// A built set is a film set modelled as real geometry from a plan stored in AVT: every wall, post, flag and
+// mountain is an object, so a camera can stand anywhere. The claim hands the plan (read by AVT from the set's own
+// row) and one signed upload link per file this job makes. This module checks the plan again, writes it to this
+// job's folder, runs the one allowlisted command (allowlist.mjs setBuildCommand: Blender on set_build.py), turns
+// each orbit's frames into a silent check clip, and uploads the scene, the report, the stills and the clips. The
+// job row cannot add an argument, a path or a size. What comes back for `complete` is the report and each file's
+// hash and size; AVT checks the counts against the plan and decides whether the set is complete.
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+import { setBuildCommand } from "./allowlist.mjs";
+import { validatePlan } from "./setPlan.mjs";
+import { buildEnv, lastReason, readBuildResult, readProgressLine, uploadUrlOk } from "./subject3d.mjs";
+import { repoRoot, storageHostOf } from "./takeSync.mjs";
+
+export const SET_BUILD_METHOD = "set-build";
+/** Said in `can` with every claim: AVT hands a set build only to a worker whose code has this file. */
+export const SET_BUILD_CAN = "set_build";
+export const SET_BUILD_TIMEOUT_MS = 90 * 60 * 1000;
+export const ORBIT_FPS = 24;
+export const REPORT_MAX_BYTES = 4 * 1024 * 1024;
+const PROGRESS_EVERY_MS = 2000;
+const REASON_MAX_CHARS = 500;
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const plain = (text, max) => String(text ?? "").replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
+
+/**
+ * What a claim hands a set build, checked: the plan passes its check, and there is a signed place in this
+ * project's Storage for the scene, the report, every view's still and every orbit's clip, by name and in the
+ * plan's order. Pure. Returns { ok, plan, preview, name, uploads } or { ok: false, error }.
+ */
+export function setBuildInputs(claim, storageHost = null) {
+  const set = claim?.set;
+  if (!isRecord(set) || !isRecord(set.plan)) return { ok: false, error: "the claim handed no plan for this set. Build it again from Setup." };
+  const checked = validatePlan(set.plan);
+  if (!checked.ok) return { ok: false, error: `the plan does not pass its check: ${checked.errors.slice(0, 3).join("; ")}. Change the plan on Setup, save it and build again.` };
+  const ups = claim?.uploads;
+  const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
+  const blend = link(ups?.blend);
+  const report = link(ups?.report);
+  if (!blend || !report) return { ok: false, error: "the claim did not sign a place in this project's Storage for the scene file and the report. Build it again from Setup." };
+  const named = (wanted, given, what) => {
+    const out = [];
+    const list = Array.isArray(given) ? given : [];
+    if (list.length !== wanted.length) return null;
+    for (let i = 0; i < wanted.length; i++) {
+      const url = link(list[i]);
+      if (!url || list[i].name !== wanted[i].name) return null;
+      out.push({ name: wanted[i].name, signedUrl: url, ...(what === "orbit" ? { frames: wanted[i].frames } : {}) });
+    }
+    return out;
+  };
+  const views = named(set.plan.views ?? [], ups?.views, "view");
+  const orbits = named(set.plan.orbits ?? [], ups?.orbits, "orbit");
+  if (!views || !orbits) return { ok: false, error: "the claim did not sign a place in this project's Storage for every view's still and every orbit's clip. Build it again from Setup." };
+  return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits } };
+}
+
+function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS } = {}) {
+  return new Promise((resolveRun, reject) => {
+    const child = spawnImpl(argv[0], argv.slice(1), { cwd: repoRoot(), env, stdio: ["ignore", "pipe", "pipe"] });
+    let rest = "";
+    let kept = ""; // stdout without its progress lines: the result line is in here
+    let stderr = "";
+    const takeLine = (line) => {
+      const progress = readProgressLine(line);
+      if (progress) onProgress(progress);
+      else if (line.trim()) kept = `${kept}${line}\n`.slice(-65536);
+    };
+    // a build that hangs would hold the job (the heartbeat keeps it alive): stop it and say so
+    const timer = setTimeout(() => {
+      try {
+        child.kill?.("SIGKILL");
+      } catch {
+        // already gone
+      }
+      reject(new Error(`the set build did not finish in ${Math.round(timeoutMs / 60000)} minutes and was stopped. Build it again from Setup; if it stops again, give the orbit fewer frames.`));
+    }, timeoutMs);
+    if (typeof timer.unref === "function") timer.unref();
+    child.stdout?.on("data", (chunk) => {
+      const lines = `${rest}${chunk}`.split(/\r?\n/);
+      rest = lines.pop() ?? "";
+      for (const line of lines) takeLine(line);
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr = `${stderr}${chunk}`.slice(-65536);
+    });
+    child.on("error", (e) => {
+      clearTimeout(timer);
+      reject(new Error(`Blender could not start (${e instanceof Error ? e.message : String(e)}). Check AVT_BLENDER on the Studio worker, then build again.`));
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      if (rest) takeLine(rest);
+      resolveRun({ code, stdout: kept, stderr });
+    });
+  });
+}
+
+/** The script's own reason. Blender writes its own lines after the script's: the script's sentence is looked for first. */
+export function buildReason(stderr) {
+  const lines = String(stderr ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const own = lines.reverse().find((l) => l.startsWith("The set was not built:"));
+  return own ? plain(own, REASON_MAX_CHARS) : lastReason(stderr);
+}
+
+/** A file this job should have written: there, and inside this job's own folder once every link is followed. */
+function written(workDir, name) {
+  const file = resolve(workDir, name);
+  if (!existsSync(file)) return null;
+  const root = realpathSync(workDir);
+  const real = realpathSync(file);
+  if (!real.startsWith(`${root}${sep}`)) throw new Error("the build wrote a file outside its own folder. Nothing was saved. Build it again from Setup.");
+  return real;
+}
+
+/** The report the script wrote, read and held to a sane size. Throws with a plain sentence. */
+export function readSetReport(file, { read = readFileSync, stat = statSync } = {}) {
+  if (stat(file).size > REPORT_MAX_BYTES) throw new Error("the build wrote a report far larger than a set's report is. Nothing was saved. Build it again from Setup.");
+  let report;
+  try {
+    report = JSON.parse(read(file, "utf8"));
+  } catch {
+    throw new Error("the build wrote a report that could not be read. Nothing was saved. Build it again from Setup.");
+  }
+  if (!isRecord(report) || report.rendered !== true || !Array.isArray(report.views) || !Array.isArray(report.orbits)) {
+    throw new Error("the build wrote a report with no rendered frames in it. Nothing was saved. Build it again from Setup.");
+  }
+  return report;
+}
+
+/**
+ * The whole job after the claim. `say` writes a progress line. Returns the body for the API's `complete`.
+ * Throws with a plain sentence when the plan does not pass, Blender stops, or a file is missing.
+ *
+ * `uploadFile(signedUrl, file, contentType)` puts one file where the claim signed and answers { sha256, bytes }.
+ * `reviewArgv` and `runCommand` are the worker's own silent review encode and its command runner (worker.mjs
+ * silentReviewArgv and spawnCommand): an orbit's clip is made the way every other review file is.
+ * `workDir` is this job's own scratch folder: the caller removes it afterwards.
+ */
+export async function runSetBuild(
+  claim,
+  {
+    say = async () => {},
+    blender,
+    ffmpeg = process.env.AVT_FFMPEG || "ffmpeg",
+    workDir,
+    spawnImpl = spawn,
+    storageHost = storageHostOf(),
+    uploadFile = null,
+    reviewArgv = null,
+    runCommand = null,
+    env = process.env,
+    buildTimeoutMs = SET_BUILD_TIMEOUT_MS,
+    progressEveryMs = PROGRESS_EVERY_MS,
+    now = Date.now,
+  } = {},
+) {
+  if (!workDir) throw new Error("the worker gave this build no folder to work in. Restart the Studio worker, then build again.");
+  if (typeof blender !== "string" || !blender) throw new Error("the worker does not know where Blender is. Set AVT_BLENDER on the Studio worker, then build again.");
+  // all of these are needed at the very end: find out now, not after a long build
+  if (!uploadFile) throw new Error("this worker has no upload step for a set's files. Update the Studio worker, then build again.");
+  if (!reviewArgv || !runCommand) throw new Error("this worker has no step that makes an orbit's clip. Update the Studio worker, then build again.");
+  const handed = setBuildInputs(claim, storageHost);
+  if (!handed.ok) throw new Error(handed.error);
+
+  mkdirSync(workDir, { recursive: true });
+  const root = realpathSync(workDir);
+  const tmp = join(root, "tmp");
+  mkdirSync(tmp, { recursive: true });
+  const planFile = join(root, "plan.json");
+  writeFileSync(planFile, `${JSON.stringify(handed.plan)}\n`);
+
+  const size = handed.preview ? "preview size" : "full size";
+  await say("progress", { detail: `building ${handed.name || "the set"}: ${handed.counts.instances} objects, ${handed.counts.views} views, ${handed.counts.orbitFrames} orbit frames, ${size}`, progress: 0.02 });
+  // The script's own 0..1 is the middle of the job: the clips and the uploads come after it.
+  const sent = [];
+  let lastSent = -Infinity;
+  const onProgress = ({ progress, words }) => {
+    const at = now();
+    if (at - lastSent < progressEveryMs) return;
+    lastSent = at;
+    sent.push(Promise.resolve(say("progress", { detail: words || "building", progress: 0.02 + 0.8 * progress })).catch(() => {}));
+  };
+  const argv = setBuildCommand({ blender, planFile, outDir: root, preview: handed.preview });
+  const ran = await runBlender(argv, { spawnImpl, env: buildEnv(env, { ffmpeg, tmp }), onProgress, timeoutMs: buildTimeoutMs });
+  // a progress line still on its way must land before `complete`, or it would set the finished job back
+  await Promise.all(sent);
+
+  const result = readBuildResult(ran.stdout);
+  if (ran.code !== 0 || result?.ok !== true) {
+    const why = buildReason(ran.stderr);
+    throw new Error(why || `the set build stopped${ran.code ? ` (exit ${ran.code})` : ""} and gave no reason. Build it again from Setup; if it stops again, read the worker's log on the Studio.`);
+  }
+  const blendFile = written(root, "set.blend");
+  const reportFile = written(root, "report.json");
+  if (!blendFile) throw new Error("the build finished and wrote no scene file. Nothing was saved. Build it again from Setup.");
+  if (!reportFile) throw new Error("the build finished and wrote no report. Nothing was saved. Build it again from Setup.");
+  const report = readSetReport(reportFile);
+
+  const stills = [];
+  for (const view of handed.uploads.views) {
+    const file = written(root, `view_${view.name}.png`);
+    if (!file) throw new Error(`the build finished and wrote no still for view ${view.name}. Nothing was saved. Build it again from Setup.`);
+    if (!readFileSync(file).subarray(0, 8).equals(PNG)) throw new Error(`the still for view ${view.name} is not a PNG picture. Nothing was saved. Build it again from Setup.`);
+    stills.push({ ...view, file });
+  }
+  const clips = [];
+  for (let i = 0; i < handed.uploads.orbits.length; i++) {
+    const orbit = handed.uploads.orbits[i];
+    const dir = written(root, `orbit_${orbit.name}`);
+    const frames = dir ? readdirSync(dir).filter((n) => /^f_\d{4}\.png$/.test(n)).length : 0;
+    if (!dir || frames !== orbit.frames) throw new Error(`the build wrote ${frames} of orbit ${orbit.name}'s ${orbit.frames} frames. Nothing was saved. Build it again from Setup.`);
+    await say("progress", { detail: `making the clip of orbit ${orbit.name}`, progress: 0.83 + (0.05 * i) / handed.uploads.orbits.length });
+    const clip = join(root, `orbit_${orbit.name}.mp4`);
+    try {
+      await runCommand(reviewArgv(ffmpeg, { kind: "png", dir, pattern: "f_%04d.png", start: 1 }, clip, { fps: ORBIT_FPS }), { spawnImpl });
+    } catch (e) {
+      throw new Error(`the clip of orbit ${orbit.name} could not be made (${plain(e instanceof Error ? e.message : String(e), 200)}). Nothing was saved. Check AVT_FFMPEG on the Studio worker, then build again.`);
+    }
+    if (!written(root, `orbit_${orbit.name}.mp4`)) throw new Error(`the clip of orbit ${orbit.name} was not written. Nothing was saved. Build it again from Setup.`);
+    clips.push({ ...orbit, file: clip });
+  }
+
+  const send = async (what, url, file, contentType) => {
+    try {
+      const sentFile = await uploadFile(url, file, contentType);
+      return { sha256: sentFile.sha256, bytes: sentFile.bytes };
+    } catch (e) {
+      throw new Error(`${what} could not be sent to AVT (${plain(e instanceof Error ? e.message : String(e), 200)}). Nothing was saved. Build it again from Setup.`);
+    }
+  };
+  await say("progress", { detail: "sending the scene, the report, the stills and the clips to AVT", progress: 0.9 });
+  const files = {
+    blend: await send("the scene file", handed.uploads.blend, blendFile, "application/octet-stream"),
+    report: await send("the report", handed.uploads.report, reportFile, "application/json"),
+    views: [],
+    orbits: [],
+  };
+  for (const still of stills) files.views.push({ name: still.name, ...(await send(`the still for view ${still.name}`, still.signedUrl, still.file, "image/png")) });
+  for (const clip of clips) files.orbits.push({ name: clip.name, ...(await send(`the clip of orbit ${clip.name}`, clip.signedUrl, clip.file, "video/mp4")) });
+  return { set: { report, files } };
+}

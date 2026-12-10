@@ -41,6 +41,47 @@ export function finishScriptPath() {
   }
 }
 
+/** The script that builds a set as real geometry from a plan (method "set-build"). It ships with AVT. */
+export function setBuildScriptPath() {
+  try {
+    return fileURLToPath(new URL("./set_build.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/set_build.py");
+  }
+}
+
+/**
+ * The two sizes a set build renders its check pictures at. The job row says only "preview" or not: it cannot
+ * name a size, a sample count, an engine or a device.
+ */
+export const SET_BUILD_SIZES = Object.freeze({
+  preview: Object.freeze({ pct: 50, samples: 16 }),
+  full: Object.freeze({ pct: 100, samples: 32 }),
+});
+
+/**
+ * The one command of a set build: Blender, headless, on set_build.py. Built here from two local paths the worker
+ * made itself (the plan it wrote from the claim, and this job's own folder). The job row supplies no argument.
+ */
+export function setBuildCommand({ blender, planFile, outDir, preview = true } = {}) {
+  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["outDir", outDir]]) {
+    if (typeof value !== "string" || !value.startsWith("/")) throw new Error(`the set build needs an absolute ${what} path`);
+  }
+  const size = preview === false ? SET_BUILD_SIZES.full : SET_BUILD_SIZES.preview;
+  return [
+    blender,
+    "--python-exit-code", "1",
+    "-b",
+    "--factory-startup",
+    "-P", setBuildScriptPath(),
+    "--",
+    "--plan", planFile,
+    "--out", outDir,
+    "--pct", String(size.pct),
+    "--samples", String(size.samples),
+  ];
+}
+
 /** The plate point his pass follows so it writes track.json: his distance and the lens zoom on every frame. */
 export const FINISH_TRACK_POINT = "540,1300";
 
