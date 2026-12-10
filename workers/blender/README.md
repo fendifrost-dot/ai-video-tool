@@ -455,7 +455,8 @@ little, and the report's cross-check between two side views says by how much.
 ## A built set (method `set-build`)
 
 A film set modelled as real geometry from a plan stored in AVT. Every wall, post, flag and mountain is an object, so a
-camera can stand anywhere. $0. Blender on the Studio, headless. Nothing is generated and nothing is downloaded.
+camera can stand anywhere. $0. Blender on the Studio, headless. Nothing is generated. The only files downloaded are
+the texture files a plan's `pbr` materials name, from this project's own folder in AVT's Storage (see "Texture files").
 Everything about a set is data: the plan, on the project's `built_sets` row. The first plan is the Meditate terrace
 (`__fixtures__/meditate_terrace_plan.json`), written from the measured numbers; its `notes` say what was measured and
 what was placed by eye.
@@ -482,9 +483,13 @@ that does not pass comes back as plain sentences that name each field. Every sav
 "preview or not", and nothing else.
 
 1. At the claim `edit-render-worker-api` reads the plan from the set's own row, checks it again, and hands it over with
-   one signed upload link per file. A plan saved again since the job was queued stops the job with the reason.
-2. The worker writes the plan to its job folder and runs one command (`allowlist.mjs setBuildCommand`): Blender with
-   `--factory-startup` on `set_build.py`, with `--plan`, `--out`, and one of two fixed sizes: a preview is half the
+   one signed upload link per file. A plan saved again since the job was queued stops the job with the reason. For
+   each texture file the plan names it signs a read link, and only for a file in the job's own user's folder for the
+   job's own project; any other path, or a file that is not there, stops the job and is named.
+2. The worker downloads the texture files into its job folder, writes the plan there and runs one command
+   (`allowlist.mjs setBuildCommand`): Blender with
+   `--factory-startup` on `set_build.py`, with `--plan`, `--out`, `--textures` (the record of where each texture file
+   was put, only when the plan names any), and one of two fixed sizes: a preview is half the
    plan's frame at 16 samples, a full build is the whole frame at 32. The job cannot name a size, an engine or a
    device. The engine is Eevee and no device is set (Cycles on Metal hangs on the Studio).
 3. `set_build.py` makes the materials, builds every object, the ground and the sky, saves `set.blend`, then renders a
@@ -539,7 +544,7 @@ Names (of materials, objects, views and orbits) are 1 to 40 letters, digits, dot
 has its own name; a view's or orbit's name is the name of its picture.
 
 **Materials.** Every material takes `kind`, `colour`, `roughness` (default 0.7), `scale` (the size of its pattern in
-metres, default 1), `seed` (default 0). All are made of Blender's own nodes: no picture file is read.
+metres, default 1), `seed` (default 0). All but `pbr` are made of Blender's own nodes and read no picture file.
 
 | `kind` | Also takes (default) | What it draws |
 |---|---|---|
@@ -551,7 +556,126 @@ metres, default 1), `seed` (default 0). All are made of Blender's own nodes: no 
 | `rock_snow` | `snow_colour`, `snow_line` (Z in metres, 1000), `snow_blend` (200), `snow_slope` (0.5) | Rock with snow above a height and off the steep faces. |
 | `metal` | `metallic` (1) | Metal. |
 | `plain` | `metallic` (0), `emission` (0) | One flat colour. Added beyond the seven asked for: joints, window glass, haze. |
-| `pbr` | `base_colour`, `roughness_map`, `normal`, `displacement` (Storage paths) | For later. Accepted and checked; drawn as its flat `colour`, and the report lists it under `flat_materials`. |
+| `pbr` | `base_colour`, `roughness_map`, `normal`, `displacement` (Storage paths), `tint` (white), `bump` (1) | A surface from picture files: a scanned texture. See "Texture files" below. With no `base_colour` it is drawn as its flat `colour` and the report lists it under `flat_materials`. |
+
+**Texture files (`pbr`).** A `pbr` material is drawn from picture files, for example a scanned texture set from Poly
+Haven:
+
+```json
+"paving": {
+  "kind": "pbr",
+  "base_colour": "<user id>/<project id>/textures/paving_diff_4k.jpg",
+  "roughness_map": "<user id>/<project id>/textures/paving_rough_4k.jpg",
+  "normal": "<user id>/<project id>/textures/paving_nor_gl_4k.jpg",
+  "displacement": "<user id>/<project id>/textures/paving_disp_4k.png",
+  "scale": 2.0,
+  "tint": [1, 1, 1],
+  "bump": 1.0
+}
+```
+
+- **Where the files go.** Bucket `project-references`, in this project's own folder: the plan names the path inside
+  the bucket, `<user id>/<project id>/...`, with no bucket name (the examples use a `textures` folder; any folder
+  under the project's works). Upload with `avt_upload_asset` (bucket `project-references`). **Setup has no texture
+  upload yet**: the files go in with `avt_upload_asset`, and the path written in the plan starts with the user id
+  folder, as that tool answers it. JPEG or PNG, by the file's ending (`.jpg`, `.jpeg`, `.png`) and again by its
+  first bytes on the worker. EXR is not read: take the JPG or PNG of each map. A path is written with letters,
+  digits and `_ . / + -` only, starting with a letter or a digit, at most 240 characters: a file named
+  `paving (1).jpg` or `paving diff.jpg` is refused, and the sentence gives this rule and the path. Rename the file
+  before it is uploaded.
+- **Which files.** `base_colour` is the picture and is what makes the material textured. `roughness_map`, `normal`
+  and `displacement` are optional and are refused without a `base_colour`. `normal` is an OpenGL normal map (Poly
+  Haven's `nor_gl`; a DirectX map would light the relief upside down). `displacement` is read as a bump: it shades
+  the surface and moves no point. With no `roughness_map` the material's `roughness` number is used. **A picture's
+  alpha channel is not read**, in any of the four: a `base_colour` PNG with see-through pixels is drawn as its
+  colour everywhere (it used to render black where it was see-through). No material is made see-through by a file.
+- **`scale`** is the metres one repeat of the picture covers, 0.01 to 1000, default 1. A scan photographed over 2 m of
+  ground takes `"scale": 2`. **`tint`** multiplies the picture (white changes nothing). **`bump`**, 0 to 2, default
+  1, is how strong the relief is, over its whole range and for both files. It multiplies how far a `normal` map
+  leans the surface. A `displacement` file shades the surface as if it rose and fell by up to 2 cm for each metre of
+  `scale`, times `bump`: at 2 the relief is twice that of 1 (measured on a wave picture: the light's unevenness
+  17 at 1 and 34 at 2), at 0 there is none. `colour` is what the viewport shows and what a `pbr` with no file is
+  drawn as.
+- **How it is laid on.** No object has a UV map. The picture is projected from three sides (a box projection) in the
+  object's own axes, in metres whatever size a group gives the object, with the sides fading into each other over a
+  narrow band at an edge. Each object starts the picture at its own place in the repeat, a part of one repeat on
+  each axis worked out from the object's name (`set_geometry.picture_shift`, the same every build). So two objects
+  of one material do not show the same patch, however far apart they stand: the start is not the object's place in
+  the set, which would give two posts a whole number of repeats apart the identical patch. The start is fixed to
+  the object, so the picture does not move when the camera or the object does. **What this costs:** two objects that
+  touch do not carry one unbroken picture across the join. A wall that must read as one surface is one object (one
+  `box` or one `extrude`), not two boxes side by side. Each flag of a paving is moved again, so neighbouring flags
+  do not show the same patch: a paving wants a picture of plain stone. A picture that has its own joints (a brick or
+  cobble scan) belongs on a `box` or an `extrude`.
+- **Repeats show on a wide surface.** One object repeats its picture every `scale` metres with nothing to break it
+  up: a 30 m wall with a 2 m picture shows the same stain fifteen times in a row. A larger `scale` gives fewer,
+  larger repeats (and larger stones: it is the metres the photographed patch covers, so past the scan's real size
+  the stones are too big); a smaller one gives more. Use a scan of a larger patch for a wide wall, or split the wall
+  where a pier or a door breaks it anyway.
+- **An unevenly scaled object weakens its normal map along the stretched axis.** The picture is not stretched (it
+  is laid on in metres), but the lean a normal map gives is. The review of this change measured a lit tile at 173
+  against 193 for the same map on an object that is not scaled. Give an object its size in `size`, not by an uneven
+  `scale`, where its relief matters.
+- **Caps.** 64 different files a plan (a file two materials share counts once), held by the validator and again at
+  the claim. **The files' total size is checked at the claim, before any link is signed and so before anything is
+  downloaded** (`textureBudget`, from the size Storage records for each file): a plan whose files come to more than
+  768 MB as the scene file packs them is stopped there, with the largest files named, and not after a whole build.
+  The rest is held by the worker before Blender starts, and again by `set_build.py` as it loads each picture:
+
+  | Cap | Value | Why |
+  |---|---|---|
+  | One file | 32 MB | The download stops when it passes it. |
+  | One picture's longer side | 16,384 pixels | Read from the file's own header (PNG `IHDR`, JPEG frame header) with nothing decoded. A file of a few bytes can declare 60,000 by 60,000 pixels, which is about 14 GB once opened. A header that cannot be read is refused. |
+  | All of one build's pictures together | 1,073,741,824 pixels (64 pictures of 4096 by 4096; 16 of 8192 by 8192; 4 of 16,384 by 16,384). **A picture of 16 bits a channel counts four times** (16 such pictures of 4096 by 4096). | Blender holds every pixel in memory: 4 bytes a pixel at 8 bits a channel, and 16 bytes a pixel for a 16-bit PNG, which it opens as floats. The worker reads the bit depth from the PNG's header; `set_build.py` reads it from the header, from the picture library, and from how Blender holds the picture. |
+  | All of one build's files together, as packed | 768 MB | They are packed into `set.blend`, and AVT takes a scene file up to 1 GB (see "In the scene file"). Checked at the claim, again as the worker downloads, and again in `set_build.py`. |
+  | All of one build's downloads together | 20 minutes (and 10 minutes for any one file) | Slow files cannot hold the worker for hours. |
+
+  A file used both as `base_colour` and as a data map (`roughness_map`, `normal`, `displacement`) is one download and
+  two pictures in Blender, which keeps one colour space a picture, and **Blender packs the file's bytes with each
+  of the two** (measured on Blender 5.3: one 939,088-byte file loaded twice, or loaded once and copied, adds
+  1,878,176 bytes to the scene file; a packed file cannot serve two pictures). So such a file counts twice against
+  the 768 MB and the pixel total, at the claim, on the worker and in `set_build.py`, and the report says so
+  (`loads: 2`). A file used as two data maps, or by two materials, is one picture and counts once.
+- **Path.** No folder of the path may be `.` or `..`, and it has no `//`: Storage's web address drops a `.` folder,
+  so such a path would name a different file from the one written.
+- **Who may read what.** A build reads only files in the job's own user's folder for the job's own project. That is
+  decided at the claim, on the job row's user and project (`_shared/builtSet.ts setTextureFiles`), where the links
+  are signed; the validator's path rule is only the first word. A link is for one file, read only, and is never
+  written to a log or an error. The worker fetches the link as it was signed and refuses a redirect: only the
+  signed address was checked to be this project's Storage.
+- **When a file is wrong.** A file in another folder, a file that is not in Storage, one that does not download, one
+  past a cap above, or one that is not a JPEG or PNG fails the build and names the material or the file. No flat
+  colour is drawn in its place. AVT also refuses to file a build whose report does not say each textured material was drawn
+  from its files (an older worker would have drawn them flat).
+- **A header written to mislead.** The size in the header is read strictly. In a JPEG, only tables, application
+  blocks and a comment may stand before the frame header, each with its length; `FF 00` there, a reserved code, a
+  restart, a second start, a stray byte between blocks or a length past the file's end make the header unreadable,
+  and the file is refused by name (worker and `set_build.py`, the same reading). Those are the places where a
+  reader that steps by lengths and Blender's, which hunts for the next marker, find different frame headers: the
+  review made a file that read 16 by 16 here and opened as 17,000 by 64 in Blender. A plain JPEG from a camera or an
+  editor has none of them; one that does is saved again as a plain JPEG. Then `set_build.py` asks the picture
+  library what the file is **before it reads a row**: the size it opens at is held to the longest side and to the
+  build's pixels, and it has to be the size the header declared, or the file is refused. The same is asked of what
+  Blender opened, before the picture is packed.
+- **A file that was cut short.** Every picture is read to its last row before the build takes it (OpenImageIO, which
+  Blender's own Python carries; a build without it checks that the file ends the way its kind ends). Half a JPEG
+  stops the build by name: Blender alone opens it, draws the missing part grey and says nothing. **Not caught:** a
+  file whose end is whole and whose middle is damaged. The JPEG reader only warns about it and gives the rows it
+  could make out, so such a file builds (measured, 10 Dec 2026, on a JPEG with a stretch of its middle zeroed).
+- **Which file it was.** The report lists each texture file with its `bytes` and `sha256` as the build read it. The
+  worker checks them against what it downloaded and sends nothing if they differ; AVT keeps them on the set and
+  does not file a build that lacks them. A file written over in Storage later no longer matches the kept sha256.
+- **In the scene file.** The pictures are packed into `set.blend`. This was chosen over leaving them beside the
+  file because the saved set has to stay usable when it is moved: the job's folder is removed once the files are
+  uploaded, and a `set.blend` that pointed at pictures on the Studio's disk would open pink anywhere else. The cost
+  is size. A packed picture takes its file's own bytes (a 6 MB JPEG adds 6 MB; it is not stored opened up), so
+  `set.blend` is about the geometry plus the sum of the texture files, a file used as colour and as data counted
+  twice. **AVT takes a scene file up to 1 GB** (1,073,741,824 bytes: `BLEND_MAX_BYTES` in `_shared/builtSet.ts`,
+  the same number in `setBuild.mjs`, and the `project-exports` bucket's own limit in the migrations). So one build's
+  texture files may come to 768 MB together, which leaves 256 MB for the geometry; the worker stops a build that
+  passes it while it is still downloading, and names the file that took it past. If `set.blend` still comes out
+  over 1 GB, the worker stops before anything is uploaded and says its size; nothing is saved. A 4K JPEG set of
+  four maps is about 20 to 40 MB, so 768 MB is about twenty such sets.
 
 **Objects.** Every object takes `name`, `kind`, and optionally `at` ([x, y, z], default the origin of its parent),
 `rotate` ([x, y, z] in degrees) and `scale` (one number or three). A box, cylinder, lathe and extrude stand on Z 0 of
@@ -611,7 +735,12 @@ optionally `start` (degrees, 0), `arc` (360; negative turns the other way), `foc
 
 `report.json` is stored on the row with the outputs added. The counted parts: `views[]` (`pixels`, `object`, `sky`,
 `void`, `inside`), `orbits[]` (`frames`, `pixels`, `void_frames[{frame, void}]`, `inside_frames[{frame, object}]`),
-`skipped[]` and `flat_materials[]`. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
+`skipped[]` and `flat_materials[]`. `textured_materials[]` lists each `pbr` material drawn from files (`name`,
+`scale`, `files` by field); what is stored on the row is the plan's own list, kept only when the worker's report names
+every one. `textures[]` lists each file read (`path`, `width`, `height`, `bytes`, `sha256`, and `loads`: 1, or 2
+for a file used both as colour and as data); what is stored on the row is one entry for each path the plan names,
+kept only when the worker's report gives every one with its size and sha256. `texture_loads` is the pictures
+Blender holds and `texture_bytes_packed` the bytes of them packed into `set.blend`, as the worker reported them. It also holds what was built (`scene`: objects by kind, bounds, the lowest point),
 and for every camera its lens and whether it stands inside an object (`checks`), which is written even when nothing is
 rendered. After a render an orbit's `checks` row carries `inside_count` and the frames are listed once, in `orbits[]`.
 
@@ -622,7 +751,38 @@ repeat spacing, the cameras, the void count. `setPlan.test.ts` holds the worker'
 text and the same limits as Python's. `set_build_test.py` runs Blender headless with `--no-render` on the fixture,
 reopens the saved scene and asserts on its data; it skips when Blender is not installed.
 
-Two tests render. `RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the side the sun stands in
+Three tests render. `RendersATexturedSet` (first run 10 Dec 2026 on Blender 5.3) builds floors and walls from
+pictures made in the test, 64 pixels a side: red and green stripes, four normal maps that each lean the surface one
+known way, a height picture of waves, and a grey picture that is see-through all over. It reads the saved scene's
+node trees back and holds that the roughness file is linked to the shader's roughness, that the shader's normal
+comes from the height file's node with the normal map feeding that node (neither replaces the other), that `bump`
+is in the normal map's lean and in the height's reach, that every picture is placed by the object's own start and
+the flag's own tone, and that two objects, and two flags, do not share a start. In pictures it holds that two floors
+of one material a whole number of repeats apart do not show the same patch, that `bump` 0, 1 and 2 give no relief,
+relief, and twice the relief on a height file, that `bump` 0 flattens a normal map, and that a see-through base
+colour is drawn as its colour. Each of these was checked by taking the fix out and seeing the test fail. It also holds that the picture reaches the render (stripes on the textured floor, one colour on a `pbr` with no
+file), that `scale` is the metres one repeat covers (a 2 m picture changes twice as often as a 4 m one over the same
+floor), that a group which scales an object does not stretch its picture, that a tint multiplies the picture, that a normal map leans a floor, a +X wall
+and a -Y wall the way the box projection lays the picture (lit from a known side), that the report names each
+material and file, and that the saved scene holds the pictures packed, colour as sRGB and data as Non-Color.
+`RefusesATextureItCannotRead` holds that a file not handed to the build, not on disk or not a picture stops the build
+by name and saves no scene, that half a JPEG does too, and that 33 bytes declaring a 60,000 by 60,000 picture are
+refused by name before Blender opens them, and that a real JPEG arranged to read 16 by 16 to a reader that steps by
+block lengths (it is 300 by 40) is refused by name. `HoldsPicturesToWhatABuildCanHold` runs the picture loader inside
+Blender with the limits set small: a file used as colour and as data is counted twice, the pixel and file totals stop
+a build, that same arranged JPEG is refused on the size the picture library opens it at before a row is read (the
+rows asked for are counted: none) and again on what Blender opened, and a PNG of 16 bits a channel counts four times
+from its header, from the picture library and from how Blender holds it. `setBuild.test.ts` holds the worker's side: the header reading (the arranged
+JPEG and seventeen other malformed walks are unreadable), the 16-bit count, the side cap, the totals,
+the refused redirect, the one clock for all downloads, a file packed twice counted twice, the report's sizes and
+sha256 against the downloads, and the scene file's size before upload. `builtSet.test.ts` holds `textureBudget`
+(one file, the total, a file packed twice) and that a build is not filed without each file's size and sha256. No test
+opens a real picture of 16,384 pixels a side or a real 1 GB scene file: the limits are tested by setting them small.
+The size check at the claim reads Storage's own record of each file; that read is in `edit-render-worker-api` and
+has not run against live Storage. It does not hold: a real scanned texture at 4K, the roughness map's effect in a
+picture (its link is held), a rotated or unevenly scaled object's normal map, a file damaged in its middle, or how
+the fade at a box edge looks.
+`RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the side the sun stands in
 (for a sun in +X, +Y and -X), is neither burnt out nor black at the strength named above, that the film alone changes
 the picture, that the report names the sky and look used, and that every one of its plans counts the same object, sky
 and void as the two-colour sky. It does not hold what `bounce` looks like. The other is
@@ -640,9 +800,19 @@ look of any material, and the worker's clip encode. Those are proven only by a l
 - The Meditate plan is the terrace and what is seen from it. The rest of the palace (the approach, the gatehouse, the
   courtyard, the guards' hall and the terrace steps of `docs/videos/meditate/CONTEXT.md`) is not in the plan.
 - The performer is not in the set as a 3D character, and there are no monks.
-- `mesh` objects and `pbr` materials are not loaded.
+- `mesh` objects are not loaded.
+- A `pbr` material has not been through a live job yet, and no real scanned texture has been rendered with it: the
+  render tests use small pictures made in the test.
+- `displacement` shades the surface and moves no point: a deep relief (cobbles, roof tiles) stays flat at its edge.
+- A texture is laid in the object's own axes with no turn of its own: a plank's grain runs the way the picture has
+  it. There is no UV map and no per-material rotation or offset.
+- On a round object (a post, a lathe) the picture is still projected from three sides: where two sides meet, about
+  45 degrees round, the two fade into each other and a picture with strong lines shows the join (OBSERVED on a test
+  post, 10 Dec 2026).
+- Nothing checks at save that a texture file is in Storage: a missing file is first said when the build is claimed.
+- EXR and 16-bit TIFF maps are not read. A 16-bit PNG is read by Blender; none has been tried.
 - A paving region has to be convex.
-- Nothing is generated and no asset is downloaded.
+- Nothing is generated. No asset is downloaded from anywhere but this project's own Storage folder.
 
 **What the Meditate plan shows before any render** (OBSERVED, 10 Dec 2026, `set_build.py --no-render` on Blender 5.3).
 The orbit as written (radius 2.2 m about his seat) passes inside the monastery block on 32 of its 96 frames (31 to 62)

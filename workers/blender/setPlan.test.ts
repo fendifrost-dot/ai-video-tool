@@ -36,6 +36,7 @@ sys.path.insert(0, "workers/blender")
 import set_geometry as G
 print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, flagsTotal=G.MAX_FLAGS_TOTAL,
   terrainCellsTotal=G.MAX_TERRAIN_CELLS_TOTAL, profilePoints=G.MAX_PROFILE_POINTS,
+  textureSide=G.MAX_TEXTURE_SIDE, texturePixelsTotal=G.MAX_TEXTURE_PIXELS_TOTAL, textureBytesTotal=G.MAX_TEXTURE_BYTES_TOTAL,
   footprintPoints=G.MAX_FOOTPRINT_POINTS, segments=G.MAX_SEGMENTS, terrainCells=G.MAX_TERRAIN_CELLS, depth=G.MAX_DEPTH, version=G.VERSION, kinds=sorted(G.KINDS))))
 `], { encoding: "utf8" }));
     const { version, kinds, ...limits } = got;
@@ -159,7 +160,7 @@ describe("a bad plan is refused in plain words that name the field", () => {
   it("passes a small plan and changes nothing in it", () => {
     const plan = small();
     const before = JSON.stringify(plan);
-    expect(worker.validatePlan(plan)).toEqual({ ok: true, errors: [], counts: { objects: 1, instances: 1, materials: 2, views: 0, orbits: 0, orbitFrames: 0 } });
+    expect(worker.validatePlan(plan)).toEqual({ ok: true, errors: [], counts: { objects: 1, instances: 1, materials: 2, textures: 0, views: 0, orbits: 0, orbitFrames: 0 } });
     expect(JSON.stringify(plan)).toBe(before);
   });
 
@@ -347,6 +348,109 @@ except ValueError as e:
   });
 });
 
+describe("a pbr material names its texture files by their place in AVT's Storage", () => {
+  const UID = "3ca10935-8c3d-4479-9a0c-8bfe8050840c";
+  const PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
+  const at = (name: string) => `${UID}/${PID}/textures/${name}`;
+  const withPbr = (pbr: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ ...small(), materials: { ...small().materials, paving: { kind: "pbr", ...pbr }, ...more } });
+  const full = { base_colour: at("paving_diff_4k.jpg"), roughness_map: at("paving_rough_4k.jpg"), normal: at("paving_nor_gl_4k.jpg"), displacement: at("paving_disp_4k.png"), scale: 2, tint: [1, 0.97, 0.94], bump: 0.8, colour: [0.5, 0.5, 0.5], note: "Poly Haven" };
+
+  it("takes the four files, the metres one repeat covers, a tint and a relief strength", () => {
+    const got = worker.validatePlan(withPbr(full));
+    expect(got.errors).toEqual([]);
+    expect(got.counts).toMatchObject({ materials: 3, textures: 4 });
+    expect(worker.texturePaths(withPbr(full))).toEqual([full.base_colour, full.roughness_map, full.normal, full.displacement]);
+    expect([worker.TEXTURE_BUCKET, worker.TEXTURE_TYPES, worker.LIMITS.textures, worker.LIMITS.textureBytes]).toEqual(["project-references", [".jpg", ".jpeg", ".png"], 64, 32 * 1024 * 1024]);
+    // a pbr with no file is still a plan: it is drawn as its flat colour, and the report says so
+    expect(worker.validatePlan(withPbr({ colour: [0.4, 0.4, 0.4] }))).toMatchObject({ ok: true, counts: { textures: 0 } });
+    // two materials that share a file read it once
+    expect(worker.validatePlan(withPbr(full, { wall: { kind: "pbr", base_colour: full.base_colour, scale: 3 } })).counts.textures).toBe(4);
+  });
+
+  it("refuses a path that is not a picture in a user's folder and a project's folder", () => {
+    const where = /materials\.paving\.base_colour must be a file in this project's folder of the project-references bucket, written <your user id>\/<the project's id>\/\.\.\.\/<name>, ending in \.jpg, \.jpeg, \.png/;
+    for (const bad of [at("paving.exr"), at("paving.tif"), at("paving"), `${UID}/paving.jpg`, "paving.jpg", at(".jpg")]) expect(errorsOf(withPbr({ base_colour: bad })), bad).toMatch(where);
+    for (const bad of ["https://polyhaven.com/a/paving.jpg", `/${at("a.jpg")}`, `${UID}/../${PID}/textures/a.jpg`, `${UID}//${PID}/a.jpg`, `project-references:${at("a.jpg")}`, "", 7, null]) {
+      expect(errorsOf(withPbr({ base_colour: bad })), String(bad)).toMatch(/materials\.paving\.base_colour must be a path inside AVT's Storage/);
+    }
+    expect(worker.texturePathOk(at("deep/er/Paving_Diff.JPG"))).toBe(true);
+    // a name with a space or a bracket is refused with the rule it broke and the path that broke it
+    const rule = "must be a path inside AVT's Storage, written with letters, digits and _ . / + - only (no space, no bracket, no other mark), starting with a letter or a digit, at most 240 characters, with no web address, no leading slash, no .. and no //. It is ";
+    for (const bad of [at("paving stones diff.jpg"), at("paving (1).jpg"), at("pavé.jpg"), at("a,b.jpg"), at("a%20b.jpg")]) {
+      expect(errorsOf(withPbr({ base_colour: bad })), bad).toBe(`materials.paving.base_colour ${rule}"${bad.replace("é", "?")}"`);
+    }
+    expect(errorsOf(withPbr({ base_colour: 7 }))).toBe(`materials.paving.base_colour ${rule}7`);
+    expect(errorsOf(withPbr({ base_colour: null }))).toBe(`materials.paving.base_colour ${rule}null`);
+    expect(errorsOf(withPbr({ base_colour: `${at("a")}${"x".repeat(300)}.jpg` }))).toMatch(/It is "3ca10935-8c3d-4479-9a0c-8bfe8050840c\/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3\/textures\/ax{36}\.\.\."$/);
+    expect(worker.storagePathRule(undefined)).toMatch(/It is nothing$/);
+    // a "." folder is the folder it stands in: Storage's web address drops it, so the path would name another file
+    for (const bad of [`${UID}/${PID}/./a.png`, at("./a.png"), `${UID}/./${PID}/a.png`, `${UID}/${PID}/textures/././a.jpg`]) {
+      expect(errorsOf(withPbr({ base_colour: bad })), bad).toMatch(/materials\.paving\.base_colour must be a file in this project's folder .*, with no folder named "\."$/);
+      expect(worker.texturePathOk(bad), bad).toBe(false);
+      expect(worker.textureOwnedBy(bad, UID, PID), bad).toBe(false);
+      expect(edge.textureOwnedBy(bad, UID, PID), bad).toBe(false);
+      expect(worker.texturePaths(withPbr({ base_colour: bad }))).toEqual([]);
+    }
+    // a dot inside a name is a name
+    expect(worker.texturePathOk(at("paving.v2.diff.jpg"))).toBe(true);
+    expect(worker.texturePathOk(at(".hidden/a.jpg"))).toBe(true);
+    expect(worker.texturePaths(withPbr({ base_colour: "https://x/a.jpg" }))).toEqual([]);
+  });
+
+  it("refuses a data file with no picture, and numbers outside their bounds", () => {
+    for (const key of ["roughness_map", "normal", "displacement"]) {
+      expect(errorsOf(withPbr({ [key]: at("x.png") }))).toBe(`materials.paving.${key} is read only when the material also names a base_colour file`);
+    }
+    expect(errorsOf(withPbr({ ...full, scale: 0.001 }))).toMatch(/materials\.paving\.scale must be between 0\.01 and 1000 for a pbr material: the metres one repeat of the picture covers/);
+    expect(errorsOf(withPbr({ ...full, scale: 5000 }))).toMatch(/materials\.paving\.scale must be between 0\.01 and 1000/);
+    expect(errorsOf(withPbr({ ...full, scale: 0 }))).toMatch(/materials\.paving\.scale must be above 0/);
+    expect(errorsOf(withPbr({ ...full, bump: 3 }))).toMatch(/materials\.paving\.bump must be between 0 and 2/);
+    expect(errorsOf(withPbr({ ...full, tint: [1, 2, 1] }))).toMatch(/materials\.paving\.tint\[1\] must be between 0 and 1/);
+    expect(errorsOf(withPbr({ ...full, uv: "box" }))).toMatch(/materials\.paving\.uv is not a field/);
+    // a texture field belongs to pbr alone
+    expect(errorsOf({ ...small(), materials: { ...small().materials, stone: { kind: "stone_flags", base_colour: at("a.jpg") } } })).toMatch(/materials\.stone\.base_colour is not a field/);
+  });
+
+  it("counts each file once and stops at 64", () => {
+    const many = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`m${i}`, { kind: "pbr", base_colour: at(`m${i}.jpg`), normal: at(`m${i}_nor.png`) }]));
+    expect(worker.validatePlan({ ...small(), materials: { ...small().materials, ...many(32) } })).toMatchObject({ ok: true, counts: { textures: 64 } });
+    expect(errorsOf({ ...small(), materials: { ...small().materials, ...many(33) } })).toBe("materials name 66 texture files; 64 is the most one build reads. Let materials share a file, or texture fewer materials");
+  });
+
+  it("says how many times the scene file packs each file: twice when it is colour and data", () => {
+    const set = withPbr(full, { wall: { kind: "pbr", base_colour: full.base_colour, roughness_map: full.base_colour, normal: full.normal }, door: { kind: "pbr", base_colour: at("door.jpg"), roughness_map: full.roughness_map, displacement: full.roughness_map } });
+    expect(worker.textureUses(set)).toEqual([
+      { path: full.base_colour, packs: 2 },
+      { path: full.roughness_map, packs: 1 },
+      { path: full.normal, packs: 1 },
+      { path: full.displacement, packs: 1 },
+      { path: at("door.jpg"), packs: 1 },
+    ]);
+    expect(worker.textureUses(set).map((use) => use.path)).toEqual(worker.texturePaths(set));
+    expect(worker.textureUses(small())).toEqual([]);
+    expect(edge.textureUses(set)).toEqual(worker.textureUses(set));
+    const sizes = Object.fromEntries(worker.texturePaths(set).map((path: string) => [path, 1000]));
+    expect(worker.textureBudget(set, sizes)).toEqual({ ok: true, bytes: 6000 });
+    expect(edge.textureBudget(set, sizes)).toEqual({ ok: true, bytes: 6000 });
+  });
+
+  it("knows a file in this user's folder for this project from any other", () => {
+    expect(worker.textureOwnedBy(at("a.jpg"), UID, PID)).toBe(true);
+    const other = "11111111-2222-4333-8444-555555555555";
+    expect(worker.textureOwnedBy(`${other}/${PID}/textures/a.jpg`, UID, PID)).toBe(false);
+    expect(worker.textureOwnedBy(`${UID}/${other}/textures/a.jpg`, UID, PID)).toBe(false);
+    expect(worker.textureOwnedBy(`${PID}/${UID}/textures/a.jpg`, UID, PID)).toBe(false);
+    // Storage tells upper case from lower: a folder in another case is another folder
+    expect(worker.textureOwnedBy(at("a.jpg").toUpperCase().replace(".JPG", ".jpg"), UID, PID)).toBe(false);
+    expect(worker.textureOwnedBy(`${UID}x/${PID}/a.jpg`, UID, PID)).toBe(false);
+    expect(worker.textureOwnedBy(at("a.jpg"), "", "")).toBe(false);
+    expect(worker.textureOwnedBy(at("a.jpg"), undefined as never, PID)).toBe(false);
+    // the edge copy answers the same
+    expect(edge.textureOwnedBy(at("a.jpg"), UID, PID)).toBe(true);
+    expect(edge.texturePaths(withPbr(full))).toEqual(worker.texturePaths(withPbr(full)));
+  });
+});
+
 describe("what a build's report means is worked out from its counts", () => {
   const clean = { views: [{ name: "6547", pixels: 1000, void: 0, sky: 300, object: 700 }], orbits: [{ name: "seat", frames: 96, pixels: 1000, void_frames: [], inside_frames: [] }] };
 
@@ -382,7 +486,11 @@ describe("what a build's report means is worked out from its counts", () => {
     expect(worker.voidVerdict({ ...clean, skipped: report.skipped })).toMatchObject({ complete: false, voidPixels: 0 });
     // a material drawn flat is said and does not make a set incomplete
     expect(worker.voidVerdict({ ...clean, flat_materials: [{ name: "scan" }] }).complete).toBe(true);
-    expect(worker.voidVerdict({ ...clean, flat_materials: [{ name: "scan" }] }).words).toMatch(/1 material is drawn as a flat colour: scan\. Texture files are not loaded yet\./);
+    expect(worker.voidVerdict({ ...clean, flat_materials: [{ name: "scan" }] }).words).toMatch(/1 material is drawn as a flat colour: scan\. A pbr material is textured once it names a base_colour file\./);
+    // a material drawn from picture files is said too, and takes nothing from the verdict
+    const pictured = worker.voidVerdict({ ...clean, textured_materials: [{ name: "paving" }, { name: "wall" }] });
+    expect(pictured.complete).toBe(true);
+    expect(pictured.words).toMatch(/2 materials are drawn from picture files: paving, wall\.$/);
     expect(got.words).toMatch(/1 object was not built: rock \(a mesh file is not loaded yet\)\./);
   });
 

@@ -25,7 +25,7 @@ import { fileURLToPath } from "node:url";
 import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
-import { SET_BUILD_CAN, SET_BUILD_METHOD, runSetBuild } from "./setBuild.mjs";
+import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
@@ -357,7 +357,8 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // "camera": this worker passes a shot's own camera and his size to the set (allowlist.mjs). AVT hands a job that names
 // them only to a worker that says so: an older one would render camera 6547 without a word.
 // "set_build": this worker has set_build.py and setBuild.mjs. AVT hands a set build only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN];
+// "set_textures": it also downloads the picture files a set's pbr materials name.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;

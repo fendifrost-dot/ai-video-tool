@@ -26,6 +26,7 @@ A heading is in degrees about Z. Heading 0 looks toward -Y, and a positive headi
 toward +X (terrace_set2.py's pan). A tilt is in degrees and positive looks down (--tilt-cam).
 A direction for the sun or a mountain arc is the usual angle of a map: 0 is +X, 90 is +Y.
 """
+import hashlib
 import math
 import random
 
@@ -42,8 +43,89 @@ MAX_SEGMENTS = 64
 MAX_TERRAIN_CELLS = 40000
 MAX_TERRAIN_CELLS_TOTAL = 200000
 MAX_DEPTH = 6
+MAX_TEXTURE_SIDE = 16384                         # a texture picture's longer side, in pixels
+MAX_TEXTURE_PIXELS_TOTAL = 64 * 4096 * 4096      # one build's pictures together, each use counted
+MAX_TEXTURE_BYTES_TOTAL = 768 * 1024 * 1024      # one build's texture files together, as packed into set.blend
 
 KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group")
+
+
+def picture_shift(name):
+    """Where one object's texture picture starts: a part of one repeat on each of the three axes, each 0 up to 1,
+    worked out from the object's name. The same name gives the same start in every build, so nothing swims, and
+    two objects never start alike because they stand a whole number of repeats apart."""
+    digest = hashlib.sha256(str(name).encode("utf-8")).digest()
+    return tuple(int.from_bytes(digest[4 * i:4 * i + 4], "big") / 4294967296.0 for i in range(3))
+
+
+def picture_ends_whole(data):
+    """Whether a picture file ends the way a whole one does: a JPEG with its end marker, a PNG with its last
+    chunk. A file cut short in a download ends in neither. Used where no decoder is at hand to read every row."""
+    if data[:8] == PNG_MAGIC:
+        return data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+    if data[:3] == b"\xff\xd8\xff":
+        return data.rstrip(b"\x00").endswith(b"\xff\xd9")
+    return False
+
+
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+def picture_header(data):
+    """(width, height, bits a channel) as a PNG's first chunk (IHDR) or a JPEG's frame header (SOF) declares
+    them, read from the file's first bytes with nothing decoded. None when the bytes are neither or the header
+    cannot be read. The same reading as setBuild.mjs pictureSize.
+
+    A JPEG is walked strictly: before its frame header only a table, an application block or a comment may
+    stand, each a marker with its length. FF 00, a reserved code, a restart, a second start, a byte that is not
+    FF where a marker belongs or a length past the file's end make it unreadable. Those are the places where a
+    reader that steps by lengths and one that hunts for the next marker (Blender's) find different frame
+    headers: a file could say 16 by 16 here and open as 17000 by 64 there."""
+    if data[:8] == PNG_MAGIC:
+        if len(data) < 29 or data[8:12] != b"\x00\x00\x00\x0d" or data[12:16] != b"IHDR" or data[24] not in (1, 2, 4, 8, 16):
+            return None
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"), data[24]
+    if data[:3] == JPEG_MAGIC:
+        at = 2
+        while at + 4 <= len(data) and data[at] == 0xFF:
+            code = data[at + 1]
+            if code == 0xFF:
+                at += 1
+                continue
+            frame = 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC)
+            before = code in (0xC4, 0xCC, 0xDB, 0xDD, 0xFE) or 0xE0 <= code <= 0xEF
+            if not frame and not before:
+                return None
+            length = int.from_bytes(data[at + 2:at + 4], "big")
+            if length < 2 or at + 2 + length > len(data):
+                return None
+            if frame:
+                if length < 8:
+                    return None
+                return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big"), data[at + 4]
+            at += 2 + length
+    return None
+
+
+def picture_size(data):
+    """(width, height) as the file's header declares it, or None (picture_header)."""
+    header = picture_header(data)
+    return None if header is None else header[:2]
+
+
+def pixel_weight(deep):
+    """How many times a picture's pixels count toward what one build holds in memory: 4 when it has more than
+    8 bits a channel. Blender opens such a picture as floats, 16 bytes a pixel where an 8-bit one takes 4."""
+    return 4 if deep else 1
+
+
+def picture_weight(data):
+    """pixel_weight as the file's header declares it (a PNG of 16 bits a channel), before anything is opened."""
+    header = picture_header(data)
+    return pixel_weight(header is not None and header[2] > 8)
 
 
 # ---- small vector helpers -------------------------------------------------------------------

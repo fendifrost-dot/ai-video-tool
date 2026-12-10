@@ -1,7 +1,11 @@
 """Build a set as real geometry from a plan (method "set-build"). $0. Runs inside Blender, headless.
 
   blender --python-exit-code 1 -b --factory-startup -P set_build.py -- --plan plan.json --out DIR
-          [--pct 50] [--samples 16] [--no-render]
+          [--textures textures.json] [--pct 50] [--samples 16] [--no-render]
+
+--textures names a JSON record: for each texture file a pbr material names (its path in AVT's
+Storage), the file on this disk that the worker downloaded for this job. A pbr material whose file is
+not in that record, is not on disk or is not a picture stops the build: no flat colour stands in.
 
 The plan is version 1 (README.md, "A built set"): metres, Z up. Every object in it becomes a mesh in
 the scene, so a camera can stand anywhere. Nothing about one video is written here: the plan is the
@@ -26,6 +30,7 @@ The render settings are the ones the terrace set uses: EEVEE, the Standard view 
 Cycles and no device setting: Cycles on Metal hangs on the Studio.
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -46,7 +51,14 @@ SOLID_KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving")
 NEAR = 0.05                  # every camera's near plane, metres
 PROBES = (Vector((0.1234, 0.4567, 0.8811)).normalized(), Vector((-0.3711, 0.2113, -0.9042)).normalized())
 MESH_NOT_LOADED = "a mesh file from Storage is not loaded by this build yet"
-PBR_NOT_LOADED = "texture files from Storage are not loaded by this build yet; a flat colour stands in"
+PBR_NO_PICTURE = "a pbr material that names no base_colour file is drawn as its flat colour"
+TEXTURE_FIELDS = ("base_colour", "roughness_map", "normal", "displacement")
+# every object carries its own size here, so a picture laid in metres is not stretched by a scaled group
+SCALE_PROP = "set_scale3"
+SHIFT_PROP = "set_shift3"      # where this object's texture picture starts, a part of one repeat on each axis
+HEIGHT_METRES = 0.02           # a height file shades as if the surface rose this far, per metre of picture, at bump 1
+BOX_BLEND = 0.15             # how far two sides of the box projection fade into each other at an edge
+TONE_SHIFT = (17.31, 29.17, 7.73)   # metres one paving flag's picture is moved from its neighbour's, per unit of tone
 
 
 def say(progress, words):
@@ -125,6 +137,30 @@ class Nodes:
         self.tree.links.new(vector, node.inputs[0])
         return node.outputs[name]
 
+    def vmath(self, operation, a, b=None, scale=None):
+        """Vector maths. DOT_PRODUCT answers a number; every other operation here answers a vector."""
+        node = self.new("ShaderNodeVectorMath", operation=operation)
+        self.put(node.inputs[0], a)
+        if b is not None:
+            self.put(node.inputs[1], b)
+        if scale is not None:
+            self.put(node.inputs["Scale"], scale)
+        return node.outputs["Value" if operation == "DOT_PRODUCT" else "Vector"]
+
+    def mixv(self, factor, a, b):
+        node = self.new("ShaderNodeMix")
+        node.data_type = "VECTOR"
+        self.put(node.inputs[0], factor)
+        self.put(node.inputs[4], a)
+        self.put(node.inputs[5], b)
+        return node.outputs[1]
+
+    def turn(self, vector, kind, source, target):
+        node = self.new("ShaderNodeVectorTransform", vector_type=kind, convert_from=source, convert_to=target)
+        # by name: on Blender 5.3 this node's first socket is not its vector
+        self.tree.links.new(vector, node.inputs["Vector"])
+        return node.outputs[0]
+
 
 def set_input(node, names, value, nodes=None):
     """Set the first input the node has under one of these names. Names differ between Blender versions."""
@@ -149,8 +185,209 @@ def use_nodes(block):
     return Nodes(block.node_tree)
 
 
-def make_material(name, spec, flat):
-    """One of the plan's materials. Procedural: no picture file is read."""
+class Pictures:
+    """The texture files handed to this build: Storage path to a file on this disk. Each is read once per use
+    (colour or data), checked to be a picture of a size this build can hold, and packed into the scene so
+    set.blend holds it. A file used both as colour and as data is read and packed twice: Blender keeps one
+    colour space a picture, so the two uses are two pictures. Each use is counted against the totals."""
+
+    def __init__(self, files=None):
+        self.files = dict(files or {})
+        self.loaded = {}
+        self.read = {}
+        self.pixels = 0
+        self.bytes = 0
+
+    @staticmethod
+    def fault(local, data, opened=None):
+        """Why a picture file cannot be read to its last row, or "" when it can. Blender itself opens a JPEG that
+        was cut short and draws the missing part grey, without a word; this reads every row with the picture
+        library Blender ships (OpenImageIO) and takes its error. Without that library, the file's own end is
+        checked instead. `opened(width, height, deep)` is called with what the library reads from the file
+        before any row is read, and may raise."""
+        try:
+            import OpenImageIO as oiio
+        except Exception:  # noqa: BLE001
+            return "" if G.picture_ends_whole(data) else "the file ends before the picture does"
+        source = oiio.ImageInput.open(local)
+        if source is None:
+            return "it could not be opened as a picture"
+
+        def said():
+            words = str(source.geterror() or "").split(' ("')[0].split("\n")[0].strip()
+            return words[:100] or "a row could not be read"
+        try:
+            spec = source.spec()
+            if opened is not None:
+                opened(int(spec.width), int(spec.height), str(spec.format) not in ("uint8", "int8"))
+            last = spec.y + spec.height
+            for row in range(spec.y, last, 256):
+                rows = source.read_scanlines(row, min(row + 256, last), 0, 0, spec.nchannels, "uint8")
+                if rows is None or source.has_error:
+                    return said()
+            return said() if source.has_error else ""
+        finally:
+            source.close()
+
+    def sized(self, who, width, height):
+        """Refuse a picture too large to hold, by the file's name."""
+        if width < 1 or height < 1:
+            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
+        if width > G.MAX_TEXTURE_SIDE or height > G.MAX_TEXTURE_SIDE:
+            raise ValueError(f"{who} is {width} by {height} pixels; {G.MAX_TEXTURE_SIDE} is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)")
+
+    def same(self, who, declared, width, height):
+        """What a reader opened against what the header declared. The opened size is the one that counts, so it
+        is held to the longest side first; then the two have to agree. A file that says one size in its header and
+        opens as another was written to pass the first check, or is damaged: either way it is not taken."""
+        self.sized(who, width, height)
+        if (width, height) != tuple(declared):
+            raise ValueError(f"{who} says {declared[0]} by {declared[1]} pixels in its header and is {width} by {height} when it is opened. Save it again as a plain JPEG or PNG, upload it, then build again")
+
+    def room(self, who, width, height, weight):
+        """Refuse a picture that takes this build's pictures past what one build holds in memory."""
+        if self.pixels + width * height * weight > G.MAX_TEXTURE_PIXELS_TOTAL:
+            raise ValueError(f"{who} takes this build's pictures past {G.MAX_TEXTURE_PIXELS_TOTAL // 1000000} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials")
+
+    def load(self, material, field, path, data):
+        key = (path, data)
+        if key in self.loaded:
+            return self.loaded[key]
+        who = f"material {material}: its {field} file {path}"
+        local = self.files.get(path)
+        if not isinstance(local, str) or not local:
+            raise ValueError(f"{who} was not handed to this build. Put the file in the project's textures in AVT, then build again")
+        if not os.path.isfile(local):
+            raise ValueError(f"{who} is not in this build's folder: the download did not arrive")
+        # the size the file's own header declares, before Blender decodes a pixel of it: a file of a few
+        # kilobytes can declare a picture that takes gigabytes of memory to open
+        with open(local, "rb") as fh:
+            held = fh.read()
+        declared = G.picture_size(held)
+        if declared is None:
+            if held[:8] == G.PNG_MAGIC or held[:3] == G.JPEG_MAGIC:
+                raise ValueError(f"{who} is a picture whose size in pixels could not be read from its header: the header is damaged, or is not written the plain way. Save it again as a plain JPEG or PNG, upload it, then build again")
+            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
+        self.sized(who, *declared)
+        size = os.path.getsize(local)
+        self.room(who, declared[0], declared[1], G.picture_weight(held))
+        if self.bytes + size > G.MAX_TEXTURE_BYTES_TOTAL:
+            raise ValueError(f"{who} takes this build's texture files past {G.MAX_TEXTURE_BYTES_TOTAL // (1024 * 1024)} MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
+        # What the picture library reads from the file's own header, before it reads a row: the size has to be
+        # one this build can hold and the size the header declared, and a picture of more than 8 bits a channel
+        # counts four times. Then every row of it: a file cut short would otherwise be drawn with grey in it.
+        def opened(width, height, deep):
+            self.same(who, declared, width, height)
+            self.room(who, width, height, G.pixel_weight(deep))
+        fault = self.fault(local, held, opened)
+        if fault:
+            raise ValueError(f"{who} is cut short or damaged and cannot be read to its last row ({fault}). Upload the file again, then build again")
+        try:
+            image = bpy.data.images.load(local, check_existing=False)
+        except Exception as e:  # noqa: BLE001
+            raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG") from e
+        width, height = int(image.size[0]), int(image.size[1])
+        try:
+            # again on what Blender read, before it is packed: its reader is the one that counts
+            self.same(who, declared, width, height)
+            if not image.has_data:
+                raise ValueError(f"{who} could not be read as a picture: Blender opened it and holds no pixels of it")
+            # a picture Blender holds as floats (16 bits a channel in the file) takes four times the memory
+            weight = G.pixel_weight(bool(image.is_float))
+            self.room(who, width, height, weight)
+        except ValueError:
+            bpy.data.images.remove(image)
+            raise
+        # A picture with an alpha channel is read as its colour alone: Blender would otherwise multiply the
+        # colour by the alpha, and a see-through part of a base colour would be drawn black.
+        image.alpha_mode = "NONE"
+        self.pixels += width * height * weight
+        self.bytes += size
+        image.name = f'{os.path.basename(path)}{".data" if data else ""}'
+        # a picture of colour is sRGB; roughness, normal and height are numbers, read as written
+        image.colorspace_settings.name = "Non-Color" if data else "sRGB"
+        image.pack()
+        self.loaded[key] = image
+        row = self.read.setdefault(path, {"path": path, "width": width, "height": height, "bytes": size, "sha256": hashlib.sha256(held).hexdigest(), "loads": 0})
+        row["loads"] += 1
+        return image
+
+
+def pbr_surface(n, bsdf, name, spec, pictures):
+    """A surface from picture files, laid on in metres from three sides (a box projection), so no object needs
+    a UV map. Returns (base colour, normal or None, whether roughness has a file, the files used).
+
+    Where a point falls on the picture: its place in its own object, in metres (the object's own size is carried
+    on the object, SCALE_PROP), moved by a paving flag's own tone, so two flags of one paving do not show the same
+    patch, and started at the object's own place in the repeat (SHIFT_PROP, from the object's name), so two
+    objects do not either. The start is a part of one repeat, not the object's place in the set: two posts that
+    stand a whole number of repeats apart would otherwise show the identical patch. Every part of this is fixed to
+    the object, so the picture does not move when the camera or the object does.
+
+    The nodes a test reads are named: "object scale", "object shift", "flag tone", "picture <field>",
+    "relief right", "relief up", "height"."""
+    size = float(spec.get("scale", 1.0))
+    relief = float(spec.get("bump", 1.0))
+    own = n.new("ShaderNodeTexCoord").outputs["Object"]
+    scale = n.new("ShaderNodeAttribute", name="object scale", attribute_type="OBJECT", attribute_name=SCALE_PROP).outputs["Vector"]
+    shift = n.new("ShaderNodeAttribute", name="object shift", attribute_type="OBJECT", attribute_name=SHIFT_PROP).outputs["Vector"]
+    tone = n.new("ShaderNodeAttribute", name="flag tone", attribute_name="tone").outputs["Fac"]
+    metres = n.vmath("ADD", n.vmath("MULTIPLY", own, scale), n.vmath("SCALE", TONE_SHIFT, scale=tone))
+    where = n.vmath("ADD", n.vmath("SCALE", metres, scale=1.0 / size), shift)
+    files = {}
+
+    def picture(field, data):
+        path = spec.get(field)
+        if path is None:
+            return None
+        image = pictures.load(name, field, path, data)
+        node = n.new("ShaderNodeTexImage", name=f"picture {field}", image=image, projection="BOX", projection_blend=BOX_BLEND, extension="REPEAT")
+        n.tree.links.new(where, node.inputs["Vector"])
+        files[field] = path
+        # the colour alone: a picture's alpha is not read (Pictures.load)
+        return node.outputs["Color"]
+
+    base = n.vmath("MULTIPLY", picture("base_colour", False), lin(spec.get("tint"), (1.0, 1.0, 1.0))[:3])
+    rough = picture("roughness_map", True)
+    if rough is not None:
+        n.tree.links.new(rough, bsdf.inputs["Roughness"])
+    normal = None
+    bend = picture("normal", True)
+    if bend is not None:
+        # A normal map leans the surface along the picture's own two directions. With no UV map Blender does not
+        # know them, so they are worked out here the way the box projection lays the picture (held by
+        # set_build_test.RendersATexturedSet): on a side face the picture's up is the object's Z; on a top or
+        # bottom face it is the object's X; the picture's right is up x normal.
+        facing = n.vmath("NORMALIZE", n.turn(n.new("ShaderNodeNewGeometry").outputs["Normal"], "NORMAL", "WORLD", "OBJECT"))
+        size_of = n.vmath("ABSOLUTE", facing)
+        flat_face = n.math("GREATER_THAN", n.axis(size_of, "Z"), n.math("MAXIMUM", n.axis(size_of, "X"), n.axis(size_of, "Y")))
+        axis = n.mixv(flat_face, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+        up = n.vmath("NORMALIZE", n.vmath("SUBTRACT", axis, n.vmath("SCALE", facing, scale=n.vmath("DOT_PRODUCT", axis, facing))))
+        right = n.vmath("CROSS_PRODUCT", up, facing)
+        lean = n.vmath("SUBTRACT", n.vmath("SCALE", bend, scale=2.0), (1.0, 1.0, 1.0))
+        along_right = n.math("MULTIPLY", n.axis(lean, "X"), relief)
+        along_up = n.math("MULTIPLY", n.axis(lean, "Y"), relief)
+        along_right.node.name, along_up.node.name = "relief right", "relief up"
+        bent = n.vmath("ADD", n.vmath("ADD", n.vmath("SCALE", right, scale=along_right), n.vmath("SCALE", up, scale=along_up)),
+                       n.vmath("SCALE", facing, scale=n.axis(lean, "Z")))
+        normal = n.vmath("NORMALIZE", n.turn(n.vmath("NORMALIZE", bent), "NORMAL", "OBJECT", "WORLD"))
+    height = picture("displacement", True)
+    if height is not None:
+        # The height file moves no point: it shades the surface as if it rose and fell by up to 2 cm a metre of
+        # picture, times `bump`. The node's own Strength stops at 1, so `bump` is carried by the distance, where
+        # 2 is twice the relief of 1 and 0 is none: the same meaning it has for the normal map above.
+        node = n.new("ShaderNodeBump", name="height")
+        n.tree.links.new(height, node.inputs["Height"])
+        node.inputs["Strength"].default_value = 1.0
+        node.inputs["Distance"].default_value = HEIGHT_METRES * size * relief
+        if normal is not None:
+            n.tree.links.new(normal, node.inputs["Normal"])
+        normal = node.outputs["Normal"]
+    return base, normal, rough is not None, files
+
+
+def make_material(name, spec, flat, pictures=None, textured=None):
+    """One of the plan's materials. Procedural, but for a pbr material, which reads its picture files."""
     kind = spec.get("kind")
     mat = bpy.data.materials.new(name)
     mat["set_kind"] = str(kind)
@@ -214,7 +451,14 @@ def make_material(name, spec, flat):
             set_input(bsdf, ("Emission Color", "Emission"), colour)
             set_input(bsdf, ("Emission Strength",), glow)
     elif kind == "pbr":
-        flat.append({"name": name, "why": PBR_NOT_LOADED})
+        if spec.get("base_colour") is None:
+            flat.append({"name": name, "why": PBR_NO_PICTURE})
+        else:
+            base, normal, has_rough, files = pbr_surface(n, bsdf, name, spec, pictures if pictures is not None else Pictures())
+            if has_rough:
+                rough = None
+            if textured is not None:
+                textured.append({"name": name, "scale": float(spec.get("scale", 1.0)), "files": files})
     else:
         raise ValueError(f'material {name}: the build does not know the kind "{kind}"')
 
@@ -256,10 +500,12 @@ def new_mesh(name, verts, faces, material, smooth=False):
 
 
 class SetBuilder:
-    def __init__(self, plan):
+    def __init__(self, plan, pictures=None):
         self.plan = plan
         self.materials = {}
         self.flat_materials = []
+        self.textured_materials = []
+        self.pictures = pictures if pictures is not None else Pictures()
         self.skipped = []
         self.parts = {}          # one node's meshes, made once however often it is repeated
         self.used = {}
@@ -277,6 +523,10 @@ class SetBuilder:
         self.used[name] = self.used.get(name, 0) + 1
         obj = bpy.data.objects.new(name if self.used[name] == 1 else f"{name}.{self.used[name]:03d}", mesh)
         obj.matrix_world = matrix
+        # read by a pbr material: a picture is laid in metres whatever size a group gives this object
+        obj[SCALE_PROP] = [abs(float(v)) for v in matrix.to_scale()]
+        # and started at this object's own place in the repeat: no two objects show the same patch
+        obj[SHIFT_PROP] = list(G.picture_shift(obj.name))
         obj["set_node"] = node["name"]
         obj["set_kind"] = kind or node["kind"]
         obj["set_top"] = top
@@ -849,6 +1099,20 @@ def clear_scene():
     bpy.context.scene.unit_settings.scale_length = 1.0
 
 
+def read_textures(path):
+    """The record the worker wrote: a texture's path in Storage to the file it downloaded. No file, no textures."""
+    if not path:
+        return {}
+    try:
+        with open(path) as fh:
+            record = json.load(fh)
+    except (OSError, ValueError) as e:
+        raise ValueError(f"the list of texture files handed to this build could not be read ({type(e).__name__})") from e
+    if not isinstance(record, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in record.items()):
+        raise ValueError("the list of texture files handed to this build is not a record of path to file")
+    return record
+
+
 def run(args):
     started = time.time()
     with open(args.plan) as fh:
@@ -867,10 +1131,10 @@ def run(args):
 
     say(0.01, f"building {instances} objects from {nodes} in the plan")
     clear_scene()
-    builder = SetBuilder(plan)
+    builder = SetBuilder(plan, Pictures(read_textures(args.textures)))
     for name, spec in plan["materials"].items():
-        builder.materials[name] = make_material(name, spec, builder.flat_materials)
-    say(0.04, f"{len(builder.materials)} materials made")
+        builder.materials[name] = make_material(name, spec, builder.flat_materials, builder.pictures, builder.textured_materials)
+    say(0.04, f"{len(builder.materials)} materials made, {len(builder.textured_materials)} of them from {len(builder.pictures.read)} picture files")
     top_level = plan["objects"]
     for i, node in enumerate(top_level):
         builder.build(node, Matrix.Identity(4))
@@ -914,6 +1178,10 @@ def run(args):
         "scene": record,
         "skipped": builder.skipped,
         "flat_materials": builder.flat_materials,
+        "textured_materials": builder.textured_materials,
+        "textures": sorted(builder.pictures.read.values(), key=lambda t: t["path"]),
+        "texture_loads": sum(t["loads"] for t in builder.pictures.read.values()),
+        "texture_bytes_packed": builder.pictures.bytes,
         "checks": checks,
         "views": view_rows,
         "orbits": orbit_rows,
@@ -938,6 +1206,7 @@ def main():
     parser = argparse.ArgumentParser(prog="set_build.py")
     parser.add_argument("--plan", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--textures", default="")
     parser.add_argument("--pct", type=float, default=50.0)
     parser.add_argument("--samples", type=int, default=16)
     parser.add_argument("--no-render", action="store_true")

@@ -441,5 +441,115 @@ class Plan(unittest.TestCase):
         self.assertAlmostEqual(G.srgb_to_linear(0.5), 0.21404, places=4)
 
 
+
+def png_header(width, height, rest=b"", depth=8):
+    """A PNG's first bytes: the signature and a first chunk (IHDR) that declares this size. Not a whole picture."""
+    return G.PNG_MAGIC + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([depth, 2, 0, 0, 0]) + rest
+
+
+JPEG_START = b"\xff\xd8"
+JPEG_APP0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+
+
+def jpeg_frame(width, height):
+    """A JPEG frame header (SOF0) that declares this size."""
+    return bytes([0xFF, 0xC0, 0x00, 0x0B, 0x08]) + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([1, 1, 0x11, 0])
+
+
+def jpeg_header(width, height, frame=0xC0):
+    """A JPEG's first bytes: an application block, then a frame header that declares this size."""
+    return (b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + bytes([0xFF, frame, 0x00, 0x0B, 0x08])
+            + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([1, 1, 0x11, 0]))
+
+
+class AnObjectsPictureStartsAtItsOwnPlace(unittest.TestCase):
+    """Where an object's texture starts in the repeat: from its name, the same every build, never alike by distance."""
+
+    def test_it_is_a_part_of_one_repeat_on_each_axis_and_the_same_every_time(self):
+        for name in ("post", "post.002", "wall_north", "terrace_floor", ""):
+            shift = G.picture_shift(name)
+            self.assertEqual(len(shift), 3)
+            self.assertTrue(all(0.0 <= v < 1.0 for v in shift), shift)
+            self.assertEqual(shift, G.picture_shift(name))
+        # worked out once by hand from sha256("post"): a build on another day and another machine gives the same
+        self.assertEqual(G.picture_shift("post"), tuple(int.from_bytes(__import__("hashlib").sha256(b"post").digest()[4 * i:4 * i + 4], "big") / 2 ** 32 for i in range(3)))
+
+    def test_two_objects_do_not_start_alike(self):
+        names = [f"post.{i:03d}" for i in range(2, 202)] + ["post"]
+        shifts = [G.picture_shift(name) for name in names]
+        self.assertEqual(len(set(shifts)), len(names))
+        # and not nearly alike on every axis at once: the closest pair of 201 is still apart
+        closest = min(max(abs(a[k] - b[k]) for k in range(3)) for i, a in enumerate(shifts) for b in shifts[i + 1:])
+        self.assertGreater(closest, 0.005)
+
+
+class APictureSizeIsReadFromItsHeader(unittest.TestCase):
+    """What a texture file declares, with nothing decoded: the same reading as setBuild.mjs pictureSize."""
+
+    def test_a_png_and_a_jpeg_say_their_size(self):
+        self.assertEqual(G.picture_size(png_header(4096, 2048)), (4096, 2048))
+        self.assertEqual(G.picture_size(png_header(60000, 60000)), (60000, 60000))
+        self.assertEqual(G.picture_size(jpeg_header(8192, 4096)), (8192, 4096))
+        self.assertEqual(G.picture_size(jpeg_header(200, 300, frame=0xC2)), (200, 300))
+        # fill bytes and a comment before the frame header
+        self.assertEqual(G.picture_size(b"\xff\xd8\xff\xfe\x00\x04hi\xff\xff\xff\xc2\x00\x0b\x08" + (300).to_bytes(2, "big") + (200).to_bytes(2, "big") + bytes(4)), (200, 300))
+        # a table of the frame-header range (DHT, C4) is not a frame header
+        self.assertEqual(G.picture_size(b"\xff\xd8\xff\xc4\x00\x09" + b"\x7f" * 7 + b"\xff\xc0\x00\x0b\x08" + (16).to_bytes(2, "big") + (32).to_bytes(2, "big") + bytes(4)), (32, 16))
+
+    def test_bytes_with_no_readable_header_say_nothing(self):
+        for data in (b"", b"<html>", G.PNG_MAGIC, G.PNG_MAGIC + b"no first chunk here at all", b"\xff\xd8\xff\xd9", b"\xff\xd8\xff\xda\x00\x08123456", b"\xff\xd8\xff\xe0\x00\x01", jpeg_header(64, 64)[:24]):
+            self.assertIsNone(G.picture_size(data), data)
+
+    def test_a_jpeg_is_not_read_from_behind_a_marker_two_readers_read_differently(self):
+        # FF 00 after the application block, written as if it were a block that reaches over the real frame
+        # header (17000 by 64) to a decoy (16 by 16). A reader that steps by lengths lands on the decoy; Blender's
+        # hunts for the next marker and finds the real one.
+        real = jpeg_frame(17000, 64)
+        crafted = JPEG_START + JPEG_APP0 + b"\xff\x00" + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16) + b"scan"
+        self.assertIsNone(G.picture_size(crafted))
+        self.assertEqual(G.picture_size(JPEG_START + JPEG_APP0 + real), (17000, 64))
+        # every other place where the walk is not a plain run of blocks
+        for code in (0x02, 0x4F, 0xBF, 0xC8, 0xD0, 0xD7, 0x01, 0xD8, 0xDC, 0xDE, 0xF0, 0xFD):
+            over = JPEG_START + JPEG_APP0 + bytes([0xFF, code]) + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16)
+            self.assertIsNone(G.picture_size(over), hex(code))
+        for data in (
+            JPEG_START + JPEG_APP0 + b"\xff\xff\x00" + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16),  # behind a fill byte
+            JPEG_START + JPEG_APP0 + b"\x00" + jpeg_frame(16, 16),  # a byte that is not FF between two blocks
+            JPEG_START + b"\xff\xe0\xff\xff" + jpeg_frame(16, 16),  # a block longer than the file
+            JPEG_START + JPEG_APP0 + b"\xff\xc0\x00\x07\x08" + (16).to_bytes(2, "big") * 2 + bytes(8),  # a frame header too short
+            JPEG_START + JPEG_APP0 + jpeg_frame(16, 16)[:9],
+        ):
+            self.assertIsNone(G.picture_size(data), data)
+        # tables, a restart interval and a comment may stand before the frame header
+        blocks = b"".join(bytes([0xFF, code, 0x00, 0x04, 0x01, 0x02]) for code in (0xDB, 0xC4, 0xCC, 0xDD, 0xE1, 0xEF, 0xFE))
+        self.assertEqual(G.picture_size(JPEG_START + JPEG_APP0 + blocks + jpeg_frame(640, 480)), (640, 480))
+
+    def test_a_picture_of_16_bits_a_channel_counts_four_times(self):
+        self.assertEqual(G.picture_header(png_header(64, 32, depth=16)), (64, 32, 16))
+        self.assertEqual(G.picture_header(png_header(64, 32)), (64, 32, 8))
+        self.assertEqual(G.picture_header(jpeg_header(64, 32)), (64, 32, 8))
+        self.assertEqual([G.picture_weight(png_header(64, 32, depth=d)) for d in (1, 2, 4, 8, 16)], [1, 1, 1, 1, 4])
+        self.assertEqual(G.picture_weight(jpeg_header(64, 32)), 1)
+        self.assertEqual([G.pixel_weight(False), G.pixel_weight(True)], [1, 4])
+        # a bit depth no PNG has is a header that cannot be read
+        for depth in (0, 3, 32):
+            self.assertIsNone(G.picture_size(png_header(64, 32, depth=depth)), depth)
+        self.assertIsNone(G.picture_size(png_header(64, 32)[:28]))
+
+    def test_a_whole_file_ends_the_way_its_kind_ends(self):
+        end = b"\x00\x00\x00\x00IEND\xaeB`\x82"
+        self.assertTrue(G.picture_ends_whole(png_header(8, 8, b"data" + end)))
+        self.assertFalse(G.picture_ends_whole(png_header(8, 8, b"data")))
+        self.assertTrue(G.picture_ends_whole(jpeg_header(8, 8) + b"scan\xff\xd9"))
+        self.assertTrue(G.picture_ends_whole(jpeg_header(8, 8) + b"scan\xff\xd9\x00\x00"))
+        self.assertFalse(G.picture_ends_whole(jpeg_header(8, 8) + b"scan"))
+        self.assertFalse(G.picture_ends_whole(b"<html>"))
+
+    def test_the_limits_are_the_ones_a_scene_file_and_memory_can_hold(self):
+        self.assertEqual(G.MAX_TEXTURE_SIDE, 16384)
+        self.assertEqual(G.MAX_TEXTURE_PIXELS_TOTAL, 64 * 4096 * 4096)
+        self.assertEqual(G.MAX_TEXTURE_BYTES_TOTAL, 768 * 1024 * 1024)
+
+
 if __name__ == "__main__":
     unittest.main()

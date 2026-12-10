@@ -139,7 +139,15 @@ describe("built set mcp tools", () => {
     // a plan with many faults names the first twenty and counts the rest
     const many = { ...plan, objects: Array.from({ length: 30 }, (_, i) => ({ name: `o${i}`, kind: "nope" })) };
     await expect(runBuiltSetTool(user, "set_plan_save", { ...base, plan: many })).rejects.toThrow(/And \d+ more\.$/);
+    // a texture file in another project's folder is said at once, not first by a failed build
+    const UID = "3ca10935-8c3d-4479-9a0c-8bfe8050840c";
+    const pbr = (project: string) => ({ ...plan, materials: { ...(plan.materials as Row), paving: { kind: "pbr", base_colour: `${UID}/${project}/textures/paving.jpg` } } });
+    await expect(runBuiltSetTool(user, "set_plan_save", { ...base, plan: pbr(SET) })).rejects.toThrow(
+      `The plan was not stored. Texture file ${UID}/${SET}/textures/paving.jpg is not in this project's folder: a build reads only files written <your user id>/${PID}/... in the project-references bucket.`,
+    );
+    await expect(runBuiltSetTool(user, "set_plan_save", { ...base, plan: pbr("https:") })).rejects.toThrow(/base_colour must be a path inside AVT's Storage/);
     expect(user.calls).toEqual([]);
+    expect((await runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_plan_save", { ...base, plan: pbr(PID) })).counts).toMatchObject({ textures: 1 });
     const refused = fakeUser({}, { data: null, error: { message: "This set is being built. Wait for the build to finish, then save the plan." } });
     await expect(runBuiltSetTool(refused, "set_plan_save", base)).rejects.toThrow(/This set is being built/);
   });
