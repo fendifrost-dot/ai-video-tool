@@ -10,6 +10,7 @@ import {
   RESTAGE_MAX_SECONDS,
   RESTAGE_MIN_SECONDS,
   RESTAGE_RESOLUTION,
+  SEEDANCE_TOKENS,
   DEFAULT_LOOK_SUFFIX,
   brollCameraLanguage,
   brollMontagePrompt,
@@ -36,6 +37,7 @@ import {
   type MontageScene,
 } from "../_shared/montagePrompt.ts";
 import { CONTINUOUS_LINE_MAX, CONTINUOUS_VERSION, continuousPrompt, continuousSeconds, continuousSongStart, type TakeLyric } from "../_shared/continuousPrompt.ts";
+import { GUIDE_LABEL, GUIDE_METHOD_ID, GUIDE_VERSION, guidePrompt } from "../_shared/guidePrompt.ts";
 
 /** The run every storyboard button files under (src/lib/storyboard/generate.ts STORYBOARD_RUN). */
 export const STORYBOARD_RUN = "storyboard";
@@ -142,6 +144,12 @@ export type MontagePlan = {
   estimateUsd: number;
   /** Reference stills this plan sends. Set on a B-roll plan; the dry run copies them onto the preflight. */
   references?: UsedReference[];
+  /** A guided take only: every reference the request carries, by the name the prompt calls it, and its role. */
+  labels?: RequestLabel[];
+  /** A guided take only: the estimate's arithmetic, piece by piece. */
+  cost?: SeedanceArithmetic;
+  /** A guided take only: where the request differs from the guide's length and from the sizes that have been charged. Recorded, never a gate. */
+  deviations?: string[];
   /** The provider request, less the signed URLs (the I/O half signs and adds them: the take, the plate, the shoes). */
   body: Record<string, unknown>;
   /** request_payload_json of the provider_jobs row: what jobProgress.ts reads to file the clip on its shot, unselected. */
@@ -695,4 +703,228 @@ export function planContinuous(input: ContinuousInput): { ok: true; plan: Montag
     settings,
   };
   return { ok: true, plan: { seconds, songStart, lead: 0, scenes: [], thing: null, footwear: null, cast: null, prompt, estimateUsd, body, payload } };
+}
+
+/** One reference of a request, by the name the prompt calls it. */
+export type RequestLabel = {
+  label: string;
+  kind: "video" | "image";
+  role: string;
+  assetId?: string;
+  path: string;
+  /** A video only: its length on its record, and the whole seconds the estimate bills for it. */
+  seconds?: number;
+  billedSeconds?: number;
+};
+
+/** A guide clip: one of the caller's project video assets, and what its record says about where it came from. */
+export type GuideFacts = {
+  id: string;
+  bucket: string;
+  path: string;
+  /** The file's length, seconds (the asset's duration_seconds, or metadata_json.duration_seconds). */
+  seconds: number;
+  /** The file's sha256 when its record carries one. */
+  sha256: string | null;
+  /** The built set the guide was rendered from, and that set's plan revision, when the record carries them. */
+  setId: string | null;
+  planRevision: number | null;
+  /** The AVT job that rendered it, and that job's method, when the record carries them. */
+  editRenderId: string | null;
+  madeBy: string | null;
+};
+
+/** Seedance 2.5 list price, piece by piece (montagePrompt seedanceUsd is the rule; this shows its working). */
+export type SeedanceArithmetic = {
+  resolution: keyof typeof SEEDANCE_TOKENS.pixels;
+  outputSeconds: number;
+  /** Every input video's whole seconds, added up: the rule bills input and generated seconds alike. */
+  inputVideoSeconds: number;
+  pixels: number;
+  tokens: number;
+  usdPer1000Tokens: number;
+  /** 0.6 when a video input is sent, 1 when none is. */
+  videoInputFactor: number;
+  usd: number;
+};
+
+/** The working of seedanceUsd for one request. `usd` is seedanceUsd's own answer, so the two cannot drift. */
+export function seedanceArithmetic(
+  resolution: keyof typeof SEEDANCE_TOKENS.pixels,
+  outputSeconds: number,
+  inputVideoSeconds: number,
+): SeedanceArithmetic {
+  const t = SEEDANCE_TOKENS;
+  return {
+    resolution,
+    outputSeconds,
+    inputVideoSeconds,
+    pixels: t.pixels[resolution],
+    tokens: Math.ceil((t.pixels[resolution] * (inputVideoSeconds + outputSeconds) * t.frames_per_second) / t.divisor),
+    usdPer1000Tokens: t.usd_per_1000_tokens[resolution],
+    videoInputFactor: inputVideoSeconds > 0 ? t.video_input_factor : 1,
+    usd: Number(seedanceUsd(resolution, outputSeconds, inputVideoSeconds).toFixed(3)),
+  };
+}
+
+/** The seconds a guided take may ask for: the model's shortest clip to the longest this lane asks for. */
+export const GUIDE_MIN_SECONDS = RESTAGE_MIN_SECONDS;
+export const GUIDE_MAX_SECONDS = 15;
+export const GUIDE_RESOLUTIONS = ["480p", "720p", "1080p"] as const;
+export type GuideResolution = (typeof GUIDE_RESOLUTIONS)[number];
+
+export type GuidedInput = {
+  projectId: string;
+  userId: string;
+  aspect: unknown;
+  shot: ShotFacts;
+  plate: PlateFacts;
+  guide: GuideFacts;
+  /** What is in the shot and what each figure does, the light included. */
+  action: string;
+  /** The move and the last frames in words, optional: the guide carries both. */
+  camera?: string | null;
+  endMotion?: string | null;
+  /** Whole seconds to render; absent = the guide's own length. */
+  seconds?: unknown;
+  /** "480p", "720p" (the default) or "1080p": the caller picks. */
+  resolution?: unknown;
+  /** The pictures after the place (@Image2 …), signed by the I/O half, and what each is. */
+  images?: { bucket: string; path: string; as: string }[];
+  light?: string | null;
+};
+
+const oneLine = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+
+/**
+ * A shot he does not perform in, generated from a guide clip (montage-shot's `guide`; _shared/guidePrompt.ts says
+ * why): one Seedance 2.5 reference-to-video call with ONE reference video, the guide, as @Video1 (the camera path,
+ * the framing, where each figure is and how it travels) and the place's still as @Image1 (the look). Filed on the
+ * shot unselected, as a clip, like a continuous take without him. The guide's seconds are billed as a video input.
+ */
+export function planGuided(input: GuidedInput): { ok: true; plan: MontagePlan } | Refusal {
+  const { shot, plate, guide } = input;
+  if (typeof input.action !== "string" || !input.action.trim())
+    return refuse(400, "missing_action", "say what is in the shot and what each figure does, in words (the light too: none is added)");
+  const words: [string, unknown][] = [
+    ["action", input.action],
+    ["camera", input.camera],
+    ["motion it ends on", input.endMotion],
+    ...(input.images ?? []).map((im, k): [string, unknown] => [`picture ${k + 2}`, im.as]),
+  ];
+  for (const [name, v] of words)
+    if (oneLine(v).length > CONTINUOUS_LINE_MAX)
+      return refuse(400, "line_too_long", `the ${name} is longer than ${CONTINUOUS_LINE_MAX} characters — say it shorter (it is never cut)`);
+  if (!(shot.end - shot.start > 0)) return refuse(422, "shot_has_no_length", "the shot's window on the song is empty");
+  if (!(Number.isFinite(guide.seconds) && guide.seconds > 0))
+    return refuse(422, "guide_length_unknown", "the guide clip's length is not on its record");
+  // whole seconds, as a take's are counted (planContinuous); never 0, which would price the call as having no video input
+  const guideSeconds = Math.max(1, Math.round(guide.seconds));
+  if (guideSeconds > GUIDE_MAX_SECONDS)
+    return refuse(422, "guide_too_long", `the guide is ${guide.seconds.toFixed(2)} s; at most ${GUIDE_MAX_SECONDS} s are rendered in one piece and every second of the guide is billed — cut the guide to the shot`);
+  const resolution = input.resolution === undefined || input.resolution === null ? RESTAGE_RESOLUTION : input.resolution;
+  if (!GUIDE_RESOLUTIONS.includes(resolution as GuideResolution))
+    return refuse(400, "bad_resolution", `resolution is "480p", "720p" (the default) or "1080p"`);
+  const size = resolution as GuideResolution;
+  const asked = typeof input.seconds === "number" && Number.isFinite(input.seconds) ? Math.round(input.seconds) : guideSeconds;
+  const seconds = Math.min(GUIDE_MAX_SECONDS, Math.max(GUIDE_MIN_SECONDS, asked));
+  const songStart = continuousSongStart(shot.start, shot.end, seconds);
+  const images = input.images ?? [];
+  const camera = oneLine(input.camera);
+  const endMotion = oneLine(input.endMotion);
+  const prompt = guidePrompt({
+    seconds,
+    action: input.action,
+    camera,
+    endMotion,
+    images: images.map((i) => ({ as: i.as })),
+    light: input.light ?? null,
+  });
+  const cost = seedanceArithmetic(size, seconds, guideSeconds);
+  const estimateUsd = cost.usd;
+  const deviations: string[] = [];
+  if (seconds !== guideSeconds)
+    deviations.push(`the clip is asked at ${seconds} s and the guide is ${guide.seconds.toFixed(2)} s: the move may come back stretched or cut short (a 4 s take asked at 5 s came back stretched, 2 Oct 2026)`);
+  if (size !== RESTAGE_RESOLUTION)
+    deviations.push(`${size}: the published token rule, never yet charged on this route; an estimate, not a verified price`);
+  const aspect = clipAspect(input.aspect);
+  const body = {
+    promptText: prompt,
+    mode: "reference_to_video",
+    modelVariant: SEEDANCE_MODEL,
+    duration: seconds,
+    resolution: size,
+    aspectRatio: aspect,
+    generate_audio: false,
+    avt_user_id: input.userId,
+    avt_project_id: input.projectId,
+  };
+  const labels: RequestLabel[] = [
+    {
+      label: GUIDE_LABEL,
+      kind: "video",
+      role: "the guide: the camera path, the framing, where each figure is and how it travels, the timing; nothing of its look",
+      assetId: guide.id,
+      path: guide.path,
+      seconds: guide.seconds,
+      billedSeconds: guideSeconds,
+    },
+    { label: "@Image1", kind: "image", role: "the place: the look of every frame", assetId: plate.id, path: plate.path },
+    ...images.map((im, k): RequestLabel => ({ label: `@Image${k + 2}`, kind: "image", role: oneLine(im.as), path: im.path })),
+  ];
+  const variant = {
+    version: GUIDE_VERSION,
+    seconds,
+    action: input.action.trim(),
+    ...(camera ? { camera } : {}),
+    ...(endMotion ? { endMotion } : {}),
+    withHim: false as const,
+    images: images.map((i) => ({ path: i.path, as: i.as })),
+    ...(size !== RESTAGE_RESOLUTION ? { resolution: size } : {}),
+  };
+  const settings = {
+    batchRun: STORYBOARD_RUN,
+    batchShotId: `${shot.key}_guided`,
+    route: "seedance_ref",
+    kind: "world",
+    estimateUsd,
+    lookPreset: DEFAULT_LOOK_PRESET_ID,
+    stillPath: plate.path,
+    ...(images.length > 0 ? { extraImages: images.map((i) => ({ bucket: i.bucket, path: i.path })) } : {}),
+    masterStart: songStart,
+    alternate: true as const,
+    variant,
+    ...(shot.madeFrom ? { madeFrom: shot.madeFrom } : {}),
+    submittedBy: "montage-shot",
+    lead: 0,
+    method_id: GUIDE_METHOD_ID,
+    // the trace from a generated shot back to its guide. Never sourceAssetId: that would file the clip as his performance.
+    guide: {
+      assetId: guide.id,
+      label: GUIDE_LABEL,
+      bucket: guide.bucket,
+      path: guide.path,
+      seconds: guide.seconds,
+      billedSeconds: guideSeconds,
+      sha256: guide.sha256,
+      setId: guide.setId,
+      planRevision: guide.planRevision,
+      editRenderId: guide.editRenderId,
+      madeBy: guide.madeBy,
+    },
+  };
+  const payload = {
+    promptText: prompt,
+    mode: "reference_to_video",
+    modelVariant: SEEDANCE_MODEL,
+    duration: seconds,
+    aspectRatio: aspect,
+    referenceImagePath: plate.path,
+    shotId: shot.id,
+    settings,
+  };
+  return {
+    ok: true,
+    plan: { seconds, songStart, lead: 0, scenes: [], thing: null, footwear: null, cast: null, prompt, estimateUsd, labels, cost, deviations, body, payload },
+  };
 }

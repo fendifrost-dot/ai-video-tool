@@ -899,3 +899,86 @@ describe("ALTER pixels", () => {
     expect(plan.preview.generate_audio).toBe(false);
   });
 });
+
+// A guide clip as the source of an ALTER pass (docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER"): the Blender
+// scene's render of a shot he performs in, with his real take on its card, is the clip that is edited; the place is
+// changed and his performance and the camera are kept. The planner was not changed for this: the test pins that
+// nothing in it stands in the way, and the exact words it sends. No new-location draft has been run on his footage.
+describe("a guide clip as the source of a new-location pass on a performance", () => {
+  const args = {
+    preset: "new-location",
+    who: "the man with the beard",
+    slots: { location: "the stone terrace of a mountain palace in hard morning sun" },
+    performance: true,
+    video_url: "https://cdn.example/c016_guide.mp4",
+    target_frame_url: "https://cdn.example/c016_target.png",
+    face_image_urls: ["https://cdn.example/f1.jpg", "https://cdn.example/f2.jpg", "https://cdn.example/f3.jpg"],
+    project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51",
+  };
+  type Planned = {
+    ready: boolean;
+    blocked: string[];
+    warnings: string[];
+    performance: boolean;
+    prompt: string;
+    images: string[];
+    draft: { function: string; body: { endpoint: string; body: Record<string, unknown> } } | null;
+  };
+  const planned = (over: Record<string, unknown> = {}) => {
+    const answer = runAlterTool("avt_alter_plan", { ...args, ...over });
+    if (!answer.ok) throw new Error(answer.error);
+    return answer.value as Planned;
+  };
+
+  it("is ready, blocks nothing, and sends the guide as the one video with the target frame first", () => {
+    const plan = planned();
+    expect([plan.ready, plan.blocked, plan.warnings, plan.performance]).toEqual([true, [], [], true]);
+    expect(plan.images).toEqual([
+      "@Image1: the target frame",
+      "@Image2: a face photograph",
+      "@Image3: a face photograph",
+      "@Image4: a face photograph",
+    ]);
+    expect(plan.draft?.body.endpoint).toBe("video-providers-higgsfield-model");
+    expect(plan.draft?.body.body).toEqual({
+      promptText: plan.prompt,
+      mode: "video_to_video",
+      modelVariant: "seedance-2.5-edit",
+      resolution: "480p",
+      generate_audio: false,
+      referenceVideoUrl: "https://cdn.example/c016_guide.mp4",
+      referenceImageUrls: [
+        "https://cdn.example/c016_target.png",
+        "https://cdn.example/f1.jpg",
+        "https://cdn.example/f2.jpg",
+        "https://cdn.example/f3.jpg",
+      ],
+      avt_project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51",
+    });
+  });
+
+  it("the exact prompt: performance and camera kept frame for frame, the place changed, the mouth rule on", () => {
+    expect(planned().prompt).toMatchInlineSnapshot(`
+      "Edit @Video1. Keep exactly the same camera movement, framing, timing and every movement, gesture and expression of the man with the beard, frame for frame.
+
+      Move the whole scene to the stone terrace of a mountain palace in hard morning sun as in @Image1, which is a frame of this same shot in the new place: new ground, walls, sky and background; same performer, same clothes, same movements and camera path, light motivated by the new place.
+
+      Nothing else changes. No text, no letters, no logos, no watermarks.
+
+      This is a performance. Keep the mouth's open and close timing identical to @Video1. Do not invent words, a new mouth shape, or generated speech. The original audio is put back afterwards.
+
+      The man with the beard is the person in the photographs @Image2, @Image3 and @Image4: the same face, unchanged."
+    `);
+  });
+
+  it("needs the target frame, and is checked as a motion pass", () => {
+    const noTarget = planned({ target_frame_url: undefined });
+    expect(noTarget.ready).toBe(false);
+    expect(noTarget.blocked.join(" ")).toMatch(/needs the target frame/);
+    expect(ALTER_PRESETS.find((preset) => preset.name === "new-location")).toMatchObject({
+      mode: "motion",
+      check: "motion",
+      targetFrame: true,
+    });
+  });
+});

@@ -28,6 +28,9 @@
 //      the row's external_job_id. The tick runner polls the job, saves the clip and files it on the shot unselected
 //      as a take in sync (its first frame = the dressed take's first frame on the song).
 //
+// `guide: { assetId }` with `continuous` (method guide-to-seedance, untested): a shot he does NOT perform in,
+// generated from a guide clip: @Video1 = the guide (camera path, blocking), @Image1 = the place (the look). See Body.
+//
 // Cost: one Seedance 2.5 call, 720p, the dressed take's whole length (4 s → about $2.22 list; the API has charged
 // ≈ $1.55 for it). dryRun: true answers with the exact prompt, request and job settings and sends nothing.
 // continuous.resolution "1080p" (a continuous take only): about 2.5 times the 720p estimate, a price never charged
@@ -42,8 +45,10 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
   planBrollMontage,
   planContinuous,
+  planGuided,
   planMontage,
   type CastFacts,
+  type GuideFacts,
   type PlateFacts,
   type ShotFacts,
   type TakeFacts,
@@ -53,6 +58,8 @@ import {
 import type { FaceWords } from "../_shared/montagePrompt.ts";
 import { continuousSeconds, continuousSongStart, lyricsInTake, type TakeLyric } from "../_shared/continuousPrompt.ts";
 import { sliceVocals } from "../_shared/vocalSlice.ts";
+import { GUIDE_METHOD_ID } from "../_shared/guidePrompt.ts";
+import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal } from "./guide.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -93,6 +100,12 @@ type Body = {
    * then copies the performance whole, mouth included (no "rapping", no still-mouth block), unless `mouth: "still"` is given too.
    */
   reference?: { assetId: string };
+  /**
+   * A GUIDE clip, with `continuous: { action }` (action says the light too), for a shot he is NOT in: one of the
+   * project's video assets (the 3D scene's render of the shot) as @Video1 = camera path and blocking, look not copied.
+   * A shot he performs in is refused: ALTER, avt_alter_plan "new-location". docs/recipes/GUIDE_TO_SEEDANCE.md.
+   */
+  guide?: { assetId: string };
   /**
    * With `reference` only: "loose" copies the silent clip LOOSELY — his identity and wardrobe locked to @Video1, his
    * posture and gestures following it, his face his own and alive, nothing pinned "exactly" (montagePrompt
@@ -139,9 +152,20 @@ type Body = {
     images?: { assetId?: string; featureId?: string; as: string }[];
     /** "still": he is in it but never moves his mouth — no lyric lines, no vocals under it (b-roll with him; Fendi, 23 Oct 2026). */
     mouth?: "still";
-    /** "720p" (default) or "1080p" (about 2.5x by the list rule; never charged yet). */
-    resolution?: "720p" | "1080p";
+    /** "720p" (default) or "1080p" (about 2.5x by the list rule; never charged yet). With `guide` also "480p". */
+    resolution?: "720p" | "1080p" | "480p";
   };
+  /* `guide` (declared above, after `reference`), in full. Sent as the ONE reference video, @Video1: the camera path,
+   * the framing through the move, where each figure is and how it travels come from it; nothing of its look is copied
+   * (it is a previs). The look is the place still's (@Image1) and `continuous.images` (@Image2 …). With a guide,
+   * `continuous.action` says what is in the shot and what each figure does AND the light (no winter-hour line is added
+   * on this path); `camera` and `endMotion` are optional; `seconds` defaults to the guide's length (4 to 15);
+   * `resolution` is "480p", "720p" (default) or "1080p". The guide's seconds are billed as a video input (the dry run
+   * shows the arithmetic under `cost`). Recorded on the job as method `guide-to-seedance` with the guide's asset id,
+   * sha256, built set id and plan revision (`settings.guide`). Untested: no result is approved (VERIFIED_METHODS.md,
+   * "Needs confirmation"). Refused, in words: a guide without `continuous`; a guide on a shot he performs in, or with
+   * `reference` (that shot goes through ALTER with the guide clip as the clip that is edited); an asset that is not
+   * this project's, not a video, rejected, longer than 15 s or with no length on its record. */
 };
 
 type Row = Record<string, unknown>;
@@ -289,6 +313,28 @@ serve(async (req) => {
     return json(400, { ok: false, error: "bad_framing", detail: "framing is \"whole_body\", or left out for waist up" });
   if (framing && (continuous || broll))
     return json(400, { ok: false, error: "framing_needs_montage_with_him", detail: "framing: \"whole_body\" is for a montage with him in it: not a continuous take, not a shot he is not in" });
+  // a guide clip (Body.guide): carried only by a continuous take of a shot he does not perform in; anything else is
+  // told why in words, before any lookup (guide.ts), and the clip is read as the caller, by id and project
+  let guide: GuideFacts | null = null;
+  if (body.guide !== undefined && body.guide !== null) {
+    const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference });
+    if (no) return json(no.status, { ok: false, error: no.error, detail: no.detail });
+    const found = await guideClipOf(
+      async (id, pid) => {
+        const { data, error } = await user
+          .from("project_assets")
+          .select("id, project_id, file_url, approval_status, sha256, duration_seconds, metadata_json")
+          .eq("id", id)
+          .eq("project_id", pid)
+          .maybeSingle();
+        return { data, error };
+      },
+      projectId,
+      body.guide,
+    );
+    if (!found.ok) return json(found.status, { ok: false, error: found.error, detail: found.detail });
+    guide = found.guide;
+  }
   if (!broll) {
     const found = reference
       ? await referenceClipOf(user, projectId, shot.start, reference.assetId)
@@ -471,7 +517,23 @@ serve(async (req) => {
       vocals = { id: String(stem.id), bucket: str(meta.bucket) ?? "project-audio", path: String(stem.file_url), bytes: num(meta.size_bytes) };
     }
   }
-  const planned = continuous
+  const planned = continuous && guide
+    ? planGuided({
+        projectId,
+        userId,
+        aspect: project.aspect_ratio,
+        shot,
+        plate,
+        guide,
+        action: String(continuous.action ?? ""),
+        camera: typeof continuous.camera === "string" ? continuous.camera : null,
+        endMotion: typeof continuous.endMotion === "string" ? continuous.endMotion : null,
+        seconds: continuous.seconds,
+        resolution: continuous.resolution,
+        images: contImages,
+        light,
+      })
+    : continuous
     ? planContinuous({
         projectId,
         userId,
@@ -534,17 +596,31 @@ serve(async (req) => {
   if (reference && take)
     (plan.payload.settings as Row).reference = { assetId: take.id, silent: true, placedAtSongSeconds: shot.start };
   const settingsRow = plan.payload.settings as Row;
-  if (body.methodId) settingsRow.method_id = body.methodId;
-  if (body.methodId === "recipe-f-silent-broll") settingsRow.method_version = 1;
-  const preflight = plan.references
+  // a guided take is recorded as what it is (planGuided sets guide-to-seedance); what the caller named is kept beside it
+  if (body.methodId && !guide) settingsRow.method_id = body.methodId;
+  if (body.methodId === "recipe-f-silent-broll" && !guide) settingsRow.method_version = 1;
+  const preflight = guide
+    ? guidePreflight(body.methodId, body.preflight, plan.deviations ?? [], plan.estimateUsd)
+    : plan.references
     ? { ...(body.preflight ?? {}), references: plan.references }
     : body.preflight ?? null;
   if (preflight) settingsRow.preflight = preflight;
-  const advisory = broll && body.methodId === "recipe-f-silent-broll"
+  const advisory = guide
+    ? `${GUIDE_METHOD_ID} is under "Needs confirmation" in VERIFIED_METHODS.md: no result made this way has been approved. The call proceeds.`
+    : broll && body.methodId === "recipe-f-silent-broll"
     ? "The verified method for a shot he is not performing in is the place montage, without him. This call is recipe-f-silent-broll. On this shot type the function does not use a silent clip. The call proceeds."
     : null;
   const facts = {
-    mode: continuous ? "continuous" : "montage",
+    mode: guide ? "guided" : continuous ? "continuous" : "montage",
+    ...(guide
+      ? {
+          guide: { assetId: guide.id, path: guide.path, seconds: guide.seconds, sha256: guide.sha256, setId: guide.setId, planRevision: guide.planRevision, editRenderId: guide.editRenderId, madeBy: guide.madeBy },
+          // every reference of the request by the name the prompt calls it, in the order it is sent
+          labels: plan.labels ?? [],
+          cost: { ...(plan.cost ?? {}), rule: "tokens = ceil(pixels x (inputVideoSeconds + outputSeconds) x 24 / 1024); usd = tokens / 1000 x usdPer1000Tokens x videoInputFactor" },
+          unproven: GUIDE_UNPROVEN,
+        }
+      : {}),
     ...(continuous ? { pictures: contImages.map((i) => ({ path: i.path, as: i.as })) } : {}),
     ...(continuous && take ? { lyrics: takeLyrics, vocals: vocals ? { assetId: vocals.id, songWindow } : null } : {}),
     shot: { id: shot.id, key: shot.key, start: shot.start, end: shot.end },
@@ -577,6 +653,8 @@ serve(async (req) => {
     preflight,
     ...(plan.body.resolution === "1080p"
       ? { estimateNote: "1080p: the published token rule, never yet charged; an estimate, not a verified price" }
+      : guide && plan.body.resolution === "480p"
+      ? { estimateNote: "480p: the published token rule, never yet charged; an estimate, not a verified price" }
       : {}),
     prompt: plan.prompt,
   };
@@ -593,8 +671,10 @@ serve(async (req) => {
   // 5. sign the files as the caller, record the job, then spend
   // @Image1 the place, then the pictures after it in the order the prompt names them (his shoes, the scene's people)
   const extra = ((plan.payload.settings as Row).extraImages ?? []) as { bucket: string; path: string }[];
+  // the one reference video: his take, or (a guided take, which has no take) the guide clip — never both
+  const video = take ?? guide;
   const [srcSigned, stillSigned, ...extraSigned] = await Promise.all([
-    take ? user.storage.from(take.bucket).createSignedUrl(take.path, SIGN_TTL) : null,
+    video ? user.storage.from(video.bucket).createSignedUrl(video.path, SIGN_TTL) : null,
     user.storage.from(plate.bucket).createSignedUrl(plate.path, SIGN_TTL),
     ...extra.map((x) => user.storage.from(x.bucket).createSignedUrl(x.path, SIGN_TTL)),
   ]);
