@@ -21,15 +21,28 @@ ones. Since 10 Dec 2026 that switch also asks for three plan options (`workers/b
 paving", "Haze by distance", "The sun's glow"): the two terrace floors (`terrace_floor_back`, `terrace_floor_front`)
 are irregular paving, the sky has haze by distance, and the sun has a glow. Their numbers (10 Dec 2026, second
 pass): flags 0.26 to 0.6 m, `joint` 18 mm, `irregular` 1, `bevel` 4 mm, the joint's earth 6 mm under the stones in
-one plain pale grey-tan (no scan); haze from 200 m, `full` 30 km, `strength` 0.5, colour [0.66, 0.74, 0.84]; glow
+the `dry_ground_rocks` scan under a pale tint (third pass, below); haze from 200 m, `full` 30 km, `strength` 0.5, colour [0.66, 0.74, 0.84]; glow
 `size` 14, `strength` 1.4. The haze and glow numbers are the reviewer's, after the first ones (haze 0.85 in the
 sky's own colour, glow 18 and 4) burnt the sky out and hid the range. OBSERVED by the agent on one half-size render
 of camera 6547 made through the test harness with plain materials in place of the scans, beside the approved
 picture: the sky is not burnt out, the range shows through the haze, and the floor reads as hand-laid coursed
 paving with earth joints. Not seen: any render with the scans, any full-size render, any other camera. None has
 been judged by Fendi. Without `--textures` the script writes the plan it wrote before, byte for byte.
-The plan stored in AVT does not have these three yet: `set_plan_save` refuses the new fields until the frontend is published, `avt-mcp` and
-`edit-render-worker-api` are redeployed and the Studio worker is restarted on the commit that adds them.
+**Third pass, on the live tool (10 Dec 2026).** The three options went live with commit `722eab1f` and the plan was
+built through AVT on the stills-only set (`69330a25`, half-size stills), five times: revision 12 as written (job
+`877fe898`), then 13 to 16. Kept (revision 16, job `93f0f710`): the whitewash a warmer white; the racks and the
+railing in the worked-out wood in a warm brown, because both wood scans read grey or near black and a tint can only
+darken; the joint's earth from the `dry_ground_rocks` scan under a pale tint; the film curve at medium contrast.
+Not kept: a sun at bearing 240 (the terrace falls in the monastery's shadow, job `b1b3a4a9`) and at 300 (it lights
+the monastery wall and throws the rack shadows to frame right, as the approved picture of camera 6547 shows them,
+job `80a56ec1`; but the build book records the sun behind him and to frame right, and his locked shot was lit to
+that, so the side of the sun is Fendi's call). OBSERVED by the agent on the four cameras beside the four approved
+pictures: the floor reads hand-laid, the wood tone is closer, the sky is not burnt out. Still different: the sky
+is flat with no cloud, the range is low-poly and pale with no snow line or valley, the stones' edges are clean
+where the pictures' are chipped and their joints are wider, the wood is plain, the wall in shade reads blue-grey,
+and cameras 6548, 6549 and 6550 frame the railing and wall differently from their pictures (the four pictures were
+generated one by one and do not share one geometry; the set is one geometry fitted to camera 6547). Not seen: a
+full-size render, an orbit. None has been judged by Fendi. The main set (`8b8a5dd0`) still holds revision 4.
 
 Change the palace by changing `palace_plan.py`, running it, and saving the new plan to the set in AVT. Do not edit
 the JSON by hand.
