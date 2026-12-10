@@ -470,8 +470,8 @@ holds the same size limits inside Blender).
 
 **What one plan may ask for.** 600 objects written and 6,000 placed once every repeat is laid out, nested 6 deep. A
 repeat is held by its own number of places, whatever its child is, and a repeat that lays out nothing is refused. A
-paving is held by the box its region fills in the courses' own axes, cut into its smallest flags: 6,000 at most, so a
-long thin floor on a slant is split into shorter pavings. All pavings together lay at most 60,000 flags and all
+paving is held by the box its region fills in the courses' own axes, cut into its smallest flags: 40,000 at most, so
+a long thin floor on a slant is split into shorter pavings, and a floor that passes the check is one the layout lays. All pavings together lay at most 60,000 flags and all
 terrains together 200,000 cells, repeats counted. 12 views, 4 orbits, 480 frames an orbit and 960 in all, and 2,500
 million pixels in all at full size. A plan has to build at least one object. A camera stands above `ground.level`,
 its lens is 1 mm or longer on a 36 mm frame, and two cameras cannot have names that differ only by capitals or end
@@ -500,11 +500,19 @@ that does not pass comes back as plain sentences that name each field. Every sav
 the horizon and hits nothing. It is counted exactly on every rendered frame. A set is stored as `incomplete` when any
 frame shows void, and the row names the views and the orbit frames. A frame taken from inside an object shows that
 object's inside and not the set, so it proves nothing: a build with such a frame is `incomplete` too, and the object
-is named. "Inside" is read wide on purpose: inside a closed solid, under a terrain's surface, or within 0.12 m of any
-solid's surface (the near plane is at 0.05 m and would cut into it). A count that cannot be made reads as inside. The
-coverage picture is checked before it is counted: a value that is not a number, or more than 1 pixel in 100 that is
-neither covered nor empty, fails the job, and so does a build whose cameras look above the horizon and whose frames
-show not one pixel of sky or void, because that is a dead measurement and not a whole set. `complete` means only that neither happened on the frames that were rendered. Neither word says the set looks
+is named. "Inside" means: the camera stands in a closed solid, or under a terrain's surface, or its near plane (0.05 m ahead)
+reaches into a solid, as it does a few millimetres in front of a wall it is looking at. A camera that is merely close
+and looks another way is not named. A count that cannot be made reads as inside. An object the plan asks for and the
+build left out (`skipped`) makes the set `incomplete` as well.
+
+The measurement is proven before any frame is counted: a camera is stood above everything that was built and pointed
+at open sky, and every pixel of its coverage picture has to read empty. A pass that came back opaque would make every
+frame read "no void", so the job fails there instead. Each frame's coverage picture is also checked: a value that is
+not a number, or more than 1 pixel in 100 that is neither covered nor empty, fails the job.
+
+`complete` is a weak word, and the app shows it as "no void seen". The plan's ground and far band count as objects
+and close most views, so a set with little in it can still show no void. A count of bare far ground seen per frame is
+not made yet (see "Not yet"). `complete` means only that neither happened on the frames that were rendered. Neither word says the set looks
 right. That is the owner's call. The verdict is worked out by AVT from the counts (`voidVerdict`), never taken from
 the worker's words.
 
@@ -555,7 +563,7 @@ their own position; a box is centred on X and Y; a sphere is centred on its posi
 | `sphere` | `radius`, `material`, `segments` (24) | A sphere. |
 | `lathe` | `profile` (2 to 64 points [radius, z], bottom to top), `material`, `segments` (24) | A profile turned about Z: a finial, a dome, a hillside. |
 | `extrude` | `footprint` (3 to 256 points [x, y]), `height`, `material` | A floor plan raised to a height: a building, a wall. |
-| `paving` | `region` (a convex outline, 3 to 64 points), `flag` [smallest, largest], `joint`, `thickness`, `material`, `joint_material`, `height_jitter` (0), `bevel` (0), `seed` (0), `angle` (0) | Stone flags laid in courses, each one its own piece with its own height, over a bed in the joint material. At most 6,000 flags. |
+| `paving` | `region` (a convex outline, 3 to 64 points), `flag` [smallest, largest], `joint`, `thickness`, `material`, `joint_material`, `height_jitter` (0), `bevel` (0), `seed` (0), `angle` (0) | Stone flags laid in courses, each one its own piece with its own height, over a bed in the joint material. At most 40,000 flags. |
 | `repeat` | `child` (one object), `from`, `to`, and `count` or `spacing`, `ends` (`both`, `start`, `end`, `none`; default `both`) | The child placed along a line: railing posts, balusters, windows. |
 | `flagline` | `from`, `to`, `sag`, `pennants` (0 to 200), `pennant` [width, height], `colours` (1 to 12 materials, in order), `line_material`, `line_radius` (0.004) | A line that hangs in a catenary, with pennants along it. |
 | `terrain` | `distance` [near, far], `height` [low, high], `arc` [from, to], `material`, `centre` ([0, 0]), `seed` (0), `ridge` (2500), `segments` ([96, 24]) | A ring of mountains. Placed by its own fields, so it takes no `at`, `rotate` or `scale`. `arc` is in map degrees: 0 is +X, 90 is +Y. |
@@ -593,12 +601,17 @@ repeat spacing, the cameras, the void count. `setPlan.test.ts` holds the worker'
 text and the same limits as Python's. `set_build_test.py` runs Blender headless with `--no-render` on the fixture,
 reopens the saved scene and asserts on its data; it skips when Blender is not installed.
 
-No test renders a picture. The two-pass render and the alpha read in `set_build.py` are proven only by a live job on
-the Studio.
+One test renders (`RendersAndCountsATinySet`, first run 10 Dec 2026 on Blender 5.3): a crate on a floor, 64 pixels a
+side, six views and a three-frame orbit, through the two-pass render, the check of the measurement, the alpha read and
+the count. It holds that open sky reads as sky, that looking past the floor's edge reads as void, that a camera in the
+crate or cutting into its face is named, and that a camera close to a surface and looking away, or low over the
+floor, is not. It does not run in CI (no Blender there). Not proven by any test: a frame at the Studio job's size, the
+look of any material, and the worker's clip encode. Those are proven only by a live job.
 
 ### Not yet
 
 - A crane job does not read a built set. A shot's move is still rendered from `terrace_set2.py`.
+- The report does not count the bare far ground a frame shows, so "no void seen" cannot tell a full set from a thin one.
 - The Meditate plan is the terrace and what is seen from it. The rest of the palace (the approach, the gatehouse, the
   courtyard, the guards' hall and the terrace steps of `docs/videos/meditate/CONTEXT.md`) is not in the plan.
 - The performer is not in the set as a 3D character, and there are no monks.

@@ -18,7 +18,7 @@ export const LIMITS = {
   objects: 600,
   instances: 6000,
   depth: 6,
-  flags: 6000,
+  flags: 40000,
   flagsTotal: 60000,
   profilePoints: 64,
   footprintPoints: 256,
@@ -284,6 +284,7 @@ function readNode(node, where, ctx, depth) {
     if (node.ends !== undefined && !REPEAT_ENDS.includes(node.ends)) r.fail(`${label}.ends`, `must be one of ${REPEAT_ENDS.join(", ")}`);
     const ok = from && to && count !== null && spacing !== null && hasCount !== hasSpacing && (node.ends === undefined || REPEAT_ENDS.includes(node.ends));
     let times = ok ? repeatCount(from, to, { count, spacing, ends: node.ends }) : 1;
+    if (ok && times > 1 && Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) < 1e-6) r.fail(`${label}.to`, `is the same point as from: its ${times} copies would stand on one spot`);
     // a repeat is held to the limit by its own places, whatever its child counts: a child that counts 0 must not hide it
     if (!Number.isFinite(times) || times > LIMITS.instances) {
       r.fail(label, `lays out ${Number.isFinite(times) ? times : "more than can be counted"} places; ${LIMITS.instances} is the most. Space it wider`);
@@ -569,7 +570,7 @@ export function voidVerdict(report) {
     if (empty > 0) lines.push(`${who} shows void in ${share(empty, pixels)} of its picture (${empty} pixels).`);
     if (typeof view?.inside === "string" && view.inside) {
       within += 1;
-      lines.push(`${who} stands inside ${view.inside.slice(0, 60)}. A camera inside an object does not show the set.`);
+      lines.push(`${who} stands inside ${view.inside.slice(0, 60)}, or so close that the picture cuts into it. A camera inside an object does not show the set.`);
     }
   }
   for (const orbit of orbits) {
@@ -602,9 +603,10 @@ export function voidVerdict(report) {
   if (frames === 0) {
     return { complete: null, words: "Nothing was rendered, so nothing was measured. Add a view or an orbit to the plan and build again.", lines, voidPixels: 0, frames: 0 };
   }
-  if (voidPixels > 0 || unread > 0 || within > 0) {
+  // an object the plan asks for and the build left out is a hole in the set, whatever the frames show
+  if (voidPixels > 0 || unread > 0 || within > 0 || skipped > 0) {
     return { complete: false, words: `Incomplete. ${lines.join(" ")}`.trim(), lines, voidPixels, frames };
   }
   const tail = lines.length ? ` ${lines.join(" ")}` : "";
-  return { complete: true, words: `No void in ${frames} rendered ${frames === 1 ? "frame" : "frames"}: every pixel saw an object or the sky.${tail}`, lines, voidPixels: 0, frames };
+  return { complete: true, words: `No void in ${frames} rendered ${frames === 1 ? "frame" : "frames"}: every pixel saw an object or the sky. The far ground counts as an object and closes most views, so this does not say the set is finished.${tail}`, lines, voidPixels: 0, frames };
 }

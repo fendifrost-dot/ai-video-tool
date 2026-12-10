@@ -4,7 +4,8 @@ Run: cd workers/blender && python -m unittest set_build_test
 
 Blender is found the way the worker finds it: AVT_BLENDER when it is set, otherwise the highest
 versioned Blender app under /Applications. With no Blender on the machine every test here is
-skipped. No picture is rendered and no video is made: the build runs with --no-render.
+skipped. The terrace is built with --no-render. One tiny set (a crate on a floor, 64 pixels a side)
+is rendered, to run the measuring code on real frames. No video is made.
 """
 import json
 import math
@@ -303,10 +304,9 @@ class BuildsTheMeditateTerrace(unittest.TestCase):
         self.assertLess(len(inside), 60)
         self.assertTrue(all(25 <= f["frame"] <= 70 for f in inside))
         self.assertEqual([f["frame"] for f in inside], list(range(inside[0]["frame"], inside[-1]["frame"] + 1)))
-        # and at 0.9 m it passes through the left railing's top rail, once on the way out and once on the way back:
-        # the frame inside it, and the frame either side that stands within the near plane's reach of it
+        # and at 0.9 m it passes through the left railing's top rail, once on the way out and once on the way back
         rail = [f["frame"] for f in orbit["inside_frames"] if f["object"].startswith("rail_left")]
-        self.assertEqual(rail, [16, 17, 18, 80, 81, 82])
+        self.assertEqual(rail, [17, 81])
         self.assertNotIn(1, [f["frame"] for f in orbit["inside_frames"]])
         # camera 6548's recorded place is 0.07 m behind the wall line as the record draws it: the report says so
         self.assertEqual({v["name"]: v["inside"] for v in self.report["checks"]["views"]}["6548"], "monastery")
@@ -319,6 +319,87 @@ class BuildsTheMeditateTerrace(unittest.TestCase):
         self.assertLess(sun["to_sun"][0], 0)        # and slightly toward -X, which is frame-right
         self.assertAlmostEqual(sun["angle"], math.radians(4.0), places=5)
         self.assertTrue(self.seen["world"]["linked"])
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class RendersAndCountsATinySet(unittest.TestCase):
+    """The only test that renders: one crate on a floor, 64 pixels a side, so the two-pass render, the check of
+    the measurement, the alpha read and the count have run on real frames before a job on the Studio does."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(FIXTURE) as fh:
+            base = json.load(fh)
+        ground = dict(base["ground"], level=-1.0, radius=100.0, horizon_top=20.0)
+        ground.pop("note", None)
+        crate = next(name for name, spec in base["materials"].items() if spec["kind"] == "aged_wood")
+        view = {"focal": 64, "focal_width": 64, "frame": [64, 64]}
+        plan = {"version": 1, "name": "tiny", "materials": base["materials"], "sky": base["sky"], "ground": ground,
+                "objects": [{"name": "crate", "kind": "box", "at": [0, -10, 0], "size": [4, 4, 4], "material": crate}],
+                "views": [
+                    dict(view, name="level", at=[0, 0, 1.5], heading=0, tilt=0),
+                    # above the far band and looking out over it: past the floor's edge there is nothing
+                    dict(view, name="over_the_edge", at=[0, 0, 80], heading=0, tilt=10),
+                    dict(view, name="in_the_crate", at=[0, -10, 2], heading=0, tilt=0),
+                    # 3 cm in front of the crate's face and looking at it: the near plane is 5 cm ahead, inside the crate
+                    dict(view, name="at_its_face", at=[0, -7.97, 2], heading=0, tilt=0),
+                    # 10 cm from the same face, looking away: close, and cutting nothing
+                    dict(view, name="back_to_it", at=[0, -7.9, 2], heading=180, tilt=0),
+                    # 10 cm above the floor, looking up: a low angle is not "inside the floor"
+                    dict(view, name="low", at=[3, 0, -0.9], heading=0, tilt=-30),
+                ],
+                "orbits": [dict(view, name="round", centre=[0, -10], radius=8, height=3, look_at_height=2, frames=3)]}
+        cls.folder = tempfile.mkdtemp(prefix="avt-set-render-test-")
+        path = os.path.join(cls.folder, "plan.json")
+        with open(path, "w") as fh:
+            json.dump(plan, fh)
+        cls.out = os.path.join(cls.folder, "out")
+        cls.ran = run_blender(["-P", SCRIPT, "--", "--plan", path, "--out", cls.out, "--pct", "100", "--samples", "1"])
+        cls.report = None
+        if cls.ran.returncode == 0:
+            with open(os.path.join(cls.out, "report.json")) as fh:
+                cls.report = json.load(fh)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_every_frame_is_rendered_and_its_three_counts_add_up(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+        self.assertTrue(self.report["rendered"])
+        views = {v["name"]: v for v in self.report["views"]}
+        self.assertEqual(sorted(views), ["at_its_face", "back_to_it", "in_the_crate", "level", "low", "over_the_edge"])
+        for name, v in views.items():
+            self.assertEqual(v["pixels"], 64 * 64, name)
+            self.assertEqual(v["object"] + v["sky"] + v["void"], v["pixels"], name)
+            self.assertTrue(os.path.getsize(os.path.join(self.out, v["file"])) > 100, name)
+        (orbit,) = self.report["orbits"]
+        self.assertEqual(orbit["frames"], 3)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.out, orbit["dir"]))), ["f_0001.png", "f_0002.png", "f_0003.png"])
+        self.assertFalse(os.path.exists(os.path.join(self.out, "tmp_coverage.png")))
+
+    def test_sky_reads_as_sky_and_nothing_as_void(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+        views = {v["name"]: v for v in self.report["views"]}
+        # level with the horizon: the crate and the floor below, open sky above, and no void (the floor and far band close it)
+        self.assertGreater(views["level"]["object"], 1000)
+        self.assertGreater(views["level"]["sky"], 300)
+        self.assertEqual(views["level"]["void"], 0)
+        # from above the far band, past the floor's edge the camera looks down at nothing, and that is counted
+        self.assertGreater(views["over_the_edge"]["void"], 300)
+        self.assertGreater(views["over_the_edge"]["sky"], 300)
+        # inside the crate every pixel is covered and none is void: which is why "inside" has to be said another way
+        self.assertEqual(views["in_the_crate"]["object"], 64 * 64)
+        (orbit,) = self.report["orbits"]
+        self.assertEqual(orbit["void_frames"], [])
+
+    def test_inside_is_said_of_a_camera_in_an_object_or_cutting_into_one_and_of_no_other(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+        inside = {v["name"]: v["inside"] for v in self.report["views"]}
+        self.assertEqual(inside, {"level": "", "over_the_edge": "", "in_the_crate": "crate", "at_its_face": "crate", "back_to_it": "", "low": ""})
+        self.assertEqual(self.report["orbits"][0]["inside_frames"], [])
+        # after a render the orbit's frames are listed once
+        self.assertEqual(self.report["checks"]["orbits"][0], {"name": "round", "frames": 3, "width": 64, "height": 64, "inside_count": 0})
 
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")

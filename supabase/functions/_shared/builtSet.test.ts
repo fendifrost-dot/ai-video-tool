@@ -122,7 +122,7 @@ describe("a set build's result is checked against the plan before anything is st
     expect(got.value.complete).toBe(true);
     expect(got.value.voidPixels).toBe(0);
     expect(got.value.frames).toBe(100);
-    expect(got.value.words).toBe("No void in 100 rendered frames: every pixel saw an object or the sky.");
+    expect(got.value.words).toBe("No void in 100 rendered frames: every pixel saw an object or the sky. The far ground counts as an object and closes most views, so this does not say the set is finished.");
     // the worker's own verdict is not kept
     expect(got.value.report.verdict).toEqual({ complete: true, words: got.value.words, void_pixels: 0, frames: 100 });
     expect(got.value.report.extra).toBe("kept");
@@ -196,7 +196,8 @@ describe("a set build's result is checked against the plan before anything is st
     expect(skipped.map((s) => s.name)).toEqual(["rock", "unnamed"]);
     expect(skipped[1].why.length).toBeLessThanOrEqual(120);
     expect(skipped[1].why).not.toMatch(/\u0000/);
-    expect(got.value.complete).toBe(true);
+    // an object left out is a hole in the set: the build is stored as incomplete
+    expect(got.value.complete).toBe(false);
     expect(got.value.words).toMatch(/2 objects were not built: rock \(a mesh file from Storage is not loaded by this build yet\)/);
     expect(got.value.words).toMatch(/1 material is drawn as a flat colour: scan\. Texture files are not loaded yet\./);
   });

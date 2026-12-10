@@ -237,8 +237,8 @@ export function BuiltSetCard({ projectId }: { projectId: string }) {
       <div>
         <h2 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Built set</h2>
         <p className="mt-1 text-xs text-foreground/55">
-          A set modelled as real geometry from a plan stored with this project: every wall, post and mountain is an object, so a camera can stand anywhere. $0, on your Studio, nothing generated. A build renders a check still from
-          each named view and a check clip of each orbit, and counts on every frame the pixels where the camera saw no object and no sky. Whether the set looks right is your call.
+          A set modelled as real geometry from a plan stored with this project: every wall, post and mountain is an object, so a camera can stand anywhere the plan has built. $0, on your Studio, nothing generated. Not yet: no shot or crane move is rendered from a built set, and the performer is not in it. A build renders a check still from
+          each named view and a check clip of each orbit, and counts on every frame the pixels where the camera saw no object and no sky. "No void seen" says only that: the far ground closes most views, so it does not say the set is finished. Whether the set looks right is your call. Build makes the half-size preview.
         </p>
       </div>
 

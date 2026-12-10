@@ -34,7 +34,7 @@ VERSION = 1
 # The same limits setPlan.mjs holds. A plan past them is refused before anything is built.
 MAX_OBJECTS = 600            # nodes written in the plan, groups and children counted
 MAX_INSTANCES = 6000         # objects after every repeat is laid out
-MAX_FLAGS = 6000             # flags in one paving: the most its layout can lay, counted over the box its region fills
+MAX_FLAGS = 40000            # flags in one paving: the most its layout can lay, counted over the box its region fills
 MAX_FLAGS_TOTAL = 60000      # flags in the whole plan, repeats counted
 MAX_PROFILE_POINTS = 64
 MAX_FOOTPRINT_POINTS = 256

@@ -221,7 +221,7 @@ describe("the built set card on Setup", () => {
     const good = rows[2].querySelector('[data-testid="setup-built-set-result"]')!;
     expect(good.getAttribute("data-complete")).toBe("true");
     expect(good.textContent).toMatch(/Build of plan revision 3, 344 objects, check pictures at half size\./);
-    expect(good.textContent).toMatch(/No void in 97 rendered frames: every pixel saw an object or the sky\./);
+    expect(good.textContent).toMatch(/No void in 97 rendered frames: every pixel saw an object or the sky\. The far ground counts as an object/);
     const still = (await screen.findByTestId("setup-built-set-still")) as HTMLImageElement;
     expect(still.src).toBe("https://signed.test/u/p/sets/s2/j2/view_6547.png");
     expect(still.getAttribute("data-view")).toBe("6547");

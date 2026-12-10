@@ -413,12 +413,12 @@ class Plan(unittest.TestCase):
 
     def test_a_paving_is_held_by_the_box_its_layout_walks_and_the_plan_by_its_totals(self):
         sliver = [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]]
-        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
+        with self.assertRaisesRegex(ValueError, "more than 40000 flags over the box"):
             G.flagstone_layout(sliver, 0.2, 0.3, 0.01)
-        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
+        with self.assertRaisesRegex(ValueError, "more than 40000 flags over the box"):
             G.count_nodes([{"name": "s", "kind": "paving", "region": sliver, "flag": [0.2, 0.3]}])
-        with self.assertRaisesRegex(ValueError, "more than 6000 flags over the box"):
-            G.flagstone_layout([[0, 0], [77.4, 0], [77.4, 77.4], [0, 77.4]], 1.0, 1.0, 0.0)
+        # a floor the count lets through is a floor the layout lays: the two hold the same number
+        self.assertLessEqual(len(G.flagstone_layout([[0, 0], [77.4, 0], [77.4, 77.4], [0, 77.4]], 1.0, 1.0, 0.0)), G.MAX_FLAGS)
         floor = {"name": "f", "kind": "paving", "region": [[0, 0], [30, 0], [30, 30], [0, 30]], "flag": [0.5, 0.6]}
         self.assertEqual(G.count_nodes([floor]), (1, 1))
         with self.assertRaisesRegex(ValueError, "more than 60000 flags in all"):

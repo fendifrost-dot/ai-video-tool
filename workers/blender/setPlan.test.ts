@@ -159,7 +159,7 @@ describe("a bad plan is refused in plain words that name the field", () => {
     expect(one({ kind: "lathe", profile: [[-1, 0], [1, 1]] })).toMatch(/profile has a radius below 0/);
     expect(one({ kind: "extrude", footprint: [[0, 0], [1, 1], [2, 2]], height: 1 })).toMatch(/footprint has no area/);
     expect(one({ kind: "paving", region: [[0, 0], [4, 0], [4, 1], [1, 1], [1, 3], [0, 3]], flag: [0.3, 0.6], joint: 0.01, thickness: 0.05 })).toMatch(/region must be a convex outline/);
-    expect(one({ kind: "paving", region: [[0, 0], [60, 0], [60, 60], [0, 60]], flag: [0.2, 0.25], joint: 0.01, thickness: 0.05 })).toMatch(/could lay up to \d+ flags over the box its region fills; 6000 is the most/);
+    expect(one({ kind: "paving", region: [[0, 0], [60, 0], [60, 60], [0, 60]], flag: [0.2, 0.25], joint: 0.01, thickness: 0.05 })).toMatch(/could lay up to \d+ flags over the box its region fills; 40000 is the most/);
     expect(one({ kind: "paving", region: [[0, 0], [4, 0], [4, 4]], flag: [0.3, 0.6], joint: 0.3, thickness: 0.05 })).toMatch(/joint must be narrower than the smallest flag/);
     const child = { name: "c", kind: "box", size: [1, 1, 1], material: "stone" };
     expect(one({ kind: "repeat", material: undefined, child, from: [0, 0, 0], to: [1, 0, 0] })).toMatch(/is laid out by count or by spacing: give one of the two/);
@@ -229,11 +229,25 @@ except ValueError as e:
     const sliver = small();
     sliver.objects = [{ name: "sliver", kind: "paving", material: "stone", flag: [0.2, 0.3], joint: 0.01, thickness: 0.05,
       region: [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]] }] as never;
-    expect(errorsOf(sliver)).toMatch(/"sliver".flag could lay up to \d+ flags over the box its region fills; 6000 is the most/);
-    // found in review: a floor whose area passed the old estimate and whose layout then laid more than the build takes
-    const square = small();
-    square.objects = [{ name: "square", kind: "paving", material: "stone", flag: [1, 1], joint: 0, thickness: 0.05, region: [[0, 0], [77.4, 0], [77.4, 77.4], [0, 77.4]] }] as never;
-    expect(errorsOf(square)).toMatch(/"square".flag could lay up to \d+ flags/);
+    expect(errorsOf(sliver)).toMatch(/"sliver".flag could lay up to \d+ flags over the box its region fills; 40000 is the most/);
+    // found in review: a floor that passed the validator and that the layout then refused. Whatever passes here, the layout lays
+    for (const [side, flag] of [[77.4, [1, 1]], [40, [0.4, 0.9]]] as const) {
+      const floor = small();
+      floor.objects = [{ name: "floor", kind: "paving", material: "stone", flag, joint: 0, thickness: 0.05, region: [[0, 0], [side, 0], [side, side], [0, side]] }] as never;
+      expect(errorsOf(floor)).toBe("");
+      const laid = execFileSync("python3", ["-c", `
+import sys
+sys.path.insert(0, "workers/blender")
+import set_geometry as G
+print(len(G.flagstone_layout([[0, 0], [${side}, 0], [${side}, ${side}], [0, ${side}]], ${flag[0]}, ${flag[1]}, 0.0)))
+`], { encoding: "utf8", timeout: 60000 });
+      expect(Number(laid)).toBeGreaterThan(1000);
+      expect(Number(laid)).toBeLessThanOrEqual(worker.LIMITS.flags);
+    }
+    // a repeat whose line has no length would stand every copy on one spot
+    const stack = small();
+    stack.objects = [{ name: "stack", kind: "repeat", from: [1, 1, 0], to: [1, 1, 0], count: 5, child: { name: "b", kind: "box", size: [1, 1, 1], material: "stone" } }] as never;
+    expect(errorsOf(stack)).toMatch(/"stack".to is the same point as from: its 5 copies would stand on one spot/);
     const many = small();
     many.objects = [{ name: "rows", kind: "repeat", from: [0, 0, 0], to: [6000, 0, 0], count: 600,
       child: { name: "floor", kind: "paving", material: "stone", flag: [0.5, 0.6], joint: 0.01, thickness: 0.05, region: [[0, 0], [30, 0], [30, 30], [0, 30]] } }] as never;
@@ -252,7 +266,7 @@ try:
 except ValueError as e:
     print(e)
 `], { encoding: "utf8", input: JSON.stringify(plan), timeout: 20000 });
-      expect(said).toMatch(/more than (6000 flags over the box|60000 flags in all|200000 terrain cells in all)/);
+      expect(said).toMatch(/more than (40000 flags over the box|60000 flags in all|200000 terrain cells in all)/);
     }
   });
 
@@ -303,7 +317,7 @@ describe("what a build's report means is worked out from its counts", () => {
   });
 
   it("a set with no void is complete, and says how many frames were measured", () => {
-    expect(worker.voidVerdict(clean)).toMatchObject({ complete: true, voidPixels: 0, frames: 97, words: "No void in 97 rendered frames: every pixel saw an object or the sky." });
+    expect(worker.voidVerdict(clean)).toMatchObject({ complete: true, voidPixels: 0, frames: 97, words: "No void in 97 rendered frames: every pixel saw an object or the sky. The far ground counts as an object and closes most views, so this does not say the set is finished." });
   });
 
   it("a set whose orbit shows any void is incomplete, in words, with the frames", () => {
@@ -323,9 +337,11 @@ describe("what a build's report means is worked out from its counts", () => {
     expect(got.complete).toBe(false);
     expect(got.voidPixels).toBe(0);
     expect(got.words).toMatch(/^Incomplete\. Orbit seat passes inside monastery on 2 of its 96 frames: 44 to 45\. A camera inside an object does not show the set\./);
-    expect(worker.voidVerdict({ views: [{ name: "6548", pixels: 1000, void: 0, inside: "monastery" }], orbits: [] })).toMatchObject({ complete: false, words: "Incomplete. View 6548 stands inside monastery. A camera inside an object does not show the set." });
-    // what was left out is said, and does not by itself make a set incomplete
-    expect(worker.voidVerdict({ ...clean, skipped: report.skipped })).toMatchObject({ complete: true });
+    expect(worker.voidVerdict({ views: [{ name: "6548", pixels: 1000, void: 0, inside: "monastery" }], orbits: [] })).toMatchObject({ complete: false, words: "Incomplete. View 6548 stands inside monastery, or so close that the picture cuts into it. A camera inside an object does not show the set." });
+    // an object the plan asks for and the build left out is a hole in the set: found in review, 10 Dec 2026, where it read complete
+    expect(worker.voidVerdict({ ...clean, skipped: report.skipped })).toMatchObject({ complete: false, voidPixels: 0 });
+    // a material drawn flat is said and does not make a set incomplete
+    expect(worker.voidVerdict({ ...clean, flat_materials: [{ name: "scan" }] }).complete).toBe(true);
     expect(worker.voidVerdict({ ...clean, flat_materials: [{ name: "scan" }] }).words).toMatch(/1 material is drawn as a flat colour: scan\. Texture files are not loaded yet\./);
     expect(got.words).toMatch(/1 object was not built: rock \(a mesh file is not loaded yet\)\./);
   });

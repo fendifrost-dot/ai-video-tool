@@ -101,7 +101,8 @@ export function builtSetBuild(set: BuiltSetRow | null | undefined): BuiltSetBuil
   return {
     revision,
     complete: verdict.complete === true,
-    lines: verdict.complete === true ? [verdict.words] : verdict.lines.length ? verdict.lines : [verdict.words],
+    // nothing rendered: say so first, whatever else the report has to say
+    lines: verdict.complete === true ? [verdict.words] : verdict.complete === null ? [verdict.words, ...verdict.lines] : verdict.lines.length ? verdict.lines : [verdict.words],
     frames: verdict.frames,
     voidPixels: verdict.voidPixels,
     objects: num(rec(report.scene)?.objects),
@@ -143,5 +144,6 @@ export function anyBuiltSetActive(sets: readonly BuiltSetRow[], jobOf: (set: Bui
 
 /** The word on a set's badge. */
 export function builtSetBadge(phase: BuiltSetPhase): string {
-  return phase === "queued" ? "waiting" : phase === "draft" ? "not built" : phase;
+  // "complete" in the row means only that no check frame showed void; the badge says that and no more
+  return phase === "queued" ? "waiting" : phase === "draft" ? "not built" : phase === "complete" ? "no void seen" : phase;
 }

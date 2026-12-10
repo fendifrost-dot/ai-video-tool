@@ -46,7 +46,7 @@ describe("what a built set's row says", () => {
     expect(anyBuiltSetActive([set(), set({ status: "building" })], () => null)).toBe(true);
     expect(anyBuiltSetActive([set(), set({ status: "draft" }), set({ status: "failed" })], () => null)).toBe(false);
     expect(anyBuiltSetActive([set({ status: "building" })], () => ({ status: "failed" }))).toBe(false);
-    expect([builtSetBadge("draft"), builtSetBadge("queued"), builtSetBadge("building"), builtSetBadge("complete"), builtSetBadge("incomplete"), builtSetBadge("failed")]).toEqual(["not built", "waiting", "building", "complete", "incomplete", "failed"]);
+    expect([builtSetBadge("draft"), builtSetBadge("queued"), builtSetBadge("building"), builtSetBadge("complete"), builtSetBadge("incomplete"), builtSetBadge("failed")]).toEqual(["not built", "waiting", "building", "no void seen", "incomplete", "failed"]);
   });
 });
 
@@ -60,7 +60,7 @@ describe("what a stored build shows", () => {
   it("is complete only on the counts, with the pictures it left", () => {
     const got = builtSetBuild(set());
     expect(got).toMatchObject({ revision: 3, complete: true, frames: 97, voidPixels: 0, objects: 344, preview: true });
-    expect(got?.lines).toEqual(["No void in 97 rendered frames: every pixel saw an object or the sky."]);
+    expect(got?.lines).toEqual(["No void in 97 rendered frames: every pixel saw an object or the sky. The far ground counts as an object and closes most views, so this does not say the set is finished."]);
     // a picture with no name or no path is not shown
     expect(got?.views).toEqual([{ name: "6547", bucket: "project-exports", path: "u/p/sets/s/j/view_6547.png" }]);
     expect(got?.orbits).toEqual([{ name: "seat", bucket: "project-exports", path: "u/p/sets/s/j/orbit_seat.mp4", frames: 96 }]);

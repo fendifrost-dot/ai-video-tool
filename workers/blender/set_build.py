@@ -44,7 +44,6 @@ import set_geometry as G  # noqa: E402
 REPORT_VERSION = 1
 SOLID_KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving")
 NEAR = 0.05                  # every camera's near plane, metres
-TOO_CLOSE = 0.12             # a camera nearer than this to a surface cuts into it with its near plane
 PROBES = (Vector((0.1234, 0.4567, 0.8811)).normalized(), Vector((-0.3711, 0.2113, -0.9042)).normalized())
 MESH_NOT_LOADED = "a mesh file from Storage is not loaded by this build yet"
 PBR_NOT_LOADED = "texture files from Storage are not loaded by this build yet; a flat colour stands in"
@@ -542,41 +541,54 @@ def crossings_of(obj, origin, direction, depsgraph):
     return None
 
 
-def inside_of(point, solids, depsgraph):
-    """The plan object this point is inside, under, or too close to; or "".
+def near_points(cam, position, rotation):
+    """The camera's own position, then nine points across its near plane (corners, edges, middle).
 
-    A ray from inside a closed solid leaves it an odd number of times, whichever way it goes; two
-    rays must agree. A count that cannot be made is read as inside, never as outside. A terrain is a
-    surface and not a solid: a point is under it when a ray straight up meets it. A point nearer
-    than TOO_CLOSE to a surface is named too, because the camera's near plane would cut into it and
-    the frame would show the object's inside.
+    A picture shows an object's inside when the camera stands in it, and also when the near plane
+    reaches into it: a camera a few millimetres in front of a wall, looking at the wall. A camera
+    that is merely close and looks another way cuts nothing, and is not named.
     """
-    where = Vector(point)
+    right, up, back = rotation
+    width, height, focal = cam["width"], cam["height"], cam["focal_px"]
+    cy = height / 2.0 if cam["row"] is None else cam["row"]
+    points = [tuple(float(v) for v in position)]
+    for col in (0.0, width / 2.0, float(width)):
+        for row in (0.0, height / 2.0, float(height)):
+            u, v = (col - width / 2.0) / focal, (cy - row) / focal
+            points.append(tuple(position[i] + NEAR * (-back[i] + right[i] * u + up[i] * v) for i in range(3)))
+    return points
+
+
+def inside_of(points, solids, depsgraph):
+    """The plan object the camera is inside or under, or that its near plane cuts into; or "".
+
+    `points` is near_points(): the camera's position first. A ray from inside a closed solid leaves
+    it an odd number of times, whichever way it goes; two rays must agree. A count that cannot be
+    made is read as inside, never as outside. A terrain is a surface and not a solid: the camera is
+    under it when a ray straight up from the camera meets it.
+    """
+    here = points[0]
     for solid in solids:
         obj = solid["object"]
         inverse = obj.matrix_world.inverted()
-        origin = inverse @ where
         if solid["kind"] == "terrain":
-            if solid["lo"][0] <= point[0] <= solid["hi"][0] and solid["lo"][1] <= point[1] <= solid["hi"][1] and point[2] <= solid["hi"][2]:
+            if solid["lo"][0] <= here[0] <= solid["hi"][0] and solid["lo"][1] <= here[1] <= solid["hi"][1] and here[2] <= solid["hi"][2]:
                 up = (inverse.to_3x3() @ Vector((0.0, 0.0, 1.0))).normalized()
-                hit, _w, _n, _i = obj.ray_cast(origin, up, depsgraph=depsgraph)
+                hit, _w, _n, _i = obj.ray_cast(inverse @ Vector(here), up, depsgraph=depsgraph)
                 if hit:
                     return solid["top"]
             continue
-        if any(point[i] < solid["lo"][i] - TOO_CLOSE or point[i] > solid["hi"][i] + TOO_CLOSE for i in range(3)):
-            continue
-        found, nearest, _normal, _index = obj.closest_point_on_mesh(origin, depsgraph=depsgraph)
-        if found and ((obj.matrix_world @ nearest) - where).length < TOO_CLOSE:
-            return solid["top"]
-        if any(point[i] < solid["lo"][i] or point[i] > solid["hi"][i] for i in range(3)):
-            continue
-        agree = 0
-        for probe in PROBES:
-            direction = (inverse.to_3x3() @ probe).normalized()
-            crossings = crossings_of(obj, origin, direction, depsgraph)
-            agree += 1 if crossings is None else crossings % 2
-        if agree == len(PROBES):
-            return solid["top"]
+        for point in points:
+            if any(point[i] < solid["lo"][i] or point[i] > solid["hi"][i] for i in range(3)):
+                continue
+            origin = inverse @ Vector(point)
+            agree = 0
+            for probe in PROBES:
+                direction = (inverse.to_3x3() @ probe).normalized()
+                crossings = crossings_of(obj, origin, direction, depsgraph)
+                agree += 1 if crossings is None else crossings % 2
+            if agree == len(PROBES):
+                return solid["top"]
     return ""
 
 
@@ -631,6 +643,17 @@ def render_frame(cam, rotation, picture, scratch, samples):
     render.filepath = picture
     bpy.ops.render.render(write_still=True)
 
+    alpha = coverage_pass(scratch, samples)
+    if alpha.shape != (cam["height"], cam["width"]):
+        raise ValueError(f"a frame came back {alpha.shape[1]} by {alpha.shape[0]} and not {cam['width']} by {cam['height']}")
+    G.check_coverage(alpha, cam["name"])
+    return G.void_stats(alpha, rotation, cam["focal_px"], cam["row"])
+
+
+def coverage_pass(scratch, samples):
+    """The scene's current camera and size rendered with the world left out; its alpha, top row first."""
+    scene = bpy.context.scene
+    render = scene.render
     width_was = render.filter_size
     render.film_transparent = True
     render.image_settings.color_mode = "RGBA"
@@ -644,21 +667,53 @@ def render_frame(cam, rotation, picture, scratch, samples):
         render.film_transparent = False
         render.image_settings.color_mode = "RGB"
         scene.eevee.taa_render_samples = samples
-    alpha = read_coverage(scratch)
-    if alpha.shape != (cam["height"], cam["width"]):
-        raise ValueError(f"a frame came back {alpha.shape[1]} by {alpha.shape[0]} and not {cam['width']} by {cam['height']}")
-    G.check_coverage(alpha, cam["name"])
-    return G.void_stats(alpha, rotation, cam["focal_px"], cam["row"])
+    return read_coverage(scratch)
 
 
-def render_all(views, orbits, checks, out_dir, samples):
+def check_measurement(record, plan, scratch, samples):
+    """Prove the coverage picture can read "nothing" before any frame is counted.
+
+    A camera is stood above everything the plan built and pointed up at the open sky. Every pixel
+    of its coverage picture has to read empty. If the pass came back opaque (no alpha, or a film
+    that is not transparent) every frame of the build would read "no void" and a set with holes
+    would be stored as complete; this stops the job instead. A coverage pass that reads everything
+    as empty needs no check of its own: it makes every frame show void, never a false "complete".
+    """
+    scene = bpy.context.scene
+    bounds = record["bounds"]
+    top = max(bounds["max"][2], float(plan["ground"]["horizon_top"]), float(plan["ground"]["level"])) + 100.0
+    place = ((bounds["min"][0] + bounds["max"][0]) / 2.0, (bounds["min"][1] + bounds["max"][1]) / 2.0, top)
+    data = bpy.data.cameras.new("cam_measure_check")
+    data.clip_start, data.clip_end = NEAR, 1000.0
+    obj = bpy.data.objects.new("cam_measure_check", data)
+    scene.collection.objects.link(obj)
+    obj.matrix_world = camera_matrix(G.camera_rotation(heading=0.0, tilt=-60.0), place)
+    camera_was, size_was = scene.camera, (scene.render.resolution_x, scene.render.resolution_y)
+    scene.camera = obj
+    scene.render.resolution_x, scene.render.resolution_y = 64, 64
+    try:
+        alpha = coverage_pass(scratch, samples)
+    finally:
+        scene.camera = camera_was
+        scene.render.resolution_x, scene.render.resolution_y = size_was
+        bpy.data.objects.remove(obj)
+        bpy.data.cameras.remove(data)
+    G.check_coverage(alpha, "the check of the measurement")
+    covered = int((alpha >= 0.5).sum())
+    if covered:
+        raise ValueError(f"the coverage measurement is not working: a camera above the whole set, looking up at open sky, read {covered} of {alpha.size} pixels as covered. "
+                         "No void count from this build could be trusted, so nothing is counted")
+
+
+def render_all(views, orbits, checks, out_dir, samples, record, plan):
     """Every picture, counted. Where each camera stands was worked out before the first render
     (`checks`), on a scene no render had touched; it is read from there and not worked out again."""
     scene = bpy.context.scene
     view_inside = {row["name"]: row["inside"] for row in checks["views"]}
     orbit_inside = {row["name"]: row["inside_frames"] for row in checks["orbits"]}
-    seen_empty, can_see_sky = 0, False
     scratch = os.path.join(out_dir, "tmp_coverage.png")
+    if views or orbits:
+        check_measurement(record, plan, scratch, samples)
     total = len(views) + sum(len(o["frames"]) for o in orbits)
     done = 0
     view_rows, orbit_rows = [], []
@@ -667,8 +722,6 @@ def render_all(views, orbits, checks, out_dir, samples):
         stats = render_frame(cam, cam["rotation"], os.path.join(out_dir, file), scratch, samples)
         done += 1
         say(0.2 + 0.78 * done / max(1, total), f'view {cam["name"]} rendered')
-        seen_empty += stats["sky"] + stats["void"]
-        can_see_sky = can_see_sky or G.ray_world_z(cam["rotation"], cam["focal_px"], cam["width"], cam["height"], cam["row"], cam["width"] // 2, 0) > 0
         view_rows.append({"name": cam["name"], "file": file, "width": cam["width"], "height": cam["height"], **stats, "inside": view_inside[cam["name"]]})
     for cam in orbits:
         folder = f'orbit_{cam["name"]}'
@@ -677,8 +730,6 @@ def render_all(views, orbits, checks, out_dir, samples):
         for i, (place, rotation) in enumerate(cam["frames"]):
             scene.frame_set(i + 1)
             stats = render_frame(cam, rotation, os.path.join(out_dir, folder, f"f_{i + 1:04d}.png"), scratch, samples)
-            seen_empty += stats["sky"] + stats["void"]
-            can_see_sky = can_see_sky or G.ray_world_z(rotation, cam["focal_px"], cam["width"], cam["height"], cam["row"], cam["width"] // 2, 0) > 0
             if stats["void"] > 0:
                 void_frames.append({"frame": i + 1, "void": stats["void"], "void_share": round(stats["void_share"], 6)})
                 void_pixels += stats["void"]
@@ -689,10 +740,6 @@ def render_all(views, orbits, checks, out_dir, samples):
                            "pixels": cam["width"] * cam["height"], "void_pixels": void_pixels, "void_frames": void_frames, "worst": worst, "inside_frames": inside_frames})
     if os.path.exists(scratch):
         os.remove(scratch)
-    if can_see_sky and seen_empty == 0 and (view_rows or orbit_rows):
-        # every frame fully covered, with cameras that look above the horizon: the measurement is dead, not the set whole
-        raise ValueError("no frame of this build shows a single pixel of sky or of nothing, though its cameras look above the horizon. "
-                         "The count cannot be told from a measurement that is not working, so no verdict is given")
     return view_rows, orbit_rows
 
 
@@ -704,9 +751,9 @@ def camera_checks(views, orbits, solids):
         heading, tilt = G.heading_tilt_of(cam["rotation"])
         rows["views"].append({"name": cam["name"], "at": [round(v, 4) for v in cam["position"]], "heading": round(heading, 4), "tilt": round(tilt, 4),
                               "width": cam["width"], "height": cam["height"], "lens_mm": round(cam["object"].data.lens, 5), "shift_y": round(cam["object"].data.shift_y, 6),
-                              "inside": inside_of(cam["position"], solids, depsgraph)})
+                              "inside": inside_of(near_points(cam, cam["position"], cam["rotation"]), solids, depsgraph)})
     for cam in orbits:
-        inside = [{"frame": i + 1, "object": hit} for i, (place, _r) in enumerate(cam["frames"]) for hit in [inside_of(place, solids, depsgraph)] if hit]
+        inside = [{"frame": i + 1, "object": hit} for i, (place, turn) in enumerate(cam["frames"]) for hit in [inside_of(near_points(cam, place, turn), solids, depsgraph)] if hit]
         rows["orbits"].append({"name": cam["name"], "frames": len(cam["frames"]), "width": cam["width"], "height": cam["height"], "inside_frames": inside})
     return rows
 
@@ -771,7 +818,7 @@ def run(args):
 
     view_rows, orbit_rows = [], []
     if not args.no_render:
-        view_rows, orbit_rows = render_all(views, orbits, checks, args.out, args.samples)
+        view_rows, orbit_rows = render_all(views, orbits, checks, args.out, args.samples, record, plan)
         for row in checks["orbits"]:
             # the same list is in the orbit's own row below; a long orbit's report stays inside what AVT stores
             row["inside_count"] = len(row.pop("inside_frames"))
