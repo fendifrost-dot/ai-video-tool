@@ -189,6 +189,24 @@ What it is not:
 - It never takes the song and makes no face sheet: his real take needs none.
 - HYPOTHESIS until its first render is looked at; no result has been judged by him.
 
+Colour of the files (9 Dec 2026). Every review file the worker encodes, and the finished file, is BT.709 and
+carries that tag (`REVIEW_COLOUR_FILTER` in `worker.mjs`, the same filter in `film_grain.py`). Before this the
+encodes named no matrix: ffmpeg wrote BT.601 with no tag, and a browser assumes BT.709 for an untagged file about
+720 px high or more. That is every full-size review and every default preview (540x960) made before this change.
+VERIFIED on T1, frame 1, a flat patch of his robe, ffmpeg decodes: his card reads 23 green of 255; the untagged
+file from job `6392fca2` decoded with the BT.709 matrix reads 27 to 28; a file made by hand with the fixed encoders
+from a few frames of that job (a check, not kept) reads 22 to 23 whether its tag is honoured or BT.709 is forced.
+His mid-tones moved by about 3% (80 to 83 green, 113 to 117 red). The reviewer of the change read the same in
+Chromium 156 on a flat colour: 23 green shows as 27 untagged at 540x960 and as 24 tagged. It was the file's label,
+not his pixels. His card is laid over the set in RGB (`overlay=format=rgb`), so the filter does the only RGB to
+YUV step; on T1's frames that file is identical to the one `format=auto` made (difference 0).
+OBSERVED: the Studio's own finished files of the rap shots (`A1_terrace_d1.mp4`) are untagged at 4K too, the same
+script. They are locked and are not touched, so in a browser a locked shot keeps the shift he approved it under
+and a shot finished here does not: side by side they differ by about that 3%. Whether to match is his call.
+
+First run at 4K (T1, job `6392fca2`, 9 Dec 2026): 37 minutes for the whole job against 14 unfinished, free disk 83
+to 79 GB, 3.8 GB left in the job folder. The far scene's blur was held at the 6 px ceiling on 120 of 192 frames.
+
 The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
 Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
 in CI).
