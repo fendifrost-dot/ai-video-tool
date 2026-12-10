@@ -84,7 +84,7 @@ describe("crane box: this shot's last job", () => {
   it("says a job is still rendering instead of showing nothing", async () => {
     db.job = {
       id: "job-9",
-      status: "running",
+      status: "rendering",
       output_bucket: null,
       output_path: null,
       error: null,

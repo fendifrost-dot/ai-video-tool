@@ -45,14 +45,14 @@ export function craneJobView(row: CraneJobRow | null | undefined, found = false)
       note: `${which}${what} is ready. Silent review draft. Not the selected take.`,
     };
   }
-  if (row.status === "failed")
-    return { kind: "failed", note: row.error || "The Studio job failed." };
+  if (row.status === "failed") {
+    const which = found ? `This shot's last crane job, ${row.id.slice(0, 8)}, failed: ` : "";
+    return { kind: "failed", note: `${which}${row.error || "The Studio job failed."}` };
+  }
   if (ENDED.has(row.status)) return { kind: "none" };
-  return {
-    kind: "waiting",
-    jobId: row.id,
-    note: `${what} is still rendering on the Studio. Job ${row.id}. $0.`,
-  };
+  const state =
+    row.status === "rendering" ? "is still rendering on the Studio" : "is waiting for the Studio";
+  return { kind: "waiting", jobId: row.id, note: `${what} ${state}. Job ${row.id}. $0.` };
 }
 
 /**
@@ -64,3 +64,6 @@ export function nextPollMs(elapsedMs: number): number | null {
   if (elapsedMs >= 3 * 60 * 60 * 1000) return null;
   return elapsedMs < 6 * 60 * 1000 ? 4000 : 15000;
 }
+
+/** A read of the job that fails this many times in a row ends the watch. One dropped connection does not. */
+export const MAX_MISSED_READS = 8;

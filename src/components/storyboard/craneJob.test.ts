@@ -27,13 +27,27 @@ describe("craneJobView", () => {
     );
   });
 
-  it("keeps watching a job that has not ended", () => {
-    for (const status of ["queued", "claimed", "running"]) {
+  it("keeps watching a job that has not ended, and says whether the Studio has started it", () => {
+    // the statuses the table allows before an end: planned, queued, rendering
+    for (const status of ["planned", "queued", "rendering"]) {
       expect(craneJobView({ ...done, status, output_path: null })).toMatchObject({
         kind: "waiting",
         jobId: "388dbfb6-aae9",
       });
     }
+    const queued = craneJobView({ ...done, status: "queued", output_path: null }, true);
+    const rendering = craneJobView({ ...done, status: "rendering", output_path: null }, true);
+    expect(queued.kind === "waiting" && queued.note).toMatch(/is waiting for the Studio/);
+    expect(rendering.kind === "waiting" && rendering.note).toMatch(
+      /is still rendering on the Studio/,
+    );
+  });
+
+  it("names the job on a failure found on opening the shot", () => {
+    expect(craneJobView({ ...done, status: "failed", error: "Blender stopped" }, true)).toEqual({
+      kind: "failed",
+      note: "This shot's last crane job, 388dbfb6, failed: Blender stopped",
+    });
   });
 
   it("reports a failure with the worker's words, and shows nothing for no job or a cancelled one", () => {
