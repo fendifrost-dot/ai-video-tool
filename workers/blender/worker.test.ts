@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { WORKER_CAN, findReviewFrames, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
+import { REVIEW_COLOUR_FILTER, WORKER_CAN, findReviewFrames, overlayReviewArgv, framesOutsideList, hasAimPoint, parseProbeDuration, pollOnce, probeReviewDuration, renamesForSparseFrames, resolveBlenderBin, silentReviewArgv, softEdgeLines, finishLines } from "./worker.mjs";
 
 const craneInputs = {
   layers: "STUDIO/terrace/layers_6547_c16",
@@ -289,6 +289,21 @@ describe("silent review", () => {
     const argv = silentReviewArgv("ffmpeg", { kind: "png", dir: "/tmp/frames", pattern: "f_%04d.png", start: 1 }, "/tmp/review.mp4");
     expect(argv).toContain("-an");
     expect(argv.join(" ")).not.toMatch(/\.wav/);
+  });
+
+  it("writes BT.709 and says so, from frames and from his card over the set, and copies a finished file untouched", () => {
+    // an untagged 4K file is BT.601 from ffmpeg and read as BT.709 by a browser: his dark reds showed green a fifth up
+    const frames = silentReviewArgv("ffmpeg", { kind: "png", dir: "/tmp/frames", pattern: "f_%04d.png", start: 1 }, "/tmp/review.mp4");
+    expect(frames[frames.indexOf("-vf") + 1]).toBe(REVIEW_COLOUR_FILTER);
+    const over = overlayReviewArgv("ffmpeg", "/tmp/env", "/tmp/fg", "/tmp/review.mp4");
+    expect(over[over.indexOf("-filter_complex") + 1]).toBe(`[0:v][1:v]overlay=format=auto,${REVIEW_COLOUR_FILTER}`);
+    for (const argv of [frames, over]) {
+      expect(argv[argv.indexOf("-colorspace") + 1]).toBe("bt709");
+      expect(argv[argv.indexOf("-color_range") + 1]).toBe("tv");
+      expect(argv).toContain("-an");
+    }
+    expect(REVIEW_COLOUR_FILTER).toContain("out_color_matrix=bt709");
+    expect(silentReviewArgv("ffmpeg", { kind: "mp4", file: "/tmp/finished.mp4" }, "/tmp/review.mp4")).toEqual(["ffmpeg", "-y", "-i", "/tmp/finished.mp4", "-an", "-c:v", "copy", "/tmp/review.mp4"]);
   });
 
   it("holds every fourth frame so 192 frames last 8 seconds", () => {

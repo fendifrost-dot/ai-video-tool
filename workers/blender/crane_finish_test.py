@@ -99,6 +99,22 @@ class Finish(unittest.TestCase):
             self.assertFalse(os.path.exists(f"{t}/out/passes/static_env"))     # the 16-bit copies are gone
             self.assertEqual(json.load(open(f"{t}/out/passes/scene_static.json"))["zoom_per_frame"], [1.0, 1.3, 1.7, 2.0])
 
+    def test_his_colour_comes_through_the_finish_and_the_file_says_bt709(self):
+        # a flat, saturated him over a flat scene, no grain, no vignette, scene gain 1: what a player decodes is his card's colour
+        with tempfile.TemporaryDirectory() as t:
+            shot(t)
+            for i in range(1, N + 1):
+                fg = np.zeros((H, W, 4), np.uint16); fg[20:80, 10:44] = (30 * 257, 23 * 257, 69 * 257, 65535)      # B, G, R: his dark red robe on T1
+                cv2.imwrite(f"{t}/fg/f_{i:04d}.png", fg); cv2.imwrite(f"{t}/env/f_{i:04d}.png", np.full((H, W, 3), 128, np.uint8))
+            self.run_finish(t, dict(CHAIN, grain=0, vignette=0, wrap=0, scene_gain_rgb=[1, 1, 1]))
+            done = f"{t}/out/finished.mp4"
+            tags = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=color_space,color_range", "-of", "csv=p=0", done], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(sorted(tags.split(",")), ["bt709", "tv"])
+            for matrix in ("auto", "bt709"):       # what the tag says, and what a player assumes for a file this size
+                raw = subprocess.run(["ffmpeg", "-v", "error", "-i", done, "-frames:v", "1", "-vf", f"scale=in_color_matrix={matrix}:flags=accurate_rnd+full_chroma_int+bicubic", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+                got = np.frombuffer(raw, np.uint8).reshape(H, W, 3)[40:60, 20:34].reshape(-1, 3).mean(0)
+                self.assertLess(np.abs(got - np.array([30, 23, 69])).max(), 1.5, f"{matrix}: {got}")
+
     def test_another_size_is_refused(self):
         with tempfile.TemporaryDirectory() as t:
             shot(t); argv = sys.argv

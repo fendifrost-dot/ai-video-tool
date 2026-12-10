@@ -189,6 +189,18 @@ What it is not:
 - It never takes the song and makes no face sheet: his real take needs none.
 - HYPOTHESIS until its first render is looked at; no result has been judged by him.
 
+Colour of the files (9 Dec 2026). Every review file the worker encodes, and the finished file, is BT.709 and
+carries that tag (`REVIEW_COLOUR_FILTER` in `worker.mjs`, the same filter in `film_grain.py`). Before this the
+encodes named no matrix: ffmpeg wrote BT.601 with no tag, and a browser assumes BT.709 for an untagged file of 4K
+size. VERIFIED on T1, frame 1, a flat patch of his robe: his card reads 23 green of 255, the untagged file decoded
+as a browser decodes it reads 27 to 28, the tagged file reads 22 to 23 either way. His mid-tones moved by about 3%
+(80 to 83 green, 113 to 117 red). It was the file's label, not his pixels: a small preview was decoded right, since a
+browser assumes BT.601 at that size. OBSERVED: the Studio's own finished files of the rap shots (`A1_terrace_d1.mp4`)
+are untagged at 4K too, the same script; they are locked and are not touched.
+
+First run at 4K (T1, job `6392fca2`, 9 Dec 2026): 37 minutes for the whole job against 14 unfinished, free disk 83
+to 79 GB, 3.8 GB left in the job folder. The far scene's blur was held at the 6 px ceiling on 120 of 192 frames.
+
 The job folder keeps `finish/comp.mp4` (no grain, for a later grade) and drops the 16-bit copies (several GB).
 Run the tests by hand: `cd workers/blender && ~/.avt-venv/bin/python -m unittest crane_finish_test` (they are not
 in CI).

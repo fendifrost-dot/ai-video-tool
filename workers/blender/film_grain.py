@@ -1,5 +1,7 @@
 """ONE moving film grain over the finished frame (him and the scene together), $0. GRAIN TEST, Fendi 28 Nov 2026:
-(In AVT since 9 Dec 2026: the Studio's him/film_grain.py, unchanged below this line. crane_finish.py runs it last.)
+(In AVT since 9 Dec 2026: the Studio's him/film_grain.py. crane_finish.py runs it last. One change from the Studio's
+copy, 9 Dec 2026: the file it writes is BT.709 and says so. The Studio's copy wrote BT.601 with no tag at 4K, and a
+player that assumes BT.709 for an untagged 4K file showed him with green up and blue down.)
 "remove the film grain from the original output ... add a traditional film grain on that is not still and moves like
 regular film grain, and ... apply it to the entire video with me in the shot."
 usage: film_grain.py <in.mp4> <out.mp4> [--strength 1.7] [--size 0.9] [--vignette 0.15] [--seed 7] [--crf 14] [--frames N]
@@ -23,8 +25,10 @@ def field(ch=1):
     return f / f.std() + 0.45 * c / c.std()
 # calibrate: the reading on a flat mid-grey (where the tone curve is 1) must equal --strength
 cal = field()[..., 0]; K = ST / float(hp(cal).std()); print(f"grain {W}x{H}: gain {K:.3f} levels per unit for a fine-grain reading of {ST} on mid-grey; clump sizes {SZ} and {SZ * 2.5:.2f} px")
-rd = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", src, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
-wr = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", fps, "-i", "-", "-c:v", "libx264", "-crf", str(CRF), "-preset", "slow", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
+SWS = "accurate_rnd+full_chroma_int+bicubic"     # docs/recipes/RECUT_FROM_RAW_RENDERS.md: the flags that keep colour through a decode and an encode
+rd = subprocess.Popen(["ffmpeg", "-loglevel", "error", "-i", src, "-sws_flags", SWS, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
+wr = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", fps, "-i", "-", "-vf", f"scale=out_color_matrix=bt709:out_range=tv:flags={SWS},format=yuv420p", "-c:v", "libx264", "-crf", str(CRF), "-preset", "slow", "-pix_fmt", "yuv420p",
+                       "-colorspace", "bt709", "-color_range", "tv", "-movflags", "+faststart", out], stdin=subprocess.PIPE)
 n = 0
 while len(b := rd.stdout.read(W * H * 3)) == W * H * 3:
     fr = np.frombuffer(b, np.uint8).reshape(H, W, 3).astype(np.float32)

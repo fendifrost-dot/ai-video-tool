@@ -183,6 +183,16 @@ export async function probeReviewDuration(ffprobe, file, spawnImpl) {
 }
 
 /**
+ * A review file is BT.709 and says so. Before 9 Dec 2026 these encodes named no colour matrix: ffmpeg wrote BT.601
+ * with no tag, and a browser assumes BT.709 for an untagged file of this size, so his dark reds showed with green
+ * about a fifth up. Measured on T1: a flat patch of his card read 23 green, the untagged file decoded as 709 read 28.
+ */
+export const REVIEW_COLOUR_FILTER = "scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int+bicubic,format=yuv420p";
+// Only the matrix and the range are named. The transfer and primaries tags stay what each encode wrote before
+// (one change at a time: the matrix is the measured fault).
+export const REVIEW_COLOUR_TAGS = Object.freeze(["-colorspace", "bt709", "-color_range", "tv"]);
+
+/**
  * A silent review. -an is fixed. No audio input is accepted.
  * hold is how many shot frames each painted frame stands in for.
  * 192 frames at 24 fps is 8 seconds, so a preview that painted every 4th frame holds each one for 4.
@@ -195,7 +205,8 @@ export function silentReviewArgv(ffmpeg, source, outMp4, { fps = 24, hold = 1 } 
     "-framerate", String(each),
     "-start_number", String(source.start),
     "-i", join(source.dir, source.pattern),
-    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    "-vf", REVIEW_COLOUR_FILTER,
+    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", ...REVIEW_COLOUR_TAGS,
     "-r", String(fps),
     outMp4,
   ];
@@ -210,8 +221,8 @@ export function overlayReviewArgv(ffmpeg, envDir, fgDir, outMp4, { fps = 24, hol
     "-i", join(envDir, "f_%04d.png"),
     "-framerate", String(each),
     "-i", join(fgDir, "f_%04d.png"),
-    "-filter_complex", "[0:v][1:v]overlay=format=auto",
-    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+    "-filter_complex", `[0:v][1:v]overlay=format=auto,${REVIEW_COLOUR_FILTER}`,
+    "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", ...REVIEW_COLOUR_TAGS,
     "-r", String(fps),
     outMp4,
   ];
