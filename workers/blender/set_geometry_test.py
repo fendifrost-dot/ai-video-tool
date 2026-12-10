@@ -396,6 +396,34 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no ground"):
             G.check_plan({"version": 1, "objects": [box], "materials": {}})
 
+    def test_a_repeat_is_counted_by_arithmetic_and_refused_before_any_list_is_built(self):
+        # found in review, 10 Dec 2026: the count used to be the length of a list of every place
+        with self.assertRaisesRegex(ValueError, "more than 6000 places"):
+            G.repeat_positions([0, 0, 0], [100000, 0, 0], spacing=1e-9)
+        with self.assertRaisesRegex(ValueError, "more than 6000 places"):
+            G.repeat_positions([0, 0, 0], [1, 0, 0], spacing=5e-324)
+        self.assertEqual(G.repeat_layout([0, 0, 0], [1, 0, 0], spacing=10, ends="none")[0], 0)
+        self.assertEqual(G.repeat_layout([0, 0, 0], [6, 0, 0], spacing=0.6), (11, 10))
+        box = {"name": "b", "kind": "box"}
+        empty = {"name": "inner", "kind": "repeat", "from": [0, 0, 0], "to": [1, 0, 0], "spacing": 10, "ends": "none", "child": box}
+        with self.assertRaisesRegex(ValueError, "more than 6000 places"):
+            G.count_nodes([{"name": "outer", "kind": "repeat", "from": [0, 0, 0], "to": [100000, 0, 0], "spacing": 1e-9, "child": empty}])
+        with self.assertRaisesRegex(ValueError, "lays out nothing"):
+            G.count_nodes([empty])
+
+    def test_a_paving_is_held_by_the_box_its_layout_walks_and_the_plan_by_its_totals(self):
+        sliver = [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]]
+        with self.assertRaisesRegex(ValueError, "more than 40000 flag places"):
+            G.flagstone_layout(sliver, 0.2, 0.3, 0.01)
+        with self.assertRaisesRegex(ValueError, "more than 40000 flag places"):
+            G.count_nodes([{"name": "s", "kind": "paving", "region": sliver, "flag": [0.2, 0.3]}])
+        floor = {"name": "f", "kind": "paving", "region": [[0, 0], [38, 0], [38, 38], [0, 38]], "flag": [0.5, 0.6]}
+        self.assertEqual(G.count_nodes([floor]), (1, 1))
+        with self.assertRaisesRegex(ValueError, "more than 60000 flags in all"):
+            G.count_nodes([{"name": "r", "kind": "repeat", "from": [0, 0, 0], "to": [6000, 0, 0], "count": 600, "child": floor}])
+        with self.assertRaisesRegex(ValueError, "more than 200000 terrain cells in all"):
+            G.count_nodes([{"name": f"t{i}", "kind": "terrain", "segments": [200, 200]} for i in range(6)])
+
     def test_colours_go_from_the_screen_to_light(self):
         self.assertEqual(G.srgb_to_linear(0), 0.0)
         self.assertAlmostEqual(G.srgb_to_linear(1), 1.0)

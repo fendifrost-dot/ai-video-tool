@@ -118,6 +118,10 @@ begin
      or jsonb_typeof(p_plan -> 'ground') is distinct from 'object' then
     raise exception 'the plan has to have materials, objects, sky and ground';
   end if;
+  -- the full check is the edge function's and the worker's; this keeps the row from being a store for anything else
+  if jsonb_array_length(p_plan -> 'objects') > 600 then
+    raise exception 'the plan writes more than 600 objects';
+  end if;
   if not exists (select 1 from public.video_projects where id = p_project_id and user_id = v_uid) then
     raise exception 'project not found';
   end if;

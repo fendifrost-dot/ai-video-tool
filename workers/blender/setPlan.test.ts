@@ -34,7 +34,8 @@ describe("a built set's plan is checked the same way in the worker and the edge 
 import json, sys
 sys.path.insert(0, "workers/blender")
 import set_geometry as G
-print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, profilePoints=G.MAX_PROFILE_POINTS,
+print(json.dumps(dict(objects=G.MAX_OBJECTS, instances=G.MAX_INSTANCES, flags=G.MAX_FLAGS, pavingCells=G.MAX_PAVING_CELLS, flagsTotal=G.MAX_FLAGS_TOTAL,
+  terrainCellsTotal=G.MAX_TERRAIN_CELLS_TOTAL, profilePoints=G.MAX_PROFILE_POINTS,
   footprintPoints=G.MAX_FOOTPRINT_POINTS, segments=G.MAX_SEGMENTS, terrainCells=G.MAX_TERRAIN_CELLS, depth=G.MAX_DEPTH, version=G.VERSION, kinds=sorted(G.KINDS))))
 `], { encoding: "utf8" }));
     const { version, kinds, ...limits } = got;
@@ -177,10 +178,11 @@ describe("a bad plan is refused in plain words that name the field", () => {
   it("will not take a plan that asks for too much", () => {
     const child = { name: "c", kind: "box", size: [0.01, 0.01, 0.01], material: "stone" };
     const many = { name: "r", kind: "repeat", child, from: [0, 0, 0], to: [1000, 0, 0], spacing: 0.01 };
-    expect(errorsOf({ ...small(), objects: [many] })).toMatch(/objects lay out 100001 objects once every repeat is counted; 6000 is the most/);
-    // a repeat of a repeat multiplies
+    expect(errorsOf({ ...small(), objects: [many] })).toMatch(/"r" lays out 100001 places; 6000 is the most/);
+    // a repeat of a repeat multiplies: each is inside the limit by itself, and the two together are not
     const grid = { name: "g", kind: "repeat", from: [0, 0, 0], to: [0, 100, 0], count: 100, child: { name: "row", kind: "repeat", from: [0, 0, 0], to: [100, 0, 0], count: 100, child } };
     expect(worker.validatePlan({ ...small(), objects: [grid] }).counts.instances).toBe(10000);
+    expect(errorsOf({ ...small(), objects: [grid] })).toMatch(/objects lay out 10000 objects once every repeat is counted; 6000 is the most/);
     const flat = Array.from({ length: worker.LIMITS.objects + 1 }, (_, i) => ({ ...child, name: `b${i}` }));
     expect(errorsOf({ ...small(), objects: flat })).toMatch(/objects writes more than 600 objects/);
     let deep: Record<string, unknown> = child;
@@ -195,6 +197,59 @@ describe("a bad plan is refused in plain words that name the field", () => {
     expect(errorsOf({ ...small(), orbits: [1, 2, 3].map((i) => ({ ...orbit, name: `o${i}`, frames: 400 })) })).toMatch(/orbits ask for 1200 frames in all; 960 is the most/);
   });
 
+  it("holds a repeat to the limit by its own places, even when its child lays out nothing", () => {
+    // found in review, 10 Dec 2026: 0 objects times any number of places was 0, so the limit never fired and Python built the whole list
+    const hidden = small();
+    hidden.objects = [{ name: "outer", kind: "repeat", from: [0, 0, 0], to: [100000, 0, 0], spacing: 1e-9,
+      child: { name: "inner", kind: "repeat", from: [0, 0, 0], to: [1, 0, 0], spacing: 10, ends: "none", child: { name: "b", kind: "box", size: [1, 1, 1], material: "stone" } } }] as never;
+    expect(errorsOf(hidden)).toMatch(/"outer" lays out \d+ places; 6000 is the most/);
+    expect(errorsOf(hidden)).toMatch(/"inner" lays out nothing/);
+    const tiny = small();
+    tiny.objects = [{ name: "outer", kind: "repeat", from: [0, 0, 0], to: [1, 0, 0], spacing: 5e-324, child: { name: "b", kind: "box", size: [1, 1, 1], material: "stone" } }] as never;
+    expect(errorsOf(tiny)).toMatch(/"outer" lays out more than can be counted places/);
+    expect(worker.validatePlan(tiny).ok).toBe(false);
+    for (const plan of [hidden, tiny]) {
+      const said = execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import set_geometry as G
+try:
+    G.check_plan(json.loads(sys.stdin.read()))
+    print("passed")
+except ValueError as e:
+    print(e)
+`], { encoding: "utf8", input: JSON.stringify(plan), timeout: 20000 });
+      expect(said).toMatch(/lays out (more than 6000 places|nothing)/);
+    }
+  });
+
+  it("holds a paving by the box its layout walks, and the whole plan by its flags and terrain cells", () => {
+    const sliver = small();
+    sliver.objects = [{ name: "sliver", kind: "paving", material: "stone", flag: [0.2, 0.3], joint: 0.01, thickness: 0.05,
+      region: [[0, 0], [0.001, 0], [100000.001, 100000], [100000, 100000]] }] as never;
+    expect(errorsOf(sliver)).toMatch(/"sliver".region is a long thin floor whose box holds about \d+ flag places; 40000 is the most/);
+    const many = small();
+    many.objects = [{ name: "rows", kind: "repeat", from: [0, 0, 0], to: [6000, 0, 0], count: 600,
+      child: { name: "floor", kind: "paving", material: "stone", flag: [0.5, 0.6], joint: 0.01, thickness: 0.05, region: [[0, 0], [38, 0], [38, 38], [0, 38]] } }] as never;
+    expect(errorsOf(many)).toMatch(/lay about \d+ flags in all once every repeat is counted; 60000 is the most/);
+    const ranges = small();
+    ranges.objects = Array.from({ length: 6 }, (_, i) => ({ name: `range${i}`, kind: "terrain", material: "stone", distance: [1000, 5000], height: [0, 900], arc: [0, 360], segments: [200, 200] })) as never;
+    expect(errorsOf(ranges)).toMatch(/ask for 240000 terrain cells in all; 200000 is the most/);
+    for (const plan of [sliver, many, ranges]) {
+      const said = execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import set_geometry as G
+try:
+    G.check_plan(json.loads(sys.stdin.read()))
+    print("passed")
+except ValueError as e:
+    print(e)
+`], { encoding: "utf8", input: JSON.stringify(plan), timeout: 20000 });
+      expect(said).toMatch(/more than (40000 flag places|60000 flags in all|200000 terrain cells in all)/);
+    }
+  });
+
   it("refuses a camera that does not say where it looks, or says it twice", () => {
     const view = { name: "v", at: [0, 2, 1], focal: 1500, focal_width: 1080 };
     expect(errorsOf({ ...small(), views: [view] })).toMatch(/does not say where it looks/);
@@ -204,6 +259,13 @@ describe("a bad plan is refused in plain words that name the field", () => {
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0 }, { ...view, heading: 10 }] })).toMatch(/"v" is used twice/);
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0, horizon_row: 2000 }] })).toMatch(/horizon_row must be between 0 and 1920/);
     expect(errorsOf({ ...small(), views: [{ ...view, heading: 0, look: 1 }] })).toMatch(/\.look is not a field of the plan here/);
+  });
+
+  it("will not take two cameras whose pictures would be one file on the Studio's disk", () => {
+    const view = { at: [0, 2, 1], heading: 0, focal: 1500, focal_width: 1080 };
+    expect(errorsOf({ ...small(), views: [{ ...view, name: "Cam" }, { ...view, name: "cam" }] })).toMatch(/"cam" is used twice \(capitals do not tell two names apart\)/);
+    expect(errorsOf({ ...small(), views: [{ ...view, name: "a.mp4" }] })).toMatch(/"a.mp4" ends like a file name/);
+    expect(worker.validatePlan({ ...small(), views: [{ ...view, name: "wide" }, { ...view, name: "close.1" }] }).ok).toBe(true);
   });
 
   it("lists at most 60 problems", () => {

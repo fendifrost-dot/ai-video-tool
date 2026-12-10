@@ -19,11 +19,14 @@ export const LIMITS = {
   instances: 6000,
   depth: 6,
   flags: 6000,
+  pavingCells: 40000,
+  flagsTotal: 60000,
   profilePoints: 64,
   footprintPoints: 256,
   regionPoints: 64,
   segments: 64,
   terrainCells: 40000,
+  terrainCellsTotal: 200000,
   pennants: 200,
   colours: 12,
   views: 12,
@@ -179,8 +182,20 @@ const NODE_FIELDS = {
   group: ["children"],
 };
 
+/** The most flag places the layout walks for one paving: its box in the courses' own axes, cut into the smallest flags. */
+export function pavingCells(region, flag, angle = 0) {
+  const a = (angle * Math.PI) / 180;
+  const ca = Math.cos(a);
+  const sa = Math.sin(a);
+  const u = region.map(([x, y]) => x * ca + y * sa);
+  const v = region.map(([x, y]) => -x * sa + y * ca);
+  const cols = (Math.max(...u) - Math.min(...u) + flag[1]) / flag[0] + 1;
+  const rows = (Math.max(...v) - Math.min(...v) + flag[0]) / flag[0] + 1;
+  return cols * rows;
+}
+
 function readNode(node, where, ctx, depth) {
-  const { r, state } = ctx;
+  const { r, state, mult = 1 } = ctx;
   if (!isRecord(node)) return r.fail(where, "must be a record with a name and a kind");
   const label = typeof node.name === "string" && NAME.test(node.name) ? `${where} "${node.name}"` : where;
   const name = r.name(node.name, `${where}.name`);
@@ -250,9 +265,13 @@ function readNode(node, where, ctx, depth) {
     if (region && !isConvex(region)) r.fail(`${label}.region`, "must be a convex outline. Split a floor that turns a corner into several pavings");
     if (flag && flag[1] < flag[0]) r.fail(`${label}.flag`, "is [smallest side, largest side], and the largest cannot be the smaller");
     if (flag && joint !== null && joint >= flag[0]) r.fail(`${label}.joint`, "must be narrower than the smallest flag");
-    if (region && flag && isConvex(region)) {
+    if (region && flag && flag[1] >= flag[0] && isConvex(region)) {
       const most = Math.abs(signedArea(region)) / (flag[0] * flag[0]);
+      // the layout walks the region's whole box, course by course, in the courses' own axes: that box is what costs time
+      const cells = pavingCells(region, flag, typeof node.angle === "number" ? node.angle : 0);
       if (most > LIMITS.flags) r.fail(`${label}.flag`, `would lay about ${Math.round(most)} flags; ${LIMITS.flags} is the most one paving takes. Use larger flags or a smaller region`);
+      else if (!(cells <= LIMITS.pavingCells)) r.fail(`${label}.region`, `is a long thin floor whose box holds about ${Math.round(cells)} flag places; ${LIMITS.pavingCells} is the most one paving takes. Use larger flags, or split the floor into shorter pavings`);
+      else state.flags += Math.min(most, cells) * mult;
     }
   } else if (kind === "repeat") {
     const from = r.list(node.from, `${label}.from`, 3);
@@ -263,9 +282,17 @@ function readNode(node, where, ctx, depth) {
     const count = hasCount ? r.number(node.count, `${label}.count`, { min: 1, max: LIMITS.instances, integer: true }) : undefined;
     const spacing = hasSpacing ? r.number(node.spacing, `${label}.spacing`, { above: 0 }) : undefined;
     if (node.ends !== undefined && !REPEAT_ENDS.includes(node.ends)) r.fail(`${label}.ends`, `must be one of ${REPEAT_ENDS.join(", ")}`);
-    const inner = node.child === undefined ? r.fail(`${label}.child`, "is missing: the object to repeat") : readNode(node.child, `${label}.child`, ctx, depth + 1);
     const ok = from && to && count !== null && spacing !== null && hasCount !== hasSpacing && (node.ends === undefined || REPEAT_ENDS.includes(node.ends));
-    const times = ok ? repeatCount(from, to, { count, spacing, ends: node.ends }) : 1;
+    let times = ok ? repeatCount(from, to, { count, spacing, ends: node.ends }) : 1;
+    // a repeat is held to the limit by its own places, whatever its child counts: a child that counts 0 must not hide it
+    if (!Number.isFinite(times) || times > LIMITS.instances) {
+      r.fail(label, `lays out ${Number.isFinite(times) ? times : "more than can be counted"} places; ${LIMITS.instances} is the most. Space it wider`);
+      times = 1;
+    } else if (times < 1) {
+      r.fail(label, 'lays out nothing: with ends "none" its line needs room for at least one place');
+      times = 1;
+    }
+    const inner = node.child === undefined ? r.fail(`${label}.child`, "is missing: the object to repeat") : readNode(node.child, `${label}.child`, { ...ctx, mult: mult * times }, depth + 1);
     instances = (inner ?? 1) * times;
   } else if (kind === "flagline") {
     r.list(node.from, `${label}.from`, 3);
@@ -291,6 +318,7 @@ function readNode(node, where, ctx, depth) {
     if (height && height[1] <= height[0]) r.fail(`${label}.height`, "is [base, peak], and the peak must be the higher");
     if (arc && (arc[1] <= arc[0] || arc[1] - arc[0] > 360)) r.fail(`${label}.arc`, "is [from, to] in degrees (0 is +X, 90 is +Y): to must be the larger, and at most a full turn on");
     if (cells && (cells[0] < 3 || cells[0] * cells[1] > LIMITS.terrainCells)) r.fail(`${label}.segments`, `is [around, outward]: at least 3 around, and no more than ${LIMITS.terrainCells} cells in all`);
+    else state.terrainCells += (cells ? cells[0] * cells[1] : 96 * 24) * mult;
   } else if (kind === "mesh") {
     if (!storagePathOk(node.path)) r.fail(`${label}.path`, "must be a path inside AVT's Storage: no web address, no leading slash, no ..");
     else if (!/\.glb$/i.test(node.path)) r.fail(`${label}.path`, "must name a .glb file");
@@ -311,8 +339,11 @@ function readCamera(view, where, r, names, isOrbit) {
   const label = typeof view.name === "string" && NAME.test(view.name) ? `${where} "${view.name}"` : where;
   const name = r.name(view.name, `${where}.name`);
   if (name) {
-    if (names.has(name)) r.fail(`${where}.name`, `"${name}" is used twice. Its picture is named after it, so every view and orbit needs its own name`);
-    names.add(name);
+    // a picture file is named after its camera, and the Studio's disk does not tell upper case from lower
+    const key = name.toLowerCase();
+    if (names.has(key)) r.fail(`${where}.name`, `"${name}" is used twice (capitals do not tell two names apart). Its picture is named after it, so every view and orbit needs its own name`);
+    names.add(key);
+    if (/\.(mp4|png|json|blend)$/i.test(name)) r.fail(`${where}.name`, `"${name}" ends like a file name. Leave the ending off`);
   }
   r.keys(view, label, isOrbit ? ["name", "centre", "radius", "height", "look_at_height", "frames", "start", "arc", "focal", "focal_width", "frame", "note"] : ["name", "at", "look_at", "heading", "tilt", "focal", "focal_width", "frame", "horizon_row", "note"]);
   const frame = r.optionalList(view.frame, `${label}.frame`, 2, { min: LIMITS.frameSide[0], max: LIMITS.frameSide[1], integer: true });
@@ -396,7 +427,7 @@ export function validatePlan(plan) {
     counts.materials = materials.size;
   }
 
-  const state = { names: new Set(), materials, nodes: 0 };
+  const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0 };
   if (!Array.isArray(plan.objects) || plan.objects.length < 1) r.fail("objects", "must list at least one object");
   else {
     let instances = 0;
@@ -406,7 +437,9 @@ export function validatePlan(plan) {
     });
     counts.objects = state.nodes;
     counts.instances = instances;
-    if (instances > LIMITS.instances) r.fail("objects", `lay out ${instances} objects once every repeat is counted; ${LIMITS.instances} is the most. Space the repeats wider, or split the set into two plans`);
+    if (!(instances <= LIMITS.instances)) r.fail("objects", `lay out ${instances} objects once every repeat is counted; ${LIMITS.instances} is the most. Space the repeats wider, or split the set into two plans`);
+    if (!(state.flags <= LIMITS.flagsTotal)) r.fail("objects", `lay about ${Math.round(state.flags)} flags in all once every repeat is counted; ${LIMITS.flagsTotal} is the most one set takes. Use larger flags, or do not repeat a paving`);
+    if (!(state.terrainCells <= LIMITS.terrainCellsTotal)) r.fail("objects", `ask for ${state.terrainCells} terrain cells in all; ${LIMITS.terrainCellsTotal} is the most one set takes. Use fewer terrains or coarser segments`);
   }
 
   if (!isRecord(plan.sky)) r.fail("sky", "is missing: the sun and the sky that light the set");

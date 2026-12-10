@@ -35,10 +35,13 @@ VERSION = 1
 MAX_OBJECTS = 600            # nodes written in the plan, groups and children counted
 MAX_INSTANCES = 6000         # objects after every repeat is laid out
 MAX_FLAGS = 6000             # flags in one paving
+MAX_PAVING_CELLS = 40000     # flag places one paving's layout may walk (its box, not its area)
+MAX_FLAGS_TOTAL = 60000      # flags in the whole plan, repeats counted
 MAX_PROFILE_POINTS = 64
 MAX_FOOTPRINT_POINTS = 256
 MAX_SEGMENTS = 64
 MAX_TERRAIN_CELLS = 40000
+MAX_TERRAIN_CELLS_TOTAL = 200000
 MAX_DEPTH = 6
 
 KINDS = ("box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group")
@@ -316,6 +319,17 @@ def clip_convex(subject, clip):
     return cleaned if len(cleaned) >= 3 else []
 
 
+def paving_cells(region, flag_min, flag_max, angle=0.0):
+    """The most flag places the layout walks: the region's box in the courses' own axes, cut into the smallest flags."""
+    a = math.radians(float(angle))
+    ca, sa = math.cos(a), math.sin(a)
+    us = [x * ca + y * sa for x, y in region]
+    vs = [-x * sa + y * ca for x, y in region]
+    cols = (max(us) - min(us) + float(flag_max)) / float(flag_min) + 1
+    rows = (max(vs) - min(vs) + float(flag_min)) / float(flag_min) + 1
+    return cols * rows
+
+
 def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_area=None):
     """A convex floor filled with irregular flags.
 
@@ -334,6 +348,8 @@ def flagstone_layout(region, flag_min, flag_max, joint, seed=0, angle=0.0, min_a
         raise ValueError("a flag size needs a smallest side above 0 and a largest side no smaller")
     if gap < 0 or gap >= lo:
         raise ValueError("a joint has to be 0 or more, and narrower than the smallest flag")
+    if paving_cells(pts, lo, hi, angle) > MAX_PAVING_CELLS:
+        raise ValueError(f"this paving's box holds more than {MAX_PAVING_CELLS} flag places; use larger flags or split a long thin floor into shorter pavings")
     floor = _inset_convex(pts, gap / 2.0) if gap > 0 else pts
     if not floor:
         return []
@@ -383,12 +399,11 @@ def paving_mesh(flags, thickness, height_jitter=0.0, bevel=0.0, seed=0):
 
 # ---- lines ----------------------------------------------------------------------------------
 
-def repeat_positions(start, end, count=None, spacing=None, ends="both"):
-    """Points along the line from start to end.
+def repeat_layout(start, end, count=None, spacing=None, ends="both"):
+    """(places, spans) of a repeat, worked out by arithmetic: nothing is laid out here.
 
-    By `count`: that many points. By `spacing`: as many as fit at no more than that distance apart,
-    spread evenly. `ends` says whether the two ends carry a point: "both", "none", "start", "end".
-    A railing's posts use "both"; the balusters between two posts use "none".
+    Raises ValueError when the repeat would lay more than MAX_INSTANCES places, so a plan cannot ask
+    for a list too long to hold.
     """
     a = tuple(float(v) for v in start)
     b = tuple(float(v) for v in end)
@@ -406,12 +421,31 @@ def repeat_positions(start, end, count=None, spacing=None, ends="both"):
         spans = n - 1 + (0 if at_start else 1) + (0 if at_end else 1)
     else:
         step = float(spacing)
-        if step <= 0:
+        if not step > 0:
             raise ValueError("a repeat's spacing has to be above 0")
-        spans = max(1, int(math.ceil(length / step - 1e-9)))
-        n = spans + 1 - (0 if at_start else 1) - (0 if at_end else 1)
-        if n < 1:
-            return []
+        ratio = length / step
+        if not ratio <= MAX_INSTANCES + 2:                    # also catches infinity and not-a-number
+            raise ValueError(f"a repeat lays out more than {MAX_INSTANCES} places; space it wider")
+        spans = max(1, int(math.ceil(ratio - 1e-9)))
+        n = max(0, spans + 1 - (0 if at_start else 1) - (0 if at_end else 1))
+    if n > MAX_INSTANCES:
+        raise ValueError(f"a repeat lays out more than {MAX_INSTANCES} places; space it wider")
+    return n, spans
+
+
+def repeat_positions(start, end, count=None, spacing=None, ends="both"):
+    """Points along the line from start to end.
+
+    By `count`: that many points. By `spacing`: as many as fit at no more than that distance apart,
+    spread evenly. `ends` says whether the two ends carry a point: "both", "none", "start", "end".
+    A railing's posts use "both"; the balusters between two posts use "none".
+    """
+    n, spans = repeat_layout(start, end, count, spacing, ends)
+    a = tuple(float(v) for v in start)
+    b = tuple(float(v) for v in end)
+    at_start = ends in ("both", "start")
+    if n < 1:
+        return []
     if spans <= 0:
         return [a]
     first = 0 if at_start else 1
@@ -716,12 +750,14 @@ def frame_ranges(frames):
 
 # ---- the plan, counted ----------------------------------------------------------------------
 
-def count_nodes(objects, depth=1):
+def count_nodes(objects, depth=1, mult=1, heavy=None):
     """(nodes written, objects after every repeat is laid out). Raises ValueError past the limits.
 
     This is the size check setPlan.mjs makes, made again where the set is built: a plan that
-    reached Blender some other way cannot ask for millions of objects.
+    reached Blender some other way cannot ask for millions of objects. `heavy` adds up the flags
+    and the terrain cells of the whole plan, each multiplied by the repeats above it.
     """
+    heavy = heavy if heavy is not None else {"flags": 0.0, "cells": 0}
     if depth > MAX_DEPTH:
         raise ValueError(f"the plan nests groups and repeats more than {MAX_DEPTH} deep")
     nodes, instances = 0, 0
@@ -733,17 +769,34 @@ def count_nodes(objects, depth=1):
             raise ValueError(f"an object has a kind the build does not know: {kind!r}")
         nodes += 1
         if kind == "group":
-            n, i = count_nodes(node.get("children"), depth + 1)
+            n, i = count_nodes(node.get("children"), depth + 1, mult, heavy)
             nodes += n
             instances += i
         elif kind == "repeat":
-            n, i = count_nodes([node.get("child")], depth + 1)
             start, end = node.get("from"), node.get("to")
             if not (isinstance(start, list) and isinstance(end, list) and len(start) == 3 and len(end) == 3):
                 raise ValueError("a repeat needs a from and a to, each three numbers")
-            times = len(repeat_positions(start, end, node.get("count"), node.get("spacing"), node.get("ends", "both")))
+            times, _ = repeat_layout(start, end, node.get("count"), node.get("spacing"), node.get("ends", "both"))
+            if times < 1:
+                raise ValueError('a repeat lays out nothing: with ends "none" its line needs room for at least one place')
+            n, i = count_nodes([node.get("child")], depth + 1, mult * times, heavy)
             nodes += n
             instances += i * times
+        elif kind == "paving":
+            instances += 1
+            region, flag = node.get("region"), node.get("flag")
+            try:
+                area = abs(polygon_area([(float(x), float(y)) for x, y in region])) / (float(flag[0]) ** 2)
+                cells = paving_cells([(float(x), float(y)) for x, y in region], flag[0], flag[1], node.get("angle") or 0.0)
+            except (TypeError, ValueError, IndexError, ZeroDivisionError):
+                raise ValueError("a paving needs a region of [x, y] points and a flag of [smallest, largest]")
+            if not cells <= MAX_PAVING_CELLS:
+                raise ValueError(f"a paving's box holds more than {MAX_PAVING_CELLS} flag places; use larger flags or split a long thin floor")
+            heavy["flags"] += min(area, cells) * mult
+        elif kind == "terrain":
+            instances += 1
+            around, outward = node.get("segments") or (96, 24)
+            heavy["cells"] += int(around) * int(outward) * mult
         elif kind == "flagline":
             instances += 1 + int(node.get("pennants") or 0)
         else:
@@ -752,6 +805,10 @@ def count_nodes(objects, depth=1):
             raise ValueError(f"the plan writes more than {MAX_OBJECTS} objects")
         if instances > MAX_INSTANCES:
             raise ValueError(f"the plan lays out more than {MAX_INSTANCES} objects once its repeats are counted")
+        if not heavy["flags"] <= MAX_FLAGS_TOTAL:
+            raise ValueError(f"the plan lays more than {MAX_FLAGS_TOTAL} flags in all once its repeats are counted")
+        if heavy["cells"] > MAX_TERRAIN_CELLS_TOTAL:
+            raise ValueError(f"the plan asks for more than {MAX_TERRAIN_CELLS_TOTAL} terrain cells in all")
     return nodes, instances
 
 
