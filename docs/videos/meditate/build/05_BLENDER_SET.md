@@ -13,7 +13,10 @@ other How can we get a consistent scene if we don't use the scene we built".
 - The older `terrace_set.py` is 6547 only; `terrace_set2.py --H 1.0 --tilt-cam 0 --prow 926` reproduces it.
 - Options: `--F --H --tilt-cam --prow --cards pic:s --frames --rise --push --side --tilt --pan --pct --interp
   --zoom0/--zoom1 --zoom-row/--zoom-col --ease --t0/--t1 --keys --mblur --samples --pass env|fg|depth|previz --fg-dir
-  --fg-s --fg-fold --fg-foot --fg-scale --fg-interp --filter --track --step --only` (`terrace_set2.py:99-270`).
+  --fg-s --fg-fold --fg-foot --fg-scale --fg-interp --filter --track --step --only --soft-edge` (`terrace_set2.py:99-270`).
+- `--soft-edge S` (9 Dec 2026, OBSERVED, not judged by him): the set's outline against the far card drawn soft, S in
+  pixels of the still; absent or 0 is the hard cut every locked shot was rendered with. For a close lens zoom, where
+  the hard cut is a 3 px staircase in 4K. Per shot, in the crane box. [`workers/blender/README.md`](../../../../workers/blender/README.md).
 - Render: EEVEE, 1080x1920 at `--pct` (**200 = 4K** for every shot that ships), 16 TAA samples, Standard view,
   `--interp Cubic` (`terrace_set2.py:184-190`; `RAP/render_rap.sh:10`).
 - Depth pass: View Z / 50, 16-bit grey, Raw; he is not in it (`terrace_set2.py:199-213`). The finish uses it for lens blur.

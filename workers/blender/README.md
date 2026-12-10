@@ -99,6 +99,29 @@ on the Setup page). $0.
 The cache holds originals (hundreds of MB each). It is on the scratch volume, never in the repo. Removing a file
 from it is safe: the next job fetches it again.
 
+## A soft edge on the set's outline (per shot, on the crane)
+
+Off unless the shot names an amount. $0. It does not move the camera and does not touch him.
+
+The terrace is cut out of the set's still with an on/off mask on the still's own grid (1536 px wide on Meditate), and
+everything behind it is the far card. That cut is a staircase one still pixel tall. At the still's own framing in 4K a
+step is about 1.4 px and does not read. At a 2x lens zoom it is about 3 px, and the outline of everything behind him
+(stupa, flags, fence tops, the roof) reads as pixelation (Fendi, 9 Dec 2026, on T1: "pixelation above my head").
+
+"Soft edge on the set's outline" in the crane box's Advanced fields (`soft_edge` on the connector) is the amount, in
+pixels of the set's still, 0 to 6. Empty or 0 is the hard cut, and then the job's commands are the same as before.
+
+1. `soft_edge.py` blurs the on/off mask by that amount. Half of the blur lies each side of the old cut, so the outline
+   does not move.
+2. The cells that are wholly inside stay the same opaque relief (`terrace_relief`).
+3. A thin band round the outline (`terrace_edge`) is drawn with the blurred mask as its alpha, at the distance of the
+   nearest thing inside. Blender's own alpha blend does the rest, so the outline is smooth at any zoom.
+4. The scene pass and the depth pass get the same flag (`terrace_set2.py --soft-edge`). His card's pass does not.
+
+Limits: it softens the outline against the far card only. A monk's outline against the fence behind him is still the
+skirt of the relief. It does not sharpen the still and it does not replace the finish (lens, grain). The frame's own
+border gets no soft edge. No amount has been judged by him yet.
+
 ## A 3D subject (method `subject-3d-build`, and the per-shot switch on the crane)
 
 Not a render and not a generation. $0. His picture in a shot is always the front take's own pixels.

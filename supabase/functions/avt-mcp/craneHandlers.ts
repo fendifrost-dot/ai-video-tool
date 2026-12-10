@@ -63,6 +63,7 @@ export const CRANE_TOOLS = [
         close_up: { type: "boolean" },
         prow: { type: "number" },
         interp: { type: "string" },
+        soft_edge: { type: "number", description: "Optional. Draws the set's outline soft, in pixels of the set's still, 0 to 6. Empty or 0 is the hard cut. For a close lens zoom, where the hard cut shows as stair-steps behind him. It does not move the camera or change him." },
         cards: { type: "string" },
         cards_distance: { type: "number" },
         plate: { type: "string" },

@@ -294,6 +294,11 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
     const prow = readOptional(inputs.prow, "prow", "camera row", missing);
     const interp = typeof inputs.interp === "string" && inputs.interp.trim() ? inputs.interp.trim() : null;
     if (interp && !["Cubic", "Linear", "Closest"].includes(interp)) missing.push("resampling must be Cubic, Linear, or Closest");
+    // The set's outline drawn soft, in pixels of the set's still. Off unless the shot names an amount above 0.
+    const softEdgeRaw = readOptional(inputs.soft_edge, "soft_edge", "soft edge on the set's outline", missing);
+    const softEdge = softEdgeRaw != null && softEdgeRaw > 0 ? softEdgeRaw : null;
+    // an older copy of the set would ignore the flag and render the hard cut without a word
+    if (softEdge != null && found.path && found.path !== repoSet) missing.push("The soft edge needs AVT's own terrace_set2.py and this worker is using the Studio's older copy. Update the worker (pull and restart), or clear the soft edge on the shot.");
     // --step is the relief mesh density in pixels, not which frames render. 2 is the script's
     // default. A full render uses 1 unless the shot names a mesh step. A preview keeps that mesh.
     const meshStep = needNumber(inputs.mesh_step, "step", preview ? 2 : 1, missing);
@@ -450,6 +455,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       }
       if (prow != null) argv.push("--prow", fmt(prow));
       if (interp) argv.push("--interp", interp);
+      if (softEdge != null && pass !== "fg") argv.push("--soft-edge", fmt(softEdge));
       argv.push("--step", fmt(meshStep), "--pass", pass);
       if (preview) argv.push("--samples", fmt(samples));
       if (sampled) argv.push("--frames-list", sampled.join(","));
