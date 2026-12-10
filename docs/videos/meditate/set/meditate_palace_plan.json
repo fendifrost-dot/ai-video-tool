@@ -61,16 +61,16 @@
   "flagstone": {
    "kind": "stone_flags",
    "colour": [
-    0.66,
-    0.63,
-    0.57
+    0.72,
+    0.68,
+    0.6
    ],
    "colour2": [
-    0.5,
-    0.47,
-    0.42
+    0.58,
+    0.54,
+    0.47
    ],
-   "roughness": 0.9,
+   "roughness": 0.92,
    "scale": 0.4,
    "seed": 3,
    "variation": 0.5
@@ -128,9 +128,9 @@
   "railing_wood": {
    "kind": "aged_wood",
    "colour": [
-    0.47,
-    0.37,
-    0.27
+    0.6,
+    0.5,
+    0.38
    ],
    "roughness": 0.85,
    "scale": 0.2,
@@ -297,9 +297,9 @@
   "rock_and_snow": {
    "kind": "rock_snow",
    "colour": [
-    0.36,
-    0.33,
-    0.3
+    0.6,
+    0.6,
+    0.64
    ],
    "snow_colour": [
     0.93,
@@ -309,7 +309,7 @@
    "roughness": 0.9,
    "scale": 300,
    "seed": 7,
-   "snow_line": 700,
+   "snow_line": 900,
    "snow_blend": 260,
    "snow_slope": 0.55
   },
@@ -335,9 +335,9 @@
   "valley_floor": {
    "kind": "plain",
    "colour": [
-    0.47,
-    0.44,
-    0.36
+    0.6,
+    0.57,
+    0.5
    ],
    "roughness": 0.95
   },
@@ -580,12 +580,24 @@
    ],
    "roughness": 0.97
   },
+  "iron": {
+   "kind": "metal",
+   "colour": [
+    0.2,
+    0.19,
+    0.18
+   ],
+   "roughness": 0.62,
+   "scale": 0.1,
+   "seed": 2,
+   "metallic": 1
+  },
   "rack_wood": {
    "kind": "aged_wood",
    "colour": [
-    0.37,
-    0.3,
-    0.22
+    0.55,
+    0.46,
+    0.36
    ],
    "roughness": 0.85,
    "scale": 0.22,
@@ -1333,22 +1345,22 @@
    "kind": "terrain",
    "material": "rock_and_snow",
    "distance": [
-    2500,
-    9500
+    9000,
+    24000
    ],
    "height": [
     -420,
-    2600
+    3200
    ],
    "arc": [
     0,
     360
    ],
    "seed": 7,
-   "ridge": 2200,
+   "ridge": 4500,
    "segments": [
-    120,
-    28
+    160,
+    40
    ],
    "note": "Snow mountains all round: a camera behind him looks toward +Y too."
   },
@@ -1622,10 +1634,10 @@
     ]
    ],
    "flag": [
-    0.45,
-    0.95
+    0.35,
+    0.7
    ],
-   "joint": 0.03,
+   "joint": 0.04,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
@@ -1661,10 +1673,10 @@
     ]
    ],
    "flag": [
-    0.45,
-    0.95
+    0.35,
+    0.7
    ],
-   "joint": 0.03,
+   "joint": 0.04,
    "thickness": 0.06,
    "material": "flagstone",
    "joint_material": "joint_earth",
@@ -1995,10 +2007,10 @@
    "name": "flags_back",
    "kind": "flagline",
    "sag": 0.12,
-   "pennants": 16,
+   "pennants": 20,
    "pennant": [
-    0.16,
-    0.2
+    0.1,
+    0.13
    ],
    "colours": [
     "flag_blue",
@@ -2024,10 +2036,10 @@
    "name": "flags_left_1",
    "kind": "flagline",
    "sag": 0.07,
-   "pennants": 11,
+   "pennants": 15,
    "pennant": [
-    0.16,
-    0.2
+    0.1,
+    0.13
    ],
    "colours": [
     "flag_blue",
@@ -2053,10 +2065,10 @@
    "name": "flags_left_2",
    "kind": "flagline",
    "sag": 0.07,
-   "pennants": 9,
+   "pennants": 12,
    "pennant": [
-    0.16,
-    0.2
+    0.1,
+    0.13
    ],
    "colours": [
     "flag_blue",
@@ -2082,10 +2094,10 @@
    "name": "flags_left_3",
    "kind": "flagline",
    "sag": 0.07,
-   "pennants": 12,
+   "pennants": 17,
    "pennant": [
-    0.16,
-    0.2
+    0.1,
+    0.13
    ],
    "colours": [
     "flag_blue",
@@ -2111,10 +2123,10 @@
    "name": "flags_left_4",
    "kind": "flagline",
    "sag": 0.07,
-   "pennants": 10,
+   "pennants": 14,
    "pennant": [
-    0.16,
-    0.2
+    0.1,
+    0.13
    ],
    "colours": [
     "flag_blue",
@@ -2344,17 +2356,17 @@
      "at": [
       -0.3433,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_L_star_cord_2",
@@ -2375,17 +2387,17 @@
      "at": [
       -0.1717,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_L_star_cord_3",
@@ -2406,17 +2418,17 @@
      "at": [
       0.0,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_L_star_cord_4",
@@ -2437,17 +2449,17 @@
      "at": [
       0.1717,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_L_star_cord_5",
@@ -2468,17 +2480,17 @@
      "at": [
       0.3433,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_L_broad_1_shaft",
@@ -2511,7 +2523,7 @@
       0.012,
       0.36
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -2553,7 +2565,7 @@
        0.28
       ]
      ],
-     "material": "steel",
+     "material": "iron",
      "segments": 8
     },
     {
@@ -2582,7 +2594,7 @@
       0.012,
       0.22
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -2603,7 +2615,7 @@
        0.3
       ]
      ],
-     "material": "steel",
+     "material": "iron",
      "segments": 8
     },
     {
@@ -2632,7 +2644,7 @@
       0.02,
       0.025
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_L_trident_4_prongs",
@@ -2659,7 +2671,7 @@
         0.33
        ]
       ],
-      "material": "steel",
+      "material": "iron",
       "segments": 6
      },
      "count": 3,
@@ -2700,7 +2712,7 @@
       0.03,
       0.04
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_L_glaive_5_blade",
@@ -2720,7 +2732,7 @@
       0.012,
       0.42
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -2746,7 +2758,7 @@
      ],
      "radius": 0.022,
      "height": 0.07,
-     "material": "steel",
+     "material": "iron",
      "segments": 10
     }
    ]
@@ -2959,17 +2971,17 @@
      "at": [
       -0.3367,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_R_star_cord_2",
@@ -2990,17 +3002,17 @@
      "at": [
       -0.1683,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_R_star_cord_3",
@@ -3021,17 +3033,17 @@
      "at": [
       0.0,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_R_star_cord_4",
@@ -3052,17 +3064,17 @@
      "at": [
       0.1683,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_R_star_cord_5",
@@ -3083,17 +3095,17 @@
      "at": [
       0.3367,
       0.03,
-      0.79
+      0.81
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_R_staff_1_shaft",
@@ -3118,7 +3130,7 @@
      ],
      "radius": 0.022,
      "height": 0.07,
-     "material": "steel",
+     "material": "iron",
      "segments": 10
     },
     {
@@ -3147,7 +3159,7 @@
       0.02,
       0.025
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_R_trident_2_prongs",
@@ -3174,7 +3186,7 @@
         0.33
        ]
       ],
-      "material": "steel",
+      "material": "iron",
       "segments": 6
      },
      "count": 3,
@@ -3215,7 +3227,7 @@
       0.03,
       0.04
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_R_glaive_3_blade",
@@ -3235,7 +3247,7 @@
       0.012,
       0.42
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -3264,7 +3276,7 @@
       0.012,
       0.22
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -3285,7 +3297,7 @@
        0.3
       ]
      ],
-     "material": "steel",
+     "material": "iron",
      "segments": 8
     },
     {
@@ -3327,7 +3339,7 @@
        0.28
       ]
      ],
-     "material": "steel",
+     "material": "iron",
      "segments": 8
     },
     {
@@ -3361,7 +3373,7 @@
       0.012,
       0.36
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     }
    ]
@@ -3370,8 +3382,8 @@
    "name": "rack_side",
    "kind": "group",
    "at": [
-    1.1484,
-    -0.1,
+    1.2532,
+    0.25,
     0.0
    ],
    "rotate": [
@@ -3384,14 +3396,14 @@
      "name": "rack_side_post_a",
      "kind": "box",
      "at": [
-      -0.18,
+      -0.17,
       0.0,
       0.0
      ],
      "size": [
-      0.13,
-      0.13,
-      1.21
+      0.08,
+      0.08,
+      1.0
      ],
      "material": "rack_wood",
      "bevel": 0.01
@@ -3400,14 +3412,14 @@
      "name": "rack_side_sled_a",
      "kind": "box",
      "at": [
-      -0.18,
-      0.05,
+      -0.17,
+      0.0,
       0.0
      ],
      "size": [
-      0.14,
-      0.5,
-      0.12
+      0.09,
+      0.36,
+      0.08
      ],
      "material": "rack_wood",
      "bevel": 0.02
@@ -3416,14 +3428,14 @@
      "name": "rack_side_post_b",
      "kind": "box",
      "at": [
-      0.18,
+      0.17,
       0.0,
       0.0
      ],
      "size": [
-      0.13,
-      0.13,
-      1.21
+      0.08,
+      0.08,
+      1.0
      ],
      "material": "rack_wood",
      "bevel": 0.01
@@ -3432,14 +3444,14 @@
      "name": "rack_side_sled_b",
      "kind": "box",
      "at": [
-      0.18,
-      0.05,
+      0.17,
+      0.0,
       0.0
      ],
      "size": [
-      0.14,
-      0.5,
-      0.12
+      0.09,
+      0.36,
+      0.08
      ],
      "material": "rack_wood",
      "bevel": 0.02
@@ -3453,7 +3465,7 @@
       0.09
      ],
      "size": [
-      0.36,
+      0.34,
       0.08,
       0.09
      ],
@@ -3465,10 +3477,10 @@
      "at": [
       0.0,
       0.0,
-      0.95
+      0.74
      ],
      "size": [
-      0.46,
+      0.44,
       0.09,
       0.1
      ],
@@ -3479,9 +3491,9 @@
      "name": "rack_side_star_cord_1",
      "kind": "cylinder",
      "at": [
-      -0.06,
+      -0.0567,
       0.03,
-      0.85
+      0.64
      ],
      "radius": 0.003,
      "height": 0.1,
@@ -3492,27 +3504,27 @@
      "name": "rack_side_star_1",
      "kind": "cylinder",
      "at": [
-      -0.06,
+      -0.0567,
       0.03,
-      0.79
+      0.6
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_side_star_cord_2",
      "kind": "cylinder",
      "at": [
-      0.06,
+      0.0567,
       0.03,
-      0.85
+      0.64
      ],
      "radius": 0.003,
      "height": 0.1,
@@ -3523,25 +3535,25 @@
      "name": "rack_side_star_2",
      "kind": "cylinder",
      "at": [
-      0.06,
+      0.0567,
       0.03,
-      0.79
+      0.6
      ],
      "rotate": [
       90.0,
       0.0,
       0.0
      ],
-     "radius": 0.055,
+     "radius": 0.045,
      "height": 0.006,
-     "material": "steel",
-     "segments": 8
+     "material": "iron",
+     "segments": 4
     },
     {
      "name": "rack_side_glaive_1_shaft",
      "kind": "cylinder",
      "at": [
-      -0.04,
+      -0.085,
       -0.07,
       0.0
      ],
@@ -3554,7 +3566,7 @@
      "name": "rack_side_glaive_1_collar",
      "kind": "box",
      "at": [
-      -0.04,
+      -0.085,
       -0.07,
       1.58
      ],
@@ -3563,13 +3575,13 @@
       0.03,
       0.04
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_side_glaive_1_blade",
      "kind": "box",
      "at": [
-      -0.018,
+      -0.063,
       -0.07,
       1.6
      ],
@@ -3583,7 +3595,7 @@
       0.012,
       0.42
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
@@ -3617,14 +3629,14 @@
       0.012,
       0.36
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     },
     {
      "name": "rack_side_glaive_3_shaft",
      "kind": "cylinder",
      "at": [
-      0.04,
+      0.085,
       -0.07,
       0.0
      ],
@@ -3637,7 +3649,7 @@
      "name": "rack_side_glaive_3_collar",
      "kind": "box",
      "at": [
-      0.04,
+      0.085,
       -0.07,
       1.5
      ],
@@ -3646,13 +3658,13 @@
       0.03,
       0.04
      ],
-     "material": "steel"
+     "material": "iron"
     },
     {
      "name": "rack_side_glaive_3_blade",
      "kind": "box",
      "at": [
-      0.062,
+      0.107,
       -0.07,
       1.52
      ],
@@ -3666,7 +3678,7 @@
       0.012,
       0.42
      ],
-     "material": "steel",
+     "material": "iron",
      "bevel": 0.004
     }
    ]
@@ -10885,7 +10897,7 @@
  ],
  "ground": {
   "level": -420,
-  "radius": 12000,
+  "radius": 30000,
   "material": "valley_floor",
   "horizon_material": "haze",
   "horizon_top": 15,

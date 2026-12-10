@@ -69,8 +69,8 @@ def rect(x0, y0, x1, y1):
     return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 
 
-def flagline(name, a, b, sag, pennants):
-    n = node("flagline", name, sag=sag, pennants=pennants, pennant=[0.16, 0.2],
+def flagline(name, a, b, sag, pennants, pennant=(0.16, 0.2)):
+    n = node("flagline", name, sag=sag, pennants=pennants, pennant=list(pennant),
              colours=["flag_blue", "flag_white", "flag_red", "flag_green", "flag_yellow"], line_material="flag_line", line_radius=0.004)
     n["from"], n["to"] = r4(a), r4(b)
     return n
@@ -94,13 +94,17 @@ M.update({
     "drum_skin": {"kind": "cloth", "colour": [0.82, 0.76, 0.62], "roughness": 0.6, "scale": 0.01, "seed": 3, "sheen": 0.1},
     "dais_wood": {"kind": "aged_wood", "colour": [0.33, 0.24, 0.17], "roughness": 0.8, "scale": 0.3, "seed": 31, "grain": 0.8},
     "joint_earth": {"kind": "plain", "colour": [0.3, 0.26, 0.21], "roughness": 0.97},
-    "rack_wood": {"kind": "aged_wood", "colour": [0.37, 0.3, 0.22], "roughness": 0.85, "scale": 0.22, "seed": 12, "grain": 0.8},
+    "iron": {"kind": "metal", "colour": [0.2, 0.19, 0.18], "roughness": 0.62, "scale": 0.1, "seed": 2, "metallic": 1},
+    "rack_wood": {"kind": "aged_wood", "colour": [0.55, 0.46, 0.36], "roughness": 0.85, "scale": 0.22, "seed": 12, "grain": 0.8},
     "cushion_white": {"kind": "cloth", "colour": [0.88, 0.87, 0.84], "roughness": 0.7, "scale": 0.004, "seed": 6, "sheen": 0.2},
 })
 
 # the terrace's stone and railing as the approved picture has them: pale flags, pale weathered wood
-M["flagstone"].update({"colour": [0.66, 0.63, 0.57], "colour2": [0.5, 0.47, 0.42], "roughness": 0.9})
-M["railing_wood"].update({"colour": [0.47, 0.37, 0.27], "roughness": 0.85})
+M["flagstone"].update({"colour": [0.72, 0.68, 0.6], "colour2": [0.58, 0.54, 0.47], "roughness": 0.92})
+M["railing_wood"].update({"colour": [0.6, 0.5, 0.38], "roughness": 0.85})
+# no haze by distance in the tool yet: the far range is paler than rock so its shaded faces do not read black
+M["rock_and_snow"].update({"colour": [0.6, 0.6, 0.64], "snow_line": 900})
+M["valley_floor"]["colour"] = [0.6, 0.57, 0.5]
 
 TEX = "3ca10935-8c3d-4479-9a0c-8bfe8050840c/295ebf3f-3d92-449c-be13-e2b0f8b3fbc3/textures/"
 
@@ -166,6 +170,8 @@ lb1["at"] = [-4.0, -22.0, -22]
 O.append(lb1)
 mountains = base["mountains"]
 mountains["arc"] = [0, 360]
+# the approved picture has the range far off: its peaks stand about ten degrees above the horizon
+mountains.update({"distance": [9000, 24000], "height": [-420, 3200], "ridge": 4500, "segments": [160, 40]})
 mountains["note"] = "Snow mountains all round: a camera behind him looks toward +Y too."
 O.append(mountains)
 
@@ -182,9 +188,9 @@ stupas["note"] = "Two whitewashed stupas, 1.65 m tall with a spire, in front of 
 O.append(stupas)
 
 O.append(paving("terrace_floor_back", [[rail_x(BACK_Y), BACK_Y], [rail_x(A_END_Y), A_END_Y], [A_END_X, A_END_Y], [wall_x(BACK_Y), BACK_Y]],
-                0, "flagstone", [0.45, 0.95], 11, joint=0.03, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
+                0, "flagstone", [0.35, 0.7], 11, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
 O.append(paving("terrace_floor_front", [[B_X, A_END_Y], [rail_x(A_END_Y), A_END_Y], [rail_x(T_END), T_END], [B_X, T_END]],
-                0, "flagstone", [0.45, 0.95], 12, joint=0.03, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
+                0, "flagstone", [0.35, 0.7], 12, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
 
 RAIL_TOP = 0.50                  # the top of the top rail
 BALUSTER = [[0.02, 0], [0.02, 0.03], [0.032, 0.09], [0.018, 0.17], [0.028, 0.22], [0.018, 0.27], [0.032, 0.32], [0.02, 0.36], [0.02, 0.38]]
@@ -213,9 +219,9 @@ O += railing("rail_left", RAIL_BACK, [rail_x(T_END), T_END])
 O += railing("rail_back", RAIL_BACK, [wall_x(BACK_Y), BACK_Y], ends="end")
 
 # prayer flags run along the rail tops and between the stupas, as in the approved pictures: no tall poles
-O.append(flagline("flags_back", [1.15, -6.0, 0.92], [-1.85, -6.0, 0.92], 0.12, 16))
+O.append(flagline("flags_back", [1.15, -6.0, 0.92], [-1.85, -6.0, 0.92], 0.12, 20, pennant=(0.1, 0.13)))
 for i, (y0, y1) in enumerate(((BACK_Y + 0.1, -4.4), (-3.0, -1.2), (-1.0, 1.6), (1.8, T_END - 0.1))):
-    O.append(flagline(f"flags_left_{i + 1}", [rail_x(y0) - 0.02, y0, 0.66], [rail_x(y1) - 0.02, y1, 0.66], 0.07, int(round((y1 - y0) / 0.21))))
+    O.append(flagline(f"flags_left_{i + 1}", [rail_x(y0) - 0.02, y0, 0.66], [rail_x(y1) - 0.02, y1, 0.66], 0.07, int(round((y1 - y0) / 0.15)), pennant=(0.1, 0.13)))
 
 SPEAR = [[0.012, 0], [0.03, 0.06], [0.018, 0.16], [0, 0.28]]
 
@@ -224,45 +230,46 @@ def weapon(tag, kind, dx, length, y=-0.07):
     """One polearm standing in a rack: its shaft from the floor, its head on top. length is the shaft's."""
     parts = [cyl(f"{tag}_shaft", 0.017, length, [dx, y, 0], "shaft_wood", segments=10)]
     if kind == "spear":
-        parts.append(lathe(f"{tag}_head", SPEAR, [dx, y, length], "steel", segments=8))
+        parts.append(lathe(f"{tag}_head", SPEAR, [dx, y, length], "iron", segments=8))
     elif kind == "glaive":
-        parts.append(box(f"{tag}_collar", [0.05, 0.03, 0.04], [dx, y, length - 0.02], "steel"))
-        parts.append(box(f"{tag}_blade", [0.085, 0.012, 0.42], [dx + 0.022, y, length], "steel", rotate=[0, 4, 0], bevel=0.004))
+        parts.append(box(f"{tag}_collar", [0.05, 0.03, 0.04], [dx, y, length - 0.02], "iron"))
+        parts.append(box(f"{tag}_blade", [0.085, 0.012, 0.42], [dx + 0.022, y, length], "iron", rotate=[0, 4, 0], bevel=0.004))
     elif kind == "broad":
-        parts.append(box(f"{tag}_blade", [0.12, 0.012, 0.36], [dx - 0.03, y, length - 0.04], "steel", rotate=[0, -5, 0], bevel=0.004))
+        parts.append(box(f"{tag}_blade", [0.12, 0.012, 0.36], [dx - 0.03, y, length - 0.04], "iron", rotate=[0, -5, 0], bevel=0.004))
     elif kind in ("halberd", "crescent"):
         side = 0.06 if kind == "halberd" else -0.06
-        parts.append(box(f"{tag}_blade", [0.16, 0.012, 0.22], [dx + side, y, length - 0.25], "steel", bevel=0.004))
-        parts.append(lathe(f"{tag}_spike", [[0.012, 0], [0, 0.3]], [dx, y, length], "steel", segments=8))
+        parts.append(box(f"{tag}_blade", [0.16, 0.012, 0.22], [dx + side, y, length - 0.25], "iron", bevel=0.004))
+        parts.append(lathe(f"{tag}_spike", [[0.012, 0], [0, 0.3]], [dx, y, length], "iron", segments=8))
     elif kind == "trident":
-        parts.append(box(f"{tag}_bar", [0.18, 0.02, 0.025], [dx, y, length - 0.02], "steel"))
-        parts.append(repeat(f"{tag}_prongs", lathe(f"{tag}_prong", [[0.009, 0], [0.009, 0.26], [0, 0.33]], [0, 0, 0], "steel", segments=6),
+        parts.append(box(f"{tag}_bar", [0.18, 0.02, 0.025], [dx, y, length - 0.02], "iron"))
+        parts.append(repeat(f"{tag}_prongs", lathe(f"{tag}_prong", [[0.009, 0], [0.009, 0.26], [0, 0.33]], [0, 0, 0], "iron", segments=6),
                             [dx - 0.08, y, length], [dx + 0.08, y, length], count=3))
     else:                                                           # a plain staff with an iron cap
-        parts.append(cyl(f"{tag}_cap", 0.022, 0.07, [dx, y, length], "steel", segments=10))
+        parts.append(cyl(f"{tag}_cap", 0.022, 0.07, [dx, y, length], "iron", segments=10))
     return parts
 
 
-def rack(name, at, width, weapons, rotate=0, sled=1.6, stars=5):
+def rack(name, at, width, weapons, rotate=0, sled=1.6, stars=5, post=0.13, tall=1.21):
     """A weapon rack as the approved picture has it: two heavy posts on long sleds with braces, a low rail and a
     thick top rail a metre up, throwing stars hung under it, the polearms standing behind the rails."""
     h = width / 2
     kids = []
     for s, x in (("a", -h), ("b", h)):
-        kids.append(box(f"{name}_post_{s}", [0.13, 0.13, 1.21], [x, 0, 0], "rack_wood", bevel=0.01))
-        kids.append(box(f"{name}_sled_{s}", [0.14, sled, 0.12], [x, 0.05, 0], "rack_wood", bevel=0.02))
+        kids.append(box(f"{name}_post_{s}", [post, post, tall], [x, 0, 0], "rack_wood", bevel=0.01))
+        kids.append(box(f"{name}_sled_{s}", [post + 0.01, sled, 0.12 if sled > 1.0 else 0.08], [x, 0.05 if sled > 1.0 else 0, 0], "rack_wood", bevel=0.02))
         if sled > 1.0:
             kids.append(box(f"{name}_brace_front_{s}", [0.07, 0.07, 0.55], [x, 0.44, 0.08], "rack_wood", rotate=[40, 0, 0]))
             kids.append(box(f"{name}_brace_back_{s}", [0.07, 0.07, 0.55], [x, -0.44, 0.08], "rack_wood", rotate=[-40, 0, 0]))
     kids.append(box(f"{name}_rail_low", [width, 0.08, 0.09], [0, 0, 0.09], "rack_wood"))
-    kids.append(box(f"{name}_rail_top", [width + 0.1, 0.09, 0.1], [0, 0, 0.95], "rack_wood", bevel=0.008))
+    kids.append(box(f"{name}_rail_top", [width + 0.1, 0.09, 0.1], [0, 0, tall - 0.26], "rack_wood", bevel=0.008))
     for i in range(stars):
         x = -h + width * (i + 1) / (stars + 1)
-        kids.append(cyl(f"{name}_star_cord_{i + 1}", 0.003, 0.1, [x, 0.03, 0.85], "flag_line", segments=6))
-        kids.append(cyl(f"{name}_star_{i + 1}", 0.055, 0.006, [x, 0.03, 0.79], "steel", rotate=[90, 0, 0], segments=8))
+        kids.append(cyl(f"{name}_star_cord_{i + 1}", 0.003, 0.1, [x, 0.03, tall - 0.36], "flag_line", segments=6))
+        kids.append(cyl(f"{name}_star_{i + 1}", 0.045, 0.006, [x, 0.03, tall - 0.4], "iron", rotate=[90, 0, 0], segments=4))
     n = len(weapons)
     for i, (kind, length) in enumerate(weapons):
-        dx = -h + 0.14 + (width - 0.28) * (i / (n - 1) if n > 1 else 0.5)
+        pad = min(0.14, width / 4)
+        dx = -h + pad + (width - 2 * pad) * (i / (n - 1) if n > 1 else 0.5)
         kids += weapon(f"{name}_{kind}_{i + 1}", kind, dx, length)
     return group(name, kids, at=at, rotate=[0, 0, rotate])
 
@@ -271,8 +278,8 @@ O.append(rack("rack_L", [1.06, RACK_Y, 0], 1.03, [("broad", 1.62), ("spear", 1.7
 O.append(rack("rack_R", [-1.21, RACK_Y, 0], 1.01, [("staff", 1.9), ("trident", 1.7), ("glaive", 1.56), ("halberd", 1.76), ("spear", 1.72), ("broad", 1.6)]))
 # camera 6549's approved picture has a narrow stand of glaives against the valley railing beside him; cameras 6547,
 # 6548 and 6550 do not see that stretch of the railing
-SIDE_Y = -0.1
-O.append(rack("rack_side", [rail_x(SIDE_Y) - 0.36, SIDE_Y, 0], 0.36, [("glaive", 1.6), ("broad", 1.78), ("glaive", 1.52)], rotate=90, sled=0.5, stars=2))
+SIDE_Y = 0.25
+O.append(rack("rack_side", [rail_x(SIDE_Y) - 0.24, SIDE_Y, 0], 0.34, [("glaive", 1.6), ("broad", 1.78), ("glaive", 1.52)], rotate=90, sled=0.36, stars=2, post=0.08, tall=1.0))
 
 # ---- buildings --------------------------------------------------------------------------------
 
@@ -569,6 +576,7 @@ O.append(extrude("stair_foot", rect(-4, LAND_Y + s_run, 4, LAND_Y + s_run + 6), 
 # ---- sky, ground, cameras -----------------------------------------------------------------------
 
 plan["objects"] = O
+plan["ground"]["radius"] = 30000
 views = {v["name"]: v for v in plan["views"]}
 
 
