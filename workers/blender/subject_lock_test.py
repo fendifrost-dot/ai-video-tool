@@ -13,13 +13,18 @@ from crane_launch import (
     choose_lock_point,
     face_local,
     face_world_point,
+    last_lock_frame,
+    own_shift,
     plate_cy,
     plate_focal,
     plate_uv,
     point_on_card,
     read_sidecar,
+    shift_at,
+    shift_curves,
     take_frames_list,
     take_lock,
+    take_over_shift,
     view_line,
     write_sidecar,
 )
@@ -298,6 +303,147 @@ class LockTest(unittest.TestCase):
         self.assertEqual(lock["x"], 0.2)
         self.assertEqual(lock["follow"], 40)
         self.assertEqual(lock["distance"], 2.2)
+
+
+class _Point:
+    def __init__(self, frame, value):
+        self.co = (frame, value)
+
+
+class _Curve:
+    """A straight line between two keys, as Blender's linear curve reads."""
+
+    def __init__(self, path, first, last):
+        self.data_path = path
+        self.keyframe_points = [_Point(*first), _Point(*last)]
+
+    def evaluate(self, frame):
+        (f0, v0), (f1, v1) = (point.co for point in self.keyframe_points)
+        t = min(1.0, max(0.0, (frame - f0) / float(f1 - f0)))
+        return v0 + (v1 - v0) * t
+
+
+class _Bag:
+    def __init__(self, curves):
+        self.fcurves = list(curves)
+
+
+class _Strip:
+    def __init__(self, bag):
+        self._bag = bag
+
+    def channelbag(self, slot):
+        return self._bag
+
+
+class _Layer:
+    def __init__(self, strips):
+        self.strips = strips
+
+
+class _Action:
+    """Blender 5: curves live in layers, strips and a bag per slot. No action.fcurves."""
+
+    def __init__(self, curves):
+        self.layers = [_Layer([_Strip(_Bag(curves))])]
+
+
+class _LegacyAction:
+    def __init__(self, curves):
+        self.fcurves = list(curves)
+
+
+class _Anim:
+    def __init__(self, action):
+        self.action = action
+        self.action_slot = object()
+
+
+class _CamData:
+    def __init__(self, action=None, shift_x=0.0, shift_y=0.0):
+        self.shift_x = shift_x
+        self.shift_y = shift_y
+        self.animation_data = _Anim(action) if action is not None else None
+
+
+class KeyedShiftTest(unittest.TestCase):
+    """A keyed lens shift is read again at render time, so a lock's shift never reached the picture."""
+
+    def curves(self):
+        return [
+            _Curve("location", (1, 0.0), (131, 1.0)),
+            _Curve("lens", (1, 29.0), (131, 58.0)),
+            _Curve("shift_x", (1, 0.0), (131, 0.13)),
+            _Curve("shift_y", (1, -0.0354), (131, -0.0354)),
+        ]
+
+    def test_a_shift_that_is_not_keyed_is_left_alone(self):
+        self.assertIsNone(take_over_shift(_CamData(), 1, 131))
+        only_move = _CamData(_Action([_Curve("location", (1, 0.0), (131, 1.0))]), shift_y=-0.0354)
+        self.assertIsNone(take_over_shift(only_move, 1, 131))
+        self.assertEqual(len(only_move.animation_data.action.layers[0].strips[0].channelbag(None).fcurves), 1)
+
+    def test_the_keyed_shift_is_sampled_then_only_its_curves_are_removed(self):
+        data = _CamData(_Action(self.curves()))
+        bag = data.animation_data.action.layers[0].strips[0].channelbag(None)
+        table = take_over_shift(data, 1, 131)
+        self.assertEqual(sorted(table), list(range(1, 132)))
+        self.assertAlmostEqual(table[1][0], 0.0)
+        self.assertAlmostEqual(table[66][0], 0.065)
+        self.assertAlmostEqual(table[131][0], 0.13)
+        self.assertAlmostEqual(table[40][1], -0.0354)
+        self.assertEqual([curve.data_path for curve in bag.fcurves], ["location", "lens"])
+
+    def test_an_older_blender_keeps_curves_on_the_action(self):
+        data = _CamData(_LegacyAction(self.curves()))
+        table = take_over_shift(data, 1, 131)
+        self.assertAlmostEqual(table[131][0], 0.13)
+        self.assertEqual([curve.data_path for curve in data.animation_data.action.fcurves], ["location", "lens"])
+
+    def test_a_shift_keyed_on_one_axis_only_is_refused_and_nothing_is_removed(self):
+        data = _CamData(_Action([_Curve("shift_x", (1, 0.0), (10, 0.09))]), shift_y=-0.02)
+        with self.assertRaises(ValueError):
+            take_over_shift(data, 1, 10)
+        self.assertEqual(len(shift_curves(data)), 1)
+
+    def test_keys_outside_the_scene_range_are_covered_and_the_ends_hold(self):
+        data = _CamData(_Action([_Curve("shift_x", (1, 0.0), (192, 0.19)), _Curve("shift_y", (1, 0.0), (192, 0.0))]))
+        table = take_over_shift(data, 20, 60)
+        self.assertEqual((min(table), max(table)), (1, 192))
+        self.assertEqual(shift_at(table, 0), table[1])
+        self.assertEqual(shift_at(table, 500), table[192])
+
+    def test_a_build_with_both_lists_reads_each_curve_once(self):
+        curves = self.curves()
+        action = _Action(curves)
+        action.fcurves = list(curves)
+        data = _CamData(action)
+        self.assertEqual(len(shift_curves(data)), 2)
+        self.assertAlmostEqual(take_over_shift(data, 1, 131)[131][0], 0.13)
+
+    def test_an_action_with_no_slot_finds_nothing_so_the_job_can_refuse(self):
+        data = _CamData(_Action(self.curves()))
+        data.animation_data.action_slot = None
+        self.assertEqual(shift_curves(data), [])
+        self.assertIsNone(take_over_shift(data, 1, 131))
+
+    def test_a_keyed_move_takes_its_own_shift_from_the_table(self):
+        state = {"shift": {1: (0.0, -0.02), 2: (0.01, -0.02)}, "left": (0.4, 0.3), "own": (9.0, 9.0)}
+        self.assertEqual(own_shift(state, 2, (0.4, 0.3)), (0.01, -0.02))
+
+    def test_a_single_move_keeps_its_own_shift_under_the_last_locks(self):
+        base = (0.0, -0.0177)
+        state = {"shift": None, "left": None, "own": None}
+        self.assertEqual(own_shift(state, 1, base), base)
+        state.update(own=base, left=(0.21, 0.08))
+        self.assertEqual(own_shift(state, 2, (0.21, 0.08)), base)
+        # The set script wrote a new shift for this frame: that is the move's own.
+        self.assertEqual(own_shift(state, 3, (0.05, -0.03)), (0.05, -0.03))
+
+    def test_the_last_lock_frame_comes_from_the_keys_or_the_end(self):
+        self.assertEqual(last_lock_frame({"to": 131}), 131)
+        self.assertEqual(last_lock_frame({"keys": [{"frame": 1}, {"frame": 80}, {"frame": 30}], "to": 5}), 80)
+        self.assertIsNone(last_lock_frame({"x": 0.5}))
 
 
 if __name__ == "__main__":
