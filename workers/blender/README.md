@@ -1017,3 +1017,240 @@ So the first live build of this plan will come out `incomplete` by the rule abov
 cameras are settled. Which is right, the wall line or the camera positions, is not decided here. The fixture is a test
 plan and not the set the video uses: review (10 Dec 2026) also found a 6 cm slot under its monastery block, railing
 parts over the base's edge, the left rack standing through the railing, and two far buildings off the ground.
+
+## A shot guide (method `shot-guide`)
+
+One shot's camera move and blocking, rendered from a built set as a guide clip. $0. Blender on the Studio, headless,
+Eevee, 24 frames a second. Nothing is generated and nothing is downloaded but the song for the review copy.
+
+**A guide is a guide.** Fendi, 10 Dec 2026: "we were supposed to build thr 3D scene out with the movements and then
+generate it inside higgsfield seedance to get precise movements, character and scene continuity. It looks like you
+are building a full virtual reality cgi set and placing me in that world when that was never the workflow". So the
+Blender scene is the layout: where things are, where the people are, how the camera moves. The final picture is
+generated from the guide later, in Seedance, by a paid step that is not part of this job. Nothing here is made to
+look real, and a guide is judged on geometry, position and motion. The job adds no material, sky, texture or look
+option of its own, and reads none of a plan's texture files: every `pbr` material is drawn as its flat colour.
+
+For a performance shot the guide clip is meant as the source of a Seedance video edit (`docs/alter/METHOD.md`) that
+keeps his performance and redraws the place. So his take in the guide is his own pixels, his own mouth, frame for
+frame: see "A take card" below.
+
+**Store a guide** (`shot_guide_save`). The spec is checked in three places with the same rules: before it is stored,
+when the worker claims the job (from the stored row), and again on the worker (`shotGuide.mjs`, copied word for word
+to `supabase/functions/_shared/shotGuide.ts`; `guide_geometry.py check_guide` holds the same limits inside Blender).
+A spec that does not pass comes back as plain sentences that name each field. An unknown field is refused, wherever
+it is. Every save raises `spec_revision` by one. There is no screen for a guide yet (see "Not yet").
+
+**Render it** (`queue_shot_guide`). The job row names the guide, its spec revision, the shot, the set and the plan
+revision, and nothing that is trusted.
+
+1. `queue_shot_guide` (SQL) refuses when the set's plan has been saved again since the guide was written: a camera
+   keyed through one plan is not rendered through another.
+2. At the claim `edit-render-worker-api` reads the spec from the guide's own row and the plan from the set's own row,
+   each as the job's own user's in the job's own project, checks both again, checks the plan revision again, and
+   hands them over with one signed upload link per file and, when the shot has a song time and the project a song,
+   the song for the review copy.
+3. The worker finds each take card's folder the way a crane job finds his card (`fg_dir`), reads the 32-byte header
+   of every take frame the card will show (a PNG, RGBA, 8 or 16 bits, at most 8,192 a side, all one size) and stops
+   there when one is missing. Then it runs one command (`allowlist.mjs shotGuideCommand`): Blender with
+   `--factory-startup` on `shot_guide.py`, with `--plan`, `--guide`, `--out`, `--cards` (only when the guide has a
+   card) and a fixed 16 samples. The job cannot name a size, an engine or a device. The engine is Eevee and no
+   device is set (Cycles on Metal hangs on the Studio).
+4. `shot_guide.py` builds the set through `set_build.build_set` (the builder a set build uses), puts the people in,
+   and renders every frame: the picture; the same frame with the sky left out and the people hidden, counted for
+   void exactly as a set build counts it; and, when there is a card, the cards alone, laid over the picture.
+5. The worker makes the silent clip from the frames (the same `silentReviewArgv` every review file uses, 24 fps),
+   uploads the clip, `report.json` and three stills (first, middle and last frame), then makes the song review copy
+   the way a crane job does (`songCopy.mjs`; "The song review copy" above).
+6. `edit-render-worker-api` checks the report against the stored spec (`_shared/shotGuideJob.ts acceptShotGuide`),
+   reads each uploaded file's size back from Storage, files the clip, the song copy and the stills as project assets
+   on the guide's shot (reference, not selected, not judged, with a note that a guide is not the final picture), and
+   writes `clip_path`, the report and `complete` on the guide's row. Read it with `shot_guide_get`.
+
+**The set is rebuilt from its plan, not opened from `set.blend`.** A set build stores a scene file, and a guide could
+open it. It does not: the plan is data the worker has just checked, and a `.blend` is a program-shaped file from
+Storage that Blender would have to parse (a scene file can carry scripts and drivers; running them on load is off
+by default, and that is one switch). The rebuild is also cheap, because a guide reads no texture: 0.6 s for the Meditate
+palace's 1,667 objects, of a 145 s job for 131 frames (measured 10 Dec 2026). Opening the stored file was not measured: there
+is no palace `set.blend` on the machine that wrote this (a local build of that plan stops for its texture files).
+If a later change opens a `.blend`, it should first hold that the path is the set row's own `blend_path` in the job's
+own user's folder, that the file's size and sha256 are the ones the set build's report recorded, and that auto-run
+stays off; none of that exists yet. The cost of rebuilding: a guide does not show a set's textures (it is not meant
+to), and a set whose plan was saved after it was built is rendered as the plan says now, which is why the guide
+names a plan revision.
+
+### The spec, format version 1
+
+JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y and a positive heading turns toward
++X, as a built set's views do. Frames count from 1.
+
+| Field | What it is |
+|---|---|
+| `version` | 1 |
+| `name`, `note` | optional words: 80 and 400 characters |
+| `set` | `{id, plan_revision}`: the built set, and the plan revision this move was written for |
+| `shot_id` | the shot the guide is for |
+| `frames` | 1 to 480 (20 seconds at 24 fps). The cap is one job's render time, about 17 minutes with a card |
+| `size` | `720x1280` (when left out) or `1080x1920`. No other size |
+| `camera` | `{keys, interpolation, shake}` |
+| `people` | at most 12, each a `stand_in` or a `take_card` |
+
+**The camera.** `keys` is 1 to 120 keys in frame order, each `{frame, at [x, y, z], focal}` with either
+`look_at [x, y, z]` or `heading` and `tilt` (degrees; a positive tilt looks down). `focal` is millimetres on a 36 mm
+frame height, 4 to 2,000, the built set's own convention. Every key of one move aims the same way (all look at a
+point, or all give a heading). `interpolation` is `linear` or `smooth` (a curve with no corner at a key; at a key the
+camera is exactly on the key either way). Before the first key and after the last the camera holds. `shake` is
+`{amplitude, seed}`: a handheld turn of up to `amplitude` degrees (5 at most) in pan and tilt and half that in roll,
+three slow waves, the same for the same seed. The camera turns; it does not move.
+
+The camera is free. It may go round a person, over a railing, through a doorway, under the floor. No framing rule,
+no distance, no cap on a move: nothing but each number being a number in a range no real set reaches (200 km). A
+frame where the camera stands inside an object or a stand-in, or under the ground, is listed in the report and the
+job finishes.
+
+**A stand-in** (`kind: "stand_in"`): a plain neutral figure built in code from closed solids (a head with a nose,
+a neck, a torso, arms, legs or folded legs, feet), real geometry that reads from every side. `pose` is `standing` or
+`seated_cross_legged`; `height` is the person's standing height, 0.3 to 3 m (1.7 when left out); `colour` is a flat
+`[r, g, b]`; `heading` is the way it faces. `at [x, y, z]` is where its feet stand, or where it sits (a seated
+figure's crown is 0.52 of its standing height above that point). Or `path`, 2 to 120 `{frame, at, heading}` keys it
+slides along in straight lines. **Its limbs do not animate.** It is a figure to place, for other people and for a
+shot he is not performing in. It is not him.
+
+**A take card** (`kind: "take_card"`): the performer's real take on an upright flat card. It is the same thing the
+crane job draws as his card: the take's frames with their matte as the alpha, `f_0001.png` and on, in a folder
+on the Studio (`frames_dir`, resolved like a crane job's `fg_dir`: under the Studio root, or on the T7's mirror).
+`at [x, y, z]` is where the picture's `anchor` stands (`[0.5, 1]` when left out: the middle of its bottom edge),
+`height` is the card's own height in metres (the whole frame's, not his), `heading` the way it faces. `start` and
+`count` name the take frames: guide frame 1 shows take frame `start`, each guide frame the next one, and the last is
+held when the guide is longer than the take. One take frame a guide frame at 24 fps, so the mouth in the guide is the
+take's mouth frame for frame; the report gives the take frame shown on every guide frame.
+
+How the card is drawn:
+
+- **Unlit by the set.** The card is emission: the take's own colour, with no shading, no shadow on it, no relight
+  and no grade. It is rendered in a pass of its own under the Standard view (the set's look does not develop it)
+  with the set and the stand-ins held out, so they still cover it where they stand in front, and laid over the
+  picture. No depth of field and no motion blur are on in a guide's scene, and the report's `scene` says so from the
+  scene itself. The card casts no shadow and takes no light, so it does not sit in the set. A guide is not a
+  composite.
+- **Sampled once.** The take frame is read at its own size and resampled once, by the render, with linear
+  interpolation, to the guide's frame. Nothing is scaled before that. A take frame smaller than its size in the
+  guide is enlarged by that one step; nothing sharpens it.
+- **Measured (`shot_guide_test.py`, a synthetic take, 720x1280):** flat areas of the take reach the guide's frame
+  within 1 level of 255 on every frame; the take frame shown is the spec's on every frame; with the set's sun
+  turned and its look changed the card's pixels change by 0 levels while the floor changes by 30; nothing of the
+  take's clear area shows.
+
+**The card's limit: one flat view, never 3D.** There is nothing of his sides or back on it. Square-on it reads as
+him standing there; as the camera goes round it thins, at 90 degrees it is a line, and from behind it is mirrored.
+The report gives the angle between the card's facing and the camera on every frame and lists the frames past 20
+degrees, and the frames from behind. That is a warning. It changes nothing: the camera goes where the keys say. For
+a performance shot that will be redrawn from the guide, keep the camera near the card's front, or turn the card to
+face where the camera will be.
+
+**His face in pixels.** A mouth check on a redraw is only valid when his face is about 96 pixels wide or more. The
+report gives the width of his face in the guide's frame on every frame, and lists the frames under 96. It is an
+estimate, and the report's `from` says which: either the spec's own `face_width` (the face's share of the card's
+width, when you have measured it), or the head's outline in that take frame's matte times 0.8. The outline is read
+from the top down to where it narrows to 0.85 of its widest row (the neck); with no neck in its top half (a hood, a
+beard on a collar) the head is taken as the top 0.15 of the outline, and a hand raised above the head is read as the
+head. It is not a face detector. The two ends of the face are put through the frame's own camera, so the number
+falls as the card turns away. A flag is a warning; it changes nothing. `1080x1920` gives a face one and a half
+times as wide as `720x1280` for the same move.
+
+### The report
+
+`report.json` is stored on the guide's row with the outputs added. What AVT keeps is rebuilt from values it
+checked; none of the worker's sentences is kept, and the frames that warn are worked out from the numbers.
+
+- `camera`: `at`, `aim` (a unit vector) and `focal` on every frame, as the scene held them; `keys[]` with each key's
+  distance from the spec (`at_error` in metres, `aim_error` in degrees, `focal_error` in mm).
+- `people[]`: each person's place; a moving stand-in's `track` on every frame; a stand-in's `box`. For a card:
+  `take.frames` (the take frame on every guide frame) and `take.held_frames`; `card` (its size and corners, and
+  `lit: false`); `angle.degrees` on every frame with `warn_frames` and `behind_frames`; `face.px` on every frame
+  with `under_frames`, `under_count`, `least`, `from`.
+- `void`: per frame, the pixels where the camera saw no object and no sky, counted on the set alone with the people
+  hidden, by the set build's own count (`coverage_pass`); a person never covers a hole in the set.
+- `inside_frames` (the object or `person <name>` the camera is in) and `under_ground_frames`.
+- `scene` (`motion_blur`, `depth_of_field`, `fps`), `set` (what was drawn, and which textures were left out),
+  `timings`.
+
+AVT refuses a report that is not of the stored spec: another frame count or size; the camera more than 2 mm, 0.02 mm
+of lens or 0.1 degree of aim (plus 1.42 times the shake's amplitude) from any key at that key's frame; a person
+missing, added, out of order or somewhere else on frame 1; a moving stand-in off a path key; a take frame that is
+not the spec's on any guide frame; a card of another height. The path between keys is not held to anything.
+
+### Measured (10 Dec 2026, Blender 5.3 on the Studio)
+
+`shot_guide_test.py`, a small set at 720x1280, 4 frames, read from its own output:
+
+| What | Number |
+|---|---|
+| Camera at each key: place, aim, lens against the spec | 0 m, 0.000004 degrees, 0 mm |
+| Camera on every frame against the maths (`camera_track`) | 0.0000033 m, 0.0 degrees, 0.000033 mm |
+| A marker post's edge in the picture against where the spec's camera puts it | within 1 pixel column, both key frames |
+| A standing stand-in asked for at 1.8 m: feet, crown | Z 0.0, Z 1.8; its crown in the picture within 0 pixel rows |
+| A seated stand-in of 1.7 m sitting at Z 0.25: its crown | Z 1.134 (0.25 + 0.52 x 1.7) |
+| A card's four corners against the spec | 0 m; the head's top in the picture within 0 pixel rows |
+| The take's flat colours in the guide's frame | within 1 level of 255, on the take frame the spec gives |
+| The card under another sun and look | 0 levels changed (the floor: 30) |
+| The face's width against a count of the head's pixels in the picture | within 0.3% |
+| The same spec rendered twice | the reports equal but for `timings`; every pixel equal |
+| Void with a person covering 367,518 pixels of the frame | the same count as without the person |
+
+Time, the Meditate palace plan (534 objects written, 1,667 built), 131 frames at 720x1280, through a dev harness
+(not an AVT job): a seated stand-in 145 s (1.09 s a frame); a take card 275 s (2.09 s a frame; the
+card adds a third render to each frame). The set is built in 0.4 to 0.6 s of that. At that pace the cap of 480
+frames is about 17 minutes with a card.
+
+That move was the brief's: from low and wide in front of the seat, in and about 60 degrees round the performer's
+left side to head height. The two reports held it: the camera on its five keys within 0 m and 0.00001 degrees, no
+void, no frame inside an object. On the take card it also showed the card's limit at work: the camera passed 20
+degrees off the card's front on frame 44 and stayed past it to the end (88 of 131 frames, 60.4 degrees at the last),
+and the face stayed under 96 pixels on all 131 frames (35 at the first, 90 at the last, for a 1.2 m card). So a move
+of that size round him is a stand-in's move, or a move for a card turned to face its end; for a redraw whose mouth
+is to be checked, the camera has to be closer, the lens longer, or the guide 1080x1920.
+
+### Tests, and what they do not cover
+
+`guide_geometry_test.py` (plain `unittest`, no Blender) holds the maths: the keys, the two interpolations, the aim,
+the shake, the projection, the figure, the card, the head estimate and the face width. `shotGuide.test.ts` holds the
+worker's and the edge's validator to one text and to Python's limits, and every refusal. `shot_guide_test.py` runs
+Blender headless on a small set and reads the report and the pictures (the table above); it skips where Blender is
+not installed and does not run in CI. `shotGuideJob.test.ts` (worker) holds the runner with Blender faked: the
+command, the take's header checks, the silent clip, the uploads, the song copy's order. `_shared/shotGuideJob.test.ts`
+holds what AVT refuses: a report whose counts disagree with the spec, a guide whose row does not name the job, a set
+whose plan revision moved, a spec for another shot or set than its row. `shotGuide.mcp.test.ts` holds the three
+tools. `supabase/tests/shot_guides_test.sql` holds the SQL doors and has NOT been run (no Postgres where it was
+written).
+
+Not held by any test: a live AVT job; the edge function's own code path against a real database and Storage (its
+checks are tested as functions, and its reads are held only by a test that reads its source); a real take on the
+card (the tests use a synthetic one: flat colours, a moving shape, a soft matte); a 1080x1920 render (the size is
+held in the validator, the runner and the report check, and was not rendered); the song copy on a guide; how any
+guide looks. Whether a guide is a good source for a Seedance edit is not known: no send has been made from one.
+
+**Mutation check (10 Dec 2026, a dev harness, one changed number, comparison or operator at a time).**
+`guide_geometry.py`: 687 changed lines; `guide_geometry_test.py` catches 651 and the validator's parity test 3 more;
+33 are left. Of those, 21 change nothing a caller can see (a comparison at an epsilon's own value, a vector that is
+normalised afterwards, a fallback no guide reaches); 3 are the figure's look (the top of its nose, the top of each
+arm); 9 are in the head estimate, for an outline under about 100 rows tall or two rows of equal width.
+`shotGuide.mjs`: 270 changed lines; the four test files catch 260; 10 are left: 4 in a flag `frameKeys` returns and
+no caller reads, 3 that change nothing for a guide that passes, the comparison at 0.000001 m of a camera on its
+look-at, the 100,000-character cap at exactly 100,000, and a guard for a report row that is not a list. The first
+run left 260 and 40; the tests added for them are marked in both test files. The changed lines were not put through
+`shot_guide_test.py` (about a minute of Blender each).
+
+### Not yet
+
+- No screen. A guide is saved, queued and read through the MCP tools. The shot screen does not show one.
+- The Seedance send from a guide. The paid step is not built here, and no generation has been made from a guide.
+- A stand-in's limbs do not animate, and it slides along its path without walking.
+- A take card is one flat view. The performer as a 3D character is gap G8.
+- The card casts no shadow and takes no light from the set.
+- A card's folder is a folder on the Studio, not an AVT asset: nothing ties it to the shot's take.
+- The guide's scene is not saved as a `.blend`.
+- A guide does not show a set's texture files: a `pbr` material is its flat colour. What the plan asks for besides
+  (its procedural materials, its sky, haze and glow) is drawn as a set build draws it; the guide adds none of it.
+- Opening the set's stored `set.blend` in place of rebuilding was not measured.
+- Not run live: no `shot-guide` job has been queued through AVT (`RISK_REGISTER.md` WORKER-GUIDE-1).
