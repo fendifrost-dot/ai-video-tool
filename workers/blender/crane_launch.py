@@ -13,6 +13,12 @@ at his card distance) is projected with
 bpy_extras.object_utils.world_to_camera_view. The camera shift is solved so
 that point follows the shot's aim lock. The lock is off unless the shot set
 one. It does not change the move.
+
+A keyframed move writes the lens shift as curves. Blender reads a curve again
+when the frame renders, so a shift set by hand was thrown away and the picture
+came out unlocked while the log said the aim was held (Meditate T1 and B1,
+10 Dec 2026). With a lock on, the shift's curves are sampled once and removed,
+and the move's own shift is set by hand on each frame change.
 """
 import json
 import os
@@ -379,6 +385,102 @@ def build_world_point(scene, lock):
     return world.copy()
 
 
+SHIFT_PATHS = ("shift_x", "shift_y")
+
+
+def shift_curves(data):
+    """The curves that animate this camera's lens shift, each with the list that owns it.
+
+    Blender 5 keeps curves in the action's layers. Older builds keep them on the action.
+    """
+    anim = getattr(data, "animation_data", None)
+    action = getattr(anim, "action", None) if anim is not None else None
+    if action is None:
+        return []
+    owners = []
+    legacy = getattr(action, "fcurves", None)
+    if legacy is not None:
+        owners.append(legacy)
+    slot = getattr(anim, "action_slot", None)
+    for layer in getattr(action, "layers", None) or []:
+        for strip in getattr(layer, "strips", None) or []:
+            try:
+                bag = strip.channelbag(slot) if slot is not None else None
+            except Exception:
+                bag = None
+            if bag is not None:
+                owners.append(bag.fcurves)
+    found = []
+    for owner in owners:
+        for curve in list(owner):
+            if curve.data_path in SHIFT_PATHS:
+                found.append((owner, curve))
+    return found
+
+
+def take_over_shift(data, first, last):
+    """Sample the keyed lens shift on every frame from first to last, then remove its curves.
+
+    Returns {frame: (shift_x, shift_y)}, or None when the shift is not keyed. A shift that is
+    not keyed keeps the value it has now.
+    """
+    found = shift_curves(data)
+    if not found:
+        return None
+    held = {"shift_x": float(data.shift_x), "shift_y": float(data.shift_y)}
+    lo, hi = int(first), int(last)
+    for _, curve in found:
+        for point in curve.keyframe_points:
+            lo = min(lo, int(point.co[0]))
+            hi = max(hi, int(point.co[0]))
+    table = {}
+    for frame in range(lo, hi + 1):
+        now = dict(held)
+        for _, curve in found:
+            now[curve.data_path] = float(curve.evaluate(frame))
+        table[frame] = (now["shift_x"], now["shift_y"])
+    for owner, curve in found:
+        owner.remove(curve)
+    return table
+
+
+def shift_at(table, frame):
+    """The move's own shift on this frame. A frame outside the table takes the nearest end."""
+    if frame in table:
+        return table[frame]
+    keys = sorted(table)
+    return table[keys[0]] if frame < keys[0] else table[keys[-1]]
+
+
+def hold_shift_by_hand(scene, state):
+    """With a lock on, take the lens shift off its curves so a solved shift survives the render.
+
+    The move's own shift is put back on every frame change outside a render, as the curves
+    did, so anything the set script reads after frame_set sees the move, not the last lock.
+    Returns a line for the job log, or None when the shift was not keyed.
+    """
+    import bpy
+
+    cam = scene.camera
+    table = take_over_shift(cam.data, scene.frame_start, scene.frame_end)
+    state["shift"] = table
+    if table is None:
+        return None
+
+    def frame_changed(sc, *_):
+        if state.get("rendering") or sc.camera is None or state.get("shift") is None:
+            return
+        sc.camera.data.shift_x, sc.camera.data.shift_y = shift_at(state["shift"], sc.frame_current)
+
+    def render_done(*_):
+        state["rendering"] = False
+
+    bpy.app.handlers.frame_change_post.append(frame_changed)
+    bpy.app.handlers.render_post.append(render_done)
+    bpy.app.handlers.render_cancel.append(render_done)
+    return f"LOCK_CHECK keyed lens shift taken over on {len(table)} frames, so the aim lock holds in the picture"
+
+
 def install(wanted, lock):
     import bpy
 
@@ -402,6 +504,13 @@ def install(wanted, lock):
         cam = scene.camera
         if cam is None or lock is None:
             return
+        if "shift" not in state:
+            note = hold_shift_by_hand(scene, state)
+            if note:
+                print(note, flush=True)
+        state["rendering"] = True
+        if state["shift"] is not None:
+            cam.data.shift_x, cam.data.shift_y = shift_at(state["shift"], scene.frame_current)
         if state["world"] is None:
             state["world"] = build_world_point(scene, lock)
         world = state["world"]
@@ -427,7 +536,7 @@ def install(wanted, lock):
         solve_shift(cam, scene, world, goal)
         placed = world_to_camera_view(scene, cam, world)
         frame = scene.frame_current
-        if frame in LOG_FRAMES and frame not in state["logged"]:
+        if (frame in LOG_FRAMES or frame == lock.get("to")) and frame not in state["logged"]:
             state["logged"].add(frame)
             print(view_line(frame, placed.x, 1.0 - placed.y), flush=True)
 

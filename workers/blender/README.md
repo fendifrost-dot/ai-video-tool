@@ -130,6 +130,16 @@ Limits, all HYPOTHESIS until the first render is looked at:
 - It does not sharpen the still and it does not replace the finish (lens, grain). The frame's own border gets no soft
   edge. No amount has been judged by him.
 
+## The aim lock on a keyframed move (fixed 10 Dec 2026)
+
+The aim lock is a lens shift the launcher solves before each frame renders. A move with keyframes writes the lens shift
+as curves, and Blender reads a curve again at render time, so until 10 Dec 2026 the lock's shift was thrown away on any
+move with keyframes while the job log said the aim was held (`WORKER-LOCK-1` in `RISK_REGISTER.md`). With a lock on, the
+launcher now samples the shift's curves once, removes them, and sets the shift by hand. The job log says so:
+`LOCK_CHECK keyed lens shift taken over on N frames`. A `LOCK_VIEW` line is a measurement taken before the render; check
+a locked shot's framing in the file as well. A move saved with a lock and keyframes before that date renders differently
+now: it does what the box says.
+
 ## The finish (per shot, on the crane's full render)
 
 The Meditate chain's step 11 ([`08_FINISH.md`](../../docs/videos/meditate/build/08_FINISH.md)) as a step of the crane
