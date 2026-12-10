@@ -22,6 +22,10 @@
 // the front take and the other views named on the row, each with its place on the song (performance_syncs), plus an
 // upload URL for the report sheet; `complete` takes { subject } (the profile, range-checked), files the sheet as a
 // project asset and fills in the subjects_3d row. A failed build marks that row failed too.
+// A CRANE job (method "meditate-crane", _shared/craneSong.ts) is also handed the project's song, signed for this one
+// claim, with its shot's start on the song, and a second upload URL. The worker lays the song under a copy of the same
+// pictures. The silent file stays the job's output. `complete` files the copy as a second asset when the worker sends
+// { songCopy }. A song copy that cannot be handed over, made or filed never fails the job: the log says why.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -36,6 +40,7 @@ import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbac
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
 import { jobAsksFinish } from "../_shared/crane/move.ts";
+import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
   SUBJECT_3D_METHOD,
   SUBJECT_3D_TAKE_TYPES,
@@ -420,7 +425,21 @@ serve(async (req) => {
         .eq("id", row.id);
       return json(200, { ok: true, render: null, skipped: row.id });
     }
-    return json(200, { ok: true, render: row, signed, upload, ...(subject3d ? { subject3d } : {}) });
+    // A crane job is also handed the song for its review copy, or one line saying why not. Both come from the shot's
+    // row and the project's song, never from the job. This step cannot fail the claim.
+    const song = await songForClaim(db, row, projectId, body.can, {
+      bucketOf: (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }),
+      allowedBuckets: EDIT_MEDIA_BUCKETS,
+      signRead: async (bucket, path) => {
+        const { data } = await db.storage.from(bucket).createSignedUrl(path, SIGN_TTL_SECONDS);
+        return data?.signedUrl ?? null;
+      },
+      signUpload: async (path) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { signedUrl: data.signedUrl, token: data.token } : null;
+      },
+    });
+    return json(200, { ok: true, render: row, signed, upload, ...(subject3d ? { subject3d } : {}), ...song });
   }
 
   const renderId = String(body.renderId ?? "");
@@ -733,6 +752,24 @@ serve(async (req) => {
       .select("id")
       .single();
     if (assetErr) return json(500, { ok: false, error: "asset_failed", message: assetErr.message });
+    // A crane job's song review copy, when the worker made one: a second asset beside the silent file. The silent
+    // file stays the job's output (output_path, output_asset_id), so the shot panel plays what it played before.
+    // Whatever happens here, the job completes.
+    const songCopy =
+      isCraneJob(row) && body.songCopy !== undefined && body.songCopy !== null
+        ? await fileSongCopy(db, { id: row.id, userId: row.user_id, projectId, settings: row.settings }, body.songCopy, asset.id, {
+            bucket: OUTPUT_BUCKET,
+            storedBytes: async (songPath) => {
+              const { data: signedSong, error: signedSongErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(songPath, 60);
+              if (signedSongErr || !signedSong) return null;
+              const res = await fetch(signedSong.signedUrl, { headers: { Range: "bytes=0-0" } });
+              const total = res.ok ? totalBytesOf(res.status, res.headers.get("content-range"), res.headers.get("content-length")) : null;
+              await res.body?.cancel().catch(() => {});
+              return total;
+            },
+          })
+        : { assetId: null, line: null };
+    const logBefore = String(row.log_text ?? "");
     const { error } = await db
       .from("edit_renders")
       .update({
@@ -741,12 +778,22 @@ serve(async (req) => {
         output_bucket: OUTPUT_BUCKET,
         output_path: path,
         output_asset_id: asset.id,
+        ...(songCopy.assetId ? { output_asset_ids: [asset.id, songCopy.assetId] } : {}),
+        ...(songCopy.line ? { log_text: `${logBefore}${logBefore ? "\n" : ""}${songCopy.line}`.slice(-8000) } : {}),
         duration_seconds: Number.isFinite(duration) ? duration : null,
         finished_at: new Date().toISOString(),
         error: null,
       })
       .eq("id", renderId);
-    return json(error ? 500 : 200, { ok: !error, assetId: asset.id, path, sha256_match: true, sha256 });
+    return json(error ? 500 : 200, {
+      ok: !error,
+      assetId: asset.id,
+      path,
+      sha256_match: true,
+      sha256,
+      ...(songCopy.assetId ? { songCopyAssetId: songCopy.assetId } : {}),
+      ...(songCopy.line ? { songCopyNote: songCopy.line } : {}),
+    });
   }
   return json(400, { ok: false, error: "unknown_action" });
 });

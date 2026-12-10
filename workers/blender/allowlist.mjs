@@ -1,8 +1,12 @@
 // Verified Blender methods the Mac Studio worker may run.
 // Argv is built here from the method and from relative paths. A job row cannot add a command.
-// Song audio is never an input. The Studio's finish_rap.sh and perfmatch_rap.py are not in this list:
-// one muxes the song, the other grades his face and scalp. The finish itself is crane_finish.py, which
-// ships with AVT, takes no audio and makes no face sheet; it runs only when a shot switches it on.
+// Song audio is never an input to a command planned here: no render, pass or finish reads it. The Studio's
+// finish_rap.sh and perfmatch_rap.py are not in this list: one muxes the song, the other grades his face and
+// scalp. The finish itself is crane_finish.py, which ships with AVT, takes no audio and makes no face sheet; it
+// runs only when a shot switches it on.
+// The one place the song is read is outside this list: after a crane job's silent review is uploaded, the worker
+// writes a second file with the song under the same pictures (songCopy.mjs). The song comes signed from AVT with
+// the claim, never from a path in a job row. The crane plan gives that step its picture count (`frames`).
 
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -525,7 +529,7 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
       ]);
       finishFile = `${out}/finish/finished.mp4`;
     }
-    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, sampled, meshStep, composite: Boolean(fg), notes, finishFile, finish };
+    return { ok: true, commands, cwd: outDir, reviewDir, passDirs, frameStep, sampled, meshStep, composite: Boolean(fg), notes, finishFile, finish, frames };
   }
 
   const relight = findScript(root, SCRIPT_CANDIDATES.relight, exists);

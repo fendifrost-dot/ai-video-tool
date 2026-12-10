@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // Mac Studio Blender worker. Claims job_kind "blender" only. $0. No provider.
 // Does not run a command from the job row. The allowlist in allowlist.mjs is the only argv.
-// The review file is silent: ffmpeg is called with -an, so the song is not muxed.
+// The review file is silent: ffmpeg is called with -an, and that file is what the job uploads as its output.
+// A crane job also writes a second file, the song review copy (songCopy.mjs): the same pictures, copied, with
+// the project's song under them at the shot's song time. The song comes signed from AVT with the claim, is only
+// read, and is never uploaded. A song copy that cannot be made never fails the job.
 //
 // AVT_BLENDER is optional. Unset, the worker uses the highest versioned
 // /Applications/Blender*.app (the Studio has "Blender 5.3.app").
@@ -20,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
+import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
   const lines = String(text ?? "").split(/\r?\n/).map((line) => line.trimEnd()).filter((line) => line.trim() !== "");
@@ -347,7 +351,58 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 }
 
 /** What this worker's code understands beyond the plain render. Sent with every claim. */
-export const WORKER_CAN = ["subject3d", "finish"];
+export const WORKER_CAN = ["subject3d", "finish", "song_copy"];
+
+/**
+ * The song review copy of a crane job, after the silent review is uploaded: made, uploaded to its own link, and
+ * one line in the job log either way. Returns what `complete` is told about it, or null. Never throws: the job
+ * completes with its silent file whatever happens here.
+ */
+export async function songReviewCopy({ claim, song, review, workDir, frames, fps = 24, ffmpeg = "ffmpeg", ffprobe = "ffprobe", spawnImpl = spawn, uploadFile, say = async () => {}, make = makeSongCopy } = {}) {
+  try {
+    if (!song?.ok) {
+      await say("SONG_COPY", { detail: `not made: ${plainWhy(song?.why || "there is no song for this job")}` });
+      return null;
+    }
+    if (!claim?.songUpload?.signedUrl) {
+      await say("SONG_COPY", { detail: "not made: AVT handed the song with no upload for the copy" });
+      return null;
+    }
+    // the mux is stopped when it does not finish in two minutes: a stuck ffmpeg must not hold a finished render
+    const made = await make({ song, review, workDir, frames, fps, ffmpeg, run: (argv) => runMux(argv, { spawnImpl, cwd: workDir }) });
+    if (!made.ok) {
+      await say("SONG_COPY", { detail: `not made: ${plainWhy(made.why)}` });
+      return null;
+    }
+    let uploaded;
+    try {
+      uploaded = await uploadFile(claim.songUpload.signedUrl, made.file);
+    } catch (e) {
+      await say("SONG_COPY", { detail: `not filed: ${SONG_COPY_FILE} is in the job folder and its upload failed (${plainWhy(e)})` });
+      return null;
+    }
+    const durationSeconds = await probeReviewDuration(ffprobe, made.file, spawnImpl);
+    await say("SONG_COPY", { detail: songCopyDetail(made.window) });
+    return {
+      sha256: uploaded.sha256,
+      bytes: uploaded.bytes ?? made.bytes,
+      durationSeconds,
+      frames: made.window.frames,
+      fps: made.window.fps,
+      startSeconds: made.window.start,
+      songAssetId: song.assetId,
+      songSha256: song.sha256,
+      songVerified: song.verified,
+    };
+  } catch (e) {
+    try {
+      await say("SONG_COPY", { detail: `not made: ${plainWhy(e)}` });
+    } catch {
+      // the line could not be written; the job still completes
+    }
+    return null;
+  }
+}
 
 /**
  * The 3D subject for a shot that asks for one. AVT hands its profile over with the claim; it is written into the
@@ -387,6 +442,8 @@ export async function pollOnce({
   uploadFile = null,
   takeSync = runTakeSync,
   subject3d = runSubject3dBuild,
+  songFor = fetchSong,
+  songCopyOf = songReviewCopy,
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
@@ -469,6 +526,9 @@ export async function pollOnce({
     if (!plan.ok) throw new Error(plan.error);
     for (const note of plan.notes ?? []) await say("mirror", { detail: note });
     for (const dir of Object.values(plan.passDirs ?? {})) mkdirSync(dir, { recursive: true });
+    // A crane job's song, for the review copy made at the end. It is fetched now, before the render: a signed link
+    // lasts two hours and a full render can outlast it. A song that does not arrive is a reason, not a failure.
+    const song = methodId === SONG_COPY_METHOD ? await songFor(claim, { workDir }).catch((e) => ({ ok: false, why: plainWhy(e) })) : null;
     const total = plan.commands.length || 1;
     let blenderErr = "";
     for (let i = 0; i < plan.commands.length; i += 1) {
@@ -518,14 +578,19 @@ export async function pollOnce({
     await spawnCommand(reviewArgv, { spawnImpl, cwd: workDir });
     const durationSeconds = await probeReviewDuration(ffprobe, review, spawnImpl);
     const uploaded = await uploadFile(claim.upload.signedUrl, review);
+    // The silent review is made and uploaded. The song copy is a second file; review.mp4 is only read from here on.
+    const songCopy = song
+      ? await songCopyOf({ claim, song, review, workDir, frames: plan.frames, fps, ffmpeg, ffprobe, spawnImpl, uploadFile, say }).catch(() => null)
+      : null;
     clearInterval(beat);
-    await api({
+    const done = await api({
       action: "complete",
       workerId,
       renderId: render.id,
       durationSeconds,
       bytes: uploaded.bytes ?? 0,
       sha256: uploaded.sha256,
+      ...(songCopy ? { songCopy } : {}),
       probe: {
         method_id: methodId,
         cost_usd: 0,
@@ -535,6 +600,8 @@ export async function pollOnce({
         commands: plan.commands.map((a) => a.join(" ")),
       },
     });
+    // AVT writes this line on the job itself when the copy was uploaded and could not be filed
+    if (typeof done?.songCopyNote === "string") console.log(JSON.stringify({ ts: new Date().toISOString(), event: "song_copy", renderId: render.id, detail: done.songCopyNote.slice(0, 300) }));
     await say("done", { progress: 1, detail: render.id });
     return { id: render.id, ok: true };
   } catch (error) {
