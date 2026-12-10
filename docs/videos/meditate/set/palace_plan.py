@@ -138,7 +138,9 @@ if "--textures" in sys.argv:
     M["timber"] = pbr("weathered_brown_planks", "4k", 1.2, [0.7, 0.62, 0.55])
     M["dais_wood"] = pbr("weathered_brown_planks", "4k", 1.6)
     M["crimson_silk"] = pbr("velour_velvet", "2k", 0.5, [0.62, 0.07, 0.08])
-    M["joint_earth"] = pbr("dry_ground_rocks", "2k", 0.8, [0.6, 0.64, 0.7], rough=0.95)
+    # the earth in the terrace's joints: pale grey-tan in the approved picture, a little darker than the stones. One
+    # plain colour, read off that picture by the agent: the scan tried first (dry_ground_rocks) read brown
+    M["joint_earth"] = {"kind": "plain", "colour": [0.46, 0.42, 0.36], "roughness": 0.97}
 
 # ---- the terrace, fitted to the approved terrace picture of camera 6547 ----------------------------
 #
@@ -200,11 +202,13 @@ TERRACE_FLOORS = [("terrace_floor_back", [[rail_x(BACK_Y), BACK_Y], [rail_x(A_EN
                   ("terrace_floor_front", [[B_X, A_END_Y], [rail_x(A_END_Y), A_END_Y], [rail_x(T_END), T_END], [B_X, T_END]], 12)]
 for floor_name, floor_region, floor_seed in TERRACE_FLOORS:
     if "--textures" in sys.argv:
-        # the approved picture's floor: hand-laid worn slabs from about 0.3 to over 1 m, no two alike, rounded edges,
-        # earth in the joints nearly flush. Tops within 3 mm under and 9 mm over the floor's Z 0 (README, "Irregular
-        # paving"). First values, read off the picture by the agent; no render of them has been judged.
-        slabs = paving(floor_name, floor_region, 0, "flagstone", [0.32, 1.05], floor_seed, joint=0.035, jitter=0.006, bevel=0.014, joint_mat="joint_earth")
-        slabs.update({"irregular": 0.8, "joint_depth": 0.006})
+        # the approved picture's floor: hand-laid angular slabs in courses across the terrace, 0.26 to 0.6 m along
+        # the course and some two courses deep, corners cut and broken, joints of pale earth from 18 mm that open in
+        # places, the earth 6 mm under the stones. Tops within 4 mm under and 9 mm over the floor's Z 0 (README, "Irregular paving").
+        # Set by the agent beside that picture on a half-size render with plain materials (no scans); not judged by
+        # Fendi.
+        slabs = paving(floor_name, floor_region, 0, "flagstone", [0.26, 0.6], floor_seed, joint=0.018, jitter=0.005, bevel=0.004, joint_mat="joint_earth")
+        slabs.update({"irregular": 1.0, "joint_depth": 0.006})
         O.append(slabs)
     else:
         O.append(paving(floor_name, floor_region, 0, "flagstone", [0.35, 0.7], floor_seed, joint=0.04, jitter=0.01, bevel=0.012, joint_mat="joint_earth"))
@@ -649,13 +653,14 @@ plan["look"] = {"film": "agx", "contrast": "high", "exposure": 0.0, "bounce": Tr
 if "--textures" in sys.argv:
     # The air. Camera 6547 faces the sun (bearing 264, 45 degrees up, above the top of its frame). In the approved
     # picture the far range is pale blue-grey and the top of the frame is a broad bright haze.
-    # Haze by distance: nothing on the terrace or the palace (under 200 m), about half at the range's near foot
-    # (9 km) and three quarters at its far peaks (24 km); its colour is the sky's at the horizon, the glow included.
-    # The sun's glow: half its strength 18 degrees from the sun, so about 0.6 of it at the top of 6547's frame and
-    # 0.14 at its horizon. First values, worked out from those distances and angles by the agent; no render of them
-    # has been made or judged (workers/blender/README.md, "Haze by distance" and "The sun's glow").
-    plan["sky"]["haze"] = {"start": 200, "full": 30000, "strength": 0.85}
-    plan["sky"]["sun"]["glow"] = {"size": 18, "strength": 4}
+    # Haze by distance: nothing on the terrace or the palace (under 200 m), about a third at the range's near foot
+    # (9 km) and 0.45 at its far peaks (24 km), toward a pale blue the plan names (the picture's far air).
+    # The sun's glow: half its strength 14 degrees from the sun.
+    # The reviewer's values of 10 Dec 2026, after the first ones (haze 0.85 with the sky's own colour, glow 18 and 4)
+    # burnt the sky out and hid the range. Looked at by the agent on a half-size render with plain materials beside
+    # the approved picture; not judged by Fendi (workers/blender/README.md, "Haze by distance", "The sun's glow").
+    plan["sky"]["haze"] = {"start": 200, "full": 30000, "strength": 0.5, "colour": [0.66, 0.74, 0.84]}
+    plan["sky"]["sun"]["glow"] = {"size": 14, "strength": 1.4}
 
 if "--stills-only" in sys.argv:
     # a quick build for judging the light: the stills, no orbit

@@ -197,6 +197,15 @@ except ValueError as e:
     expect(errorsOf(paved({ irregular: 1.2 }))).toMatch(/"yard".irregular must be between 0 and 1/);
     expect(errorsOf(paved({ irregular: "0.8" }))).toMatch(/"yard".irregular must be a number/);
     expect(errorsOf(paved({ irregular: 0.5, height_jitter: 0.03 }))).toMatch(/"yard".height_jitter may be at most 0.02 on an irregular paving/);
+    // An irregular paving no thicker than its stones' tilt: the build would refuse it ("a slab's top has to be above its
+    // base"), so the plan is refused here first, with the field named. Just thicker, it passes; cut flags are not held to it.
+    expect(errorsOf(paved({ irregular: 1, thickness: 0.004, joint_depth: 0.001 }))).toMatch(/"yard".thickness must be above 0.004 on a paving of irregular 1: each stone's top tilts by up to irregular x 4 mm/);
+    expect(errorsOf(paved({ irregular: 0.8, thickness: 0.003, joint_depth: 0.001 }))).toMatch(/"yard".thickness must be above 0.0032 on a paving of irregular 0.8/);
+    expect(errorsOf(paved({ irregular: 0.8, thickness: 0.0033, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 1, thickness: 0.0041, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ thickness: 0.003, joint_depth: 0.001 }))).toBe("");
+    expect(errorsOf(paved({ irregular: 0, thickness: 0.003, joint_depth: 0.001 }))).toBe("");
+    expect(worker.LIMITS.irregularTilt).toBe(0.004);
     // a cut paving keeps the height_jitter it always could have
     expect(errorsOf(paved({ height_jitter: 0.03 }))).toBe("");
     expect(errorsOf(paved({ joint_depth: 0.06 }))).toMatch(/"yard".joint_depth must be less than the thickness/);
@@ -244,7 +253,15 @@ print(len(G.flagstone_layout([[0, 0], [20, 0], [20, 20], [0, 20]], 0.4, 0.9, 0.0
     expect(errorsOf(withSky({ haze: { full: 900, strength: 0.5 } }))).toMatch(/sky\.haze\.start is missing/);
     expect(errorsOf(withSky({ haze: { start: 0, full: 900 } }))).toMatch(/sky\.haze\.strength is missing/);
     expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1.5 } }))).toMatch(/sky\.haze\.strength must be between 0 and 1/);
-    expect(errorsOf(withSky({ haze: { start: -1, full: 900, strength: 1 } }))).toMatch(/sky\.haze\.start must be between 0 and/);
+    expect(errorsOf(withSky({ haze: { start: -1, full: 900, strength: 1 } }))).toMatch(/sky\.haze\.start must be between 0 and 200000(?: \||$)/);
+    // the real bounds of full: above 0 (and past start), at most ten times the plan's reach. Never "between -200000 and"
+    expect(errorsOf(withSky({ haze: { start: 0, full: 2_000_001, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0 and at most 2000000(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: 0, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 0, full: -5, strength: 1 } }))).toMatch(/sky\.haze\.full must be above 0(?: \||$)/);
+    expect(errorsOf(withSky({ haze: { start: 200000, full: 2_000_000, strength: 1 } }))).toBe("");
+    // and so for every number that has a floor to be above: a flag 101 m long, a thickness of 11 m
+    expect(errorsOf(paved({ flag: [0.4, 101] }))).toMatch(/"yard".flag\[1\] must be above 0 and at most 100(?: \||$)/);
+    expect(errorsOf(paved({ thickness: 11 }))).toMatch(/"yard".thickness must be above 0 and at most 10(?: \||$)/);
     expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1, colour: [2, 0, 0] } }))).toMatch(/sky\.haze\.colour/);
     expect(errorsOf(withSky({ haze: { start: 0, full: 900, strength: 1, falloff: 2 } }))).toMatch(/sky\.haze\.falloff is not a field of the plan here/);
     expect(errorsOf(withSky({ haze: 0.5 }))).toMatch(/sky\.haze must be a record with a start, a full and a strength/);
