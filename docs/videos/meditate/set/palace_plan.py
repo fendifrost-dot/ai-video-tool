@@ -131,16 +131,22 @@ if "--textures" in sys.argv:
     # scanned surfaces in place of the worked-out ones, where a scan is the same kind of surface
     M["flagstone"] = pbr("rock_boulder_dry", "4k", 1.0, [0.93, 0.9, 0.84], bump=1.6, rough=0.93)
     M["court_flag"] = pbr("rock_boulder_dry", "4k", 1.3, [0.86, 0.83, 0.78], bump=1.6, rough=0.93)
-    M["whitewash"] = pbr("white_rough_plaster", "4k", 1.4, [1.0, 0.99, 0.96])
+    # warmer than the scan: the approved picture's wall is a warm white (stills-only revision 16, job 93f0f710)
+    M["whitewash"] = pbr("white_rough_plaster", "4k", 1.4, [1.0, 0.95, 0.87])
     M["red_band"] = pbr("red_plaster_weathered", "2k", 2.0, [0.8, 0.62, 0.6])
-    M["railing_wood"] = pbr("rough_wood", "4k", 0.9, [1.0, 0.9, 0.78])
-    M["rack_wood"] = pbr("rough_wood", "4k", 0.7, [0.82, 0.74, 0.64])
+    # The racks and the railing: the two wood scans read grey (rough_wood, job 877fe898) and near black
+    # (weathered_brown_planks with no tint, job 6878f6b3) beside the approved picture's warm weathered brown, and a
+    # tint can only darken a scan. So the worked-out wood, in a warm brown read off that picture by the agent
+    # (job 93f0f710). OBSERVED: the tone is closer; the surface is plainer than the picture's. Not judged by Fendi.
+    M["railing_wood"] = {"kind": "aged_wood", "colour": [0.66, 0.5, 0.35], "roughness": 0.85, "scale": 0.22, "seed": 14, "grain": 0.8}
+    M["rack_wood"] = {"kind": "aged_wood", "colour": [0.62, 0.47, 0.33], "roughness": 0.85, "scale": 0.22, "seed": 12, "grain": 0.8}
     M["timber"] = pbr("weathered_brown_planks", "4k", 1.2, [0.7, 0.62, 0.55])
     M["dais_wood"] = pbr("weathered_brown_planks", "4k", 1.6)
     M["crimson_silk"] = pbr("velour_velvet", "2k", 0.5, [0.62, 0.07, 0.08])
-    # the earth in the terrace's joints: pale grey-tan in the approved picture, a little darker than the stones. One
-    # plain colour, read off that picture by the agent: the scan tried first (dry_ground_rocks) read brown
-    M["joint_earth"] = {"kind": "plain", "colour": [0.46, 0.42, 0.36], "roughness": 0.97}
+    # the earth in the terrace's joints: sandy and a little darker than the stones in the approved picture. The scan
+    # (dry_ground_rocks) under a pale tint, small so its pebbles read at joint size; a plain colour read as a flat
+    # band (job 877fe898). OBSERVED on job 93f0f710: sandy and textured, still a touch warm. Not judged by Fendi.
+    M["joint_earth"] = pbr("dry_ground_rocks", "2k", 0.5, [0.8, 0.77, 0.72], rough=0.95)
 
 # ---- the terrace, fitted to the approved terrace picture of camera 6547 ----------------------------
 #
@@ -661,6 +667,13 @@ if "--textures" in sys.argv:
     # the approved picture; not judged by Fendi (workers/blender/README.md, "Haze by distance", "The sun's glow").
     plan["sky"]["haze"] = {"start": 200, "full": 30000, "strength": 0.5, "colour": [0.66, 0.74, 0.84]}
     plan["sky"]["sun"]["glow"] = {"size": 14, "strength": 1.4}
+    # with the scans the high-contrast curve crushed the shaded wood and wall; medium keeps them readable (job 93f0f710)
+    plan["look"]["contrast"] = "medium"
+    # The sun stays at the recorded bearing (264: behind him, slightly to frame right; build book 07_CONTINUITY,
+    # Sun B). Tried and not kept, 10 Dec 2026: 240 puts the whole terrace in the monastery's shadow (job b1b3a4a9);
+    # 300 lights the monastery wall and throws the rack shadows to frame right as the approved picture of camera
+    # 6547 shows them (job 80a56ec1), but it is the other side of him from the record his locked shot was lit to.
+    # A change of the sun's side is Fendi's call, not a tuning value.
 
 if "--stills-only" in sys.argv:
     # a quick build for judging the light: the stills, no orbit
