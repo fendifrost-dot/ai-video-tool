@@ -241,8 +241,8 @@ export function songCopyAssetRow(
 }
 
 /**
- * File an uploaded song copy: one `project_assets` row, then one unselected row on its shot (role "reference",
- * which the cut can never show, `is_primary` false). `storedBytes` reads the object's size back from Storage at
+ * File an uploaded song copy: one `project_assets` row with its shot's id, as the silent draft is filed. No row is
+ * written on the shot, so nothing the director selected can change. `storedBytes` reads the object's size back from Storage at
  * the path this API signed. Returns the asset id, or null with one line for the job log. Never throws.
  */
 export async function fileSongCopy(
@@ -268,25 +268,9 @@ export async function fileSongCopy(
       .select("id")
       .single();
     if (made.error || !made.data?.id) return notFiled(`the asset row was not written (${plainWhy(made.error?.message ?? "no row came back")})`);
-    const assetId = made.data.id as string;
-    if (!shotId) return { assetId, line: null };
-    // on its shot as an alternate: after whatever is already there, and never the one the box shows
-    const onShot = await db.from("shot_asset_assignments").select("sort_order").eq("shot_id", shotId);
-    const last = (Array.isArray(onShot.data) ? onShot.data : []).reduce((m: number, a: { sort_order?: unknown }) => (typeof a.sort_order === "number" && a.sort_order > m ? a.sort_order : m), 0);
-    const linked = onShot.error
-      ? onShot
-      : await db.from("shot_asset_assignments").insert({
-          user_id: job.userId,
-          project_id: job.projectId,
-          shot_id: shotId,
-          asset_id: assetId,
-          role: "reference",
-          is_primary: false,
-          sort_order: last + 1,
-          notes: SONG_COPY_NOTE,
-        });
-    if (linked.error) return { assetId, line: `SONG_COPY filed as an asset, not put on its shot: ${plainWhy(linked.error.message)}` };
-    return { assetId, line: null };
+    // Like the silent draft, the copy is tied to its shot by the asset's own shot_id. It gets no row on the shot:
+    // a row per preview would pile up on the shot's card, and a reference row is read by other tools.
+    return { assetId: made.data.id as string, line: null };
   } catch (e) {
     return notFiled(plainWhy(e));
   }

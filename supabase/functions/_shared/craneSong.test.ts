@@ -204,7 +204,7 @@ describe("filing the copy", () => {
     expect(SONG_COPY_NOTE).toContain("with the song (review copy)");
   });
 
-  it("files the asset and puts it on its shot as an unselected reference", async () => {
+  it("files the asset with its shot's id and writes no row on the shot", async () => {
     const db = fakeDb({ project_assets: { insert: { data: { id: "copy-asset" } } }, shot_asset_assignments: { select: { data: [{ sort_order: 3 }, { sort_order: 8 }] }, insert: {} } });
     const storedBytes = vi.fn(async () => 4321);
     const filed = await fileSongCopy(db, job, sent, SILENT, { bucket: "project-exports", storedBytes });
@@ -212,8 +212,7 @@ describe("filing the copy", () => {
     expect(storedBytes).toHaveBeenCalledWith(songCopyPath(UID, PID, JOB));
     const asset = db.calls.find((c) => c.table === "project_assets" && c.op === "insert")!;
     expect(asset.values).toMatchObject({ shot_id: SHOT, footage_role: "reference", file_url: songCopyPath(UID, PID, JOB) });
-    const link = db.calls.find((c) => c.table === "shot_asset_assignments" && c.op === "insert")!;
-    expect(link.values).toEqual({ user_id: UID, project_id: PID, shot_id: SHOT, asset_id: "copy-asset", role: "reference", is_primary: false, sort_order: 9, notes: SONG_COPY_NOTE });
+    expect(db.calls.filter((c) => c.table === "shot_asset_assignments")).toEqual([]);
   });
 
   it("files nothing and says why when the record or the upload does not hold, and never throws", async () => {
@@ -233,9 +232,6 @@ describe("filing the copy", () => {
     expect(await file(db, sent, 4321, { ...job, settings: craneSettings })).toEqual({ assetId: null, line: "SONG_COPY not filed: this job was handed no song" });
     db = fakeDb({ ...tables(), project_assets: { insert: { error: { message: "column missing" } } } });
     expect(await file(db, sent, 4321)).toMatchObject({ assetId: null, line: expect.stringContaining("column missing") });
-    // the asset is filed and the shot row fails: the asset stays, and the line says so
-    db = fakeDb({ ...tables(), shot_asset_assignments: { select: { data: [] }, insert: { error: { message: "duplicate key" } } } });
-    expect(await file(db, sent, 4321)).toEqual({ assetId: "copy-asset", line: "SONG_COPY filed as an asset, not put on its shot: duplicate key" });
     const thrown = await fileSongCopy(fakeDb(tables()), job, sent, SILENT, { bucket: "project-exports", storedBytes: async () => { throw new Error("fetch failed https://x.test/a?token=abc"); } });
     expect(thrown.assetId).toBeNull();
     expect(thrown.line).toBe("SONG_COPY not filed: fetch failed [link]");
