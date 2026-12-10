@@ -71,35 +71,61 @@ def picture_ends_whole(data):
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
-def picture_size(data):
-    """(width, height) as a PNG's first chunk (IHDR) or a JPEG's frame header (SOF) declares it, read from the
-    file's first bytes with nothing decoded. None when the bytes are neither or the header cannot be read. The
-    same reading as setBuild.mjs pictureSize."""
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+def picture_header(data):
+    """(width, height, bits a channel) as a PNG's first chunk (IHDR) or a JPEG's frame header (SOF) declares
+    them, read from the file's first bytes with nothing decoded. None when the bytes are neither or the header
+    cannot be read. The same reading as setBuild.mjs pictureSize.
+
+    A JPEG is walked strictly: before its frame header only a table, an application block or a comment may
+    stand, each a marker with its length. FF 00, a reserved code, a restart, a second start, a byte that is not
+    FF where a marker belongs or a length past the file's end make it unreadable. Those are the places where a
+    reader that steps by lengths and one that hunts for the next marker (Blender's) find different frame
+    headers: a file could say 16 by 16 here and open as 17000 by 64 there."""
     if data[:8] == PNG_MAGIC:
-        if len(data) < 24 or data[8:12] != b"\x00\x00\x00\x0d" or data[12:16] != b"IHDR":
+        if len(data) < 29 or data[8:12] != b"\x00\x00\x00\x0d" or data[12:16] != b"IHDR" or data[24] not in (1, 2, 4, 8, 16):
             return None
-        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
-    if data[:3] == b"\xff\xd8\xff":
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big"), data[24]
+    if data[:3] == JPEG_MAGIC:
         at = 2
         while at + 4 <= len(data) and data[at] == 0xFF:
             code = data[at + 1]
             if code == 0xFF:
                 at += 1
                 continue
-            if code == 0x01 or 0xD0 <= code <= 0xD8:
-                at += 2
-                continue
-            if code in (0xD9, 0xDA):
+            frame = 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC)
+            before = code in (0xC4, 0xCC, 0xDB, 0xDD, 0xFE) or 0xE0 <= code <= 0xEF
+            if not frame and not before:
                 return None
             length = int.from_bytes(data[at + 2:at + 4], "big")
-            if length < 2:
+            if length < 2 or at + 2 + length > len(data):
                 return None
-            if 0xC0 <= code <= 0xCF and code not in (0xC4, 0xC8, 0xCC):
-                if at + 9 > len(data):
+            if frame:
+                if length < 8:
                     return None
-                return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big")
+                return int.from_bytes(data[at + 7:at + 9], "big"), int.from_bytes(data[at + 5:at + 7], "big"), data[at + 4]
             at += 2 + length
     return None
+
+
+def picture_size(data):
+    """(width, height) as the file's header declares it, or None (picture_header)."""
+    header = picture_header(data)
+    return None if header is None else header[:2]
+
+
+def pixel_weight(deep):
+    """How many times a picture's pixels count toward what one build holds in memory: 4 when it has more than
+    8 bits a channel. Blender opens such a picture as floats, 16 bytes a pixel where an 8-bit one takes 4."""
+    return 4 if deep else 1
+
+
+def picture_weight(data):
+    """pixel_weight as the file's header declares it (a PNG of 16 bits a channel), before anything is opened."""
+    header = picture_header(data)
+    return pixel_weight(header is not None and header[2] > 8)
 
 
 # ---- small vector helpers -------------------------------------------------------------------

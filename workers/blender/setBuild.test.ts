@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SET_BUILD_SIZES, setBuildCommand, setBuildScriptPath } from "./allowlist.mjs";
-import { BLEND_MAX_BYTES, ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURES_TIMEOUT_MS, TEXTURE_MAX_BYTES, buildReason, fetchTexture, pictureSize, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
+import { BLEND_MAX_BYTES, ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURES_TIMEOUT_MS, TEXTURE_MAX_BYTES, buildReason, fetchTexture, pictureSize, pixelWeight, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
 import { LIMITS } from "./setPlan.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
 import * as edge from "../../supabase/functions/_shared/builtSet.ts";
@@ -272,7 +272,7 @@ describe("a set build's texture files on the worker", () => {
   const u16 = (n: number) => Buffer.from([n >> 8, n & 0xff]);
   const u32 = (n: number) => Buffer.from([n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff]);
   /** A PNG's first bytes: the signature and a first chunk (IHDR) that declares this size. Not a whole picture. */
-  const pngOf = (width: number, height: number, rest: Buffer | string = "") => Buffer.concat([PNG8, u32(13), Buffer.from("IHDR"), u32(width), u32(height), Buffer.from([8, 2, 0, 0, 0]), Buffer.from(rest)]);
+  const pngOf = (width: number, height: number, rest: Buffer | string = "", depth = 8) => Buffer.concat([PNG8, u32(13), Buffer.from("IHDR"), u32(width), u32(height), Buffer.from([depth, 2, 0, 0, 0]), Buffer.from(rest)]);
   /** A JPEG's first bytes: an application block, then a frame header (SOF0) that declares this size. */
   const jpgOf = (width: number, height: number, rest: Buffer | string = "") =>
     Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1"), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(height), u16(width), Buffer.from([1, 1, 0x11, 0]), Buffer.from(rest)]);
@@ -429,7 +429,7 @@ describe("a set build's texture files on the worker", () => {
     expect(TEXTURE_MAX_BYTES).toBe(32 * 1024 * 1024);
     // a file inside the limit is written whole, with its hash
     const ok = await fetchTexture(texture, workDir, 7, { fetchImpl: (async () => new Response(big)) as never });
-    expect(ok).toEqual({ file: join(workDir, "tex_007.png"), bytes: big.length, sha256: sha(big), width: 512, height: 512 });
+    expect(ok).toEqual({ file: join(workDir, "tex_007.png"), bytes: big.length, sha256: sha(big), width: 512, height: 512, weight: 1 });
   });
 
   it("refuses a redirect: only the signed address was checked", async () => {
@@ -454,16 +454,16 @@ describe("a set build's texture files on the worker", () => {
 
   it("reads a picture's size from its header and refuses one too large to open, before anything decodes it", async () => {
     const { workDir } = setup();
-    expect(pictureSize(pngOf(4096, 2048))).toEqual({ kind: "png", width: 4096, height: 2048 });
-    expect(pictureSize(jpgOf(8192, 4096))).toEqual({ kind: "jpg", width: 8192, height: 4096 });
+    expect(pictureSize(pngOf(4096, 2048))).toEqual({ kind: "png", width: 4096, height: 2048, depth: 8 });
+    expect(pictureSize(jpgOf(8192, 4096))).toEqual({ kind: "jpg", width: 8192, height: 4096, depth: 8 });
     // a progressive JPEG's frame header (SOF2), behind fill bytes and a comment
     const progressive = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xfe, 0x00, 0x04, 0x68, 0x69, 0xff, 0xff, 0xff, 0xc2, 0x00, 0x0b, 0x08]), u16(300), u16(200), Buffer.alloc(4)]);
-    expect(pictureSize(progressive)).toEqual({ kind: "jpg", width: 200, height: 300 });
+    expect(pictureSize(progressive)).toEqual({ kind: "jpg", width: 200, height: 300, depth: 8 });
     // a table marker of the frame-header range (DHT, C4) is not a frame header
-    expect(pictureSize(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x09]), Buffer.alloc(7, 0x7f), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(16), u16(32), Buffer.alloc(4)]))).toEqual({ kind: "jpg", width: 32, height: 16 });
+    expect(pictureSize(Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xc4, 0x00, 0x09]), Buffer.alloc(7, 0x7f), Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(16), u16(32), Buffer.alloc(4)]))).toEqual({ kind: "jpg", width: 32, height: 16, depth: 8 });
     expect(pictureSize(Buffer.from("<html>"))).toBeNull();
-    expect(pictureSize(Buffer.concat([PNG8, Buffer.from("no first chunk here at all")]))).toEqual({ kind: "png", width: 0, height: 0 });
-    expect(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 1, 2, 3, 4, 5, 6]))).toEqual({ kind: "jpg", width: 0, height: 0 });
+    expect(pictureSize(Buffer.concat([PNG8, Buffer.from("no first chunk here at all")]))).toEqual({ kind: "png", width: 0, height: 0, depth: 0 });
+    expect(pictureSize(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x08, 1, 2, 3, 4, 5, 6]))).toEqual({ kind: "jpg", width: 0, height: 0, depth: 0 });
 
     const run = (name: string, file: Buffer, opts: Record<string, unknown> = {}) =>
       fetchTexture({ path: at(name), signedUrl: link(at(name)) }, workDir, 3, { fetchImpl: (async () => new Response(file)) as never, ...opts }).then(
@@ -482,6 +482,74 @@ describe("a set build's texture files on the worker", () => {
     // at the limit it is taken, and its size comes back for the build's own total
     expect(await run("edge.png", pngOf(16384, 16384))).toBe("");
     expect(LIMITS.textureSide).toBe(16384);
+  });
+
+  it("does not take a JPEG's size from behind a marker that two readers read differently", async () => {
+    const { workDir } = setup();
+    const start = Buffer.from([0xff, 0xd8]);
+    const app0 = Buffer.concat([Buffer.from([0xff, 0xe0, 0x00, 0x10]), Buffer.from("JFIF\0\x01\x01\0\0\x01\0\x01\0\0", "latin1")]);
+    const frame = (width: number, height: number) => Buffer.concat([Buffer.from([0xff, 0xc0, 0x00, 0x0b, 0x08]), u16(height), u16(width), Buffer.from([1, 1, 0x11, 0])]);
+    const unread = { kind: "jpg", width: 0, height: 0, depth: 0 };
+    // FF 00 after the application block, written as if it were a block that reaches over the real frame header
+    // (17000 by 64) to a decoy (16 by 16). A reader that steps by lengths lands on the decoy; Blender's hunts for
+    // the next marker and finds the real one.
+    const real = frame(17000, 64);
+    const crafted = Buffer.concat([start, app0, Buffer.from([0xff, 0x00]), u16(2 + real.length), real, frame(16, 16), Buffer.from("scan")]);
+    expect(pictureSize(crafted)).toEqual(unread);
+    // the same file without the trick is read
+    expect(pictureSize(Buffer.concat([start, app0, real]))).toEqual({ kind: "jpg", width: 17000, height: 64, depth: 8 });
+    // every other place where the walk is not a plain run of blocks: a reserved code, a restart, a marker with
+    // nothing after it, a second start, the same trick behind a fill byte, a byte that is not FF between two
+    // blocks, a block longer than the file, a frame header too short to hold a size
+    const over = (code: number) => Buffer.concat([start, app0, Buffer.from([0xff, code]), u16(2 + real.length), real, frame(16, 16)]);
+    for (const code of [0x02, 0x4f, 0xbf, 0xc8, 0xd0, 0xd7, 0x01, 0xd8, 0xdc, 0xde, 0xf0, 0xfd]) expect(pictureSize(over(code)), code.toString(16)).toEqual(unread);
+    expect(pictureSize(Buffer.concat([start, app0, Buffer.from([0xff, 0xff, 0x00]), u16(2 + real.length), real, frame(16, 16)]))).toEqual(unread);
+    expect(pictureSize(Buffer.concat([start, app0, Buffer.from([0x00]), frame(16, 16)]))).toEqual(unread);
+    expect(pictureSize(Buffer.concat([start, Buffer.from([0xff, 0xe0, 0xff, 0xff]), frame(16, 16)]))).toEqual(unread);
+    expect(pictureSize(Buffer.concat([start, app0, Buffer.from([0xff, 0xc0, 0x00, 0x07, 0x08]), u16(16), u16(16), Buffer.alloc(8)]))).toEqual(unread);
+    expect(pictureSize(Buffer.concat([start, app0, frame(16, 16).subarray(0, 9)]))).toEqual(unread);
+    // tables, a restart interval and a comment may stand before the frame header
+    const block = (code: number) => Buffer.from([0xff, code, 0x00, 0x04, 0x01, 0x02]);
+    expect(pictureSize(Buffer.concat([start, app0, block(0xdb), block(0xc4), block(0xcc), block(0xdd), block(0xe1), block(0xef), block(0xfe), frame(640, 480)]))).toEqual({ kind: "jpg", width: 640, height: 480, depth: 8 });
+
+    // and the worker refuses the crafted file by name, and writes nothing
+    const said = await fetchTexture({ path: at("decoy.jpg"), signedUrl: link(at("decoy.jpg")) }, workDir, 3, { fetchImpl: (async () => new Response(crafted)) as never }).then(
+      () => "",
+      (e: Error) => e.message,
+    );
+    expect(said).toBe(`texture file ${at("decoy.jpg")} is a JPEG whose size in pixels could not be read from its header. Save it again as a plain JPEG or PNG, then build again from Setup.`);
+    expect(existsSync(join(workDir, "tex_003.jpg"))).toBe(false);
+  });
+
+  it("counts a picture of 16 bits a channel four times: Blender holds it as floats", async () => {
+    const { base, workDir } = setup();
+    expect(pictureSize(pngOf(64, 64, "", 16))).toEqual({ kind: "png", width: 64, height: 64, depth: 16 });
+    expect(pictureSize(pngOf(64, 64, "", 8))).toEqual({ kind: "png", width: 64, height: 64, depth: 8 });
+    expect(pictureSize(pngOf(64, 64, "", 1))).toMatchObject({ depth: 1 });
+    // a bit depth no PNG has is a header that cannot be read
+    expect(pictureSize(pngOf(64, 64, "", 3))).toEqual({ kind: "png", width: 0, height: 0, depth: 0 });
+    expect(pictureSize(pngOf(64, 64, "", 32))).toEqual({ kind: "png", width: 0, height: 0, depth: 0 });
+    expect([pixelWeight(1), pixelWeight(8), pixelWeight(12), pixelWeight(16)]).toEqual([1, 1, 4, 4]);
+    const fetched = (file: Buffer) => fetchTexture({ path: at("x.png"), signedUrl: link(at("x.png")) }, workDir, 5, { fetchImpl: (async () => new Response(file)) as never });
+    expect(await fetched(pngOf(64, 32, "", 16))).toMatchObject({ width: 64, height: 32, weight: 4 });
+    expect(await fetched(pngOf(64, 32, "", 8))).toMatchObject({ width: 64, height: 32, weight: 1 });
+
+    // the same two files, the normal map at 16 bits: 64*64 + 4*32*32 = 8192 pixels where 8 bits gave 5120
+    const run = (normal: Buffer, texturePixelsTotal: number) => {
+      const spawnImpl = vi.fn(() => {
+        throw new Error("Blender was reached");
+      });
+      return runSetBuild(texturedClaim(), { ...base, workDir: setup().workDir, fetchImpl: storage({ [at("paving_diff.jpg")]: JPG, [at("paving_nor_gl.png")]: normal }) as never, spawnImpl: spawnImpl as never, texturePixelsTotal }).then(
+        () => "",
+        (e: Error) => e.message,
+      );
+    };
+    const deep = pngOf(32, 32, "a picture of a normal map", 16);
+    expect(await run(PNG_FILE, 5120)).toBe("Blender was reached");
+    expect(await run(deep, 8191)).toBe(
+      `texture file ${at("paving_nor_gl.png")} takes this build's pictures past 0 million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials, then build again from Setup.`,
+    );
+    expect(await run(deep, 8192)).toBe("Blender was reached");
   });
 
   it("holds one build's pictures to a total size and a total count of pixels, and stops before Blender", async () => {

@@ -199,11 +199,12 @@ class Pictures:
         self.bytes = 0
 
     @staticmethod
-    def fault(local, data):
+    def fault(local, data, opened=None):
         """Why a picture file cannot be read to its last row, or "" when it can. Blender itself opens a JPEG that
         was cut short and draws the missing part grey, without a word; this reads every row with the picture
         library Blender ships (OpenImageIO) and takes its error. Without that library, the file's own end is
-        checked instead."""
+        checked instead. `opened(width, height, deep)` is called with what the library reads from the file
+        before any row is read, and may raise."""
         try:
             import OpenImageIO as oiio
         except Exception:  # noqa: BLE001
@@ -217,6 +218,8 @@ class Pictures:
             return words[:100] or "a row could not be read"
         try:
             spec = source.spec()
+            if opened is not None:
+                opened(int(spec.width), int(spec.height), str(spec.format) not in ("uint8", "int8"))
             last = spec.y + spec.height
             for row in range(spec.y, last, 256):
                 rows = source.read_scanlines(row, min(row + 256, last), 0, 0, spec.nchannels, "uint8")
@@ -232,6 +235,19 @@ class Pictures:
             raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
         if width > G.MAX_TEXTURE_SIDE or height > G.MAX_TEXTURE_SIDE:
             raise ValueError(f"{who} is {width} by {height} pixels; {G.MAX_TEXTURE_SIDE} is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)")
+
+    def same(self, who, declared, width, height):
+        """What a reader opened against what the header declared. The opened size is the one that counts, so it
+        is held to the longest side first; then the two have to agree. A file that says one size in its header and
+        opens as another was written to pass the first check, or is damaged: either way it is not taken."""
+        self.sized(who, width, height)
+        if (width, height) != tuple(declared):
+            raise ValueError(f"{who} says {declared[0]} by {declared[1]} pixels in its header and is {width} by {height} when it is opened. Save it again as a plain JPEG or PNG, upload it, then build again")
+
+    def room(self, who, width, height, weight):
+        """Refuse a picture that takes this build's pictures past what one build holds in memory."""
+        if self.pixels + width * height * weight > G.MAX_TEXTURE_PIXELS_TOTAL:
+            raise ValueError(f"{who} takes this build's pictures past {G.MAX_TEXTURE_PIXELS_TOTAL // 1000000} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials")
 
     def load(self, material, field, path, data):
         key = (path, data)
@@ -249,15 +265,21 @@ class Pictures:
             held = fh.read()
         declared = G.picture_size(held)
         if declared is None:
+            if held[:8] == G.PNG_MAGIC or held[:3] == G.JPEG_MAGIC:
+                raise ValueError(f"{who} is a picture whose size in pixels could not be read from its header: the header is damaged, or is not written the plain way. Save it again as a plain JPEG or PNG, upload it, then build again")
             raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG")
         self.sized(who, *declared)
         size = os.path.getsize(local)
-        if self.pixels + declared[0] * declared[1] > G.MAX_TEXTURE_PIXELS_TOTAL:
-            raise ValueError(f"{who} takes this build's pictures past {G.MAX_TEXTURE_PIXELS_TOTAL // 1000000} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice). Use smaller pictures, or texture fewer materials")
+        self.room(who, declared[0], declared[1], G.picture_weight(held))
         if self.bytes + size > G.MAX_TEXTURE_BYTES_TOTAL:
             raise ValueError(f"{who} takes this build's texture files past {G.MAX_TEXTURE_BYTES_TOTAL // (1024 * 1024)} MB together, the most one scene file packs (a file used as colour and as data is packed twice). Use smaller pictures, or texture fewer materials")
-        # every row of it, before the build takes it: a file cut short would otherwise be drawn with grey in it
-        fault = self.fault(local, held)
+        # What the picture library reads from the file's own header, before it reads a row: the size has to be
+        # one this build can hold and the size the header declared, and a picture of more than 8 bits a channel
+        # counts four times. Then every row of it: a file cut short would otherwise be drawn with grey in it.
+        def opened(width, height, deep):
+            self.same(who, declared, width, height)
+            self.room(who, width, height, G.pixel_weight(deep))
+        fault = self.fault(local, held, opened)
         if fault:
             raise ValueError(f"{who} is cut short or damaged and cannot be read to its last row ({fault}). Upload the file again, then build again")
         try:
@@ -266,17 +288,20 @@ class Pictures:
             raise ValueError(f"{who} could not be read as a picture: it has to be a JPEG or a PNG") from e
         width, height = int(image.size[0]), int(image.size[1])
         try:
-            # again on what Blender read: its reader is the one that counts, and it may not agree with the header
-            self.sized(who, width, height)
+            # again on what Blender read, before it is packed: its reader is the one that counts
+            self.same(who, declared, width, height)
             if not image.has_data:
                 raise ValueError(f"{who} could not be read as a picture: Blender opened it and holds no pixels of it")
+            # a picture Blender holds as floats (16 bits a channel in the file) takes four times the memory
+            weight = G.pixel_weight(bool(image.is_float))
+            self.room(who, width, height, weight)
         except ValueError:
             bpy.data.images.remove(image)
             raise
         # A picture with an alpha channel is read as its colour alone: Blender would otherwise multiply the
         # colour by the alpha, and a see-through part of a base colour would be drawn black.
         image.alpha_mode = "NONE"
-        self.pixels += width * height
+        self.pixels += width * height * weight
         self.bytes += size
         image.name = f'{os.path.basename(path)}{".data" if data else ""}'
         # a picture of colour is sRGB; roughness, normal and height are numbers, read as written

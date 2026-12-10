@@ -182,7 +182,8 @@ export function texturePaths(plan) {
     if (!isRecord(mat) || mat.kind !== "pbr") continue;
     for (const key of TEXTURE_FIELDS) if (texturePathOk(mat[key])) seen.add(mat[key]);
   }
-  return [...seen];
+  // each is a string (texturePathOk); written so that a type check of the edge's copy reads string[]
+  return [...seen].map(String);
 }
 
 /**

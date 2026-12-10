@@ -94,14 +94,25 @@ const megabytes = (bytes) => `${Math.round(bytes / (1024 * 1024))} MB`;
 const span = (ms) => (ms >= 60000 ? `${Math.round(ms / 60000)} minutes` : `${Math.max(1, Math.round(ms / 1000))} seconds`);
 
 /**
- * What a picture file's own header says it is: its kind and its size in pixels, read from the PNG's first chunk
- * (IHDR) or the JPEG's frame header (SOF). null when the bytes are neither. A size of 0 means the header could
- * not be read. Pure: it decodes nothing, so a small file that declares a huge picture costs nothing to refuse.
+ * What a picture file's own header says it is: its kind, its size in pixels and its bits a channel, read from the
+ * PNG's first chunk (IHDR) or the JPEG's frame header (SOF). null when the bytes are neither. A size of 0 means
+ * the header could not be read. Pure: it decodes nothing, so a small file that declares a huge picture costs
+ * nothing to refuse.
+ *
+ * A JPEG is walked strictly. Before its frame header only a table, an application block or a comment may stand,
+ * each a marker (FF and a code) with its length. Anything else there is unreadable: FF 00, a reserved code, a
+ * restart, a second start, a byte that is not FF where a marker belongs, a length that runs past the file. Those
+ * are the places where two readers part: a reader that steps by lengths and one that hunts for the next marker
+ * (Blender's) find different frame headers behind an FF 00, so a file could say 16 by 16 here and open as
+ * 17000 by 64 there.
  */
 export function pictureSize(data) {
   if (data.length >= 8 && data.subarray(0, 8).equals(PNG)) {
-    if (data.length < 24 || data.readUInt32BE(8) !== 13 || data.toString("latin1", 12, 16) !== "IHDR") return { kind: "png", width: 0, height: 0 };
-    return { kind: "png", width: data.readUInt32BE(16), height: data.readUInt32BE(20) };
+    const unread = { kind: "png", width: 0, height: 0, depth: 0 };
+    if (data.length < 29 || data.readUInt32BE(8) !== 13 || data.toString("latin1", 12, 16) !== "IHDR") return unread;
+    const depth = data[24];
+    if (![1, 2, 4, 8, 16].includes(depth)) return unread;
+    return { kind: "png", width: data.readUInt32BE(16), height: data.readUInt32BE(20), depth };
   }
   if (data.length >= 3 && data.subarray(0, 3).equals(JPEG)) {
     let at = 2;
@@ -111,27 +122,34 @@ export function pictureSize(data) {
         at += 1; // a fill byte before a marker
         continue;
       }
-      if (code === 0x01 || (code >= 0xd0 && code <= 0xd8)) {
-        at += 2; // a marker with nothing after it
-        continue;
-      }
-      if (code === 0xd9 || code === 0xda) break; // the end, or the picture's data, before any frame header
+      // a frame header: C0 to CF, but for the three of that range that are not (C4 and CC tables, C8 reserved)
+      const frame = code >= 0xc0 && code <= 0xcf && code !== 0xc4 && code !== 0xc8 && code !== 0xcc;
+      // what may stand before it: Huffman and arithmetic tables, quantisation tables, a restart interval, an
+      // application block, a comment
+      const before = code === 0xc4 || code === 0xcc || code === 0xdb || code === 0xdd || (code >= 0xe0 && code <= 0xef) || code === 0xfe;
+      if (!frame && !before) break;
       const length = data.readUInt16BE(at + 2);
-      if (length < 2) break;
-      // a frame header: C0 to CF, but for the three of that range that are tables
-      if (code >= 0xc0 && code <= 0xcf && code !== 0xc4 && code !== 0xc8 && code !== 0xcc) {
-        if (at + 9 > data.length) break;
-        return { kind: "jpg", width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5) };
+      if (length < 2 || at + 2 + length > data.length) break;
+      if (frame) {
+        if (length < 8) break;
+        return { kind: "jpg", width: data.readUInt16BE(at + 7), height: data.readUInt16BE(at + 5), depth: data[at + 4] };
       }
       at += 2 + length;
     }
-    return { kind: "jpg", width: 0, height: 0 };
+    return { kind: "jpg", width: 0, height: 0, depth: 0 };
   }
   return null;
 }
 
 /**
- * Download one texture file into `dir`. Returns { file, bytes, sha256, width, height }. The link is fetched as it
+ * How many times a picture's pixels count toward what one build holds in memory: 4 when its header says more
+ * than 8 bits a channel. Blender opens such a picture as floats, 16 bytes a pixel where an 8-bit one takes 4.
+ */
+export const pixelWeight = (depth) => (depth > 8 ? 4 : 1);
+
+/**
+ * Download one texture file into `dir`. Returns { file, bytes, sha256, width, height, weight } (weight: how many
+ * times its pixels count, pixelWeight). The link is fetched as it
  * was signed (a redirect is refused: only the signed address was checked) and is never logged, and the file is
  * named by this function (tex_<n> and the kind its first bytes say it is), never by the plan. It stops reading at
  * `maxBytes`, and refuses a picture whose header declares a side longer than `maxSide` before anything decodes
@@ -194,12 +212,12 @@ export async function fetchTexture(
   const data = Buffer.concat(chunks);
   const picture = pictureSize(data);
   if (!picture) throw fail("is not a JPEG or a PNG picture. Put a JPEG or PNG at that path, then build again from Setup.");
-  const { kind, width, height } = picture;
+  const { kind, width, height, depth } = picture;
   if (width < 1 || height < 1) throw fail(`is a ${kind === "png" ? "PNG" : "JPEG"} whose size in pixels could not be read from its header. Save it again as a plain JPEG or PNG, then build again from Setup.`);
   if (width > maxSide || height > maxSide) throw fail(`is ${width} by ${height} pixels; ${maxSide} is the longest side a texture file may have. Use a smaller picture (4K is enough for a set).`);
   const file = join(dir, `tex_${String(index).padStart(3, "0")}.${kind}`);
   writeFileSync(file, data);
-  return { file, bytes, sha256: createHash("sha256").update(data).digest("hex"), width, height };
+  return { file, bytes, sha256: createHash("sha256").update(data).digest("hex"), width, height, weight: pixelWeight(depth) };
 }
 
 function runBlender(argv, { spawnImpl = spawn, env, onProgress = () => {}, timeoutMs = SET_BUILD_TIMEOUT_MS } = {}) {
@@ -341,14 +359,14 @@ export async function runSetBuild(
       const got = await fetchTexture(texture, dir, i + 1, { fetchImpl, deadlineAt, allMs: texturesTimeoutMs });
       const times = packs.get(texture.path) ?? 1;
       bytesAll += got.bytes * times;
-      pixelsAll += got.width * got.height * times;
+      pixelsAll += got.width * got.height * got.weight * times;
       fetched.push({ path: texture.path, bytes: got.bytes, sha256: got.sha256 });
       // the pictures are packed into set.blend, and AVT takes a scene file up to BLEND_MAX_BYTES: stop now, not after the build
       if (bytesAll > textureBytesTotal) {
         throw new Error(`texture file ${texture.path} takes this build's texture files past ${megabytes(textureBytesTotal)} together, the most one build reads (they are packed into the scene file, and AVT takes a scene file up to ${megabytes(BLEND_MAX_BYTES)}). Use smaller pictures (4K JPEGs are enough for a set), or texture fewer materials, then build again from Setup.`);
       }
       if (pixelsAll > texturePixelsTotal) {
-        throw new Error(`texture file ${texture.path} takes this build's pictures past ${Math.round(texturePixelsTotal / 1e6)} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096). Use smaller pictures, or texture fewer materials, then build again from Setup.`);
+        throw new Error(`texture file ${texture.path} takes this build's pictures past ${Math.round(texturePixelsTotal / 1e6)} million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials, then build again from Setup.`);
       }
       local[texture.path] = got.file;
     }

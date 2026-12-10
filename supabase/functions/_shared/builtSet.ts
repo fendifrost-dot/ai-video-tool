@@ -10,14 +10,14 @@
 // database; the worker's own words are only counts, and those are checked here. What the counts mean is worked
 // out here from the numbers (setPlan.ts voidVerdict), never taken from the worker. No network. Used by
 // edit-render-worker-api and tested in builtSet.test.ts.
-import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureBudget, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
+import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureBudget as weighTextures, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
 
 export const SET_BUILD_METHOD = "set-build";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
 export const SET_BUILD_CAN = "set_build";
 /** What a worker says in `can` when it downloads a plan's texture files. A plan that names one goes to no other. */
 export const SET_TEXTURES_CAN = "set_textures";
-export { TEXTURE_BUCKET, textureBudget };
+export { TEXTURE_BUCKET };
 /** The most one texture file may weigh. The worker stops a download that passes it. */
 export const TEXTURE_MAX_BYTES: number = LIMITS.textureBytes;
 /** Check clips play at this rate (the worker's review file rate). */
@@ -102,6 +102,17 @@ export function setAlreadyFiled(set: BuiltSetRow | null | undefined, jobId: stri
 }
 
 /**
+ * What a plan's texture files weigh as the scene file packs them (a file used as colour and as data twice), from
+ * the size Storage records for each, or the sentence that stops the build: a file with no size, one past
+ * TEXTURE_MAX_BYTES, or a total past LIMITS.textureBytesTotal. The rule is setPlan.ts textureBudget; this gives
+ * it a type the callers can narrow.
+ */
+export function textureBudget(plan: Rec, sizes: Record<string, number>): { ok: true; bytes: number } | Fail {
+  const got = weighTextures(plan, sizes);
+  if (got.ok === true && typeof got.bytes === "number") return { ok: true, bytes: got.bytes };
+  return { ok: false, error: typeof got.error === "string" && got.error ? got.error : "the plan's texture files could not be weighed. Build the set again." };
+}
+/**
  * The texture files this job's worker may read: the ones the plan's pbr materials name, each once, and every one
  * of them inside the job's own user's folder for the job's own project (<user id>/<project id>/...) in
  * TEXTURE_BUCKET. This is the check that decides what gets signed. `userId` and `projectId` come from the job
@@ -119,7 +130,7 @@ export function setTextureFiles(plan: Rec, owner: { userId: string; projectId: s
       }
     }
   }
-  const paths: string[] = texturePaths(plan);
+  const paths = texturePaths(plan);
   if (paths.length > LIMITS.textures) return { ok: false, error: `the plan names ${paths.length} texture files; ${LIMITS.textures} is the most one build reads` };
   for (const path of paths) {
     if (!textureOwnedBy(path, owner.userId, owner.projectId)) {
@@ -326,7 +337,7 @@ export function acceptSetBuild(raw: unknown, plan: Rec): { ok: true; value: SetB
   const readFiles = new Map<string, Rec>();
   for (const row of (Array.isArray(report.textures) ? report.textures : []).map(recordOf)) if (row && typeof row.path === "string") readFiles.set(row.path, row);
   const textureFiles: Rec[] = [];
-  for (const path of texturePaths(plan) as string[]) {
+  for (const path of texturePaths(plan)) {
     const row = readFiles.get(path);
     const file = row ? fileOf(row, `texture file ${path}`, LIMITS.textureBytes) : null;
     if (!row || !file || !file.ok) {

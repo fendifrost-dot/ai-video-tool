@@ -626,7 +626,7 @@ Haven:
   |---|---|---|
   | One file | 32 MB | The download stops when it passes it. |
   | One picture's longer side | 16,384 pixels | Read from the file's own header (PNG `IHDR`, JPEG frame header) with nothing decoded. A file of a few bytes can declare 60,000 by 60,000 pixels, which is about 14 GB once opened. A header that cannot be read is refused. |
-  | All of one build's pictures together | 1,073,741,824 pixels (64 pictures of 4096 by 4096; 16 of 8192 by 8192; 4 of 16,384 by 16,384) | Blender holds every pixel in memory. |
+  | All of one build's pictures together | 1,073,741,824 pixels (64 pictures of 4096 by 4096; 16 of 8192 by 8192; 4 of 16,384 by 16,384). **A picture of 16 bits a channel counts four times** (16 such pictures of 4096 by 4096). | Blender holds every pixel in memory: 4 bytes a pixel at 8 bits a channel, and 16 bytes a pixel for a 16-bit PNG, which it opens as floats. The worker reads the bit depth from the PNG's header; `set_build.py` reads it from the header, from the picture library, and from how Blender holds the picture. |
   | All of one build's files together, as packed | 768 MB | They are packed into `set.blend`, and AVT takes a scene file up to 1 GB (see "In the scene file"). Checked at the claim, again as the worker downloads, and again in `set_build.py`. |
   | All of one build's downloads together | 20 minutes (and 10 minutes for any one file) | Slow files cannot hold the worker for hours. |
 
@@ -647,6 +647,16 @@ Haven:
   past a cap above, or one that is not a JPEG or PNG fails the build and names the material or the file. No flat
   colour is drawn in its place. AVT also refuses to file a build whose report does not say each textured material was drawn
   from its files (an older worker would have drawn them flat).
+- **A header written to mislead.** The size in the header is read strictly. In a JPEG, only tables, application
+  blocks and a comment may stand before the frame header, each with its length; `FF 00` there, a reserved code, a
+  restart, a second start, a stray byte between blocks or a length past the file's end make the header unreadable,
+  and the file is refused by name (worker and `set_build.py`, the same reading). Those are the places where a
+  reader that steps by lengths and Blender's, which hunts for the next marker, find different frame headers: the
+  review made a file that read 16 by 16 here and opened as 17,000 by 64 in Blender. A plain JPEG from a camera or an
+  editor has none of them; one that does is saved again as a plain JPEG. Then `set_build.py` asks the picture
+  library what the file is **before it reads a row**: the size it opens at is held to the longest side and to the
+  build's pixels, and it has to be the size the header declared, or the file is refused. The same is asked of what
+  Blender opened, before the picture is packed.
 - **A file that was cut short.** Every picture is read to its last row before the build takes it (OpenImageIO, which
   Blender's own Python carries; a build without it checks that the file ends the way its kind ends). Half a JPEG
   stops the build by name: Blender alone opens it, draws the missing part grey and says nothing. **Not caught:** a
@@ -757,9 +767,13 @@ and a -Y wall the way the box projection lays the picture (lit from a known side
 material and file, and that the saved scene holds the pictures packed, colour as sRGB and data as Non-Color.
 `RefusesATextureItCannotRead` holds that a file not handed to the build, not on disk or not a picture stops the build
 by name and saves no scene, that half a JPEG does too, and that 33 bytes declaring a 60,000 by 60,000 picture are
-refused by name before Blender opens them. `HoldsPicturesToWhatABuildCanHold` runs the picture loader inside Blender with the limits set small: what
-Blender read is checked again after the header, a file used as colour and as data is counted twice, and the pixel and
-file totals stop a build. `setBuild.test.ts` holds the worker's side: the header reading, the side cap, the totals,
+refused by name before Blender opens them, and that a real JPEG arranged to read 16 by 16 to a reader that steps by
+block lengths (it is 300 by 40) is refused by name. `HoldsPicturesToWhatABuildCanHold` runs the picture loader inside
+Blender with the limits set small: a file used as colour and as data is counted twice, the pixel and file totals stop
+a build, that same arranged JPEG is refused on the size the picture library opens it at before a row is read (the
+rows asked for are counted: none) and again on what Blender opened, and a PNG of 16 bits a channel counts four times
+from its header, from the picture library and from how Blender holds it. `setBuild.test.ts` holds the worker's side: the header reading (the arranged
+JPEG and seventeen other malformed walks are unreadable), the 16-bit count, the side cap, the totals,
 the refused redirect, the one clock for all downloads, a file packed twice counted twice, the report's sizes and
 sha256 against the downloads, and the scene file's size before upload. `builtSet.test.ts` holds `textureBudget`
 (one file, the total, a file packed twice) and that a build is not filed without each file's size and sha256. No test

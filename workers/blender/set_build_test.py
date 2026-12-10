@@ -596,6 +596,68 @@ def centre_light(path):
     return float(middle.reshape(-1, 3).mean(0).sum())
 
 
+def decoy_jpeg(path, width=300, height=40):
+    """A real JPEG of `width` by `height` with its bytes arranged to mislead a reader of its header: FF 00 after
+    the application block, written as if it were a block that reaches over the whole real picture to a frame
+    header of 16 by 16 put after its end. A reader that steps by block lengths reads 16 by 16; Blender's hunts for
+    the next marker and opens the real picture."""
+    import cv2
+    import numpy as np
+
+    ok, coded = cv2.imencode(".jpg", np.random.default_rng(5).integers(0, 255, (height, width, 3), np.uint8))
+    data = coded.tobytes()
+    if not ok or data[2:4] != b"\xff\xe0":
+        raise OSError("the test JPEG does not start with an application block")
+    cut = 4 + int.from_bytes(data[4:6], "big")
+    rest = data[cut:]
+    decoy = bytes([0xFF, 0xC0, 0x00, 0x0B, 0x08]) + (16).to_bytes(2, "big") * 2 + bytes([1, 1, 0x11, 0])
+    with open(path, "wb") as fh:
+        fh.write(data[:cut] + b"\xff\x00" + (2 + len(rest)).to_bytes(2, "big") + rest + decoy)
+    return path
+
+
+def deep_png(path):
+    """A 64 by 64 PNG of 16 bits a channel."""
+    import cv2
+    import numpy as np
+
+    if not cv2.imwrite(path, np.full((64, 64, 3), 30000, np.uint16)):
+        raise OSError(f"the test picture {path} was not written")
+    return path
+
+
+# Inside Blender: count the files the picture library opens and the rows it is asked for, so a test can say a
+# file was refused before it was opened, or before a row of it was read.
+ROWS_SPY = """
+import OpenImageIO as oiio
+rows, opens = [], []
+class Seen:
+    def __init__(self, source):
+        self.source = source
+    def spec(self):
+        return self.source.spec()
+    def read_scanlines(self, *args):
+        rows.append(args[:2])
+        return self.source.read_scanlines(*args)
+    def geterror(self):
+        return self.source.geterror()
+    @property
+    def has_error(self):
+        return self.source.has_error
+    def close(self):
+        return self.source.close()
+class Library:
+    class ImageInput:
+        @staticmethod
+        def open(path):
+            opens.append(path)
+            source = oiio.ImageInput.open(path)
+            return None if source is None else Seen(source)
+sys.modules["OpenImageIO"] = Library
+"""
+NO_ROW_CHECK = "B.Pictures.fault = staticmethod(lambda local, data, opened=None: '')\n"
+
+
 def ripple(path):
     """How uneven the light is across the middle half of a picture, 0 for a flat floor: the larger of the spread of
     its column means and of its row means (R + G + B, 0 to 765)."""
@@ -1008,6 +1070,13 @@ class RefusesATextureItCannotRead(unittest.TestCase):
         code, last, saved = self.build(handed)
         self.assertEqual([code, saved], [0, True], last)
 
+    def test_a_jpeg_written_to_mislead_the_reader_of_its_header_stops_it_by_name(self):
+        # the real picture is 300 by 40; a reader that steps by block lengths would read 16 by 16 from it
+        code, last, saved = self.build(lambda folder: {self.PATH: decoy_jpeg(os.path.join(folder, "paving.jpg"))})
+        self.assertEqual(code, 1)
+        self.assertFalse(saved)
+        self.assertEqual(last, f"The set was not built: material scan: its base_colour file {self.PATH} is a picture whose size in pixels could not be read from its header: the header is damaged, or is not written the plain way. Save it again as a plain JPEG or PNG, upload it, then build again. Change the plan on Setup, save it and build again.")
+
     def test_a_small_file_that_declares_a_huge_picture_stops_it_by_name_before_it_is_opened(self):
         # 33 bytes that say they are 60000 by 60000 pixels: about fourteen gigabytes once opened
         def handed(folder):
@@ -1028,11 +1097,14 @@ class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
     PATH = "u1/p1/textures/paving.png"
     WHO = f"material scan: its base_colour file {PATH}"
 
-    def ask(self, body):
+    def ask(self, body, make=None):
         folder = tempfile.mkdtemp(prefix="avt-set-picture-test-")
         try:
-            local = os.path.join(folder, "paving.png")
-            write_picture(local, lambda u, v: (120, 120, 120))
+            if make is None:
+                local = os.path.join(folder, "paving.png")
+                write_picture(local, lambda u, v: (120, 120, 120))
+            else:
+                local = make(folder)
             probe = os.path.join(folder, "probe.py")
             answer = os.path.join(folder, "answer.json")
             with open(probe, "w") as fh:
@@ -1067,6 +1139,57 @@ class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
         self.assertEqual(got["said"], [f"{self.WHO} is 64 by 64 pixels; 32 is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)"])
         self.assertEqual([got["read"], got["pixels"], got["bytes"], got["images"]], [{}, 0, 0, 0])
 
+    DECOY = staticmethod(lambda folder: decoy_jpeg(os.path.join(folder, "paving.jpg")))
+    DEEP = staticmethod(lambda folder: deep_png(os.path.join(folder, "paving.png")))
+    NOTHING_HELD = [{}, 0, 0, 0]
+
+    def held(self, got):
+        return [got["read"], got["pixels"], got["bytes"], got["images"]]
+
+    def test_a_picture_that_opens_at_another_size_than_its_header_says_is_refused_before_a_row_is_read(self):
+        # The header reader is made to answer as a reader that steps by block lengths would on this file (16 by
+        # 16). The picture library reads the real size from the file, 300 by 40, and the build stops there.
+        lied = "G.picture_size = lambda data: (16, 16)\n"
+        got = self.ask(ROWS_SPY + lied + "load('base_colour', False)\nsaid.append(len(rows))\n", self.DECOY)
+        self.assertEqual(got["said"], [f"{self.WHO} says 16 by 16 pixels in its header and is 300 by 40 when it is opened. Save it again as a plain JPEG or PNG, upload it, then build again", 0])
+        self.assertEqual(self.held(got), self.NOTHING_HELD)
+        # the opened size is held to the longest side and to the build's pixels, again before a row is read
+        got = self.ask(ROWS_SPY + lied + "G.MAX_TEXTURE_SIDE = 64\nload('base_colour', False)\nsaid.append(len(rows))\n", self.DECOY)
+        self.assertEqual(got["said"], [f"{self.WHO} is 300 by 40 pixels; 64 is the longest side a texture file may have. Use a smaller picture (4K is enough for a set)", 0])
+        got = self.ask(ROWS_SPY + "G.picture_size = lambda data: (300, 40)\nG.MAX_TEXTURE_PIXELS_TOTAL = 300 * 40 - 1\nG.picture_weight = lambda data: 0\nload('base_colour', False)\nsaid.append(len(rows))\n", self.DECOY)
+        self.assertEqual(len(got["said"]), 2)
+        self.assertIn("takes this build's pictures past 0 million pixels together", got["said"][0])
+        self.assertEqual(got["said"][1], 0)
+        # and with the picture library's reading taken away, what Blender opened is held the same way before it is packed
+        got = self.ask(NO_ROW_CHECK + lied + "load('base_colour', False)\n", self.DECOY)
+        self.assertEqual(got["said"], [f"{self.WHO} says 16 by 16 pixels in its header and is 300 by 40 when it is opened. Save it again as a plain JPEG or PNG, upload it, then build again"])
+        self.assertEqual(self.held(got), self.NOTHING_HELD)
+        # a file whose header and picture agree reads its rows and is taken
+        got = self.ask(ROWS_SPY + "load('base_colour', False)\nsaid.append(len(rows))\n")
+        self.assertEqual(got["said"], ["", 1])
+        self.assertEqual(got["images"], 1)
+
+    def test_a_picture_of_16_bits_a_channel_counts_four_times(self):
+        four = 4 * 64 * 64
+        past = f"{self.WHO} takes this build's pictures past 0 million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials"
+        got = self.ask("load('base_colour', False)\n", self.DEEP)
+        self.assertEqual([got["said"], got["pixels"], got["images"]], [[""], four, 1])
+        got = self.ask(f"G.MAX_TEXTURE_PIXELS_TOTAL = {four}\nload('base_colour', False)\n", self.DEEP)
+        self.assertEqual([got["said"], got["pixels"]], [[""], four])
+        # one pixel short: refused from the header's own bit depth, before the file is opened
+        got = self.ask(ROWS_SPY + f"G.MAX_TEXTURE_PIXELS_TOTAL = {four - 1}\nload('base_colour', False)\nsaid.append([len(opens), len(rows)])\n", self.DEEP)
+        self.assertEqual([got["said"], self.held(got)], [[past, [0, 0]], self.NOTHING_HELD])
+        # with the header's bit depth not read: refused from what the picture library says it is, before a row
+        blind = "G.picture_weight = lambda data: 1\n"
+        got = self.ask(ROWS_SPY + blind + f"G.MAX_TEXTURE_PIXELS_TOTAL = {four - 1}\nload('base_colour', False)\nsaid.append([len(opens), len(rows)])\n", self.DEEP)
+        self.assertEqual([got["said"], self.held(got)], [[past, [1, 0]], self.NOTHING_HELD])
+        # and with that taken away too: refused from how Blender holds it (as floats), before it is packed
+        got = self.ask(NO_ROW_CHECK + blind + f"G.MAX_TEXTURE_PIXELS_TOTAL = {four - 1}\nload('base_colour', False)\n", self.DEEP)
+        self.assertEqual([got["said"], self.held(got)], [[past], self.NOTHING_HELD])
+        # the same size at 8 bits a channel is a quarter of it
+        got = self.ask(f"G.MAX_TEXTURE_PIXELS_TOTAL = {four - 1}\nload('base_colour', False)\n")
+        self.assertEqual([got["said"], got["pixels"]], [[""], 64 * 64])
+
     def test_a_file_used_as_colour_and_as_data_is_read_twice_and_counted_twice(self):
         got = self.ask("load('base_colour', False)\nload('roughness_map', True)\nload('base_colour', False)\n")
         self.assertEqual(got["said"], ["", "", ""])
@@ -1077,7 +1200,7 @@ class HoldsPicturesToWhatABuildCanHold(unittest.TestCase):
     def test_the_pictures_of_one_build_together_stop_at_a_count_of_pixels(self):
         got = self.ask("G.MAX_TEXTURE_PIXELS_TOTAL = 64 * 64 + 1\nload('base_colour', False)\nload('roughness_map', True)\n")
         self.assertEqual(got["said"][0], "")
-        self.assertEqual(got["said"][1], f"material scan: its roughness_map file {self.PATH} takes this build's pictures past 0 million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice). Use smaller pictures, or texture fewer materials")
+        self.assertEqual(got["said"][1], f"material scan: its roughness_map file {self.PATH} takes this build's pictures past 0 million pixels together, the most one build holds in memory (64 pictures of 4096 by 4096; a file used as colour and as data counts twice, a picture of 16 bits a channel four times). Use smaller pictures, or texture fewer materials")
         self.assertEqual([got["read"][self.PATH]["loads"], got["images"]], [1, 1])
 
     def test_the_files_of_one_build_together_stop_at_what_a_scene_file_packs(self):

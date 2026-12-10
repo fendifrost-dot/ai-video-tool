@@ -442,9 +442,18 @@ class Plan(unittest.TestCase):
 
 
 
-def png_header(width, height, rest=b""):
+def png_header(width, height, rest=b"", depth=8):
     """A PNG's first bytes: the signature and a first chunk (IHDR) that declares this size. Not a whole picture."""
-    return G.PNG_MAGIC + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 2, 0, 0, 0]) + rest
+    return G.PNG_MAGIC + (13).to_bytes(4, "big") + b"IHDR" + width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([depth, 2, 0, 0, 0]) + rest
+
+
+JPEG_START = b"\xff\xd8"
+JPEG_APP0 = b"\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+
+
+def jpeg_frame(width, height):
+    """A JPEG frame header (SOF0) that declares this size."""
+    return bytes([0xFF, 0xC0, 0x00, 0x0B, 0x08]) + height.to_bytes(2, "big") + width.to_bytes(2, "big") + bytes([1, 1, 0x11, 0])
 
 
 def jpeg_header(width, height, frame=0xC0):
@@ -490,6 +499,42 @@ class APictureSizeIsReadFromItsHeader(unittest.TestCase):
     def test_bytes_with_no_readable_header_say_nothing(self):
         for data in (b"", b"<html>", G.PNG_MAGIC, G.PNG_MAGIC + b"no first chunk here at all", b"\xff\xd8\xff\xd9", b"\xff\xd8\xff\xda\x00\x08123456", b"\xff\xd8\xff\xe0\x00\x01", jpeg_header(64, 64)[:24]):
             self.assertIsNone(G.picture_size(data), data)
+
+    def test_a_jpeg_is_not_read_from_behind_a_marker_two_readers_read_differently(self):
+        # FF 00 after the application block, written as if it were a block that reaches over the real frame
+        # header (17000 by 64) to a decoy (16 by 16). A reader that steps by lengths lands on the decoy; Blender's
+        # hunts for the next marker and finds the real one.
+        real = jpeg_frame(17000, 64)
+        crafted = JPEG_START + JPEG_APP0 + b"\xff\x00" + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16) + b"scan"
+        self.assertIsNone(G.picture_size(crafted))
+        self.assertEqual(G.picture_size(JPEG_START + JPEG_APP0 + real), (17000, 64))
+        # every other place where the walk is not a plain run of blocks
+        for code in (0x02, 0x4F, 0xBF, 0xC8, 0xD0, 0xD7, 0x01, 0xD8, 0xDC, 0xDE, 0xF0, 0xFD):
+            over = JPEG_START + JPEG_APP0 + bytes([0xFF, code]) + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16)
+            self.assertIsNone(G.picture_size(over), hex(code))
+        for data in (
+            JPEG_START + JPEG_APP0 + b"\xff\xff\x00" + (2 + len(real)).to_bytes(2, "big") + real + jpeg_frame(16, 16),  # behind a fill byte
+            JPEG_START + JPEG_APP0 + b"\x00" + jpeg_frame(16, 16),  # a byte that is not FF between two blocks
+            JPEG_START + b"\xff\xe0\xff\xff" + jpeg_frame(16, 16),  # a block longer than the file
+            JPEG_START + JPEG_APP0 + b"\xff\xc0\x00\x07\x08" + (16).to_bytes(2, "big") * 2 + bytes(8),  # a frame header too short
+            JPEG_START + JPEG_APP0 + jpeg_frame(16, 16)[:9],
+        ):
+            self.assertIsNone(G.picture_size(data), data)
+        # tables, a restart interval and a comment may stand before the frame header
+        blocks = b"".join(bytes([0xFF, code, 0x00, 0x04, 0x01, 0x02]) for code in (0xDB, 0xC4, 0xCC, 0xDD, 0xE1, 0xEF, 0xFE))
+        self.assertEqual(G.picture_size(JPEG_START + JPEG_APP0 + blocks + jpeg_frame(640, 480)), (640, 480))
+
+    def test_a_picture_of_16_bits_a_channel_counts_four_times(self):
+        self.assertEqual(G.picture_header(png_header(64, 32, depth=16)), (64, 32, 16))
+        self.assertEqual(G.picture_header(png_header(64, 32)), (64, 32, 8))
+        self.assertEqual(G.picture_header(jpeg_header(64, 32)), (64, 32, 8))
+        self.assertEqual([G.picture_weight(png_header(64, 32, depth=d)) for d in (1, 2, 4, 8, 16)], [1, 1, 1, 1, 4])
+        self.assertEqual(G.picture_weight(jpeg_header(64, 32)), 1)
+        self.assertEqual([G.pixel_weight(False), G.pixel_weight(True)], [1, 4])
+        # a bit depth no PNG has is a header that cannot be read
+        for depth in (0, 3, 32):
+            self.assertIsNone(G.picture_size(png_header(64, 32, depth=depth)), depth)
+        self.assertIsNone(G.picture_size(png_header(64, 32)[:28]))
 
     def test_a_whole_file_ends_the_way_its_kind_ends(self):
         end = b"\x00\x00\x00\x00IEND\xaeB`\x82"
