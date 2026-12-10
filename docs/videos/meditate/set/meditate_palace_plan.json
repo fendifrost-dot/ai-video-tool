@@ -9644,15 +9644,15 @@
   "sun": {
    "elevation": 45,
    "azimuth": 258,
-   "strength": 4.0,
-   "angle": 4.0,
+   "strength": 14,
+   "angle": 1.5,
    "colour": [
     1.0,
-    0.97,
-    0.92
+    0.95,
+    0.86
    ]
   },
-  "strength": 0.2,
+  "strength": 0.16,
   "air": 1.0,
   "dust": 1.2,
   "ozone": 1.0,
@@ -9942,7 +9942,7 @@
  },
  "look": {
   "film": "agx",
-  "contrast": "medium",
+  "contrast": "high",
   "exposure": 0.0,
   "bounce": true
  }

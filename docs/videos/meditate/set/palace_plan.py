@@ -480,10 +480,12 @@ plan["notes"] = {
     "not_in_the_set": ["The performer.", "Monks, guards and the men in black.", "Trees.", "Ropes and grapples on the east wall."],
 }
 # The light. A physical sky, worked out from the sun the terrace was measured under, at a mountain monastery's
-# height; frames developed on a film curve, with bounce light. First values, to be tuned on builds.
-plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], colour=[1.0, 0.97, 0.92]), "strength": 0.2,
-               "air": 1.0, "dust": 1.2, "ozone": 1.0, "altitude": 3600}
-plan["look"] = {"film": "agx", "contrast": "medium", "exposure": 0.0, "bounce": True}
+# height; frames developed on a film curve, with bounce light. Tuned on two stills-only builds (10 Dec 2026):
+# at sun strength 4 against sky 0.2 the set read overcast (job 63ea8952); at 14 against 0.16 it reads as sunlight
+# (job 57589007). Judged by the agent from half-size stills, not by Fendi.
+plan["sky"] = {"kind": "physical", "sun": dict(plan["sky"]["sun"], strength=14, angle=1.5, colour=[1.0, 0.95, 0.86]),
+               "strength": 0.16, "air": 1.0, "dust": 1.2, "ozone": 1.0, "altitude": 3600}
+plan["look"] = {"film": "agx", "contrast": "high", "exposure": 0.0, "bounce": True}
 
 if "--stills-only" in sys.argv:
     # a quick build for judging the light: the stills, no orbit
