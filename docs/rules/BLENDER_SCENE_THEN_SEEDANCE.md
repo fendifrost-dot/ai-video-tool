@@ -1,0 +1,58 @@
+# The Blender scene is the guide; Seedance makes the picture
+
+**Answer:** a Blender build lays out the scene in 3D with the movements: the set, where everyone is, the camera path.
+That render is a guide. The picture he sees is generated from it in Seedance on Higgsfield, so the move, the
+character and the place stay the same from shot to shot. A Blender render is not the final picture, and the set is
+not polished toward a photograph.
+
+| | |
+|---|---|
+| Out | A photoreal CGI world built in Blender with him placed in it as the final picture. Look passes on the built set (scanned surfaces, sky photographs, haze, stone detail) made to stand in for the generated picture. A carved or sculpted 3D performer built so a Blender render can be the final. |
+| In use | The built set (`set-build`) as one consistent layout. A guide render per shot with its camera move and the people in place. Seedance on Higgsfield (`montage-shot` to Control Center to the Higgsfield API) for the picture. |
+| His words | "Before we commit to the workflow you have been building to my knowledge we were supposed to build thr 3D scene out with the movements and then generate it inside higgsfield seedance to get precise movements, character and scene continuity. It looks like you are building a full virtual reality cgi set and placing me in that world when that was never the workflow or requested workflow." |
+| When and where | 10 Dec 2026, about 1:20 PM CT (the clock is approximate), chat with Claude |
+| Stored in AVT as | standing rule `scene-then-seedance` in the project rules document. First project: Meditate (`295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`). Check with `avt_project_rules_get`. |
+
+## Evidence
+
+- **What he was looking at.** The built palace beside his four approved terrace pictures (stills-only set
+  `69330a25`, job `93f0f710`, 10 Dec 2026), posted with a list of further photoreal passes (a sky photograph, a
+  mountain range with relief, chipped stones) and a carved performer build. He stopped that list with the words
+  above.
+- **What had been built toward the wrong reading, all at $0:** scanned surfaces
+  ([PR #639](https://github.com/fendifrost-dot/ai-video-tool/pull/639)), irregular paving, haze and sun glow
+  ([PR #642](https://github.com/fendifrost-dot/ai-video-tool/pull/642)), three look passes on the palace
+  ([PR #643](https://github.com/fendifrost-dot/ai-video-tool/pull/643)). The options stay in the tool, off by
+  default. They are not the direction, and no more of them is built for this purpose.
+- **No result of this workflow exists yet.** No guide has been sent to Seedance from the built set. The first one is
+  a draft he judges.
+
+## What still holds
+
+- "Full 3D means full 3D" ([`../_shared/HARD_RULES.md`](../_shared/HARD_RULES.md)): the set is real geometry that
+  holds from any camera position, and a front view on depth is never called 3D. What changes is what the 3D is
+  for: it is judged on layout, position and motion, not on whether it looks like a photograph.
+- A Seedance send is paid: dry run, the list cost, and his word, or the approved map of the video. The model is
+  picked with him while the video is mapped.
+- His likeness rules ("Models and his likeness", point 2) and [`LIP_SYNC.md`](LIP_SYNC.md). He judges the face and
+  the mouth on a draft.
+- Build through AVT: the guide render is an AVT job on the registered worker, and the send goes through AVT.
+
+## The agent's reading (not his words)
+
+- The guide must carry his real performance for a rapping shot, so the generation follows what he did; his real
+  take placed in the guide is the first thing to try. How his face and mouth come through the generation is shown
+  to him on a draft: his exact pixels put back, or the redraw judged by him.
+- Which Seedance input the guide feeds (a reference clip, the video edit, a first frame) is not settled. It is
+  decided on a dry run and a draft, not assumed.
+- "Precise movements, character and scene continuity" is read as: the camera path comes from the guide, the
+  performer's blocking comes from the guide, and every shot is rendered from the same set so the place matches
+  shot to shot.
+
+## Earlier wording this replaces
+
+The agent read his sentence of about 2:45 AM CT the same day ("building the entire set out in actual 3D with
+character and camera motion and then Generating what needs to be generated if anything") as: the Blender render is
+the final picture and generation is an optional leftover. `HARD_RULES.md` ("generation only for what still needs
+it"), the `full-3d-set-and-performer` record in `VERIFIED_METHODS.md`, gap G8 and the standing rule
+`full-3d-means-full-3d` in AVT carried that reading. They are amended with this page.
