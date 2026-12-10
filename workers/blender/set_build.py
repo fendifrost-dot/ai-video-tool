@@ -400,7 +400,8 @@ def build_sky(sky):
     return place_sun(sky["sun"])
 
 
-SKY_MODELS = ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING", "HOSEK_WILKIE")
+# the same model under the name each Blender gives it; all three take the sun's height and the air
+SKY_MODELS = ("MULTIPLE_SCATTERING", "NISHITA", "SINGLE_SCATTERING")
 
 
 def physical_sky(n, background, sky):
@@ -418,20 +419,18 @@ def physical_sky(n, background, sky):
         raise ValueError("this Blender has no physical sky the build knows")
     sun = sky["sun"]
     elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
-    if model == "HOSEK_WILKIE":
-        node.sun_direction = Vector((math.cos(elevation) * math.cos(azimuth), math.cos(elevation) * math.sin(azimuth), math.sin(elevation)))
-        node.turbidity = 2.0 + 2.0 * float(sky.get("dust", 1.0))
-    else:
-        node.sun_disc = False
-        node.sun_elevation = elevation
-        # the node turns clockwise from +Y as seen from above; the plan's azimuth turns anticlockwise from +X
-        node.sun_rotation = math.pi / 2.0 - azimuth
-        node.altitude = float(sky.get("altitude", 0.0))
-        node.air_density = float(sky.get("air", 1.0))
-        node.aerosol_density = float(sky.get("dust", 1.0))
-        node.ozone_density = float(sky.get("ozone", 1.0))
+    node.sun_disc = False
+    node.sun_elevation = elevation
+    # the node turns clockwise from +Y as seen from above; the plan's azimuth turns anticlockwise from +X.
+    # Held by set_build_test.RendersAPhysicalSkyAndALook for a sun in +X and a sun in +Y.
+    node.sun_rotation = math.pi / 2.0 - azimuth
+    node.altitude = float(sky.get("altitude", 0.0))
+    node.air_density = float(sky.get("air", 1.0))
+    node.aerosol_density = float(sky.get("dust", 1.0))
+    node.ozone_density = float(sky.get("ozone", 1.0))
     n.tree.links.new(node.outputs[0], background.inputs["Color"])
     background.inputs["Strength"].default_value = float(sky.get("strength", 1.0))
+    # read back by run() for the report: which sky a frame was lit by
     bpy.context.scene["set_sky_model"] = model
 
 
@@ -658,15 +657,24 @@ def apply_look(look):
         if wanted != "None":
             raise ValueError(f'this Blender has no "{look.get("contrast")}" contrast for the film "{look.get("film")}"')
     scene.view_settings.exposure = float(look.get("exposure", 0.0))
+    bounce = []
     if look.get("bounce"):
-        # light that bounces between surfaces and is shut out of corners; without it every shadow is one flat tone
-        for name, value in (("use_raytracing", True), ("use_fast_gi", True), ("use_shadow_jitter_viewport", True)):
-            if hasattr(scene.eevee, name):
-                setattr(scene.eevee, name, value)
+        # Eevee's screen-space ray tracing and bounce light, and a soft edge on the sun's shadows. Screen-space:
+        # only what the frame can see bounces. A Blender without it is refused, so "bounce" never silently does nothing.
+        if not hasattr(scene.eevee, "use_raytracing"):
+            raise ValueError("this Blender's EEVEE cannot bounce light: take look.bounce out of the plan")
+        scene.eevee.use_raytracing = True
+        bounce.append("ray tracing")
+        if hasattr(scene.eevee, "use_fast_gi"):
+            scene.eevee.use_fast_gi = True
+            bounce.append("fast bounce light")
         for lamp in bpy.data.lights:
             if hasattr(lamp, "use_shadow_jitter"):
                 lamp.use_shadow_jitter = True
-    return {"film": film, "contrast": wanted, "exposure": scene.view_settings.exposure, "bounce": bool(look.get("bounce"))}
+                if "soft shadow edges" not in bounce:
+                    bounce.append("soft shadow edges")
+    return {"film": film, "contrast": wanted, "exposure": float(scene.view_settings.exposure), "bounce": bounce,
+            "sky": str(scene.get("set_sky_model", "gradient"))}
 
 
 def render_setup(samples, look=None):
@@ -681,11 +689,11 @@ def render_setup(samples, look=None):
             continue
     if engine is None:
         raise ValueError("this Blender has no EEVEE render engine")
-    apply_look(look)
+    applied = apply_look(look)
     scene.render.image_settings.file_format = "PNG"
     scene.render.resolution_percentage = 100
     scene.eevee.taa_render_samples = samples
-    return engine
+    return engine, applied
 
 
 def read_coverage(path):
@@ -876,7 +884,7 @@ def run(args):
     scene.render.fps = 24
     if views or orbits:
         scene.camera = (views or orbits)[0]["object"]
-    engine = render_setup(args.samples, plan.get("look"))
+    engine, look = render_setup(args.samples, plan.get("look"))
     bpy.context.view_layer.update()
 
     record, solids = scene_record(plan)
@@ -900,6 +908,7 @@ def run(args):
         "pct": args.pct,
         "samples": args.samples,
         "engine": engine,
+        "look": look,
         "blender": bpy.app.version_string,
         "planned": {"objects": nodes, "instances": instances},
         "scene": record,

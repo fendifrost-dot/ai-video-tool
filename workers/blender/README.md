@@ -585,7 +585,15 @@ the standard film every frame is white (measured on the test set, 10 Dec 2026).
 **Look.** Optional, and it changes no object and nothing that is counted. `film`: `"standard"` (the default, the
 display's own curve), `"agx"` or `"filmic"` (bright light rolls off as on film). `contrast`: `"none"`, `"low"`,
 `"medium"`, `"high"`, read only with `agx` or `filmic`. `exposure`: stops, -10 to 10. `bounce`: `true` turns on Eevee's
-ray tracing and fast bounce light and soft shadow edges, so a corner is darker than an open wall; it costs render time.
+ray tracing, its fast bounce light and a soft edge on the sun's shadows; it costs render time. It is screen-space: only
+what a frame can see bounces light, so it is not a path tracer's light. A Blender whose Eevee has no ray tracing
+refuses the plan. No test holds what bounce does to a picture; only that it renders and that the report says it was on.
+
+The sun lamp's `strength` and `colour` are still the plan's own numbers. A physical sky does not set them, so a sky and
+a sun that disagree are possible: keep the sun near white and tune `sky.strength` against it.
+
+The report's `look` says what a build used: the film, the contrast, the exposure, what `bounce` turned on, and the sky
+(`"gradient"` or the sky model's name).
 
 **Ground.** `level` (Z of the far floor), `radius` (how far it runs, 100 m to 200 km), `material`, `horizon_material`
 and `horizon_top` (the far band rises from `level` to this height, above every camera). The report gives the lowest
@@ -614,8 +622,10 @@ repeat spacing, the cameras, the void count. `setPlan.test.ts` holds the worker'
 text and the same limits as Python's. `set_build_test.py` runs Blender headless with `--no-render` on the fixture,
 reopens the saved scene and asserts on its data; it skips when Blender is not installed.
 
-Two tests render. `RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the sun's side, is not burnt
-out at the strength the README names, and counts the same sky and void as the two-colour sky. The other is
+Two tests render. `RendersAPhysicalSkyAndALook` holds that a physical sky is brightest on the side the sun stands in
+(for a sun in +X, +Y and -X), is neither burnt out nor black at the strength named above, that the film alone changes
+the picture, that the report names the sky and look used, and that every one of its plans counts the same object, sky
+and void as the two-colour sky. It does not hold what `bounce` looks like. The other is
 `RendersAndCountsATinySet` (first run 10 Dec 2026 on Blender 5.3): a crate on a floor, 64 pixels a
 side, six views and a three-frame orbit, through the two-pass render, the check of the measurement, the alpha read and
 the count. It holds that open sky reads as sky, that looking past the floor's edge reads as void, that a camera in the
