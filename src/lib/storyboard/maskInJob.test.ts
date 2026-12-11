@@ -92,9 +92,11 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", { shadow_soft: "13" })).toMatchObject({ ok: false });
     expect(PLATE_FINISH_WORDS).toMatch(/his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
     expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
-    expect(PLATE_FINISH_WORDS).toMatch(/received by every surface of the guide's plain set, not by the plate's own floor/);
+    expect(PLATE_FINISH_WORDS).toMatch(/It falls on one flat ground plane at the height of his contact, seen through the guide's camera\. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor\./);
+    expect(PLATE_FINISH_WORDS).toMatch(/so it can sit slightly off the plate's floor/);
+    expect(PLATE_FINISH_WORDS).not.toMatch(/plain set/);
     expect(PLATE_FINISH_WORDS).toMatch(/his shadow can point another way than the plate's own shadows/);
-    expect(PLATE_FINISH_WORDS).toMatch(/stand-in people cast nothing and receive nothing/);
+    expect(PLATE_FINISH_WORDS).toMatch(/The guide's set and its stand-in people are not in that pass: under a roof or inside a hall his shadow is still drawn, so leave it off there/);
     expect(PLATE_FINISH_WORDS).toMatch(/not off this kind of plate: no number is a rule/);
     expect(PLATE_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
     expect(FINISH_BOUNDS.wrap).toEqual([0, 0.15]);

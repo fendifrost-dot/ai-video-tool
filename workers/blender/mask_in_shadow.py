@@ -2,24 +2,29 @@
 
 Run by the worker and by nothing else, and only when a mask-in's finish asks for a shadow (shadow over 0):
 
-  blender -b --factory-startup -P mask_in_shadow.py -- --plan plan.json --guide guide.json --cards cards.json
-          --out <job folder>/shadow --soft <degrees> [--samples 32] [--no-render]
+  blender -b --factory-startup -P mask_in_shadow.py -- --guide guide.json --cards cards.json --out <job folder>/shadow
+          --sun-elevation <degrees> --sun-azimuth <degrees> --soft <degrees> [--samples 32] [--no-render]
 
 What it makes: on every guide frame one single-channel picture, f_####.png (16-bit grey, the guide's size),
-the SHADOW FACTOR: 1 where nothing of him stands between the sun and the surface the camera sees, lower where
-he does. Nothing of the set's picture is written: the composite (mask_in_comp.py) uses this factor and nothing
-else, and multiplies the PLATE by it (never his pixels).
+the SHADOW FACTOR: 1 where nothing of him stands between the sun and the ground the camera sees, lower where
+he does. Nothing else is in it: the composite (mask_in_comp.py) uses this factor and nothing else, and
+multiplies the PLATE by it.
 
 How it is made, in order:
 
-  1. the set is built from its plan the way a shot guide builds it (set_build.build_set, every texture left
-     out), then every material of the set is made one plain white diffuse surface: no texture, no colour, no
-     emission. The plan's sky is put out (black) and its lamps taken away. The one light is a sun lamp
-     standing where the plan's own sun stands (sky.sun.elevation and sky.sun.azimuth, set_build.sun_direction),
-     its angular width --soft degrees. If the plan has no sun this pass stops, in words: no direction is made up;
-  2. every object of the set RECEIVES light and shadow and CASTS NONE (its shadow visibility is off): only his
-     caster casts. So a post or a wall of the set does not cut a hole in his shadow, which a generated plate
-     would not have, and every surface that faces the sun is lit;
+  1. the guide's set is NOT built, and its stand-in people are not drawn. The scene holds three things: one
+     sun lamp, one flat ground plane and his caster. The sun stands where the set's plan puts its own sun
+     (sky.sun.elevation and sky.sun.azimuth, handed in as two numbers, set_build.sun_direction), its angular
+     width --soft degrees. The world is black;
+  2. the ground is ONE flat horizontal plane at the height of his contact: the world height, on his card, of
+     the bottom of the lowest solid row of his matte (alpha 0.5 and up), the median over the take frames the
+     shot shows, taken once for the shot. It is not an assumed height of 0: a card's anchor can stand below the
+     floor. The plane is a square centred under his pivot, big enough to hold his whole shadow at the sun's
+     elevation (the elevation is taken as at least LOW_SUN for this size: under it the record says so, and the
+     far end of a very long shadow can end where the plane ends). It is plain white and only receives: nothing
+     but his caster casts. So his shadow starts at his base and has no lines or holes from the guide's set (the
+     set's slabs, steps and blocks do not match the plate, and a block under his card stands in for something his
+     card already holds);
   3. the caster is a copy of his take card with his take's MATTE as its shape (alpha 0.5 and up is solid),
      frame by frame, the same take frame the card pass shows on that guide frame. It is unseen by the camera
      and casts a shadow only. A card is one flat view: a sun from the side would cast it as a sliver, so the
@@ -33,14 +38,12 @@ How it is made, in order:
      side outline;
   4. on every frame, with the camera where the guide's keys put it, two renders (EEVEE, linear light, no view
      transform, SAMPLES samples and SHADOW_RAYS shadow rays: below that the soft edge is stippled and shimmers
-     when the camera moves): the set lit by the sun WITH the caster, and WITHOUT it. The factor is not blurred. The factor is the first over the
-     second, clamped to 0..1, and 1 where the second has no light: the sky, and a surface turned away from the
-     sun (no sun there, so no shadow to add). The set's own shading does not print onto the plate: only what
-     his outline takes away is in the factor. Every surface of the set receives (the ground, the floors, a
-     step, a wall), because his shadow falls on whatever the guide's set has there.
+     when the camera moves): the ground lit by the sun WITH the caster, and WITHOUT it. The factor is the first
+     over the second, clamped to 0..1, and 1 where the second has no light: off the plane (the sky, past the
+     horizon, past its edge) and its underside. The factor is not blurred.
 
 Limits, said in shadow.json and carried into the report: LIMITS below (where it falls, the caster, the plate's
-own light, what receives it, what does not cast onto him, a test).
+own light, what is not in the pass, what does not cast onto him, a test).
 
 Writes into --out: f_####.png (the factor, 16-bit grey) and shadow.json. --no-render checks and builds with no
 picture, for tests.
@@ -64,31 +67,35 @@ import guide_geometry as GG  # noqa: E402
 import set_build as S  # noqa: E402
 import shot_guide as SG  # noqa: E402
 
-REPORT_VERSION = 1
+REPORT_VERSION = 2
 FRAME_PATTERN = "f_%04d.png"
 SOFT_MOST = 12.0              # degrees: the widest sun this pass takes (maskIn.mjs MASK_IN_BOUNDS.shadow_soft)
-WHITE = 0.8                   # the one diffuse colour every surface of the set is drawn with
+SUN_ELEVATION = (0.5, 90.0)   # degrees: the bounds a set plan's sky.sun.elevation has (setPlan.mjs)
+SUN_AZIMUTH = (-360.0, 720.0) # degrees: the bounds a set plan's sky.sun.azimuth has (setPlan.mjs)
+LOW_SUN = 5.0                 # degrees: the ground plane is sized for a sun at least this high
+WHITE = 0.8                   # the ground's one diffuse colour
 SUN_STRENGTH = 1.0            # the one sun, in Blender's units: the factor is a ratio, so this only has to stay under white
-DARK = 1e-4                   # under this much light without the caster, a pixel takes no shadow: factor 1 (sky, a face turned from the sun)
+DARK = 1e-4                   # under this much light without the caster, a pixel takes no shadow: factor 1 (off the plane, its underside)
 SHAPE_ALPHA = 0.5             # the matte counts as his shape from this alpha up
 SAMPLES = 32                  # EEVEE samples a render: measured, the soft edge's pixel noise at a 4 degree sun is 0.003 (mean) here against 0.035 at 8
 SHADOW_RAYS = 4               # EEVEE shadow rays a sample (Blender's default is 1): with SAMPLES, what made the soft edge smooth
 PIVOT_BAND = 0.05             # the lowest share of his matte's height whose horizontal middle is the pivot of the turn
-PIVOT_FRAMES = 24             # the most take frames the pivot is measured on (evenly through the shot), median taken
+PIVOT_FRAMES = 24             # the most take frames the pivot and his contact are measured on (evenly through the shot), median taken
 CASTER_WORDS = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline"
-RECEIVER_WORDS = ("every surface of the guide's plain set as its plan builds it (not the plate's floor), drawn one plain white and lit by the plan's sun alone. "
-                  "The set's surfaces receive his shadow and cast none of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, "
-                  "and a surface turned away from the sun takes none. The guide's stand-in people are not in this pass: they cast nothing and receive nothing")
+GROUND_WORDS = ("one flat ground plane at the height of his contact, seen through the guide's camera, plain white, lit by the plan's sun alone. "
+                "It only receives: nothing but his caster casts. The guide's set and its stand-in people are not in this pass")
+CONTACT_WORDS = (f"the bottom of the lowest solid row of his matte (alpha {SHAPE_ALPHA:g} and up) on his card, the median over the take frames the shot shows, "
+                 "taken once for the shot, as a height in the world through his card's own place, height and anchor")
 PIVOT_WORDS = (f"the upright line through the horizontal middle of the lowest {PIVOT_BAND * 100:g}% of his matte's height, the median over the take frames the shot shows, "
                "taken once for the shot: his contact point stays where it is")
-FACTOR_WORDS = ("lit with the caster over lit without it, clamped to 0..1, and 1 where there is no light to take away (the sky, a surface turned away from the sun). "
-                "The set's surfaces cast nothing, so neither the set's shading nor shadows of its own are in it")
+FACTOR_WORDS = ("lit with the caster over lit without it, clamped to 0..1, and 1 where there is no light to take away (off the plane: the sky, past the horizon, "
+                "past its edge). Nothing but his caster casts, so there are no lines or holes in it from anything else")
 # The same six sentences as maskIn.mjs MASK_IN_SHADOW_LIMITS and mask_in_comp.py SHADOW_LIMITS (maskIn.test.ts holds them together).
 LIMITS = [
-    "it falls where the guide's set is, not on the plate's own floor. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
+    "it falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor.",
     "the caster is " + CASTER_WORDS + ", turned at most 90 degrees so that his left stays his left.",
     "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
-    "it is received by every surface of the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast nothing and receive nothing.",
+    "the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or inside a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot there.",
     "nothing else of the plate casts onto him, and he takes no light from it.",
     "it is a draft step: a test until the owner judges it.",
 ]
@@ -141,12 +148,22 @@ def shadow_factor(lit_with, lit_without):
     return factor
 
 
-def the_sun(plan):
-    """The plan's own sun: (elevation, azimuth) in degrees. A plan with none stops the pass in words."""
-    sun = (plan.get("sky") or {}).get("sun") if isinstance(plan.get("sky"), dict) else None
-    if not isinstance(sun, dict) or not all(isinstance(sun.get(k), (int, float)) and not isinstance(sun.get(k), bool) for k in ("elevation", "azimuth")):
-        raise ValueError("the set's plan gives no sun (sky.sun with an elevation and an azimuth), so there is no direction to cast his shadow from. Give the plan its sun, or queue the mask-in with shadow 0")
-    return float(sun["elevation"]), float(sun["azimuth"])
+def the_sun(elevation, azimuth):
+    """The plan's own sun, handed in as two numbers: (elevation, azimuth) in degrees, inside a plan's bounds."""
+    for what, value, (low, high) in (("--sun-elevation", elevation, SUN_ELEVATION), ("--sun-azimuth", azimuth, SUN_AZIMUTH)):
+        if value is None:
+            raise ValueError("no sun was handed to the shadow pass (the set plan's sky.sun), so there is no direction to cast his shadow from. Give the plan its sun, or queue the mask-in with shadow 0")
+        if not (isinstance(value, float) and math.isfinite(value) and low <= value <= high):
+            raise ValueError(f"{what} must be a number of degrees from {low:g} to {high:g}")
+    return float(elevation), float(azimuth)
+
+
+def ground_reach(card_height, card_width, elevation):
+    """Half the side of the ground plane, in metres: his card's whole size cast at the sun's elevation (taken as at
+    least LOW_SUN), and as much again round it. Returns (reach, whether the sun is under LOW_SUN)."""
+    low = elevation < LOW_SUN
+    size = float(card_height) + float(card_width)
+    return size / math.tan(math.radians(max(elevation, LOW_SUN))) + size, low
 
 
 def heading_to_face(direction):
@@ -184,13 +201,14 @@ def caster_heading(direction, card_heading):
     return (float(card_heading) + turn) % 360.0, turn
 
 
-def pivot_share(alphas):
-    """The pivot of the turn, as a share of the picture's width from its left: for each matte (top row first),
-    the median column of its solid pixels in the lowest PIVOT_BAND of its solid rows; then the median of those.
-    None when no matte has a solid pixel."""
+def base_of(alphas):
+    """His base on the card, measured once for the shot: (pivot, contact), each the median over the mattes given
+    (top row first). The pivot is a share of the picture's width from its left: for each matte the median column of
+    its solid pixels in the lowest PIVOT_BAND of its solid rows. The contact is a share of the picture's height from
+    its top: for each matte the bottom edge of its lowest solid row. None when no matte has a solid pixel."""
     import numpy as np
 
-    middles = []
+    middles, bottoms = [], []
     for alpha in alphas:
         solid = np.asarray(alpha) >= SHAPE_ALPHA
         rows = np.flatnonzero(solid.any(axis=1))
@@ -200,7 +218,16 @@ def pivot_share(alphas):
         band = max(1, int(round(PIVOT_BAND * (bottom - top + 1))))
         _ys, xs = np.nonzero(solid[bottom - band + 1: bottom + 1])
         middles.append((float(np.median(xs)) + 0.5) / solid.shape[1])
-    return float(np.median(middles)) if middles else None
+        bottoms.append((bottom + 1.0) / solid.shape[0])
+    if not middles:
+        return None
+    return float(np.median(middles)), float(np.median(bottoms))
+
+
+def pivot_share(alphas):
+    """The pivot alone (base_of's first number), or None."""
+    base = base_of(alphas)
+    return None if base is None else base[0]
 
 
 def take_alphas(card):
@@ -221,33 +248,51 @@ def take_alphas(card):
         yield buffer.reshape(height, width, 4)[::-1, :, 3]
 
 
-def receive_only():
-    """Every object of the set receives light and shadow and casts none: only his caster, added after, casts."""
-    for obj in bpy.data.objects:
-        if obj.type in ("MESH", "CURVE", "SURFACE", "META", "FONT", "CURVES", "POINTCLOUD", "VOLUME"):
-            obj.visible_shadow = False
-
-
-def white_set():
-    """Every material of the set made one plain white diffuse surface, the sky put out and its lamps taken away."""
-    for mat in list(bpy.data.materials):
-        mat.use_nodes = True
-        tree = mat.node_tree
-        tree.nodes.clear()
-        out = tree.nodes.new("ShaderNodeOutputMaterial")
-        bsdf = tree.nodes.new("ShaderNodeBsdfDiffuse")
-        bsdf.inputs["Color"].default_value = (WHITE, WHITE, WHITE, 1.0)
-        tree.links.new(bsdf.outputs[0], out.inputs["Surface"])
-        mat.diffuse_color = (WHITE, WHITE, WHITE, 1.0)
-        mat.surface_render_method = "DITHERED"
-    for obj in [o for o in bpy.data.objects if o.type == "LIGHT"]:
-        bpy.data.objects.remove(obj, do_unlink=True)
+def dark_world():
+    """The world black: the sun lamp is the only light."""
     world = bpy.data.worlds.new("Shadow pass dark")
     world.use_nodes = True
     background = world.node_tree.nodes.get("Background") or world.node_tree.nodes.new("ShaderNodeBackground")
     background.inputs["Color"].default_value = (0.0, 0.0, 0.0, 1.0)
     background.inputs["Strength"].default_value = 0.0
     bpy.context.scene.world = world
+
+
+def build_ground(centre, z, reach, collection):
+    """One flat square at height `z`, `reach` metres each way from `centre` (x, y), facing up, plain white. It
+    receives and casts nothing."""
+    x, y = float(centre[0]), float(centre[1])
+    mesh = bpy.data.meshes.new("mask_in_ground")
+    mesh.from_pydata([(x - reach, y - reach, z), (x + reach, y - reach, z), (x + reach, y + reach, z), (x - reach, y + reach, z)], [], [(0, 1, 2, 3)])
+    mesh.update()
+    mat = bpy.data.materials.new("mask_in_ground")
+    mat.use_nodes = True
+    tree = mat.node_tree
+    tree.nodes.clear()
+    out = tree.nodes.new("ShaderNodeOutputMaterial")
+    bsdf = tree.nodes.new("ShaderNodeBsdfDiffuse")
+    bsdf.inputs["Color"].default_value = (WHITE, WHITE, WHITE, 1.0)
+    tree.links.new(bsdf.outputs[0], out.inputs["Surface"])
+    mat.diffuse_color = (WHITE, WHITE, WHITE, 1.0)
+    mat.use_backface_culling = True
+    mesh.materials.append(mat)
+    obj = bpy.data.objects.new("mask_in_ground", mesh)
+    obj.visible_shadow = False
+    collection.objects.link(obj)
+    return obj
+
+
+def make_camera(far):
+    """The guide's camera as the guide's own render makes it (shot_guide.make_camera), its far plane `far`."""
+    data = bpy.data.cameras.new("cam_guide")
+    data.sensor_fit = "VERTICAL"
+    data.sensor_height = GG.SENSOR
+    data.clip_start = S.NEAR
+    data.clip_end = far
+    obj = bpy.data.objects.new("cam_guide", data)
+    bpy.context.scene.collection.objects.link(obj)
+    bpy.context.scene.camera = obj
+    return obj
 
 
 def caster_material():
@@ -305,7 +350,6 @@ def build_caster(card, heading, pivot_u, collection):
 
 def run(args):
     started = time.time()
-    plan = SG.read_json(args.plan, "the plan")
     guide = SG.read_json(args.guide, "the guide")
     folders = SG.read_json(args.cards, "the list of take folders")
     if not isinstance(folders, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in folders.items()):
@@ -314,8 +358,7 @@ def run(args):
         raise ValueError(f"--soft must be a number of degrees from 0 to {SOFT_MOST:g}")
     if not 1 <= args.samples <= 64:
         raise ValueError("--samples must be between 1 and 64")
-    elevation, azimuth = the_sun(plan)
-    S.check_whole_plan(plan)
+    elevation, azimuth = the_sun(args.sun_elevation, args.sun_azimuth)
     frames, _count = GG.check_guide(guide)
     width, height = GG.size_of(guide)
     track = GG.camera_track(guide)
@@ -325,11 +368,9 @@ def run(args):
     person = cards[0]
     os.makedirs(args.out, exist_ok=True)
 
-    say(0.01, "building the guide's set, every surface plain white, for his shadow")
-    drawn, _left_out = SG.flat_plan(plan)
-    S.build_set(drawn, S.Pictures({}), args.out, lambda share, words: say(0.01 + 0.1 * share, words))
-    white_set()
-    receive_only()
+    say(0.01, "the sun, one ground plane and his caster: the guide's set is not built for his shadow")
+    S.clear_scene()
+    dark_world()
     scene = bpy.context.scene
     to_sun = S.sun_direction({"elevation": elevation, "azimuth": azimuth})
     lamp = bpy.data.lights.new("Shadow pass sun", "SUN")
@@ -345,14 +386,22 @@ def run(args):
     card["anchor"] = person.get("anchor")
     card["object"].hide_render = True
     turned, turn = caster_heading(to_sun, card["track"][0][3])
-    say(0.11, "measuring his pivot: the middle of the lowest band of his matte")
-    pivot_u = pivot_share(take_alphas(card))
-    if pivot_u is None:
+    say(0.05, "measuring his base: the middle of the lowest band of his matte and its lowest solid row")
+    base = base_of(take_alphas(card))
+    if base is None:
         raise ValueError("his matte has no solid pixel on the take frames this shot shows, so his shadow has no shape to cast")
+    pivot_u, contact_v = base
     caster_collection = SG.new_collection("Mask-in shadow caster")
     caster, caster_node, caster_geometry, pivot = build_caster(card, turned, pivot_u, caster_collection)
+    x, y, z, card_heading = card["track"][0]
+    anchor = tuple(float(v) for v in card.get("anchor") or (0.5, 1.0))
+    standing = GG.card_corners((x, y, z), card_heading, card["card"]["height"], card["picture"][0] / card["picture"][1], anchor)
+    ground_z = float(standing["point"](pivot_u, contact_v)[2])
+    reach, low_sun = ground_reach(standing["height"], standing["width"], elevation)
+    build_ground(pivot, ground_z, reach, SG.new_collection("Mask-in shadow ground"))
 
-    camera = SG.make_camera(plan)
+    furthest = max(math.dist(row["at"], (pivot[0], pivot[1], ground_z)) for row in track)
+    camera = make_camera(max(1000.0, 2.0 * (furthest + reach)))
     scene.frame_start, scene.frame_end = 1, frames
     scene.render.fps = GG.FPS
     scene.render.use_motion_blur = False
@@ -389,13 +438,12 @@ def run(args):
             if factor.shape != (height, width):
                 raise ValueError(f"the shadow pass came back {factor.shape[1]} by {factor.shape[0]} and not {width} by {height}")
             write_grey16(os.path.join(args.out, FRAME_PATTERN % n), factor)
-        say(0.12 + 0.87 * n / frames, f"his shadow, frame {n} of {frames}")
+        say(0.06 + 0.93 * n / frames, f"his shadow, frame {n} of {frames}")
     render_seconds = time.time() - render_started
     for path in (lit_with_file, lit_without_file):
         if os.path.exists(path):
             os.remove(path)
 
-    x, y, z, heading = card["track"][0]
     report = {
         "version": REPORT_VERSION,
         "pass": "shadow",
@@ -410,9 +458,11 @@ def run(args):
         "blender": bpy.app.version_string,
         "sun": {"elevation": elevation, "azimuth": azimuth, "direction": SG.round_list(to_sun, 6), "soft_degrees": args.soft,
                 "from": "the guide's built set: its plan's sky.sun (elevation and azimuth), the sun the set itself is lit by"},
-        "receiver": RECEIVER_WORDS,
-        "set_casts": False,
-        "caster": {"what": CASTER_WORDS, "at": SG.round_list((x, y, z)), "card_heading": round(float(heading), 4), "turned_to": round(float(turned), 4),
+        "ground": {"what": GROUND_WORDS, "z": round(ground_z, 4), "how": CONTACT_WORDS, "contact_share_down": round(contact_v, 4),
+                   "reach": round(reach, 3), "low_sun": low_sun,
+                   **({"low_sun_words": f"the sun is lower than {LOW_SUN:g} degrees: the ground plane is sized for a {LOW_SUN:g} degree sun, so the far end of his shadow can end where the plane ends"} if low_sun else {})},
+        "set_in_pass": False,
+        "caster": {"what": CASTER_WORDS, "at": SG.round_list((x, y, z)), "card_heading": round(float(card_heading), 4), "turned_to": round(float(turned), 4),
                    "turn_degrees": round(float(turn), 4),
                    "pivot": {"what": PIVOT_WORDS, "share_across": round(float(pivot_u), 4), "at": SG.round_list(pivot)},
                    "shape": f"the take's matte, alpha {SHAPE_ALPHA:g} and up solid, the take frame the card pass shows on each guide frame",
@@ -432,10 +482,11 @@ def run(args):
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     parser = argparse.ArgumentParser(prog="mask_in_shadow.py")
-    parser.add_argument("--plan", required=True)
     parser.add_argument("--guide", required=True)
     parser.add_argument("--cards", required=True)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--sun-elevation", type=float, default=None)
+    parser.add_argument("--sun-azimuth", type=float, default=None)
     parser.add_argument("--soft", type=float, required=True)
     parser.add_argument("--samples", type=int, default=SAMPLES)
     parser.add_argument("--no-render", action="store_true")

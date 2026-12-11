@@ -27,7 +27,8 @@ What it does on every guide frame, in order:
         numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate, not off a generated plate: no
         number is a rule, and the step is off unless asked;
      b. his shadow (shadow over 0): the plate is multiplied by 1 - shadow x (1 - factor), the factor being the
-        shadow pass's (mask_in_shadow.py: the guide's set lit by its plan's sun, with his matte as the caster).
+        shadow pass's (mask_in_shadow.py: one flat ground plane at the height of his contact, lit by the set
+        plan's sun, with his matte as the caster; the guide's set is not in that pass).
      The plate is kept in floating point from its decode until the frame is written. With all three gains at 1
      and the shadow at 0 the plate is the very array that was read and the frames are the frames this script
      wrote before these numbers existed;
@@ -153,10 +154,10 @@ SHADOW_PATTERN = "f_%04d.png"
 SHADOW_CASTER = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline"
 # The same six sentences as mask_in_shadow.py LIMITS and maskIn.mjs MASK_IN_SHADOW_LIMITS (maskIn.test.ts holds them together).
 SHADOW_LIMITS = [
-    "it falls where the guide's set is, not on the plate's own floor. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
+    "it falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor.",
     "the caster is " + SHADOW_CASTER + ", turned at most 90 degrees so that his left stays his left.",
     "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
-    "it is received by every surface of the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast nothing and receive nothing.",
+    "the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or inside a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot there.",
     "nothing else of the plate casts onto him, and he takes no light from it.",
     "it is a draft step: a test until the owner judges it.",
 ]
@@ -809,8 +810,8 @@ def run(args):
             "applied": True, "strength": settings["shadow"], "soft_degrees": settings["shadow_soft"],
             "what": f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide): the plate multiplied in linear light by 1 - shadow x (1 - factor), before he was laid over it. {PLATE_EDGE}",
             "sun": {"elevation": sun.get("elevation"), "azimuth": sun.get("azimuth"), "direction": sun.get("direction"), "from": sun.get("from")},
-            "receiver": shadow_report.get("receiver"),
-            "set_casts": shadow_report.get("set_casts"),
+            "ground": shadow_report.get("ground"),
+            "set_in_pass": shadow_report.get("set_in_pass"),
             "caster": {"what": SHADOW_CASTER, **{k: (shadow_report.get("caster") or {}).get(k) for k in ("at", "card_heading", "turned_to", "turn_degrees", "pivot", "shape")}},
             "factor": shadow_report.get("factor"),
             "in_shadow": {"what": f"pixels of the frame where the factor is under {SHADOW_IN:g}: his outline takes more than half the sun's light there", "px": shadow_px, "frames": len(present_shadow),
@@ -858,9 +859,13 @@ def run(args):
         warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {PLATE_EDGE} "
                         f"That is {scene_gain['chain']} It is a test until the owner judges it.")
     if shadow_report:
+        ground = shadow_report.get("ground") or {}
+        low = str(ground.get("low_sun_words") or "")
         warnings.append(f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), cast from the sun at elevation {shadow['sun']['elevation']} and azimuth {shadow['sun']['azimuth']} degrees, read from {shadow['sun']['from']}. "
                         f"It is in the picture on {shadow['in_shadow']['frames']} of {frames} frames ({shadow['in_shadow']['px_at']['first']}, {shadow['in_shadow']['px_at']['middle']} and {shadow['in_shadow']['px_at']['last']} pixels on the first, middle and last frame). "
-                        f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees about the middle of the lowest band of his matte. {PLATE_EDGE} "
+                        f"It falls on one flat ground plane at {float(ground.get('z') or 0):.3f} m, the height of his contact (the lowest solid row of his matte on his card). "
+                        + (f"{low[:1].upper()}{low[1:]}. " if ground.get("low_sun") and low else "")
+                        + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees about the middle of the lowest band of his matte. {PLATE_EDGE} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SHADOW_LIMITS)))
     if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None

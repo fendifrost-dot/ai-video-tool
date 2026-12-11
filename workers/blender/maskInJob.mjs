@@ -21,8 +21,9 @@
 //      A take or a plate whose file names no colour matrix is read as BT.709 when it is 720 pixels high or more
 //      (maskIn.mjs maskInColourRule), and the report and the log say so;
 //   5. runs the allowlisted commands: Blender on mask_in.py (his card alone, clear film); ONLY when the finish asks
-//      for his shadow, Blender on mask_in_shadow.py (the guide's set, plain white, lit by its plan's own sun, with
-//      his matte as the caster's shape: one factor picture a frame); then the worker's Python on mask_in_comp.py
+//      for his shadow, Blender on mask_in_shadow.py (one flat ground plane at the height of his contact, lit by the
+//      set plan's own sun, with his matte as the caster's shape: one factor picture a frame; the set is not built);
+//      then the worker's Python on mask_in_comp.py
 //      (the plate brought to his white and his shadow laid on it when asked, card over plate, the outline finish,
 //      the proof on the written frames, one grain last);
 //   6. makes the silent clip the way every review file is made, and uploads the clip, the report and five stills.
@@ -36,9 +37,8 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { maskInCardCommand, maskInCompCommand, maskInShadowCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
+import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInShadowCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
 import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInShadowOn, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
-import { validatePlan } from "./setPlan.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -114,18 +114,20 @@ export function maskInInputs(claim, storageHost = null) {
   }
   const cards = takeCardInputs(claim, guide.spec, storageHost);
   if (!cards.ok) return { ok: false, error: cards.error.replace("Queue the guide again.", "Queue the mask-in again.") };
-  // the guide's set and its plan, only when the finish asks for his shadow: the sun is the plan's own, and the
+  // only when the finish asks for his shadow: the sun of the guide's set plan, and nothing else of the plan. The
   // plan has to be the revision the guide was written for (a camera keyed through one plan is not cast through another)
-  let plan = null;
+  let sun = null;
   if (maskInShadowOn(options.options.finish)) {
     const set = claim?.set;
-    if (!isRecord(set) || !isRecord(set.plan)) return { ok: false, error: "this mask-in asks for his shadow and the claim handed no plan for the guide's set. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
-    const checkedPlan = validatePlan(set.plan);
-    if (!checkedPlan.ok) return { ok: false, error: `the set's plan does not pass its check: ${checkedPlan.errors.slice(0, 3).join("; ")}. Change the plan on Setup and save it, then save the guide for the new plan.` };
+    if (!isRecord(set) || !isRecord(set.sun)) return { ok: false, error: "this mask-in asks for his shadow and the claim handed no sun from the guide's set plan. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    const inBounds = (v, [low, high]) => typeof v === "number" && Number.isFinite(v) && v >= low && v <= high;
+    if (!inBounds(set.sun.elevation, MASK_IN_SUN_ELEVATION) || !inBounds(set.sun.azimuth, MASK_IN_SUN_AZIMUTH)) {
+      return { ok: false, error: `the sun the claim handed is not inside a set plan's bounds (elevation ${MASK_IN_SUN_ELEVATION.join(" to ")}, azimuth ${MASK_IN_SUN_AZIMUTH.join(" to ")} degrees). Change the plan's sun on Setup and save it, then save the guide for the new plan.` };
+    }
     const wantSet = isRecord(guide.spec.set) ? guide.spec.set : {};
     if (typeof set.id !== "string" || typeof wantSet.id !== "string" || set.id.toLowerCase() !== wantSet.id.toLowerCase()) return { ok: false, error: "the claim handed a different set from the one the guide names. Queue the mask-in again." };
     if (set.planRevision !== wantSet.plan_revision) return { ok: false, error: `the guide was written for revision ${wantSet.plan_revision} of the set's plan and the claim handed revision ${plain(set.planRevision, 12)}. Save the guide for the plan as it is now, then queue the mask-in again.` };
-    plan = set.plan;
+    sun = { elevation: set.sun.elevation, azimuth: set.sun.azimuth };
   }
   const ups = claim?.uploads;
   const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
@@ -148,7 +150,7 @@ export function maskInInputs(claim, storageHost = null) {
     person: card.person,
     name: plain(guide.name ?? guide.spec.name, 80),
     options: options.options,
-    plan,
+    sun,
     plate: { ...plate, role: "plate" },
     takes: cards.takes,
     uploads: { clip, report, stills },
@@ -247,7 +249,7 @@ async function layHim(
   if (!reviewArgv || !runCommand) throw new Error("this worker has no step that makes a mask-in's clip. Update the Studio worker, then queue the mask-in again.");
   const handed = maskInInputs(claim, storageHost);
   if (!handed.ok) throw new Error(handed.error);
-  const { guide, person, options, plan } = handed;
+  const { guide, person, options, sun } = handed;
   const shadowAsked = maskInShadowOn(options.finish);
   const [width, height] = guideSize(guide);
 
@@ -387,14 +389,12 @@ async function layHim(
   }
   if (!written(job, join("card", "card.json"), OUTSIDE)) throw new Error("his card's render finished and wrote no record. Nothing was saved. Queue the mask-in again.");
 
-  // only when the finish asks for it: his shadow, as a factor, from the guide's set and its plan's own sun
+  // only when the finish asks for it: his shadow, as a factor, on one ground plane at his contact, from the plan's sun
   let shadowDir = null;
   if (shadowAsked) {
-    await say("progress", { detail: `his shadow: the guide's set lit by its plan's sun, his matte as the caster, ${guide.frames} frames`, progress: 0.4 });
-    const planFile = join(job, "plan.json");
-    writeFileSync(planFile, `${JSON.stringify(plan)}\n`);
+    await say("progress", { detail: `his shadow: one ground plane at his contact lit by the set plan's sun, his matte as the caster, ${guide.frames} frames`, progress: 0.4 });
     shadowDir = join(job, "shadow");
-    const cast = await runBlender(maskInShadowCommand({ blender, planFile, guideFile, cardsFile, outDir: shadowDir, soft: options.finish.shadow_soft }), {
+    const cast = await runBlender(maskInShadowCommand({ blender, guideFile, cardsFile, outDir: shadowDir, soft: options.finish.shadow_soft, elevation: sun?.elevation, azimuth: sun?.azimuth }), {
       ...runs,
       onProgress: progressIn(0.4, 0.15),
       noStart: "Check AVT_BLENDER on the Studio worker, then queue the mask-in again.",

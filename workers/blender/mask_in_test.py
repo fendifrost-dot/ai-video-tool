@@ -395,16 +395,19 @@ class RefusesWhatItCannotLay(unittest.TestCase):
         self.refused("empty", the_guide(), "him", take=os.path.join(self.folder, "nothing-here"))
 
 
-def run_shadow(folder, plan, guide, take_folder, soft=4.0, extra=(), timeout=900):
+def run_shadow(folder, sun, guide, take_folder, soft=4.0, extra=(), timeout=900):
+    """The shadow pass as the worker runs it: the guide, the take folders and the plan's sun as two numbers (`sun`
+    is (elevation, azimuth), or None to hand none)."""
     os.makedirs(folder, exist_ok=True)
     files = {}
-    for name, value in (("plan", plan), ("guide", guide), ("cards", {"him": take_folder})):
+    for name, value in (("guide", guide), ("cards", {"him": take_folder})):
         files[name] = os.path.join(folder, f"{name}.json")
         with open(files[name], "w") as fh:
             json.dump(value, fh)
     out = os.path.join(folder, "shadow")
-    ran = subprocess.run([BLENDER, "--python-exit-code", "1", "-b", "--factory-startup", "-P", SHADOW_SCRIPT, "--", "--plan", files["plan"], "--guide", files["guide"], "--cards", files["cards"],
-                          "--out", out, "--soft", str(soft), "--samples", "32", *extra], capture_output=True, text=True, timeout=timeout)
+    given_sun = [] if sun is None else ["--sun-elevation", str(sun[0]), "--sun-azimuth", str(sun[1])]
+    ran = subprocess.run([BLENDER, "--python-exit-code", "1", "-b", "--factory-startup", "-P", SHADOW_SCRIPT, "--", "--guide", files["guide"], "--cards", files["cards"],
+                          *given_sun, "--out", out, "--soft", str(soft), "--samples", "32", *extra], capture_output=True, text=True, timeout=timeout)
     report = None
     if ran.returncode == 0:
         with open(os.path.join(out, "shadow.json")) as fh:
@@ -412,16 +415,23 @@ def run_shadow(folder, plan, guide, take_folder, soft=4.0, extra=(), timeout=900
     return ran, out, report
 
 
-def sun_plan(elevation, azimuth):
-    """shot_guide_test's tiny plan (flat ground at 0, a crate, a post in front of him) with its sun put where asked."""
-    plan = tiny_plan()
-    plan["sky"]["sun"] = dict(plan["sky"]["sun"], elevation=elevation, azimuth=azimuth)
-    return plan
+def enclosed_lit(factor):
+    """Pixels inside his shadow that are fully lit: factor 1 (0.999 and up) and not joined to the frame's border
+    without crossing a pixel under 0.5. A line or a hole in the shadow shows here."""
+    import cv2
+    import numpy as np
+
+    open_ = (factor >= 0.5).astype(np.uint8)
+    count, labels = cv2.connectedComponents(open_, connectivity=4)
+    border = set(np.unique(np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])).tolist())
+    inside = (open_ == 1) & ~np.isin(labels, list(border))
+    return int((inside & (factor >= 0.999)).sum())
 
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
 class CastsHisShadowFromTheSetsSun(unittest.TestCase):
-    """The shadow pass on the tiny set: the sun behind him and to the side, his card at the origin facing -Y."""
+    """The shadow pass with the plan's sun behind him and to the side, his card at the origin facing -Y, the guide's
+    camera level at first (the horizon in frame) and pushing in."""
 
     @classmethod
     def setUpClass(cls):
@@ -430,8 +440,7 @@ class CastsHisShadowFromTheSetsSun(unittest.TestCase):
         F.make_take(cls.take, 6, *TAKE)
         cls.guide = the_guide()
         # the sun 40 degrees up at azimuth 60: behind him (+Y) and to +X, so his shadow falls toward -Y and -X
-        cls.plan = sun_plan(40, 60)
-        cls.ran, cls.out, cls.report = run_shadow(cls.folder, cls.plan, cls.guide, cls.take)
+        cls.ran, cls.out, cls.report = run_shadow(cls.folder, (40, 60), cls.guide, cls.take)
 
     @classmethod
     def tearDownClass(cls):
@@ -453,6 +462,15 @@ class CastsHisShadowFromTheSetsSun(unittest.TestCase):
         self.assertEqual((r["pass"], r["frames"], r["width"], r["height"], r["engine"]), ("shadow", 4, WIDTH, HEIGHT, "BLENDER_EEVEE"))
         self.assertEqual((r["sun"]["elevation"], r["sun"]["azimuth"], r["sun"]["soft_degrees"]), (40.0, 60.0, 4.0))
         self.assertIn("its plan's sky.sun", r["sun"]["from"])
+        # one ground plane at his contact: the fixture's matte reaches the bottom of its picture, the card stands at 0
+        self.assertFalse(r["set_in_pass"])
+        self.assertIn("one flat ground plane at the height of his contact", r["ground"]["what"])
+        self.assertIn("lowest solid row of his matte", r["ground"]["how"])
+        # (the card stands at z 0 on the bottom middle of its picture, 1.6 m high)
+        self.assertAlmostEqual(r["ground"]["z"], (1.0 - r["ground"]["contact_share_down"]) * 1.6, places=3)
+        self.assertFalse(r["ground"]["low_sun"])
+        # the plane holds his whole shadow: his card's height cast at 40 degrees is well inside it
+        self.assertGreater(r["ground"]["reach"], 1.6 / math.tan(math.radians(40)))
         self.assertEqual(r["caster"]["what"], "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline")
         self.assertFalse(r["caster"]["seen_by_camera"])
         # turned square to the sun across the ground (azimuth 60), by the shorter of the two turns: 30 degrees, not 150,
@@ -472,8 +490,12 @@ class CastsHisShadowFromTheSetsSun(unittest.TestCase):
         self.assertGreater(int(dark.sum()), 2000)
         self.assertGreaterEqual(float(factor.min()), 0.0)
         self.assertLessEqual(float(factor.max()), 1.0)
-        # the set's own shading and shadows do not print: the sky, the crate's shade and the post's own shadow are 1
+        # nothing but his shadow is in it: everywhere else is 1, and above the horizon (the camera is level on frame 1) all of it
         self.assertGreater(float((factor > 0.999).mean()), 0.9)
+        self.assertEqual(float(factor[: HEIGHT // 2 - 2].min()), 1.0)
+        # no line or hole inside it
+        for n in (1, 2, 3, 4):
+            self.assertEqual(enclosed_lit(self.factor(n)), 0)
         # on frame 1 the camera looks along +Y at him from 3 m: his shadow falls toward -X (frame left) and toward the camera (down the frame)
         ys, xs = np.nonzero(dark)
         self.assertLess(float(xs.mean()), WIDTH / 2)
@@ -563,14 +585,6 @@ def ground_points(mask):
     return (cols + 0.5 - WIDTH / 2) * TOP_M_PER_PX, -(rows + 0.5 - HEIGHT / 2) * TOP_M_PER_PX
 
 
-def open_ground_plan(elevation, azimuth, objects=()):
-    """The tiny plan with nothing on its ground but `objects`, and its sun where asked."""
-    plan = sun_plan(elevation, azimuth)
-    # a plan needs an object: a crate far behind the camera's view
-    plan["objects"] = [{"name": "far crate", "kind": "box", "at": [30, 30, 0], "size": [1, 1, 1], "material": "marker"}, *objects]
-    return plan
-
-
 def read_factor(out, n):
     import cv2
 
@@ -579,8 +593,8 @@ def read_factor(out, n):
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
 class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
-    """Straight down on the open ground: which side of his shadow a notch lands on, where his shadow starts, and a
-    post of the set standing in it."""
+    """Straight down on the ground plane: which side of his shadow a notch lands on, where his shadow starts (at his
+    base, also when his feet stand above the card's anchor), that nothing lit is inside it, and a very low sun."""
 
     @classmethod
     def setUpClass(cls):
@@ -594,12 +608,17 @@ class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
         cls.runs = {}
         # a sun behind him and to his left (azimuth 120), and one in front of him and to his right (azimuth 300)
         for name, azimuth in (("behind", 120.0), ("front", 300.0)):
-            cls.runs[name] = run_shadow(os.path.join(cls.folder, name), open_ground_plan(40, azimuth), top_down_guide(), cls.notched)
+            cls.runs[name] = run_shadow(os.path.join(cls.folder, name), (40, azimuth), top_down_guide(), cls.notched)
         # the sun at azimuth 355: square to it is a turn of 85 degrees for a card facing -Y
-        cls.runs["aside"] = run_shadow(os.path.join(cls.folder, "aside"), open_ground_plan(40, 355.0), top_down_guide(), cls.aside)
-        # a post of the set between him and the far end of his shadow (the sun at azimuth 90: his shadow falls toward -Y)
-        post = {"name": "post", "kind": "box", "at": [0, -0.9, 0], "size": [0.12, 0.12, 0.5], "material": "marker"}
-        cls.runs["post"] = run_shadow(os.path.join(cls.folder, "post"), open_ground_plan(40, 90.0, [post]), top_down_guide(), cls.plain)
+        cls.runs["aside"] = run_shadow(os.path.join(cls.folder, "aside"), (40, 355.0), top_down_guide(), cls.aside)
+        # an upright figure whose matte ends 0.15 of the card above its bottom edge, the card's anchor: his feet stand
+        # 0.24 m above the anchor (on B1 the anchor stood 0.38 m under the floor). The sun behind him (azimuth 90):
+        # his shadow falls toward -Y, down the frame, from his base
+        cls.raised = os.path.join(cls.folder, "raised")
+        make_shape_take(cls.raised, 6, (0.3, 0.7), (0.1, 0.85))
+        cls.runs["raised"] = run_shadow(os.path.join(cls.folder, "raised"), (40, 90.0), top_down_guide(), cls.raised)
+        # a sun 2 degrees up: the plane is sized for 5 and the record says so; it still renders
+        cls.runs["low"] = run_shadow(os.path.join(cls.folder, "low"), (2, 90.0), top_down_guide(), cls.plain)
 
     @classmethod
     def tearDownClass(cls):
@@ -655,21 +674,37 @@ class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
         self.assertLess(nearest, 0.05)                                    # attached: about a pixel from his base
         # turned about the card's anchor instead, his base would stand about 0.27 m from there
 
-    def test_a_post_of_the_set_does_not_cut_his_shadow(self):
+    def test_his_shadow_starts_at_his_base_on_a_plane_at_his_contact_with_no_lit_gap(self):
         import numpy as np
 
-        out, report = self.ran("post")
-        self.assertFalse(report["set_casts"])
-        self.assertIn("cast none of their own", report["receiver"])
+        out, report = self.ran("raised")
+        # the plane stands at his feet, not at the card's anchor (z 0): 0.15 of a 1.6 m card above it
+        self.assertAlmostEqual(report["ground"]["contact_share_down"], 0.85, delta=0.003)
+        self.assertAlmostEqual(report["ground"]["z"], 0.24, delta=0.005)
         factor = read_factor(out, 1)
-        # along his shadow's middle line (x = 0, toward -Y), from his base to near its end, past the post
-        cols = int(WIDTH / 2)
-        length = 1.6 * 0.9 / math.tan(math.radians(40))                  # his figure stands 0.9 of the card high
-        rows = [int(HEIGHT / 2 + d / TOP_M_PER_PX) for d in np.arange(0.1, length - 0.15, 0.02)]
-        on_line = np.array([factor[r, cols - 3:cols + 4].max() for r in rows])
-        self.assertLess(float(on_line.max()), 0.5)                        # whole: no hole where the post's own shadow would fall
-        # and the post itself took his shadow where it stands in it (its top, seen from above, is dark)
-        self.assertLess(float(factor[int(HEIGHT / 2 + 0.9 / TOP_M_PER_PX), cols]), 0.5)
+        dark = factor < 0.5
+        # his base is the line y = 0 (the card's plane), x from -0.18 to 0.18 m: straight below the camera, the middle row
+        base_row = HEIGHT / 2
+        half = int(0.15 / TOP_M_PER_PX)
+        cols = slice(int(WIDTH / 2) - half, int(WIDTH / 2) + half)
+        first = [int(np.flatnonzero(dark[:, c])[0]) for c in range(cols.start, cols.stop)]
+        # the first shadow row touches his base row within two pixels across his width (on a plane at 0 it would
+        # start about 0.29 m, 25 pixels, away from him)
+        self.assertLessEqual(max(abs(r - base_row) for r in first), 2.0)
+        self.assertEqual(enclosed_lit(factor), 0)
+
+    def test_nothing_lit_is_inside_any_of_his_shadows(self):
+        for name in ("behind", "front", "aside", "raised", "low"):
+            out, _report = self.ran(name)
+            for n in (1, 4):
+                self.assertEqual(enclosed_lit(read_factor(out, n)), 0, f"{name}, frame {n}")
+
+    def test_a_very_low_sun_is_said_and_still_rendered(self):
+        out, report = self.ran("low")
+        self.assertTrue(report["ground"]["low_sun"])
+        self.assertIn("lower than 5 degrees", report["ground"]["low_sun_words"])
+        self.assertAlmostEqual(report["ground"]["reach"], (1.6 + 0.9) / math.tan(math.radians(5)) + 2.5, places=2)
+        self.assertEqual(sorted(os.listdir(out)), ["f_0001.png", "f_0002.png", "f_0003.png", "f_0004.png", "shadow.json"])
 
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
@@ -684,21 +719,23 @@ class TheShadowPassRefusesWhatItCannotCast(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def refused(self, name, plan, words, soft=4.0):
-        ran, out, _ = run_shadow(os.path.join(self.folder, name), plan, the_guide(), self.take, soft=soft, extra=("--no-render",))
+    def refused(self, name, sun, words, soft=4.0):
+        ran, out, _ = run_shadow(os.path.join(self.folder, name), sun, the_guide(), self.take, soft=soft, extra=("--no-render",))
         self.assertEqual(ran.returncode, 1, ran.stdout[-1500:])
         last = [line for line in ran.stderr.splitlines() if line.startswith("He was not masked in:")]
         self.assertEqual(len(last), 1, ran.stderr[-1500:])
         self.assertIn(words, last[0])
         self.assertFalse(os.path.exists(os.path.join(out, "shadow.json")))
 
-    def test_a_plan_with_no_sun_stops_the_pass_in_words(self):
-        plan = tiny_plan()
-        del plan["sky"]["sun"]
-        self.refused("nosun", plan, "the set's plan gives no sun")
+    def test_no_sun_stops_the_pass_in_words(self):
+        self.refused("nosun", None, "no sun was handed to the shadow pass")
+
+    def test_a_sun_outside_a_plans_bounds_is_refused(self):
+        self.refused("high", (95, 60), "--sun-elevation must be a number of degrees from 0.5 to 90")
+        self.refused("round", (40, 800), "--sun-azimuth must be a number of degrees from -360 to 720")
 
     def test_a_sun_wider_than_twelve_degrees_is_refused(self):
-        self.refused("wide", tiny_plan(), "--soft must be a number of degrees from 0 to 12", soft=13.0)
+        self.refused("wide", (40, 60), "--soft must be a number of degrees from 0 to 12", soft=13.0)
 
 
 if __name__ == "__main__":

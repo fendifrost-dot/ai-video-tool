@@ -702,16 +702,17 @@ class ThePairingAndTheStills(Folder):
         self.assertEqual(len(report["matte"]["solid_share"]), 3)
 
 
-def shadow_pass(folder, frames, factor_of, soft=4.0):
+def shadow_pass(folder, frames, factor_of, soft=4.0, ground=None):
     """A shadow pass folder as mask_in_shadow.py writes it: f_####.png (16-bit grey factor) and shadow.json."""
     out = os.path.join(folder, "shadow")
     os.makedirs(out)
     for n in range(1, frames + 1):
         cv2.imwrite(os.path.join(out, M.SHADOW_PATTERN % n), (np.clip(factor_of(n), 0, 1) * 65535).round().astype(np.uint16))
     with open(os.path.join(out, "shadow.json"), "w") as fh:
-        json.dump({"version": 1, "pass": "shadow", "rendered": True, "frames": frames, "width": WIDTH, "height": HEIGHT, "samples": 8, "engine": "BLENDER_EEVEE", "blender": "test",
+        json.dump({"version": 2, "pass": "shadow", "rendered": True, "frames": frames, "width": WIDTH, "height": HEIGHT, "samples": 8, "engine": "BLENDER_EEVEE", "blender": "test",
                    "sun": {"elevation": 45.0, "azimuth": 258.0, "direction": [-0.147, -0.692, 0.707], "soft_degrees": soft, "from": "the guide's built set: its plan's sky.sun"},
-                   "receiver": "test floor", "set_casts": False, "shadow_rays": 4, "smoothing": "none",
+                   "ground": ground or {"what": "test ground", "z": 0.0612, "how": "test", "contact_share_down": 0.97, "reach": 6.2, "low_sun": False}, "set_in_pass": False,
+                   "shadow_rays": 4, "smoothing": "none",
                    "caster": {"what": M.SHADOW_CASTER, "at": [0, 0, 0], "card_heading": 180.0, "turned_to": 168.0, "turn_degrees": -12.0,
                               "pivot": {"what": "test", "share_across": 0.48, "at": [-0.02, 0, 0]}, "shape": "test"},
                    "factor": "test", "timings": {"seconds": 1.5}}, fh)
@@ -803,13 +804,13 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertEqual(shadow["in_shadow"]["frames"], 1)
         self.assertEqual(shadow["in_shadow"]["px_at"], {"first": 80 * 160, "middle": 0, "last": 0})
         self.assertEqual(shadow["caster"]["what"], M.SHADOW_CASTER)
-        self.assertEqual((shadow["caster"]["turn_degrees"], shadow["caster"]["pivot"]["share_across"], shadow["set_casts"]), (-12.0, 0.48, False))
+        self.assertEqual((shadow["caster"]["turn_degrees"], shadow["caster"]["pivot"]["share_across"], shadow["set_in_pass"], shadow["ground"]["z"]), (-12.0, 0.48, False, 0.0612))
         self.assertEqual(len(shadow["limits"]), 6)
-        self.assertIn("does not bend over anything the plate drew", shadow["limits"][0])
+        self.assertIn("one flat ground plane at the height of his contact", shadow["limits"][0])
+        self.assertIn("does not climb a wall, a step or anything else", shadow["limits"][0])
         self.assertIn("turned at most 90 degrees so that his left stays his left", shadow["limits"][1])
         self.assertIn("can disagree with the set plan's sun", shadow["limits"][2])
-        self.assertIn("cast no shadows of their own", shadow["limits"][3])
-        self.assertIn("stand-in people cast nothing and receive nothing", shadow["limits"][3])
+        self.assertIn("the guide's set and its stand-in people are not in this pass", shadow["limits"][3])
         self.assertIn("test until the owner judges it", shadow["limits"][5])
         # said exactly: the plate changes, his core does not (the proof), and his soft edge mixes him with the plate as finished
         for said_of_him in (shadow["what"], report["his_pixels"]["plate"]):
@@ -817,7 +818,16 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertNotIn("not touched", json.dumps(report))
         self.assertTrue(report["finish"]["order"][0].startswith("his shadow laid on the plate (shadow 0.72, the sun 4 degrees wide)"))
         self.assertTrue(any(l.startswith("MASKIN shadow: his shadow laid on the plate") for l in said))
-        self.assertTrue(any("cast from the sun at elevation 45.0 and azimuth 258.0" in w and "(2) the caster is his front outline turned to face the sun" in w for w in report["warnings"]))
+        self.assertTrue(any("cast from the sun at elevation 45.0 and azimuth 258.0" in w and "(2) the caster is his front outline turned to face the sun" in w
+                            and "one flat ground plane at 0.061 m, the height of his contact" in w and "lower than" not in w for w in report["warnings"]))
+
+    def test_a_sun_too_low_for_the_plane_is_said_in_the_warning(self):
+        job = make_job(self.folder)
+        words = "the sun is lower than 5 degrees: the ground plane is sized for a 5 degree sun, so the far end of his shadow can end where the plane ends"
+        job["shadow"] = shadow_pass(self.folder, 3, a_band, ground={"what": "test", "z": 0.0, "how": "test", "contact_share_down": 1.0, "reach": 30.0, "low_sun": True, "low_sun_words": words})
+        report, _ = run(job, {**OFF, "shadow": 0.5})
+        self.assertTrue(report["shadow"]["ground"]["low_sun"])
+        self.assertTrue(any("The sun is lower than 5 degrees" in w for w in report["warnings"]))
 
     def test_the_gain_comes_before_the_shadow_and_the_order_says_so(self):
         job = make_job(self.folder)

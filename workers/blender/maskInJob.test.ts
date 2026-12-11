@@ -115,25 +115,29 @@ describe("what a claim hands a mask-in", () => {
 });
 
 const TERRACE_PLAN = JSON.parse(readFileSync(join(process.cwd(), "workers/blender/__fixtures__/meditate_terrace_plan.json"), "utf8")) as Rec;
-const shadowSet = (over: Rec = {}) => ({ id: SET_ID, name: "Meditate terrace", plan: TERRACE_PLAN, planRevision: 3, ...over });
+const shadowSet = (over: Rec = {}) => ({ id: SET_ID, name: "Meditate terrace", planRevision: 3, sun: { elevation: 45, azimuth: 258 }, ...over });
 
 describe("what a claim hands a mask-in that asks for his shadow", () => {
   const asked = { finish: { shadow: 0.72 } };
   const claim = (set: unknown) => ({ ...claimOf(), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: asked }, ...(set === undefined ? {} : { set }) });
 
-  it("is the guide's own set and its plan at the revision the guide was written for", () => {
+  it("is the sun of the guide's own set plan, at the revision the guide was written for, and nothing else of the plan", () => {
     const got = maskInInputs(claim(shadowSet()), HOST) as Rec;
-    expect(got).toMatchObject({ ok: true });
-    expect(got.plan).toBe(TERRACE_PLAN);
-    // with no shadow asked, no plan is handed on, whatever the claim carries
-    expect((maskInInputs({ ...claimOf(), set: shadowSet() }, HOST) as Rec).plan).toBeNull();
+    expect(got).toMatchObject({ ok: true, sun: { elevation: 45, azimuth: 258 } });
+    expect(got.plan).toBeUndefined();
+    // with no shadow asked, no sun is handed on, whatever the claim carries
+    expect((maskInInputs({ ...claimOf(), set: shadowSet() }, HOST) as Rec).sun).toBeNull();
   });
 
-  it("is refused in words with no set, another set, another revision or a plan that does not pass", () => {
-    expect(maskInInputs(claim(undefined), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/asks for his shadow and the claim handed no plan/) });
+  it("is refused in words with no set, no sun, a sun out of a plan's bounds, another set or another revision", () => {
+    expect(maskInInputs(claim(undefined), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/asks for his shadow and the claim handed no sun/) });
+    // an AVT that still hands the whole plan and no sun: the two are not the same version
+    expect(maskInInputs(claim({ id: SET_ID, name: "x", plan: TERRACE_PLAN, planRevision: 3 }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/claim handed no sun.*same version/) });
+    for (const sun of [{ elevation: 0.1, azimuth: 258 }, { elevation: 45, azimuth: 900 }, { elevation: "45", azimuth: 258 }, { elevation: 45, azimuth: Number.NaN }]) {
+      expect(maskInInputs(claim(shadowSet({ sun })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/not inside a set plan's bounds/) });
+    }
     expect(maskInInputs(claim(shadowSet({ id: "00000000-0000-4000-8000-0000000000ab" })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/different set/) });
     expect(maskInInputs(claim(shadowSet({ planRevision: 4 })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/revision 3 of the set's plan and the claim handed revision 4/) });
-    expect(maskInInputs(claim(shadowSet({ plan: { version: 1 } })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/does not pass its check/) });
   });
 
   it("is read by AVT from the set's row only when the shadow is asked, and refused when the plan has no sun", () => {
@@ -143,7 +147,9 @@ describe("what a claim hands a mask-in that asks for his shadow", () => {
     const on = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
     expect(edge.maskInShadowSet(null, spec, off)).toEqual({ ok: true, set: null, sun: null });
     const got = edge.maskInShadowSet(row, spec, on) as Rec;
-    expect(got).toMatchObject({ ok: true, set: { id: SET_ID, planRevision: 3 }, sun: { elevation: 45, azimuth: 258 } });
+    expect(got).toMatchObject({ ok: true, set: { id: SET_ID, planRevision: 3, sun: { elevation: 45, azimuth: 258 } }, sun: { elevation: 45, azimuth: 258 } });
+    // the worker is handed the sun and not the plan
+    expect((got.set as Rec).plan).toBeUndefined();
     expect(edge.maskInShadowSet(null, spec, on)).toMatchObject({ ok: false, error: expect.stringMatching(/cast from the guide's set: the built set this guide names was not found/) });
     expect(edge.maskInShadowSet({ ...row, plan_revision: 4 }, spec, on)).toMatchObject({ ok: false, error: expect.stringMatching(/revision 3/) });
   });
@@ -172,15 +178,24 @@ describe("the commands a mask-in runs", () => {
     expect(withShadow.slice(-2)).toEqual(["--shadow", "/w/shadow"]);
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: shadowFinish })).toThrow(/no shadow pass/);
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shadowDir: "/w/shadow" })).toThrow(/did not ask for/);
-    // the shadow pass: the repo's own script, local paths, the sun's width as a number held to 0..12, a fixed sample count
+    // the shadow pass: the repo's own script, local paths, the sun's place and width as numbers held to their bounds,
+    // a fixed sample count, and no plan
     expect(existsSync(maskInShadowScriptPath())).toBe(true);
-    const cast = maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4 });
+    const at = { blender: "/b/Blender", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4, elevation: 45, azimuth: 264 };
+    const cast = maskInShadowCommand(at);
     expect(cast.slice(0, 7)).toEqual(["/b/Blender", "--python-exit-code", "1", "-b", "--factory-startup", "-P", maskInShadowScriptPath()]);
-    expect(cast.slice(7)).toEqual(["--", "--plan", "/w/plan.json", "--guide", "/w/guide.json", "--cards", "/w/cards.json", "--out", "/w/shadow", "--soft", "4", "--samples", "32"]);
+    expect(cast.slice(7)).toEqual(["--", "--guide", "/w/guide.json", "--cards", "/w/cards.json", "--out", "/w/shadow", "--sun-elevation", "45", "--sun-azimuth", "264", "--soft", "4", "--samples", "32"]);
+    expect(cast.join(" ")).not.toContain("--plan");
     for (const soft of [-1, 12.5, Number.NaN, "4; rm -rf /" as unknown as number]) {
-      expect(() => maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft })).toThrow(/sun's width/);
+      expect(() => maskInShadowCommand({ ...at, soft })).toThrow(/sun's width/);
     }
-    expect(() => maskInShadowCommand({ blender: "/b/Blender", planFile: "plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4 })).toThrow(/absolute/);
+    for (const elevation of [0.4, 90.5, Number.NaN, undefined, "45; rm -rf /" as unknown as number]) {
+      expect(() => maskInShadowCommand({ ...at, elevation })).toThrow(/sun's elevation/);
+    }
+    for (const azimuth of [-361, 721, Number.POSITIVE_INFINITY, undefined, "264" as unknown as number]) {
+      expect(() => maskInShadowCommand({ ...at, azimuth })).toThrow(/sun's azimuth/);
+    }
+    expect(() => maskInShadowCommand({ ...at, guideFile: "guide.json" })).toThrow(/absolute/);
     // a finish that is not thirteen plain numbers never reaches a command line
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, wrap: "0.15; rm -rf /" } })).toThrow();
   });
@@ -910,13 +925,15 @@ describe.skipIf(!hasAll)("a mask-in with the plate brought to his white and his 
     expect((inShadow.px_at as Rec).first as number).toBeGreaterThan(0);
     expect((shadow.limits as string[]).length).toBe(6);
     expect(Math.abs((shadow.caster as Rec).turn_degrees as number)).toBeLessThanOrEqual(90);
-    expect(shadow.set_casts).toBe(false);
+    expect(shadow.set_in_pass).toBe(false);
+    expect(String((shadow.ground as Rec).what)).toMatch(/^one flat ground plane at the height of his contact/);
+    expect(Number.isFinite((shadow.ground as Rec).z as number)).toBe(true);
     expect(shadow.seconds as number).toBeGreaterThan(0);
     const order = (body.maskIn.report.finish as Rec).order as string[];
     expect(order[0]).toMatch(/^the plate brought to his white/);
     expect(order[1]).toMatch(/^his shadow laid on the plate \(shadow 0\.72, the sun 4 degrees wide\)/);
     expect(said.some((l) => l.event === "mask_in" && /^shadow: his shadow laid on the plate/.test(l.detail))).toBe(true);
-    expect(said.some((l) => l.event === "progress" && /his shadow: the guide's set lit by its plan's sun/.test(l.detail))).toBe(true);
+    expect(said.some((l) => l.event === "progress" && /his shadow: one ground plane at his contact lit by the set plan's sun/.test(l.detail))).toBe(true);
     console.log(`mask-in with shadow, 6 frames at 720x1280: the shadow pass ${shadow.seconds} s, the whole job ${seconds.toFixed(1)} s`);
   });
 

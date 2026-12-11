@@ -624,12 +624,16 @@ describe("a mask-in with the plate brought to his white and his shadow on its fl
     expect(inShadow.frames).toBe((inShadow.px as number[]).filter((v) => v > 0).length);
     expect(inShadow.px_at).toEqual({ first: (inShadow.px as number[])[0], middle: (inShadow.px as number[])[2], last: (inShadow.px as number[])[5] });
     expect(shadow.limits as string[]).toHaveLength(6);
-    // the turn, its pivot, the set casting nothing, and the darkest share on every frame are kept
+    // the turn, its pivot, the ground plane at his contact, the set left out, and the darkest share on every frame are kept
     expect(Math.abs((shadow.caster as Rec).turn_degrees as number)).toBeLessThanOrEqual(90);
     expect(((shadow.caster as Rec).pivot as Rec).share_across).toEqual(expect.any(Number));
     expect(String(((shadow.caster as Rec).pivot as Rec).what)).toMatch(/lowest 5% of his matte's height, the median over the take frames/);
-    expect(shadow.set_casts).toBe(false);
-    expect(String(shadow.receiver)).toMatch(/cast none of their own.*stand-in people.*cast nothing and receive nothing/);
+    expect(shadow.set_in_pass).toBe(false);
+    expect(shadow.ground).toMatchObject({ z: expect.any(Number), contact_share_down: expect.any(Number), reach: expect.any(Number), low_sun: false });
+    expect(String((shadow.ground as Rec).what)).toMatch(/^one flat ground plane at the height of his contact.*The guide's set and its stand-in people are not in this pass$/);
+    expect(String((shadow.ground as Rec).how)).toMatch(/lowest solid row of his matte/);
+    expect(shadow).not.toHaveProperty("receiver");
+    expect(shadow).not.toHaveProperty("set_casts");
     expect((inShadow.darkest as number[]).length).toBe(6);
     expect(shadow.seconds as number).toBeGreaterThan(0);
     const order = (report.finish as Rec).order as string[];
@@ -641,8 +645,8 @@ describe("a mask-in with the plate brought to his white and his shadow on its fl
     const shadowLine = lines.find((w) => w.startsWith("His shadow was laid on the plate"));
     expect(shadowLine).toMatch(/cast from the sun at elevation 45 degrees and azimuth 258 degrees, read from the guide's built set/);
     expect(shadowLine).toMatch(/It is in the picture on \d of 6 frames/);
-    expect(shadowLine).toMatch(/His caster was turned [\d.]+ degrees about the middle of the lowest band of his matte\. It changes the plate\./);
-    expect(shadowLine).toMatch(/\(1\) it falls where the guide's set is.*\(2\) the caster is his front outline turned to face the sun.*\(3\) the plate's own light is whatever the generator drew.*\(4\) it is received by every surface of the guide's plain set.*\(5\) nothing else of the plate casts onto him, and he takes no light from it\. \(6\) it is a draft step: a test until the owner judges it\.$/);
+    expect(shadowLine).toMatch(/It falls on one flat ground plane at -?[\d.]+ m, the height of his contact \(the lowest solid row of his matte on his card\)\. His caster was turned [\d.]+ degrees about the middle of the lowest band of his matte\. It changes the plate\./);
+    expect(shadowLine).toMatch(/\(1\) it falls on one flat ground plane at the height of his contact.*It does not climb a wall, a step or anything else.*\(2\) the caster is his front outline turned to face the sun.*\(3\) the plate's own light is whatever the generator drew.*\(4\) the guide's set and its stand-in people are not in this pass.*\(5\) nothing else of the plate casts onto him, and he takes no light from it\. \(6\) it is a draft step: a test until the owner judges it\.$/);
     expect(lines.find((w) => w.startsWith("The plate was brought to his white"))).toMatch(/before his shadow and before he was laid over it\. It changes the plate\..*It is a test until the owner judges it\.$/);
     expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat/i);
   });
@@ -664,7 +668,18 @@ describe("a mask-in with the plate brought to his white and his shadow on its fl
     expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).in_shadow as Rec).px = [1, 2])))).toMatch(/how many pixels his shadow covers/);
     expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).caster as Rec).turn_degrees = 150)))).toMatch(/turned at most 90 degrees/);
     expect(errorOf(castChanged((b) => void delete ((b.report.shadow as Rec).caster as Rec).pivot))).toMatch(/where his caster was turned about/);
-    expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).set_casts = true)))).toMatch(/cast nothing of their own/);
+    expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).set_in_pass = true)))).toMatch(/guide's set was left out of the shadow pass/);
+    expect(errorOf(castChanged((b) => void delete (b.report.shadow as Rec).set_in_pass))).toMatch(/guide's set was left out of the shadow pass/);
+    // a report without the ground's height (a worker from before the ground plane) is refused
+    expect(errorOf(castChanged((b) => void delete (b.report.shadow as Rec).ground))).toMatch(/height of the ground plane his shadow falls on/);
+    expect(errorOf(castChanged((b) => void delete ((b.report.shadow as Rec).ground as Rec).z))).toMatch(/height of the ground plane/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).ground as Rec).z = "0.1")))).toMatch(/height of the ground plane/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).ground as Rec).contact_share_down = 1.5)))).toMatch(/height of the ground plane/);
+    expect(errorOf(castChanged((b) => void delete ((b.report.shadow as Rec).ground as Rec).low_sun))).toMatch(/height of the ground plane/);
+    // a sun under 5 degrees is said, and its words are kept
+    const low = castChanged((b) => void Object.assign((b.report.shadow as Rec).ground as Rec, { low_sun: true, low_sun_words: "the sun is lower than 5 degrees: the ground plane is sized for a 5 degree sun" })) as { ok: true; value: MaskInResult };
+    expect(((low.value.report.shadow as Rec).ground as Rec)).toMatchObject({ low_sun: true, low_sun_words: expect.stringMatching(/^the sun is lower than 5 degrees/) });
+    expect(errorOf(castChanged((b) => { const sh = b.report.shadow as Rec; delete sh.ground; delete sh.set_in_pass; sh.receiver = "the set"; sh.set_casts = false; }))).toMatch(/height of the ground plane/);
     expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).in_shadow as Rec).darkest = [0.95, 0, 0, 0, 0, 0])))).toMatch(/at its darkest/);
     // the worker rounds the darkest share to 4 decimals, so it can read up to 0.00005 over a shadow asked with more decimals: that is not a refusal
     expect(castChanged((b) => void ((((b.report.shadow as Rec).in_shadow as Rec).darkest as number[])[0] = 0.72004))).toMatchObject({ ok: true });

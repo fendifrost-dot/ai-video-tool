@@ -322,37 +322,57 @@ plate makes that band darker or warmer.
   not off a generated plate. No number is a rule. Read the gains off this plate beside his take before using them
   (RECOMMENDATION).
 - **His shadow** (`shadow`, 0 to 0.9, off at 0; `shadow_soft`, the sun's width, 0 to 12 degrees, 4 when left out).
-  One more Blender pass on the guide's own plain set: every surface white, receiving light and shadow and casting
-  none of its own, lit by the sun of the set's plan (`sky.sun`; a plan with no sun stops the job in words). The
-  caster is his take's matte on a copy of his card, turned square to the sun: **his front outline turned to face the
-  sun, an approximation of his shape from the sun's side, not his true side outline.** It turns at most 90 degrees
-  (the nearer of the two ways square to the sun), so his left stays his left, and it turns about the middle of the
-  lowest band of his matte, so his shadow stays at his base. The pass gives a factor (lit with him over lit without
-  him, 32 samples, 4 shadow rays, not blurred); the plate is multiplied by `1 - shadow x (1 - factor)` in linear
-  light. 0.72 (shadow at
-  0.28 of lit, a sun 4 degrees wide) was the look on the earlier c16 shot
+  One more Blender pass, through the guide's camera, on ONE flat ground plane at the height of his contact: the
+  bottom of the lowest solid row of his matte on his card, the median over the shot, as a height through his card's
+  own place (not an assumed 0). Only the sun of the set's plan (`sky.sun`; a plan with no sun stops the job in
+  words), the plane and his caster are in that pass: the guide's set and its stand-ins are not built. The caster is
+  his take's matte on a copy of his card, turned square to the sun: **his front outline turned to face the sun, an
+  approximation of his shape from the sun's side, not his true side outline.** It turns at most 90 degrees (the
+  nearer of the two ways square to the sun), so his left stays his left, and it turns about the middle of the lowest
+  band of his matte, so his shadow stays at his base. The pass gives a factor (lit with him over lit without him, 32
+  samples, 4 shadow rays, not blurred); the plate is multiplied by `1 - shadow x (1 - factor)` in linear light. 0.72
+  (shadow at 0.28 of lit, a sun 4 degrees wide) was the look on the earlier c16 shot
   ([`HIS_TAKE_IN_A_BUILT_PLATE.md`](HIS_TAKE_IN_A_BUILT_PLATE.md)); it is that shot's number, not a rule and not the
   default. That shot also had a thin contact line under him; this job does not draw one.
-- **Its limits, said with every post.** (1) It falls where the GUIDE's set is, not on the plate's own floor. The
-  plate followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it
-  does not bend over anything the plate drew that the guide's set does not have. (2) The caster is his front outline
-  turned to face the sun, turned at most 90 degrees so that his left stays his left. (3) The plate's own light is
-  whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the
-  plate's own shadows: look at it. (4) It is received by every surface of the guide's plain set, and those surfaces
-  cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground,
-  and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does
-  not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast
-  nothing and receive nothing.
+- **Its limits, said with every post.** (1) It falls on one flat ground plane at the height of his contact, seen
+  through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate
+  drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the
+  plate's floor. (2) The caster is his front outline turned to face the sun, turned at most 90 degrees so that his
+  left stays his left. (3) The plate's own light is whatever the generator drew and can disagree with the set plan's
+  sun, so his shadow can point another way than the plate's own shadows: look at it. (4) The guide's set and its
+  stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or inside
+  a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot there.
   (5) Nothing else of the plate casts onto him and he takes no light from it. (6) It is a draft step, a test until he
   judges it.
-- **What the report says.** The numbers, the sun used and where it was read from, the caster's turn and pivot, on
-  how many frames the shadow is in the picture, its pixel count on the first, middle and last frame, and the pass's
-  seconds. OBSERVED on this machine: 5.1 s on the synthetic run (6 frames at 720 by 1280); 1.28 s a frame at 1080 by
-  1920 on the terrace plan, so about 2.8 minutes for a 131-frame shot. It has not been timed on a B1 render.
+- **What the report says.** The numbers, the sun used and where it was read from, the ground plane's height and how
+  it was found, the caster's turn and pivot, on how many frames the shadow is in the picture, its pixel count on the
+  first, middle and last frame, and the pass's seconds. OBSERVED on this machine with the ground plane: 3.9 s on the
+  synthetic run (6 frames at 720 by 1280); 0.93 s a frame at 1080 by 1920, so about 2 minutes for a 131-frame shot.
 - **How to run it.** Queue the same mask-in with `finish: { shadow, shadow_soft }` and, apart, the three gains. One
   change per pass: post it beside the same shot with the numbers off. Look at which way the plate's own shadows
   fall before anything else. Watch the clip in motion with the song for the shadow sliding against the plate's
   floor.
+
+#### The first runs on his footage (Meditate B1, 11 Dec 2026). OBSERVED, not judged by him
+
+- **The plate to his white.** Job `179d2668`: the plate's highlights (luma p99) went from about 235 to about 200;
+  him unchanged; proof 0.
+- **His shadow, cast on the guide's set** (the pass as it was merged in #653, before this fix). Job `5936221c`,
+  shadow 0.72, shadow_soft 4, sun at elevation 45 and azimuth 264, card heading 180, caster turned -6 degrees. The
+  fault, in the tool: the shadow followed the guide set's fine geometry, which the generated plate never matches.
+  - It landed on the tops of the palace set's individual paving slabs, so its outline was slab-shaped polygons with
+    lighter grout gaps, and thin bright lines ran through it where slab risers faced away from the sun (factor 1
+    inside his shadow).
+  - It was detached from him: about 70 pixels of fully lit plate sat between the bottom of his cushion and the start
+    of the shadow (frame 1, 1080 by 1920). The guide has a cushion block under his card; its front face was turned
+    from the sun and took none, and the floor shadow only started beyond it. His take's matte already holds his
+    cushion, so that block stands in for something his card holds.
+  - `in_shadow.px` fell from 249,491 on frame 1 to 0 by frame 86 as the push-in framed the floor out. That part is
+    expected.
+  - The pass took 237.7 s for 131 frames on the palace set (1.8 s a frame, against 1.28 s measured on the terrace).
+- **The fix** (this change, on the brief of the agent that runs the build; not his words): the receiver is one flat ground plane at the height
+  of his contact, and the set is not built in that pass (above). In Blender tests the shadow starts at his base
+  within 2 pixels and no lit pixel is enclosed in it. It has not been run on his footage yet.
 
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow".
 
@@ -360,8 +380,9 @@ The job in full: [`../../workers/blender/README.md`](../../workers/blender/READM
 
 - Whether firming the matte's soft edge gives him a clean ear on B1 in motion. One render was made (above) and has
   not been watched in motion or judged by him.
-- Whether his shadow, cast in the guide's set, sits on a generated plate's floor closely enough to read. No render
-  of it on his footage has been made.
+- Whether his shadow, on one flat plane at his contact, sits on a generated plate's floor closely enough to read.
+  The one render on his footage was cast on the guide's set and showed the fault above; the ground plane has not
+  been run on his footage.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.

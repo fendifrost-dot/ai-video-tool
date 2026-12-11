@@ -359,21 +359,27 @@ const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grai
 export const MASK_IN_SHADOW_SAMPLES = 32;
 /** The widest sun the shadow pass takes, in degrees (maskIn.mjs MASK_IN_BOUNDS.shadow_soft). */
 const MASK_IN_SHADOW_SOFT_MAX = 12;
+/** The bounds of the sun's place, in degrees: a set plan's own (setPlan.mjs sky.sun.elevation and sky.sun.azimuth). */
+export const MASK_IN_SUN_ELEVATION = Object.freeze([0.5, 90]);
+export const MASK_IN_SUN_AZIMUTH = Object.freeze([-360, 720]);
 
 /**
  * A mask-in's shadow pass, run only when its finish asks for a shadow (shadow over 0): Blender, headless, on
- * mask_in_shadow.py, which builds the guide's set from its plan (every surface plain white, lit by the plan's own
- * sun) and renders on every guide frame the factor his outline takes off the light there. Built from local paths
- * the worker made itself (the plan and the guide it wrote from the claim, the record of which folder the card's
- * frames were decoded into, this job's own folder). The one number is the sun's width in degrees, a finite number
- * from 0 to 12 that the caller has already held to its bounds; the sample count is fixed here. The job row
- * supplies no other argument.
+ * mask_in_shadow.py, which does NOT build the guide's set: it lights one flat ground plane at the height of his
+ * contact with the plan's own sun and renders on every guide frame the factor his outline takes off the light there.
+ * Built from local paths the worker made itself (the guide it wrote from the claim, the record of which folder the
+ * card's frames were decoded into, this job's own folder). The numbers are the sun's elevation and azimuth (finite,
+ * inside a set plan's own bounds) and its width in degrees (a finite number from 0 to 12), each already held to its
+ * bounds by the caller and held again here; the sample count is fixed here. The job row supplies no other argument.
  */
-export function maskInShadowCommand({ blender, planFile, guideFile, cardsFile, outDir, soft } = {}) {
-  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["guideFile", guideFile], ["cardsFile", cardsFile], ["outDir", outDir]]) {
+export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, soft, elevation, azimuth } = {}) {
+  for (const [what, value] of [["blender", blender], ["guideFile", guideFile], ["cardsFile", cardsFile], ["outDir", outDir]]) {
     if (!absolute(value)) throw new Error(`the mask-in's shadow pass needs an absolute ${what} path`);
   }
   if (typeof soft !== "number" || !Number.isFinite(soft) || soft < 0 || soft > MASK_IN_SHADOW_SOFT_MAX) throw new Error(`the mask-in's shadow pass needs the sun's width as a number of degrees from 0 to ${MASK_IN_SHADOW_SOFT_MAX}`);
+  for (const [what, value, [low, high]] of [["elevation", elevation, MASK_IN_SUN_ELEVATION], ["azimuth", azimuth, MASK_IN_SUN_AZIMUTH]]) {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < low || value > high) throw new Error(`the mask-in's shadow pass needs the sun's ${what} as a number of degrees from ${low} to ${high}`);
+  }
   return [
     blender,
     "--python-exit-code", "1",
@@ -381,10 +387,11 @@ export function maskInShadowCommand({ blender, planFile, guideFile, cardsFile, o
     "--factory-startup",
     "-P", maskInShadowScriptPath(),
     "--",
-    "--plan", planFile,
     "--guide", guideFile,
     "--cards", cardsFile,
     "--out", outDir,
+    "--sun-elevation", String(elevation),
+    "--sun-azimuth", String(azimuth),
     "--soft", String(soft),
     "--samples", String(MASK_IN_SHADOW_SAMPLES),
   ];
