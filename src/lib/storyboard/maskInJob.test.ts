@@ -32,7 +32,8 @@ describe("what a mask-in's row says", () => {
   it("says what a mask-in is and what it is not, in words that never call it 3D or approved", () => {
     // the limit line, said once: what the job does to his pixels, and what the card pass keeps of them, as measured
     expect(MASK_IN_LIMIT_LINE).toMatch(/^No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\. The outline step then changes only a band at his outline: edge pixels take the colour of his own neighbouring pixels/);
-    expect(MASK_IN_LIMIT_LINE).toMatch(/half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. The picture is the guide's size and no larger\.$/);
+    expect(MASK_IN_LIMIT_LINE).toMatch(/half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. Shown between 0\.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1\. The picture is the guide's size and no larger\.$/);
+    expect(MASK_IN_LIMIT_LINE).not.toMatch(/does not alias|narrowest/);
     expect(`${MASK_IN_WORDS} ${MASK_IN_LIMIT_LINE}`).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|3D|approved|verified/i);
     expect(MASK_IN_WORDS).toMatch(/A card is one flat view: it reads only while the camera stays near its front/);
     expect(MASK_IN_WORDS).toMatch(/not relit or graded to the plate here/);
@@ -110,7 +111,7 @@ describe("what a stored mask-in shows", () => {
     expect(render.headline).toBe(accepted.value.headline);
     expect(render.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px/);
     // the proof as exactly what was compared, and what the job did to his pixels, as measured
-    expect(render.proofLine).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
+    expect(render.proofLine).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
     expect(render.proofLine).not.toMatch(/his own take|the picture/);
     expect(render.hisPixels[0]).toBe("No model touches him and nothing of him is generated. His take is resampled once by this job (the card pass: his take is sized and positioned to follow the camera, once (card_resample)).");
     expect(render.hisPixels[1]).toMatch(/^The outline step changed his pixels by up to \d+ of 255 levels in a band reaching [\d.]+ px inside his outline/);

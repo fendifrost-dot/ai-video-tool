@@ -170,8 +170,9 @@ him. It does not make or repair his matte. A result is a draft of the placing an
 
 **How sharp he comes through.** The picture is the guide's size and no larger, and his take is resampled once to
 fit it. Measured on stripes at 1:1: on the pixel grid the card pass keeps 99% of detail 1 pixel wide; half a pixel
-off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4. Shown smaller than it is, his take
-is averaged down to the frame. The report says at what scale he is shown on the first frame, the last and the
+off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4. Shown between 0.75 and 1 of its
+own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move
+crosses 1:1. Shown smaller than that, his take is averaged down to the frame. The report says at what scale he is shown on the first frame, the last and the
 frame where his face is widest (`render.card_resample.shown_px_per_take_px`).
 
 ### The order

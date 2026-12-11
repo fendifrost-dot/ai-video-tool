@@ -494,7 +494,7 @@ def run(args):
                          "Queue it with the wrap at 0, or frame him closer")
     no_core = [n for n in range(1, frames + 1) if boxes[n - 1] is not None and deep_px[n - 1] == 0]
     print(f"MASKIN proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most {proof['levels']} of 255 levels on the deep core of his matte "
-          f"(alpha 1, eroded {min(erode_px)} to {max(erode_px)} px, past the reach of the outline finish): {proof['pixels']} pixels checked over {frames} frames", flush=True)
+          f"(alpha 1, eroded {min(erode_px)} to {max(erode_px)} px, past the reach of the outline finish): {proof['pixels']} pixels checked on {sum(1 for v in deep_px if v > 0)} of {frames} frames", flush=True)
     if change["levels"]:
         print(f"MASKIN finish: nearer his outline the outline finish changed his card's pixels by up to {change['levels']} of 255 levels: {change['pixels']} of {change['core_px']} pixels of the 3 px core on frame {change['frame']}, "
               f"reaching {change['depth_px']:g} px inside his outline", flush=True)

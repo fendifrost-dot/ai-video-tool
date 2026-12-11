@@ -228,7 +228,7 @@ describe("Mask him in, on a guide's row", () => {
     // the proof, in the report's own number
     const proof = within(rows[1]).getByTestId("setup-mask-in-proof");
     expect(proof.getAttribute("data-levels")).toBe("0");
-    expect(proof.textContent).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
+    expect(proof.textContent).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
     expect(proof.textContent).not.toMatch(/his own take|the picture/);
     // what the job did to his pixels, and at what scale he is shown
     const his = [...within(rows[1]).getByTestId("setup-mask-in-his-pixels").querySelectorAll("li")].map((li) => li.textContent ?? "");

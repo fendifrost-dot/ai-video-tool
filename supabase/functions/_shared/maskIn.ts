@@ -80,7 +80,7 @@ export const MASK_IN_CARD = Object.freeze({
 });
 /** The card pass in one line, for a tool's description and the panel: what it does to his pixels, with the measured numbers. */
 export const MASK_IN_CARD_LINE =
-  "His take is sized and positioned to follow the camera, which resamples it once (linear, with the narrowest filter that does not alias). Measured on stripes at 1:1: on the pixel grid it keeps 99% of detail 1 pixel wide; half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4. The picture is the guide's size and no larger.";
+  "His take is sized and positioned to follow the camera, which resamples it once (linear). Measured on stripes at 1:1: on the pixel grid his pixels come through to within 1 of 255 levels (it keeps 99% of detail 1 pixel wide); half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4. Shown between 0.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1. The picture is the guide's size and no larger.";
 /** What this job does to his pixels, in one line: the panel's limit line and every description say this. */
 export const MASK_IN_HIS_PIXELS_LINE =
   "No model touches him and nothing of him is generated. His take is resampled once by this job (the card pass). The outline step then changes only a band at his outline: edge pixels take the colour of his own neighbouring pixels, and a light wrap of the plate goes on the edge band; the report gives the levels and the depth measured. One grain and one encode follow.";
@@ -372,6 +372,42 @@ export function maskInCardFilter(scale) {
 }
 
 /**
+ * Whether the film grain ran, from either shape of a report: AVT's kept report says finish.grain.applied; the
+ * worker's own report gives the grain's record (its file, its strength) when it ran and { applied: false } when
+ * it did not. Pure.
+ */
+function grainRan(finish) {
+  const grain = isRecord(finish?.grain) ? finish.grain : null;
+  if (!grain) return false;
+  if (typeof grain.applied === "boolean") return grain.applied;
+  return typeof grain.file === "string" || strict(grain.strength) > 0;
+}
+
+/**
+ * The worst frame of a take cut to black under a soft matte, from either shape of a report: AVT's kept report
+ * gives the two counts (dark, edge); the worker's own gives a pair for every frame (px) and the worst frame.
+ * Returns { dark, edge }, each a whole number or null when the report does not hold it. Pure.
+ */
+function cutCounts(cut) {
+  const count = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  if (count(cut?.dark) !== null && count(cut?.edge) !== null) return { dark: cut.dark, edge: cut.edge };
+  const pair = Array.isArray(cut?.px) && Number.isInteger(cut?.worst_frame) ? cut.px[cut.worst_frame - 1] : null;
+  return Array.isArray(pair) ? { dark: count(pair[0]), edge: count(pair[1]) } : { dark: null, edge: null };
+}
+
+/**
+ * On how many of a report's frames the proof had a pixel to check: the frames whose deep core is not empty
+ * (matte.proof_core_px, in both shapes of a report). Returns { checked, frames }; `checked` is null when the
+ * report does not hold the count for every frame. Pure.
+ */
+export function maskInProofFrames(report) {
+  const frames = Number.isInteger(report?.frames) && report.frames > 0 ? report.frames : null;
+  const deep = report?.matte?.proof_core_px;
+  const held = Array.isArray(deep) && deep.length === frames && deep.every((v) => Number.isInteger(v) && v >= 0);
+  return { checked: held ? deep.filter((v) => v > 0).length : null, frames };
+}
+
+/**
  * What this job does to his pixels, said once, from a report: no model, how many times his take is resampled (once,
  * by the card pass), what the outline step then changed (a band at his outline, with the levels and the depth
  * measured), and what follows. Pure; reads only the report.
@@ -384,7 +420,7 @@ export function maskInHisPixels(report) {
   const outline = [];
   if (Number(settings.edge_colour) > 0) outline.push("edge pixels take the colour of his own neighbouring pixels");
   if (Number(settings.wrap) > 0) outline.push("a light wrap of the blurred plate goes on his edge band");
-  const grain = finish.grain?.applied === true;
+  const grain = grainRan(finish);
   return {
     model: "no model touches him and nothing of him is generated",
     resampled_times: 1,
@@ -467,8 +503,9 @@ export function maskInVerdict(report) {
   const edgeOn = Number(finish.settings?.edge_colour) > 0;
   const cut = isRecord(matte.cut_to_black) ? matte.cut_to_black : {};
   if (Number(cut.worst_share) > Number(cut.warn_past)) {
+    const counted = cutCounts(cut);
     lines.push(
-      `His take looks cut to black outside a hard outline while its matte is soft: on frame ${cut.worst_frame}, ${Number(cut.dark) || 0} of ${Number(cut.edge) || 0} pixels of his soft edge beside his body are near black where the body next to them is not. ${
+      `His take looks cut to black outside a hard outline while its matte is soft: on frame ${cut.worst_frame}, ${counted.dark ?? "?"} of ${counted.edge ?? "?"} pixels of his soft edge beside his body are near black where the body next to them is not. ${
         edgeOn ? "With edge colour from inside on, those edge pixels take the colour of his own neighbouring pixels. With edge_colour at 0 they show as a dark rim round him." : "edge_colour is 0, so they show as a dark rim round him."
       }`,
     );
@@ -501,7 +538,8 @@ export function maskInVerdict(report) {
 /**
  * The proof in one sentence, as exactly what was compared, with what it does not cover in the same sentence: the
  * card pass resamples his take once, the outline finish changes a band inside his outline (the levels and the
- * depth measured), and the grain and one encode follow. Pure; reads only the report.
+ * depth measured), and the grain and one encode follow. It says on how many of the frames the proof had a pixel
+ * to check. It reads AVT's kept report and the worker's own report alike. Pure; reads only the report.
  */
 export function maskInProofLine(report) {
   const proof = isRecord(report?.proof) ? report.proof : {};
@@ -513,6 +551,8 @@ export function maskInProofLine(report) {
   const change = isRecord(finish.core_change) ? finish.core_change : {};
   const moved = Number(change.levels) || 0;
   const band = moved ? `the outline finish changed up to ${moved} of 255 levels in a band ${trim(Number(change.depth_px) || 0, 1)} px inside his outline` : "the outline finish changed nothing inside the 3 px solid core";
-  const after = finish.grain?.applied === true ? "one grain and one encode follow" : "one encode follows";
-  return `Proof: deep inside his matte (alpha 1, eroded ${eroded} px, past the outline finish's reach; ${Number(proof.pixels) || 0} pixels) the pre-grain frames read back from disk differ from the card pass's frames by ${Number.isFinite(levels) ? levels : "?"} of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, ${band}, and ${after}.`;
+  const after = grainRan(finish) ? "one grain and one encode follow" : "one encode follows";
+  // on how many frames anything was checked: said in the sentence itself, so a proof taken on one frame of many reads as that
+  const on = maskInProofFrames(report);
+  return `Proof: deep inside his matte (alpha 1, eroded ${eroded} px, past the outline finish's reach; ${Number(proof.pixels) || 0} pixels on ${on.checked ?? "?"} of ${on.frames ?? "?"} frames) the pre-grain frames read back from disk differ from the card pass's frames by ${Number.isFinite(levels) ? levels : "?"} of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, ${band}, and ${after}.`;
 }

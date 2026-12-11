@@ -105,7 +105,9 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/\$0, no generation, no paid call\. No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
     // what the outline step and the card pass do, in the words a person reads; the measured numbers with them
     expect(queue.description).toMatch(/edge pixels take the colour of his own neighbouring pixels/);
-    expect(queue.description).toMatch(/His take is sized and positioned to follow the camera, which resamples it once \(linear, with the narrowest filter that does not alias\)\. Measured on stripes at 1:1: on the pixel grid it keeps 99% of detail 1 pixel wide; half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. The picture is the guide's size and no larger\./);
+    expect(queue.description).toMatch(/His take is sized and positioned to follow the camera, which resamples it once \(linear\)\. Measured on stripes at 1:1: on the pixel grid his pixels come through to within 1 of 255 levels \(it keeps 99% of detail 1 pixel wide\); half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. Shown between 0\.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1\. The picture is the guide's size and no larger\./);
+    // it claims no more of the filter than was measured
+    expect(queue.description).not.toMatch(/does not alias|narrowest/);
     for (const tool of MASK_IN_TOOLS) expect(tool.description).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|his own take/i);
     // a take at another rate, and a file that names no colour matrix
     expect(queue.description).toMatch(/a take that is not 24 frames a second stops the job in words, unless options\.take_frame_map is "index"/);
@@ -204,7 +206,7 @@ describe("mask-in mcp tools", () => {
     // deno-lint-ignore no-explicit-any
     const [first, older] = out.mask_ins as any[];
     expect(first).toMatchObject({ guide_id: GUIDE, guide_name: "B1 push in", spec_revision: 2, shot_id: SHOT_ID, plate_asset_id: PLATE, status: "complete", note: null, job: { job_id: JOB, status: "complete", progress: 1 } });
-    expect(first.render.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
+    expect(first.render.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
     expect(first.render.proof_line).toMatch(/^Proof: deep inside his matte/);
     expect(first.render.his_pixels).toMatchObject({ model: "no model touches him and nothing of him is generated", resampled_times: 1 });
     expect(first.render.card_resample).toMatchObject({ interpolation: "Linear", times: 1, shown_px_per_take_px: { first: expect.any(Number), last: expect.any(Number) } });

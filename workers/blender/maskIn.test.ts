@@ -235,7 +235,7 @@ describe("what a mask-in keeps and says", () => {
       frames: 131,
       plate: pair({ plate: plate({ frames: 131, width: 1080, height: 1920 }) }).conform,
       person: { angle: { warn_frames: [], behind_frames: [], warn_past: 20, most: 4 }, absent_frames: [], take: { held_frames: [] } },
-      matte: { not_solid_frames: [], no_core_frames: [] },
+      matte: { not_solid_frames: [], no_core_frames: [], proof_core_px: Array.from({ length: 131 }, (_, n) => (n === 0 ? 9000 - 130 * 60 : 60)) },
       proof: { levels: 0, pixels: 9000, erode_px_least: 30, erode_px_most: 30 },
       finish: { settings: { edge_colour: 3, wrap: 0 }, core_change: { levels: 0 }, grain: { applied: true } },
       left_out: [],
@@ -243,7 +243,7 @@ describe("what a mask-in keeps and says", () => {
     expect(worker.maskInVerdict(report)).toEqual({
       tone: "ok",
       headline:
-        "He is laid over the plate on 131 frames. Proof: deep inside his matte (alpha 1, eroded 30 px, past the outline finish's reach; 9000 pixels) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed nothing inside the 3 px solid core, and one grain and one encode follow.",
+        "He is laid over the plate on 131 frames. Proof: deep inside his matte (alpha 1, eroded 30 px, past the outline finish's reach; 9000 pixels on 131 of 131 frames) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed nothing inside the 3 px solid core, and one grain and one encode follow.",
       lines: [],
     });
     // no grain: the sentence says so; a range of erosions is said as a range
@@ -255,6 +255,56 @@ describe("what a mask-in keeps and says", () => {
       expect(text).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
     }
     expect(worker.maskInVerdict(null).tone).toBe("none");
+  });
+
+  it("says in the proof sentence on how many frames anything was checked, and keeps the line for the rest (N1)", () => {
+    const report = {
+      frames: 3,
+      person: { angle: { warn_frames: [], behind_frames: [], warn_past: 20, most: 4 }, absent_frames: [], take: { held_frames: [] } },
+      matte: { not_solid_frames: [], no_core_frames: [[2, 3]], proof_core_px: [412, 0, 0] },
+      proof: { levels: 0, pixels: 412, erode_px_least: 30, erode_px_most: 38 },
+      finish: { settings: { edge_colour: 3, wrap: 0.15 }, core_change: { levels: 0 }, grain: { applied: false } },
+      left_out: [],
+    };
+    expect(worker.maskInProofFrames(report)).toEqual({ checked: 1, frames: 3 });
+    expect(worker.maskInProofLine(report)).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded 30 to 38 px, past the outline finish's reach; 412 pixels on 1 of 3 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
+    const got = worker.maskInVerdict(report);
+    expect(got.headline).toContain("412 pixels on 1 of 3 frames");
+    expect(got.lines).toEqual(["On 2 of 3 frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check there."]);
+    // a report that does not hold the count for every frame does not guess one
+    expect(worker.maskInProofLine({ ...report, matte: {} })).toContain("412 pixels on ? of 3 frames");
+    expect(worker.maskInProofFrames({ frames: 3, matte: { proof_core_px: [1, 2] } })).toEqual({ checked: null, frames: 3 });
+  });
+
+  it("words the worker's own report as it words AVT's kept one: the grain and the cut to black are read in both shapes (N3)", () => {
+    // the worker's report: the grain's own record with no `applied`, and the cut as a pair for every frame
+    const raw = {
+      frames: 3,
+      person: { angle: { warn_frames: [], behind_frames: [], warn_past: 20, most: 4 }, absent_frames: [], take: { held_frames: [] } },
+      matte: { not_solid_frames: [], no_core_frames: [], proof_core_px: [500, 480, 510], cut_to_black: { px: [[10, 900], [600, 1000], [20, 950]], worst_share: 0.6, worst_frame: 2, warn_past: 0.25 } },
+      proof: { levels: 0, pixels: 1490, erode_px_least: 30, erode_px_most: 30 },
+      finish: {
+        settings: { edge_colour: 3, wrap: 0.15, grain: 1.7 },
+        core_change: { levels: 20, frame: 3, pixels: 100, core_px: 4000, depth_px: 21.2 },
+        grain: { file: "finished.mp4", by: "film_grain.py, unchanged", strength: 1.7, size_px_at_3840: 0.9, size_px_here: 0.3, vignette: 0 },
+      },
+      left_out: [],
+    };
+    const kept = { ...raw, matte: { ...raw.matte, cut_to_black: { ...raw.matte.cut_to_black, dark: 600, edge: 1000 } }, finish: { ...raw.finish, grain: { applied: true, strength: 1.7 } } };
+    const [fromRaw, fromKept] = [worker.maskInVerdict(raw), worker.maskInVerdict(kept)];
+    expect(fromRaw).toEqual(fromKept);
+    expect(fromRaw.headline).toMatch(/and one grain and one encode follow\. 2 things to know\.$/);
+    expect(fromRaw.lines[0]).toContain("on frame 2, 600 of 1000 pixels of his soft edge beside his body are near black");
+    expect(fromRaw.lines.join(" ")).not.toMatch(/0 of 0 pixels/);
+    expect(worker.maskInHisPixels(raw)).toEqual(worker.maskInHisPixels(kept));
+    expect(JSON.stringify(worker.maskInHisPixels(raw))).toMatch(/grain/i);
+    // the worker's report with the grain off says so, in both readers
+    const off = { ...raw, finish: { ...raw.finish, settings: { ...raw.finish.settings, grain: 0 }, grain: { applied: false } } };
+    expect(worker.maskInProofLine(off)).toMatch(/and one encode follows\.$/);
+    expect(worker.maskInHisPixels(off)).toEqual(worker.maskInHisPixels({ ...kept, finish: { ...kept.finish, settings: off.finish.settings, grain: { applied: false } } }));
+    // a cut whose counts the report does not hold is not worded as 0 of 0
+    const bare = { ...raw, matte: { ...raw.matte, cut_to_black: { worst_share: 0.6, worst_frame: 2, warn_past: 0.25 } } };
+    expect(worker.maskInVerdict(bare).lines[0]).toContain("on frame 2, ? of ? pixels");
   });
 
   it("lists what to know, each as what was measured", () => {
@@ -390,7 +440,10 @@ describe("how deep the proof is taken, and how the card pass filters his take: o
     for (const key of ["at_1_to_1", "at_0.5"]) expect(worker.MASK_IN_CARD.measured[key]).toEqual(measured[key]);
     // and the line a person reads says those numbers
     const at = measured.at_1_to_1;
-    expect(worker.MASK_IN_CARD_LINE).toContain(`on the pixel grid it keeps ${Math.round(at.on_the_grid["1px"] * 100)}% of detail 1 pixel wide`);
+    expect(worker.MASK_IN_CARD_LINE).toContain(`on the pixel grid his pixels come through to within 1 of 255 levels (it keeps ${Math.round(at.on_the_grid["1px"] * 100)}% of detail 1 pixel wide)`);
+    // it claims no more of the filter than was measured (N2)
+    expect(worker.MASK_IN_CARD_LINE).toContain("Shown between 0.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1.");
+    expect(worker.MASK_IN_CARD_LINE).not.toMatch(/does not alias|narrowest/);
     expect(worker.MASK_IN_CARD_LINE).toContain(`half a pixel off the grid it keeps ${Math.round(at.half_a_pixel_off["1px"] * 100)}% of detail 1 pixel wide, ${Math.round(at.half_a_pixel_off["2px"] * 100)}% of 2 pixels and ${Math.round(at.half_a_pixel_off["4px"] * 100)}% of 4`);
     expect(worker.MASK_IN_CARD_LINE).toContain("The picture is the guide's size and no larger.");
   });

@@ -1560,9 +1560,13 @@ that. The assumption is written into the conform facts (`plate.colour`, `inputs.
 own height.
 
 **The card pass resamples his take once** (`card_resample` in the report). Linear interpolation on the card
-image, never "Closest", with the narrowest reconstruction filter that does not alias: 0.01 px where one take pixel
-covers one frame pixel or more, widening in a straight ramp to 1.5 px where it covers 0.75 or less. This is this
-job's own setting; the shot guide's look is not changed. Measured in Blender on stripes of 80 and 180
+image, never "Closest". The render's reconstruction filter is 0.01 px where one take pixel covers one frame pixel
+or more, widening in a straight ramp to 1.5 px where it covers 0.75 or less. This is this job's own setting; the
+shot guide's look is not changed. What was measured, and no more: at 1:1 on the pixel grid his pixels come through to within 1 of 255 levels. Between
+0.75 and 1 the filter is still narrow while his take is being shrunk, so detail finer than the frame's pixels can
+shimmer as the card moves, and sharpness can breathe as a move crosses 1:1 (the review of PR #649 measured 1 px
+stripes kept at 30% at a scale of 0.84, 41% at 0.88 and 49 to 55% from 0.90 to 0.98; those numbers are the
+review's and are not held by a test here). Measured in Blender on stripes of 80 and 180
 (`mask_in_test.py`, RMS contrast kept; 1 is all of it):
 
 | His take shown at | Stripes | On the pixel grid | Half a pixel off the grid |
@@ -1588,7 +1592,9 @@ used on every frame (`proof.erode_px`). With the chain's wrap of 0.15 that is 11
 30 at 1, 38 at 1.26 and 54 at 2; with the wrap at 0 it is 3. The most the frames differ is printed, carried to the
 job's log (`proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at
 most 0 of 255 levels on the deep core of his matte (alpha 1, eroded A to B px, past the reach of the outline
-finish): N pixels checked over F frames`) and written as `proof.levels`. Any number but 0 stops the job and nothing
+finish): N pixels checked on K of F frames`) and written as `proof.levels`. The headline sentence says the same
+count ("N pixels on K of F frames"), and when K is less than F a separate line says on how many frames the proof
+had nothing to check. Any number but 0 stops the job and nothing
 is filed. A matte with no pixel that deep on any frame stops the job too, in words. The API works the least
 erosion out again from the row's own finish and the reported scale and refuses a proof taken nearer his outline, a
 proof that is not 0, one taken on no pixel, or one on another count than the deep cores the report gives.

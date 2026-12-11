@@ -129,7 +129,7 @@ class TheProof(Folder):
         line = next(l for l in said if l.startswith("MASKIN proof:"))
         self.assertIn("the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels", line)
         self.assertIn("eroded 3 to 3 px", line)
-        self.assertIn(f"{proof['pixels']} pixels checked over 3 frames", line)
+        self.assertIn(f"{proof['pixels']} pixels checked on 3 of 3 frames", line)
         self.assertFalse(any(l.startswith("MASKIN finish:") for l in said))
         self.assertIn("it does not say they are his take's untouched pixels", report["limits"][3])
 

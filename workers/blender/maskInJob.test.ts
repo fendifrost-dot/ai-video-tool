@@ -690,7 +690,7 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
     expect(accepted).toMatchObject({ ok: true });
     const value = (accepted as { value: edge.MaskInResult }).value;
-    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+( to \d+)? px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\. \d+ things to know\.$/);
+    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+( to \d+)? px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\. \d+ things to know\.$/);
     expect(value.report.his_pixels).toMatchObject({ resampled_times: 1 });
     expect((value.report.proof as Rec).levels).toBe(0);
     expect((value.report.inputs as Rec).plate).toEqual({ asset_id: PLATE_ID, sha256: (body.maskIn.plate as Rec).sha256, verified: true });

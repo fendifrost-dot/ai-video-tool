@@ -419,7 +419,7 @@ describe("a mask-in's render is completed", () => {
     const got = await complete(db);
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ ok: true, maskInId: MASK, status: "complete", clipPath: paths.clip });
-    expect(got.body.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
+    expect(got.body.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
     const made = assetsMade(db);
     expect(made.map((a) => [a.asset_type, a.file_url, a.footage_role, a.shot_id, a.user_id, a.project_id])).toEqual([
       ["edited_clip", paths.clip, "reference", SHOT_ID, OWNER, PROJECT],

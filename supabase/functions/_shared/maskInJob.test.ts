@@ -20,7 +20,7 @@ import {
   maskInSummary,
   takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInProofErode } from "./maskIn.ts";
+import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInVerdict } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -181,7 +181,7 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
     // nothing the worker wrote as a sentence is kept: the warnings are AVT's own, from the checked numbers
     expect(value.warnings).toEqual(report.warnings);
     expect(value.warnings.join(" ")).toMatch(/guard/);
-    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\./);
+    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\./);
     // the headline says what was compared and nothing more
     expect(value.headline).not.toMatch(/his own take|the picture|the frames it wrote|his card to the level/i);
   });
@@ -205,6 +205,20 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
     expect(change.levels as number).toBeGreaterThan(0);
     expect(value.warnings.join(" ")).toMatch(new RegExp(`The outline finish changed his card's pixels inside the 3 px solid core of his matte by up to ${change.levels} of 255 levels: ${change.pixels} of ${change.core_px} core pixels on frame ${change.frame}, reaching [\\d.]+ px inside his outline`));
     expect((value.report.finish as Rec).order).toEqual(["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"]);
+  });
+
+  it("words the worker's own report, grain on, as it words the kept one: the same headline and the same lines (N3)", () => {
+    // the fixture's report is the worker's own, from a real run with the chain's grain: its grain record has no `applied`
+    const raw = kept.maskIn.report as Rec;
+    expect((raw.finish as Rec).settings).toMatchObject({ grain: 1.7 });
+    expect("applied" in ((raw.finish as Rec).grain as Rec)).toBe(false);
+    expect("dark" in ((raw.matte as Rec).cut_to_black as Rec)).toBe(false);
+    const worded = (maskInVerdict as (r: unknown) => { headline: string; lines: string[] })(raw);
+    expect(worded.headline).toBe(value.headline);
+    expect(worded.lines).toEqual(value.warnings);
+    expect(worded.headline).toMatch(/pixels on 6 of 6 frames\).*and one grain and one encode follow\. \d+ things to know\.$/);
+    expect((maskInHisPixels as (r: unknown) => Rec)(raw)).toEqual(value.report.his_pixels);
+    expect(JSON.stringify(worded)).not.toMatch(/0 of 0 pixels|with no grain/);
   });
 
   it("says what the job did to his pixels, once, and how the card pass resampled him (H3)", () => {
@@ -393,7 +407,7 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 
   it("says a job's result in one line, and notes its assets for what they are", () => {
-    expect(maskInSummary("B1 push in", value)).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
+    expect(maskInSummary("B1 push in", value)).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
     const note = maskInNote("B1 push in", "clip, silent", value);
     expect(note).toMatch(/no model touches him and nothing of him is generated; his take resampled once, by the card pass/);
     expect(`${note} ${maskInSummary("B1 push in", value)}`).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|his own take/i);
