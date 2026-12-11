@@ -128,6 +128,22 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/on his WHOLE outline and on every frame by itself/);
     expect(queue.description).toMatch(/It is NOT a touch-up of one place, it does nothing across time, and it does not repair a matte that is wrong in shape/);
     expect(queue.description).toMatch(/A result made with it is a TEST until the owner judges it/);
+    // the five plate numbers: on the plate only, off unless asked, the chain's numbers and c16's shadow said as other shots' numbers, the shadow's caster and limits said
+    expect(queue.description).toMatch(/Five more numbers of the finish change the PLATE, and each ONLY when asked\. The scene to his white: scene_gain_r 1 \(0\.2 to 2\), scene_gain_g 1 \(0\.2 to 2\), scene_gain_b 1 \(0\.2 to 2\)/);
+    expect(queue.description).toMatch(/The chain's own numbers \(0\.701, 0\.724, 0\.679\) were read off the Blender terrace plate, not off a generated plate: no number is a rule/);
+    expect(queue.description).toMatch(/shadow 0 \(0 to 0\.9\) is the share of the sun's light his shadow takes off the plate at its darkest \(0\.72 was the look on the earlier c16 shot, shadow at 0\.28 of lit; it is that shot's number, not a rule\), and shadow_soft 4 \(0 to 12\) is the sun's width in degrees/);
+    expect(queue.description).toMatch(/lit by the sun of the set's plan \(sky\.sun; a plan with no sun stops the job in words\)/);
+    expect(queue.description).toMatch(/receiving light and shadow and casting none of its own/);
+    expect(queue.description).toMatch(/it turns at most 90 degrees and his left stays his left; it turns about the middle of the lowest band of his matte/);
+    expect(queue.description).toMatch(/\(3\) the plate's own light is whatever the generator drew and can disagree with the set plan's sun/);
+    expect(queue.description).toMatch(/\(4\) it is received by every surface of the guide's plain set.*The guide's stand-in people cast nothing and receive nothing\./);
+    expect(queue.description).toMatch(/What these numbers do to him: It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\./);
+    expect(queue.description).not.toMatch(/His shadow on the plate's floor|never him|not touched/);
+    expect(queue.description).toMatch(/The caster is his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
+    expect(queue.description).toMatch(/followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor/);
+    expect(queue.description).toMatch(/nothing else of the plate casts onto him, and he takes no light from it/);
+    expect(queue.description).toMatch(/A result made with any of them is a TEST until the owner judges it/);
+    expect(queue.description).not.toMatch(/approved|verified/i);
     expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
     expect(queue.description).toMatch(/five stills/);
     expect(queue.description).toMatch(/that same crop with every pixel the outline step touched marked, a check picture/);

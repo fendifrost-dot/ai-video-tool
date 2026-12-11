@@ -91,8 +91,17 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * pixels of his take (the chain ran at 4K with his take near its own size): the render multiplies it by his size
  * on screen on each frame. grain_size is a length on the frame, in pixels of a frame 3840 high: the render scales
  * it to its own frame. The report gives the number used beside the number given (mask_in_comp.py). The
- * vignette is 0: step 11 does not list one, and the plate is a picture with its own lens. The chain's scene
- * steps (the scene to his white, the lens blur by distance) have no place here: there is no scene pass.
+ * vignette is 0: step 11 does not list one, and the plate is a picture with its own lens. The chain's lens blur
+ * by distance has no place here: the plate is a picture with its own lens and there is no depth of it. The
+ * chain's first finish step, the scene to his white, does have a place: here the plate IS the scene, so the
+ * step is offered on the plate (scene_gain_r, scene_gain_g, scene_gain_b, each off at 1). Each plate channel is
+ * multiplied in linear light before anything is laid on it: it changes the plate, and so what shows through his
+ * soft edge and goes into the wrap band (MASK_IN_PLATE_EDGE). The chain's own numbers (0.701,
+ * 0.724, 0.679) were read off the Blender terrace plate, not off a generated plate: none is a rule and the step
+ * is off unless a render asks for it. So is his shadow (shadow, off at 0; shadow_soft, the sun's width in
+ * degrees): a factor rendered on the guide's plain set (its surfaces receive and cast nothing of their own) and
+ * the set plan's own sun, with his matte as the caster's shape, multiplies the plate in linear light by
+ * 1 - shadow x (1 - factor), before he is laid over it. A result made with either is a test until the owner judges it.
  * There is no choke, and the matte is used as it came, unless a render asks for its soft edge to be firmed:
  * matte_floor and matte_ceiling, off at 0 and 1. With either off its resting number the card pass's alpha is
  * remapped on every frame by itself, alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on his WHOLE
@@ -101,9 +110,103 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * choke does to that part; the report says so. A result made with it is a test until the owner judges it
  * (docs/PROBLEM_INDEX.md: "a matte fix only as a test shown to Fendi").
  */
-export const MASK_IN_FINISH = Object.freeze({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
+export const MASK_IN_FINISH = Object.freeze({
+  edge_colour: 3,
+  edge_tween: 6,
+  wrap: 0.15,
+  grain: 1.7,
+  grain_size: 0.9,
+  vignette: 0,
+  matte_floor: 0,
+  matte_ceiling: 1,
+  scene_gain_r: 1,
+  scene_gain_g: 1,
+  scene_gain_b: 1,
+  shadow: 0,
+  shadow_soft: 4,
+});
 /** The same bounds the crane's finish holds (craneMove.mjs BOUNDS.finish_*): the wrap stops at 0.15, the PROBLEM_INDEX limit. */
-export const MASK_IN_BOUNDS = Object.freeze({ edge_colour: [0, 12], edge_tween: [0, 24], wrap: [0, 0.15], grain: [0, 8], grain_size: [0.3, 3], vignette: [0, 0.6], matte_floor: [0, 0.4], matte_ceiling: [0.5, 1] });
+export const MASK_IN_BOUNDS = Object.freeze({
+  edge_colour: [0, 12],
+  edge_tween: [0, 24],
+  wrap: [0, 0.15],
+  grain: [0, 8],
+  grain_size: [0.3, 3],
+  vignette: [0, 0.6],
+  matte_floor: [0, 0.4],
+  matte_ceiling: [0.5, 1],
+  // the crane's finish_scene_gain bounds (craneMove.mjs BOUNDS.finish_scene_gain)
+  scene_gain_r: [0.2, 2],
+  scene_gain_g: [0.2, 2],
+  scene_gain_b: [0.2, 2],
+  // the share of the sun's light his shadow takes off the plate at its darkest; 0.9 leaves a tenth
+  shadow: [0, 0.9],
+  // the sun's angular width, in degrees: how soft the edge of his shadow is
+  shadow_soft: [0, 12],
+});
+/** The chain's own scene-to-his-white numbers (crane finish scene_gain_rgb), read off the Blender terrace plate. Said beside a gain, never used as one. */
+export const MASK_IN_CHAIN_SCENE_GAIN = Object.freeze([0.701, 0.724, 0.679]);
+/**
+ * What the plate numbers do to him, said exactly (mask_in_comp.py PLATE_EDGE). The proof covers his matte's deep core
+ * only: at his soft edge (alpha under 1) the plate as finished shows through, and the light wrap blends a blurred copy
+ * of it into his edge band.
+ */
+export const MASK_IN_PLATE_EDGE =
+  "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+/** Whether a finish brings the plate to his white: any of the three gains off 1. Pure. */
+export function maskInGainOn(finish) {
+  return ["scene_gain_r", "scene_gain_g", "scene_gain_b"].some((k) => finish?.[k] !== undefined && finish?.[k] !== null && Number(finish[k]) !== 1);
+}
+/** The three gains as a list, red, green, blue; 1 where a finish leaves one out. Pure. */
+export function maskInGainOf(finish) {
+  return ["scene_gain_r", "scene_gain_g", "scene_gain_b"].map((k) => (finish?.[k] === undefined || finish?.[k] === null ? 1 : Number(finish[k])));
+}
+/** What bringing the plate to his white is, in words, from the three numbers alone. Pure. */
+export function maskInGainWords(finish) {
+  const rgb = maskInGainOf(finish);
+  const numbers = `red ${trim(rgb[0], 3)}, green ${trim(rgb[1], 3)}, blue ${trim(rgb[2], 3)}`;
+  if (!maskInGainOn(finish)) return { applied: false, rgb: [1, 1, 1], numbers, line: "the plate is laid as it was decoded: no gain" };
+  return {
+    applied: true,
+    rgb,
+    numbers,
+    what: `the plate was brought to his white: each of its channels multiplied in linear light (${numbers}), before ${maskInShadowOn(finish) ? "his shadow and before " : ""}he was laid over it. ${MASK_IN_PLATE_EDGE}`,
+    chain: `the chain's step 1 of the finish (the scene to his white), moved onto the plate. The chain's own numbers (${MASK_IN_CHAIN_SCENE_GAIN.join(", ")}) were read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it.`,
+    line: `the plate was brought to his white (${numbers}, in linear light)`,
+  };
+}
+/** Whether a finish lays his shadow on the plate: shadow over 0. Pure. */
+export function maskInShadowOn(finish) {
+  return Number(finish?.shadow) > 0;
+}
+/** A pixel counts as in his shadow when the factor there is under this: his outline takes more than half the sun's light. */
+export const MASK_IN_SHADOW_IN = 0.5;
+/** What the caster is (mask_in_shadow.py CASTER_WORDS). */
+export const MASK_IN_SHADOW_CASTER = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline";
+/** What his shadow on the plate is not (mask_in_shadow.py LIMITS). Said with every shadow, in the report, the log and the tool's description. */
+export const MASK_IN_SHADOW_LIMITS = Object.freeze([
+  "it falls where the guide's set is, not on the plate's own floor. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
+  `the caster is ${MASK_IN_SHADOW_CASTER}, turned at most 90 degrees so that his left stays his left.`,
+  "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
+  "it is received by every surface of the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast nothing and receive nothing.",
+  "nothing else of the plate casts onto him, and he takes no light from it.",
+  "it is a draft step: a test until the owner judges it.",
+]);
+/** What laying his shadow on the plate is, in words, from the finish alone. Pure. */
+export function maskInShadowWords(finish) {
+  const strength = Number(finish?.shadow) || 0;
+  const soft = finish?.shadow_soft === undefined || finish?.shadow_soft === null ? 4 : Number(finish.shadow_soft);
+  if (!(strength > 0)) return { applied: false, strength: 0, soft, line: "no shadow of him is laid on the plate" };
+  const numbers = `shadow ${trim(strength, 3)}, the sun ${trim(soft, 3)} degrees wide`;
+  return {
+    applied: true,
+    strength,
+    soft,
+    numbers,
+    what: `his shadow was laid on the plate (${numbers}): where his outline takes all of the sun's light the plate keeps ${trim(1 - strength, 3)} of its light. The plate is multiplied in linear light by 1 - shadow x (1 - factor), before he is laid over it. ${MASK_IN_PLATE_EDGE}`,
+    line: `his shadow was laid on the plate (${numbers}), a test until the owner judges it`,
+  };
+}
 /** Past this many frame pixels to one pixel of his take, his take is shown larger than its own size (mask_in_comp.py LARGER_THAN_TAKE). */
 export const MASK_IN_LARGER_THAN_TAKE = 1.001;
 /** matte_ceiling stands at least this far above matte_floor. The two bounds already give it (0.5 - 0.4); it is held by name too. */
@@ -474,6 +577,7 @@ export function maskInHisPixels(report) {
     resampled_times: 1,
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
     matte: maskInMatteWords(settings).line,
+    plate: [maskInGainWords(settings).line, maskInShadowWords(settings).line].join("; ") + (maskInGainOn(settings) || maskInShadowOn(settings) ? `. ${MASK_IN_PLATE_EDGE}` : ""),
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
       ? `the outline step changed his pixels by up to ${levels} of 255 levels in a band reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline (${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} pixels of the 3 px solid core on frame ${change.frame}); deeper than that the written frames hold the card pass's pixels to the level (the proof)`
@@ -555,6 +659,27 @@ export function maskInVerdict(report) {
       `The soft edge of his matte was firmed (${words.numbers}), on his whole outline and on every frame: matte values at or under ${trim(words.floor, 3)} are clear and values at or over ${trim(words.ceiling, 3)} are solid. This is not the matte as it came. ` +
         `In the head crop on frame ${at.frame ?? "?"}, ${Number(at.to_solid) || 0} pixels went from part-clear to solid and ${Number(at.to_clear) || 0} from part-clear to clear, of ${Number(at.part_clear) || 0} part-clear pixels. ` +
         `${words.edge_moves_words[0].toUpperCase()}${words.edge_moves_words.slice(1)}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at the head still. It is a test until the owner judges it.`,
+    );
+  }
+  const gainSaid = isRecord(report.scene_gain) && report.scene_gain.applied === true ? report.scene_gain : null;
+  if (gainSaid) {
+    const rgb = Array.isArray(gainSaid.rgb) ? gainSaid.rgb : [];
+    const words = maskInGainWords({ scene_gain_r: rgb[0], scene_gain_g: rgb[1], scene_gain_b: rgb[2] });
+    const withShadow = isRecord(report.shadow) && report.shadow.applied === true;
+    lines.push(`The plate was brought to his white (${words.numbers}): each plate channel multiplied in linear light before ${withShadow ? "his shadow and before " : ""}he was laid over it. ${MASK_IN_PLATE_EDGE} This is ${words.chain} It is a test until the owner judges it.`);
+  }
+  const shadowSaid = isRecord(report.shadow) && report.shadow.applied === true ? report.shadow : null;
+  if (shadowSaid) {
+    const words = maskInShadowWords({ shadow: shadowSaid.strength, shadow_soft: shadowSaid.soft_degrees });
+    const sun = isRecord(shadowSaid.sun) ? shadowSaid.sun : {};
+    const inShadow = isRecord(shadowSaid.in_shadow) ? shadowSaid.in_shadow : {};
+    const px = isRecord(inShadow.px_at) ? inShadow.px_at : {};
+    const caster = isRecord(shadowSaid.caster) ? shadowSaid.caster : null;
+    lines.push(
+      `His shadow was laid on the plate (${words.numbers}), cast from the sun at elevation ${trim(Number(sun.elevation), 2)} degrees and azimuth ${trim(Number(sun.azimuth), 2)} degrees, read from ${typeof sun.from === "string" ? sun.from : "the guide's built set"}. ` +
+        `It is in the picture on ${Number(inShadow.frames) || 0} of ${frames} frames (pixels where it takes more than half the sun's light: ${px.first ?? "?"} on the first frame, ${px.middle ?? "?"} on the middle, ${px.last ?? "?"} on the last). ` +
+        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees about the middle of the lowest band of his matte. ` : ""}${MASK_IN_PLATE_EDGE} ` +
+        `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
   }
   const shownMost = Number(report.card_resample?.shown_px_per_take_px?.most);

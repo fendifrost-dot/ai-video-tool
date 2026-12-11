@@ -163,7 +163,10 @@ figure. A move that goes to his side is a cut to his side take, or a question fo
 
 **What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
 him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
-[Firming the soft edge](#mask-in-matte-edge)). A result is a draft of the placing and the outline.
+[Firming the soft edge](#mask-in-matte-edge)). When a render asks, it brings the PLATE to his white and lays his
+shadow on the plate ([The plate to his white, and his shadow](#mask-in-shadow)); both change the plate, and so what
+shows through his soft edge.
+A result is a draft of the placing and the outline.
 
 **How sharp he comes through.** The picture is the guide's size and no larger, and his take is resampled once to
 fit it. Measured on stripes at 1:1: on the pixel grid the card pass keeps 99% of detail 1 pixel wide; half a pixel
@@ -254,7 +257,7 @@ Guide `b48d6786` (revision 2, take 6547 frames 500 to 630 on its card) over the 
   of 1920 through frame 37 and 4.4 px at frame 43, after which the floor leaves the frame. The plate's push-in
   drifts from the guide's by about 2.5% at the end, where no floor is in frame.
 - **Not done on that draft:** no relight or grade to this plate (his light is the 5 Dec relight to the earlier
-  terrace still), no shadow of him on the floor, no lens match, no performance match, and it was judged from frame
+  terrace still), no shadow of him on the floor (an option since, [below](#mask-in-shadow)), no lens match, no performance match, and it was judged from frame
   sheets and measurements, not played. The plate is 720p shown at 1080 by 1920.
 
 <a id="mask-in-matte-edge"></a>
@@ -283,13 +286,82 @@ practical". The answer, as built:
   beside the same shot with the two numbers off, as a test (`docs/PROBLEM_INDEX.md`: "a matte fix only as a test
   shown to Fendi").
 
+**Live, 11 Dec 2026.** The matte edge option went live that day: the migration applied through Lovable and the
+live function read back with both rows; `edit-render-worker-api` and `avt-mcp` redeployed; the front end
+published; the Studio worker pulled and restarted with no mask-in in flight.
+
+**First run on his footage, 11 Dec 2026. OBSERVED, not judged by him.** Meditate B1, mask-in `f0696a45`, job
+`834df378`, finish `matte_floor` 0.15, `matte_ceiling` 0.6, `edge_colour` 0, `wrap` 0.
+
+- Proof 0 on 128,007,952 pixels on 131 of 131 frames.
+- In the head crop of frame 131, of 27,802 part-clear pixels, 12,144 went solid and 8,232 went clear.
+- The soft edge at his head measured 2.2 take pixels (4 on screen) on the matte as used.
+- Beside the same shot with the matte as it came (job `77942cf6`), the rim of his ear and his earring are defined.
+- Seen on stills by the agent: a faint pale line on the lower rim of his ear and pale specks at his beard edge on
+  the other side; none seen at his collar or shoulders.
+- The count of pixels differing between the two clips rises smoothly through the shot (no single-frame jump).
+- Not watched in motion. His words on it: none yet.
+
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Firming the soft edge of his
 matte".
 
+<a id="mask-in-shadow"></a>
+
+### The plate to his white, and his shadow (built 11 Dec 2026; a test, not judged by him)
+
+Why: he must belong to the room ([`../SHOT_RULES.md`](../SHOT_RULES.md) rule 5), and he is masked in, never redrawn
+([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md)). On the B1 draft he sits on the paving with no shadow, and
+the plate is bright beside him (luma p50 about 190, p99 about 233; OBSERVED). Both of these steps change the plate.
+Nothing is done to his take's pixels inside the core of his matte: the proof is taken with them on. At his soft edge
+and in the wrap band the picture is a mix of him and the plate as finished, as it always is, so a darker or warmer
+plate makes that band darker or warmer.
+
+- **The plate to his white** (`scene_gain_r`, `scene_gain_g`, `scene_gain_b`, 0.2 to 2, off at 1). The chain's step
+  1 of the finish, the scene to his white, moved onto the plate: each plate channel multiplied in linear light
+  before he is laid over it. The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate,
+  not off a generated plate. No number is a rule. Read the gains off this plate beside his take before using them
+  (RECOMMENDATION).
+- **His shadow** (`shadow`, 0 to 0.9, off at 0; `shadow_soft`, the sun's width, 0 to 12 degrees, 4 when left out).
+  One more Blender pass on the guide's own plain set: every surface white, receiving light and shadow and casting
+  none of its own, lit by the sun of the set's plan (`sky.sun`; a plan with no sun stops the job in words). The
+  caster is his take's matte on a copy of his card, turned square to the sun: **his front outline turned to face the
+  sun, an approximation of his shape from the sun's side, not his true side outline.** It turns at most 90 degrees
+  (the nearer of the two ways square to the sun), so his left stays his left, and it turns about the middle of the
+  lowest band of his matte, so his shadow stays at his base. The pass gives a factor (lit with him over lit without
+  him, 32 samples, 4 shadow rays, not blurred); the plate is multiplied by `1 - shadow x (1 - factor)` in linear
+  light. 0.72 (shadow at
+  0.28 of lit, a sun 4 degrees wide) was the look on the earlier c16 shot
+  ([`HIS_TAKE_IN_A_BUILT_PLATE.md`](HIS_TAKE_IN_A_BUILT_PLATE.md)); it is that shot's number, not a rule and not the
+  default. That shot also had a thin contact line under him; this job does not draw one.
+- **Its limits, said with every post.** (1) It falls where the GUIDE's set is, not on the plate's own floor. The
+  plate followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it
+  does not bend over anything the plate drew that the guide's set does not have. (2) The caster is his front outline
+  turned to face the sun, turned at most 90 degrees so that his left stays his left. (3) The plate's own light is
+  whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the
+  plate's own shadows: look at it. (4) It is received by every surface of the guide's plain set, and those surfaces
+  cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground,
+  and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does
+  not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast
+  nothing and receive nothing.
+  (5) Nothing else of the plate casts onto him and he takes no light from it. (6) It is a draft step, a test until he
+  judges it.
+- **What the report says.** The numbers, the sun used and where it was read from, the caster's turn and pivot, on
+  how many frames the shadow is in the picture, its pixel count on the first, middle and last frame, and the pass's
+  seconds. OBSERVED on this machine: 5.1 s on the synthetic run (6 frames at 720 by 1280); 1.28 s a frame at 1080 by
+  1920 on the terrace plan, so about 2.8 minutes for a 131-frame shot. It has not been timed on a B1 render.
+- **How to run it.** Queue the same mask-in with `finish: { shadow, shadow_soft }` and, apart, the three gains. One
+  change per pass: post it beside the same shot with the numbers off. Look at which way the plate's own shadows
+  fall before anything else. Watch the clip in motion with the song for the shadow sliding against the plate's
+  floor.
+
+The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow".
+
 ### What is not known
 
-- Whether firming the matte's soft edge gives him a clean ear on B1 without a fringe at his collar. No render of it
-  through AVT had been made when this was written.
+- Whether firming the matte's soft edge gives him a clean ear on B1 in motion. One render was made (above) and has
+  not been watched in motion or judged by him.
+- Whether his shadow, cast in the guide's set, sits on a generated plate's floor closely enough to read. No render
+  of it on his footage has been made.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.

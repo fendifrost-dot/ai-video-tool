@@ -20,9 +20,11 @@
 //   4. decodes the plate's frames at the guide's size with one fixed command (allowlist.mjs plateDecodeCommand).
 //      A take or a plate whose file names no colour matrix is read as BT.709 when it is 720 pixels high or more
 //      (maskIn.mjs maskInColourRule), and the report and the log say so;
-//   5. runs the two allowlisted commands: Blender on mask_in.py (his card alone, clear film), then the worker's
-//      Python on mask_in_comp.py (card over plate, the outline finish, the proof on the written frames, one
-//      grain last);
+//   5. runs the allowlisted commands: Blender on mask_in.py (his card alone, clear film); ONLY when the finish asks
+//      for his shadow, Blender on mask_in_shadow.py (the guide's set, plain white, lit by its plan's own sun, with
+//      his matte as the caster's shape: one factor picture a frame); then the worker's Python on mask_in_comp.py
+//      (the plate brought to his white and his shadow laid on it when asked, card over plate, the outline finish,
+//      the proof on the written frames, one grain last);
 //   6. makes the silent clip the way every review file is made, and uploads the clip, the report and five stills.
 //
 // The job row cannot add an argument, a path, a size or a sample count. A signed link is never written to a log, a
@@ -34,8 +36,9 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { maskInCardCommand, maskInCompCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { maskInCardCommand, maskInCompCommand, maskInShadowCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInShadowOn, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { validatePlan } from "./setPlan.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -111,6 +114,19 @@ export function maskInInputs(claim, storageHost = null) {
   }
   const cards = takeCardInputs(claim, guide.spec, storageHost);
   if (!cards.ok) return { ok: false, error: cards.error.replace("Queue the guide again.", "Queue the mask-in again.") };
+  // the guide's set and its plan, only when the finish asks for his shadow: the sun is the plan's own, and the
+  // plan has to be the revision the guide was written for (a camera keyed through one plan is not cast through another)
+  let plan = null;
+  if (maskInShadowOn(options.options.finish)) {
+    const set = claim?.set;
+    if (!isRecord(set) || !isRecord(set.plan)) return { ok: false, error: "this mask-in asks for his shadow and the claim handed no plan for the guide's set. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    const checkedPlan = validatePlan(set.plan);
+    if (!checkedPlan.ok) return { ok: false, error: `the set's plan does not pass its check: ${checkedPlan.errors.slice(0, 3).join("; ")}. Change the plan on Setup and save it, then save the guide for the new plan.` };
+    const wantSet = isRecord(guide.spec.set) ? guide.spec.set : {};
+    if (typeof set.id !== "string" || typeof wantSet.id !== "string" || set.id.toLowerCase() !== wantSet.id.toLowerCase()) return { ok: false, error: "the claim handed a different set from the one the guide names. Queue the mask-in again." };
+    if (set.planRevision !== wantSet.plan_revision) return { ok: false, error: `the guide was written for revision ${wantSet.plan_revision} of the set's plan and the claim handed revision ${plain(set.planRevision, 12)}. Save the guide for the plan as it is now, then queue the mask-in again.` };
+    plan = set.plan;
+  }
   const ups = claim?.uploads;
   const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
   const clip = link(ups?.clip);
@@ -132,6 +148,7 @@ export function maskInInputs(claim, storageHost = null) {
     person: card.person,
     name: plain(guide.name ?? guide.spec.name, 80),
     options: options.options,
+    plan,
     plate: { ...plate, role: "plate" },
     takes: cards.takes,
     uploads: { clip, report, stills },
@@ -147,7 +164,7 @@ export function maskInReason(stderr) {
 
 /** The lines the composite printed for the job's log: the proof, what the finish changed, and the grain. Pure. */
 export function maskInSaid(stdout) {
-  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 4);
+  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 6);
 }
 
 /**
@@ -230,7 +247,8 @@ async function layHim(
   if (!reviewArgv || !runCommand) throw new Error("this worker has no step that makes a mask-in's clip. Update the Studio worker, then queue the mask-in again.");
   const handed = maskInInputs(claim, storageHost);
   if (!handed.ok) throw new Error(handed.error);
-  const { guide, person, options } = handed;
+  const { guide, person, options, plan } = handed;
+  const shadowAsked = maskInShadowOn(options.finish);
   const [width, height] = guideSize(guide);
 
   mkdirSync(workDir, { recursive: true });
@@ -350,7 +368,8 @@ async function layHim(
   writeFileSync(inputsFile, `${JSON.stringify(inputs)}\n`);
 
   await say("progress", { detail: `rendering ${person.name}'s card alone through ${handed.name || "the guide"}'s camera: ${guide.frames} frames at ${width} by ${height}`, progress: 0.08 });
-  // Two scripts make the middle of the job: the card pass is 0.08 to 0.55 of it, the composite 0.55 to 0.84.
+  // The scripts make the middle of the job: the card pass is 0.08 to 0.55 of it (to 0.4 when the shadow pass
+  // follows it, which is 0.4 to 0.55), the composite 0.55 to 0.84.
   const sent = [];
   let lastSent = -Infinity;
   const progressIn = (from, span) => ({ progress, words }) => {
@@ -361,15 +380,34 @@ async function layHim(
   };
   const runs = { spawnImpl, env: buildEnv(env, { ffmpeg, tmp }), timeoutMs, late: `the mask-in did not finish in ${Math.round(timeoutMs / 60000)} minutes and was stopped. Queue it again; if it stops again, save the guide with fewer frames.` };
   const cardDir = join(job, "card");
-  const card = await runBlender(maskInCardCommand({ blender, guideFile, cardsFile, outDir: cardDir }), { ...runs, onProgress: progressIn(0.08, 0.47), noStart: "Check AVT_BLENDER on the Studio worker, then queue the mask-in again." });
+  const card = await runBlender(maskInCardCommand({ blender, guideFile, cardsFile, outDir: cardDir }), { ...runs, onProgress: progressIn(0.08, shadowAsked ? 0.32 : 0.47), noStart: "Check AVT_BLENDER on the Studio worker, then queue the mask-in again." });
   await Promise.all(sent);
   if (card.code !== 0 || readBuildResult(card.stdout)?.ok !== true) {
     throw new Error(maskInReason(card.stderr) || `his card's render stopped${card.code ? ` (exit ${card.code})` : ""} and gave no reason. Queue the mask-in again; if it stops again, read the worker's log on the Studio.`);
   }
   if (!written(job, join("card", "card.json"), OUTSIDE)) throw new Error("his card's render finished and wrote no record. Nothing was saved. Queue the mask-in again.");
 
+  // only when the finish asks for it: his shadow, as a factor, from the guide's set and its plan's own sun
+  let shadowDir = null;
+  if (shadowAsked) {
+    await say("progress", { detail: `his shadow: the guide's set lit by its plan's sun, his matte as the caster, ${guide.frames} frames`, progress: 0.4 });
+    const planFile = join(job, "plan.json");
+    writeFileSync(planFile, `${JSON.stringify(plan)}\n`);
+    shadowDir = join(job, "shadow");
+    const cast = await runBlender(maskInShadowCommand({ blender, planFile, guideFile, cardsFile, outDir: shadowDir, soft: options.finish.shadow_soft }), {
+      ...runs,
+      onProgress: progressIn(0.4, 0.15),
+      noStart: "Check AVT_BLENDER on the Studio worker, then queue the mask-in again.",
+    });
+    await Promise.all(sent);
+    if (cast.code !== 0 || readBuildResult(cast.stdout)?.ok !== true) {
+      throw new Error(maskInReason(cast.stderr) || `his shadow's render stopped${cast.code ? ` (exit ${cast.code})` : ""} and gave no reason. Queue the mask-in again; if it stops again, read the worker's log on the Studio.`);
+    }
+    if (!written(job, join("shadow", "shadow.json"), OUTSIDE)) throw new Error("his shadow's render finished and wrote no record. Nothing was saved. Queue the mask-in again.");
+  }
+
   await say("progress", { detail: "laying him over the plate, frame by frame", progress: 0.55 });
-  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish }), {
+  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir }), {
     ...runs,
     onProgress: progressIn(0.55, 0.29),
     noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",

@@ -417,17 +417,37 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 });
 
-describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211120000_mask_in_matte_edge.sql), read as text and held to the same numbers", () => {
+describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211180000_mask_in_shadow.sql), read as text and held to the same numbers", () => {
   const first = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
-  const sql = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
+  const edge = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
   const door = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
   const firstDoor = first.slice(first.indexOf("create or replace function public.queue_mask_in"));
+  const edgeDoor = edge.slice(edge.indexOf("create or replace function public.queue_mask_in"));
 
-  it("is the first door with two more finish numbers and nothing else changed: the same signature, rights and body", () => {
+  it("is the matte-edge door with five more finish numbers, all on the plate, and nothing else changed", () => {
     const strip = (text: string) =>
       text
         .split("\n")
-        .filter((line) => !/^\s*--/.test(line) && !/when 'matte_(floor|ceiling)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .filter((line) => !/^\s*--/.test(line) && !/when '(scene_gain_[rgb]|shadow|shadow_soft)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .join("\n");
+    expect(strip(door)).toBe(strip(edgeDoor));
+    expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
+    expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
+    expect(sql).toContain("notify pgrst, 'reload schema';");
+    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    // the description a client reads says what each new number does: they change the plate
+    expect(door).toMatch(/bring the plate to his white in linear light only when asked: 1 leaves it/);
+    expect(door).not.toMatch(/never him|touches his pixels/);
+    expect(door).toMatch(/lay his shadow on the plate from the guide''s set and its plan''s own sun only when asked: shadow 0 lays none/);
+  });
+
+  it("is the first door with seven more finish numbers and nothing else changed: the same signature, rights and body", () => {
+    const strip = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => !/^\s*--/.test(line) && !/when '(matte_(floor|ceiling)|scene_gain_[rgb]|shadow|shadow_soft)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
         .join("\n");
     expect(strip(door)).toBe(strip(firstDoor));
     expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
@@ -577,5 +597,89 @@ describe("a mask-in that firmed the soft edge of his matte (a real run kept as w
     // and the plain run keeps its sentence
     const plainThin = changed((b) => void (((b.report.matte as Rec).solid_share as number[])[1] = 0.9));
     expect(((plainThin as { value: MaskInResult }).value.report.warnings as string[]).join(" ")).toMatch(/The matte was used as it came\./);
+  });
+});
+
+describe("a mask-in with the plate brought to his white and his shadow on its floor (a real run kept as workers/blender/__fixtures__/maskInBodyShadow.json)", () => {
+  const cast = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadow.json", "utf8")) as { spec: Rec; plateAssetId: string; options: MaskInOptions; sun: { elevation: number; azimuth: number }; maskIn: Rec };
+  const castBound = { plateAssetId: cast.plateAssetId, options: cast.options, sun: cast.sun };
+  const castChanged = (edit: (b: { report: Rec }) => void, over: Partial<typeof castBound> = {}) => {
+    const copy = JSON.parse(JSON.stringify(cast.maskIn));
+    edit(copy);
+    return acceptMaskIn(copy, cast.spec, { ...castBound, ...over });
+  };
+
+  it("is accepted for the job and the sun that asked for it, and the kept report says what was done to the plate, from where, and its limits", () => {
+    expect(cast.options.finish).toMatchObject({ scene_gain_r: 0.701, scene_gain_g: 0.724, scene_gain_b: 0.679, shadow: 0.72, shadow_soft: 4 });
+    const got = acceptMaskIn(cast.maskIn, cast.spec, castBound);
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    expect(report.scene_gain).toMatchObject({ applied: true, rgb: [0.701, 0.724, 0.679] });
+    expect(String((report.scene_gain as Rec).chain)).toMatch(/read off the Blender terrace plate, not off this plate/);
+    const shadow = report.shadow as Rec;
+    expect(shadow).toMatchObject({ applied: true, strength: 0.72, soft_degrees: 4, sun: { elevation: 45, azimuth: 258 } });
+    expect(String((shadow.sun as Rec).from)).toMatch(/its plan's sky\.sun/);
+    expect((shadow.caster as Rec).what).toBe("his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline");
+    const inShadow = shadow.in_shadow as Rec;
+    expect(inShadow.frames).toBe((inShadow.px as number[]).filter((v) => v > 0).length);
+    expect(inShadow.px_at).toEqual({ first: (inShadow.px as number[])[0], middle: (inShadow.px as number[])[2], last: (inShadow.px as number[])[5] });
+    expect(shadow.limits as string[]).toHaveLength(6);
+    // the turn, its pivot, the set casting nothing, and the darkest share on every frame are kept
+    expect(Math.abs((shadow.caster as Rec).turn_degrees as number)).toBeLessThanOrEqual(90);
+    expect(((shadow.caster as Rec).pivot as Rec).share_across).toEqual(expect.any(Number));
+    expect(String(((shadow.caster as Rec).pivot as Rec).what)).toMatch(/lowest 5% of his matte's height, the median over the take frames/);
+    expect(shadow.set_casts).toBe(false);
+    expect(String(shadow.receiver)).toMatch(/cast none of their own.*stand-in people.*cast nothing and receive nothing/);
+    expect((inShadow.darkest as number[]).length).toBe(6);
+    expect(shadow.seconds as number).toBeGreaterThan(0);
+    const order = (report.finish as Rec).order as string[];
+    expect(order.slice(0, 3)).toEqual(["the plate brought to his white (red 0.701, green 0.724, blue 0.679), in linear light", "his shadow laid on the plate (shadow 0.72, the sun 4 degrees wide), in linear light", "card over plate (straight alpha)"]);
+    expect((report.proof as Rec).levels).toBe(0);
+    expect(report.his_pixels).toMatchObject({ plate: expect.stringMatching(/the plate was brought to his white .*; his shadow was laid on the plate .*, a test until the owner judges it\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\.$/) });
+    expect(JSON.stringify(report)).not.toMatch(/not touched/);
+    const lines = report.warnings as string[];
+    const shadowLine = lines.find((w) => w.startsWith("His shadow was laid on the plate"));
+    expect(shadowLine).toMatch(/cast from the sun at elevation 45 degrees and azimuth 258 degrees, read from the guide's built set/);
+    expect(shadowLine).toMatch(/It is in the picture on \d of 6 frames/);
+    expect(shadowLine).toMatch(/His caster was turned [\d.]+ degrees about the middle of the lowest band of his matte\. It changes the plate\./);
+    expect(shadowLine).toMatch(/\(1\) it falls where the guide's set is.*\(2\) the caster is his front outline turned to face the sun.*\(3\) the plate's own light is whatever the generator drew.*\(4\) it is received by every surface of the guide's plain set.*\(5\) nothing else of the plate casts onto him, and he takes no light from it\. \(6\) it is a draft step: a test until the owner judges it\.$/);
+    expect(lines.find((w) => w.startsWith("The plate was brought to his white"))).toMatch(/before his shadow and before he was laid over it\. It changes the plate\..*It is a test until the owner judges it\.$/);
+    expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is refused when the report's account of the plate is not what the job asked: asked and not said, said and not asked, other numbers, another sun", () => {
+    const off = (finish: Rec) => ({ ...cast.options, finish: { ...cast.options.finish, ...finish } });
+    // the same report for a job that asked for no shadow, or no gain, or other numbers
+    expect(errorOf(castChanged(() => {}, { options: off({ shadow: 0 }) }))).toMatch(/shadow/);
+    expect(errorOf(castChanged(() => {}, { options: off({ scene_gain_g: 1 }) }))).toMatch(/scene_gain_g/);
+    expect(errorOf(castChanged(() => {}, { options: off({ shadow_soft: 6 }) }))).toMatch(/shadow_soft/);
+    // the settings agree and the report's own account does not
+    expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).applied = false)))).toMatch(/asked for his shadow on the plate, and the report does not say it was laid/);
+    expect(errorOf(castChanged((b) => void delete b.report.shadow))).toMatch(/does not say whether his shadow was laid/);
+    expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).strength = 0.5)))).toMatch(/shadow strength and sun width are not the two this mask-in asked for/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).sun as Rec).azimuth = 250)))).toMatch(/the report's sun is not the set plan's \(elevation 45, azimuth 258 degrees\)/);
+    expect(errorOf(castChanged(() => {}, { sun: { elevation: 30, azimuth: 258 } }))).toMatch(/sun is not the set plan's/);
+    expect(errorOf(castChanged(() => {}, { sun: null }))).toMatch(/no sun from the set's plan/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).caster as Rec).what = "his side")))).toMatch(/what cast his shadow/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).in_shadow as Rec).px = [1, 2])))).toMatch(/how many pixels his shadow covers/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).caster as Rec).turn_degrees = 150)))).toMatch(/turned at most 90 degrees/);
+    expect(errorOf(castChanged((b) => void delete ((b.report.shadow as Rec).caster as Rec).pivot))).toMatch(/where his caster was turned about/);
+    expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).set_casts = true)))).toMatch(/cast nothing of their own/);
+    expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).in_shadow as Rec).darkest = [0.95, 0, 0, 0, 0, 0])))).toMatch(/at its darkest/);
+    // the worker rounds the darkest share to 4 decimals, so it can read up to 0.00005 over a shadow asked with more decimals: that is not a refusal
+    expect(castChanged((b) => void ((((b.report.shadow as Rec).in_shadow as Rec).darkest as number[])[0] = 0.72004))).toMatchObject({ ok: true });
+    expect(errorOf(castChanged((b) => void ((((b.report.shadow as Rec).in_shadow as Rec).darkest as number[])[0] = 0.7202)))).toMatch(/at its darkest/);
+    expect(errorOf(castChanged((b) => void ((b.report.scene_gain as Rec).applied = false)))).toMatch(/asked for the plate to be brought to his white, and the report does not say it was/);
+    expect(errorOf(castChanged((b) => void ((b.report.scene_gain as Rec).rgb = [0.7, 0.724, 0.679])))).toMatch(/gains on the plate are not the three/);
+    // and the plain run, for a plain job, says neither; said to have either, it is refused
+    expect(errorOf(changed((b) => void ((b.report.shadow as Rec).applied = true)))).toMatch(/asked for no shadow, and the report says his shadow was laid/);
+    expect(errorOf(changed((b) => void ((b.report.scene_gain as Rec).applied = true)))).toMatch(/asked for the plate as it was decoded, and the report says it was brought to his white/);
+    expect(errorOf(changed((b) => void delete b.report.scene_gain))).toMatch(/does not say whether the plate was brought to his white/);
+    const plainKept = (acceptMaskIn(kept.maskIn, kept.spec, bound) as { value: MaskInResult }).value.report;
+    expect(plainKept.scene_gain).toEqual({ applied: false, rgb: [1, 1, 1] });
+    expect(plainKept.shadow).toEqual({ applied: false, strength: 0, soft_degrees: 4 });
+    expect((plainKept.warnings as string[]).some((w) => /shadow|his white/.test(w))).toBe(false);
+    // a worker older than these numbers reports eight settings: refused before the plate is read
+    expect(errorOf(changed((b) => { for (const k of ["scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"]) delete ((b.report.finish as Rec).settings as Rec)[k]; }))).toMatch(/was not run with the scene_gain_r this mask-in asked for \(1\)/);
   });
 });
