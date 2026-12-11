@@ -12,6 +12,7 @@ import {
   FINISH_BOUNDS,
   FINISH_DEFAULTS,
   MATTE_EDGE_WORDS,
+  PLATE_FINISH_WORDS,
   MASK_IN_JOB_GONE,
   MASK_IN_LIMIT_LINE,
   MASK_IN_WORDS,
@@ -164,7 +165,7 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
           {face && <li>{face}</li>}
           {Object.keys(render.finish).length > 0 && (
             <li>
-              Outline finish as run:{" "}
+              Finish as run:{" "}
               {Object.entries(render.finish)
                 .map(([key, value]) => `${key.replace(/_/g, " ")} ${value}`)
                 .join(", ")}
@@ -301,7 +302,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             </select>
           </label>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">
-            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, and the matte ceiling is off at 1)</summary>
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, and the shadow is off at 0)</summary>
             <div className="mt-1 flex flex-wrap gap-2">
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
@@ -312,6 +313,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             </div>
             <p className="mt-1 text-[10px] text-foreground/45">The edge tween is written down and not applied: nothing across time is done to his matte. The grain is laid once, last.</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-edge-help">{MATTE_EDGE_WORDS}</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-plate-finish-help">{PLATE_FINISH_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" className="h-8 text-[11px]" disabled={sending} onClick={() => void queue()} data-testid="setup-mask-in-queue">

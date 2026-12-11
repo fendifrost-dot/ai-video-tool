@@ -242,6 +242,15 @@ export function maskInCompScriptPath() {
   }
 }
 
+/** The script that renders his shadow as a factor through a guide's camera (method "mask-in", the shadow pass, only when asked). */
+export function maskInShadowScriptPath() {
+  try {
+    return fileURLToPath(new URL("./mask_in_shadow.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/mask_in_shadow.py");
+  }
+}
+
 /** The most plate frames one mask-in decodes (maskIn.mjs MASK_IN_LIMITS.decodeFrames). */
 const PLATE_DECODE_MAX = 1200;
 /** A guide's two frame sizes, which a plate is brought to: each side from 2 to 1920. */
@@ -345,15 +354,50 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
 }
 
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
-const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling"];
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"];
+/** The samples of the shadow pass: a factor, not a picture, so few (mask_in_shadow.py). */
+export const MASK_IN_SHADOW_SAMPLES = 8;
+/** The widest sun the shadow pass takes, in degrees (maskIn.mjs MASK_IN_BOUNDS.shadow_soft). */
+const MASK_IN_SHADOW_SOFT_MAX = 12;
+
+/**
+ * A mask-in's shadow pass, run only when its finish asks for a shadow (shadow over 0): Blender, headless, on
+ * mask_in_shadow.py, which builds the guide's set from its plan (every surface plain white, lit by the plan's own
+ * sun) and renders on every guide frame the factor his outline takes off the light there. Built from local paths
+ * the worker made itself (the plan and the guide it wrote from the claim, the record of which folder the card's
+ * frames were decoded into, this job's own folder). The one number is the sun's width in degrees, a finite number
+ * from 0 to 12 that the caller has already held to its bounds; the sample count is fixed here. The job row
+ * supplies no other argument.
+ */
+export function maskInShadowCommand({ blender, planFile, guideFile, cardsFile, outDir, soft } = {}) {
+  for (const [what, value] of [["blender", blender], ["planFile", planFile], ["guideFile", guideFile], ["cardsFile", cardsFile], ["outDir", outDir]]) {
+    if (!absolute(value)) throw new Error(`the mask-in's shadow pass needs an absolute ${what} path`);
+  }
+  if (typeof soft !== "number" || !Number.isFinite(soft) || soft < 0 || soft > MASK_IN_SHADOW_SOFT_MAX) throw new Error(`the mask-in's shadow pass needs the sun's width as a number of degrees from 0 to ${MASK_IN_SHADOW_SOFT_MAX}`);
+  return [
+    blender,
+    "--python-exit-code", "1",
+    "-b",
+    "--factory-startup",
+    "-P", maskInShadowScriptPath(),
+    "--",
+    "--plan", planFile,
+    "--guide", guideFile,
+    "--cards", cardsFile,
+    "--out", outDir,
+    "--soft", String(soft),
+    "--samples", String(MASK_IN_SHADOW_SAMPLES),
+  ];
+}
 
 /**
  * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
- * own. The finish is written here as JSON from eight plain numbers, which the caller has already held to their
- * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number stops the command being built,
- * so no text from a job row reaches the command line.
+ * own. The finish is written here as JSON from thirteen plain numbers, which the caller has already held to their
+ * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number from 0 to 100 stops the command
+ * being built, so no text from a job row reaches the command line. `shadowDir` is the shadow pass's own folder in
+ * this job, given only when the finish asks for a shadow.
  */
-export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish } = {}) {
+export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null } = {}) {
   if (typeof python !== "string" || python === "") throw new Error("the mask-in needs the worker's Python");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the mask-in needs ffmpeg");
   for (const [what, value] of [["cardDir", cardDir], ["plateDir", plateDir], ["conformFile", conformFile], ["inputsFile", inputsFile], ["outDir", outDir]]) {
@@ -365,6 +409,9 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
     if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 100) throw new Error(`the mask-in needs the finish's ${key} as a number`);
     numbers[key] = n;
   }
+  const shadowAsked = numbers.shadow > 0;
+  if (shadowAsked !== (shadowDir !== null)) throw new Error(shadowAsked ? "the mask-in asks for a shadow and the composite was given no shadow pass" : "the composite was given a shadow pass the mask-in did not ask for");
+  if (shadowDir !== null && !absolute(shadowDir)) throw new Error("the mask-in needs an absolute shadowDir path");
   return [
     python, "-I", maskInCompScriptPath(),
     "--card", cardDir,
@@ -374,6 +421,7 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
     "--settings", JSON.stringify(numbers),
     "--out", outDir,
     "--ffmpeg", ffmpeg,
+    ...(shadowDir !== null ? ["--shadow", shadowDir] : []),
   ];
 }
 

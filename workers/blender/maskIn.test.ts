@@ -34,7 +34,10 @@ describe("the outline finish's numbers", () => {
   it("are the chain's own by default: edge colour 3, edge tween 6, wrap 0.15, one grain 1.7", () => {
     // docs/videos/meditate/build/01_THE_CHAIN.md step 11
     // the two matte numbers rest at 0 and 1: the matte is used as it came unless a render asks otherwise
-    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
+    // the plate's three gains rest at 1 and the shadow at 0: the plate is laid as it was decoded unless a render asks otherwise
+    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4 });
+    expect(worker.maskInGainOn(worker.MASK_IN_FINISH)).toBe(false);
+    expect(worker.maskInShadowOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInMatteFirmed(worker.MASK_IN_FINISH)).toBe(false);
     const got = worker.validateMaskInOptions(undefined);
     expect(got).toEqual({ ok: true, errors: [], options: { frame_map: null, finish: { ...worker.MASK_IN_FINISH } } });
@@ -43,7 +46,7 @@ describe("the outline finish's numbers", () => {
   });
 
   it("has no choke of the matte to ask for, and the wrap stops at 0.15", () => {
-    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling"]);
+    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"]);
     expect(worker.validateMaskInOptions({ finish: { edge_choke: 0.15 } }).errors[0]).toContain("options.finish.edge_choke is not a number of the outline finish");
     expect(worker.validateMaskInOptions({ finish: { wrap: 0.5 } }).errors).toEqual(["options.finish.wrap must be between 0 and 0.15"]);
   });
@@ -95,7 +98,47 @@ describe("the outline finish's numbers", () => {
   it("can each be set per render, and 0 switches a step off", () => {
     const got = worker.validateMaskInOptions({ finish: { edge_colour: 0, wrap: 0, grain: 0, vignette: 0.1 }, frame_map: "index", note: "draft 2" });
     expect(got.ok).toBe(true);
-    expect(got.options).toEqual({ frame_map: "index", finish: { edge_colour: 0, edge_tween: 6, wrap: 0, grain: 0, grain_size: 0.9, vignette: 0.1, matte_floor: 0, matte_ceiling: 1 }, note: "draft 2" });
+    expect(got.options).toEqual({ frame_map: "index", finish: { ...worker.MASK_IN_FINISH, edge_colour: 0, wrap: 0, grain: 0, vignette: 0.1 }, note: "draft 2" });
+  });
+
+  it("brings the plate to his white only when a render asks, in the crane's own bounds, and says the chain's numbers were read off another plate", () => {
+    for (const key of ["scene_gain_r", "scene_gain_g", "scene_gain_b"]) expect(worker.MASK_IN_BOUNDS[key]).toEqual([0.2, 2]);
+    const asked = worker.validateMaskInOptions({ finish: { scene_gain_r: 0.701, scene_gain_g: 0.724, scene_gain_b: 0.679 } });
+    expect(asked.ok).toBe(true);
+    expect(worker.maskInGainOn(asked.options.finish)).toBe(true);
+    expect(worker.maskInGainOn({ scene_gain_b: 0.9 })).toBe(true);
+    expect(worker.maskInGainOn({})).toBe(false);
+    expect(worker.maskInGainOf({ scene_gain_g: 0.5 })).toEqual([1, 0.5, 1]);
+    expect(worker.validateMaskInOptions({ finish: { scene_gain_r: 0.1 } }).errors).toEqual(["options.finish.scene_gain_r must be between 0.2 and 2"]);
+    expect(worker.validateMaskInOptions({ finish: { scene_gain_g: 2.5 } }).errors).toEqual(["options.finish.scene_gain_g must be between 0.2 and 2"]);
+    expect(worker.maskInGainWords({}).line).toBe("the plate is laid as it was decoded: no gain");
+    const words = worker.maskInGainWords(asked.options.finish);
+    expect(words).toMatchObject({ applied: true, rgb: [0.701, 0.724, 0.679], numbers: "red 0.701, green 0.724, blue 0.679" });
+    expect(words.chain).toMatch(/read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it/);
+    expect(words.line).toMatch(/his pixels are not touched by it/);
+    expect(worker.MASK_IN_CHAIN_SCENE_GAIN).toEqual([0.701, 0.724, 0.679]);
+  });
+
+  it("lays his shadow on the plate only when a render asks, and says what casts it and what it is not", () => {
+    expect(worker.MASK_IN_BOUNDS.shadow).toEqual([0, 0.9]);
+    expect(worker.MASK_IN_BOUNDS.shadow_soft).toEqual([0, 12]);
+    const asked = worker.validateMaskInOptions({ finish: { shadow: 0.72 } });
+    expect(asked.ok).toBe(true);
+    expect(asked.options.finish).toMatchObject({ shadow: 0.72, shadow_soft: 4 });
+    expect(worker.maskInShadowOn(asked.options.finish)).toBe(true);
+    expect(worker.maskInShadowOn({ shadow_soft: 8 })).toBe(false);
+    expect(worker.validateMaskInOptions({ finish: { shadow: 0.95 } }).errors).toEqual(["options.finish.shadow must be between 0 and 0.9"]);
+    expect(worker.validateMaskInOptions({ finish: { shadow_soft: 13 } }).errors).toEqual(["options.finish.shadow_soft must be between 0 and 12"]);
+    expect(worker.maskInShadowWords({}).line).toBe("no shadow of him is laid on the plate");
+    const words = worker.maskInShadowWords(asked.options.finish);
+    expect(words).toMatchObject({ applied: true, strength: 0.72, soft: 4, numbers: "shadow 0.72, the sun 4 degrees wide" });
+    expect(words.what).toMatch(/the plate keeps 0\.28 of its light/);
+    expect(worker.MASK_IN_SHADOW_CASTER).toBe("his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline");
+    expect(worker.MASK_IN_SHADOW_LIMITS).toHaveLength(4);
+    expect(worker.MASK_IN_SHADOW_LIMITS[0]).toMatch(/followed the guide's camera only approximately/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[2]).toMatch(/he takes no light from it/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[3]).toMatch(/a test until the owner judges it/);
+    expect(JSON.stringify([words, worker.maskInGainWords({ scene_gain_r: 0.8 }), worker.MASK_IN_SHADOW_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
   });
 
   it("refuses what is not a plain number in bounds, an unknown option, and options that are not a small record", () => {
@@ -446,7 +489,7 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
     // the door as the newest migration leaves it
-    const sql = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });

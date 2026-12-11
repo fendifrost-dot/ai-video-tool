@@ -1519,10 +1519,13 @@ nothing that is trusted.
    frames the pairing reads, at the guide's size.
 4. `mask_in.py` (Blender, Eevee, clear film) renders the card alone through the guide's keyed camera: his take
    unlit, the matte as alpha, 16-bit RGBA, one frame a guide frame. This is the one resample of his take (below).
-5. `mask_in_comp.py` (no Blender) lays the card over the plate, runs the outline finish, writes each pre-grain
+5. Only when the finish asks for his shadow: `mask_in_shadow.py` (Blender, EEVEE) renders the shadow factor in the
+   guide's own set, lit by its plan's sun (below).
+6. `mask_in_comp.py` (no Blender) brings the plate to his white and lays his shadow on it when asked, lays the card
+   over the plate, runs the outline finish, writes each pre-grain
    frame to disk, **reads the written frames back and takes the proof on them**, writes the five stills, and then
    one film grain, last.
-6. The worker encodes the clip (silent, 24 fps, libx264), makes the song review copy when the project has a song,
+7. The worker encodes the clip (silent, 24 fps, libx264), makes the song review copy when the project has a song,
    uploads, and sends the report. `edit-render-worker-api` holds the report to the guide's spec and the row's
    options, reads the seven files' sizes back from Storage, writes to the `mask_ins` row first (and stops, filing
    nothing, when the row has been deleted or handed to another job since), then files the clip and the five
@@ -1627,6 +1630,9 @@ set per render, 0 switches a step off, and none is a rule:
 | `vignette` | 0 | 0 to 0.6 | Off: the plate is a picture with its own lens. |
 | `matte_floor` | 0 | 0 to 0.4 | **Off at 0.** With `matte_ceiling`: firms the soft edge of his whole matte (below). Matte values at or under it become clear. |
 | `matte_ceiling` | 1 | 0.5 to 1 | **Off at 1.** Matte values at or over it become solid. |
+| `scene_gain_r`, `scene_gain_g`, `scene_gain_b` | 1 | 0.2 to 2 each | **Off at 1.** On the PLATE only: each plate channel multiplied in linear light, before he is laid over it (below). |
+| `shadow` | 0 | 0 to 0.9 | **Off at 0.** On the PLATE only: his shadow on its floor, the share of the sun's light it takes at its darkest (below). |
+| `shadow_soft` | 4 | 0 to 12 | The sun's width in degrees for the shadow: how soft its edge is. Read only when `shadow` is over 0. |
 
 There is no median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
 (`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came, unless a render moves `matte_floor` or
@@ -1666,6 +1672,70 @@ painted, and nothing is done across time.
   window with no mask-in queued or running. Anything refused in that window cost $0 and is queued again.
 - *Its status.* `docs/PROBLEM_INDEX.md` still says "Never: median, choke or re-key" for a fading part, and a matte fix is "only as a test shown to Fendi". Every result made with
   these numbers on is that test, posted beside the same shot with them off, until he judges it.
+
+**The plate brought to his white** (`scene_gain_r`, `scene_gain_g`, `scene_gain_b`; built 11 Dec 2026; a test, not
+judged by him). The chain's first finish step, the scene to his white (`crane_finish.py scene_to_his_white`), moved
+onto the plate: here the plate IS the scene. When any of the three is off 1, each plate frame is taken to linear
+light (the sRGB curve, as `crane_finish.py` writes it), each channel multiplied by its gain, and taken back, in
+floating point from the decode until the frame is written. It is done before his shadow and before he is laid over
+the plate, and never to his pixels. All three at 1: the plate is the very array that was decoded and the frames are
+the frames this job wrote before these numbers existed (tested byte for byte).
+
+- *Why.* On Meditate B1 the plate is bright (luma p50 about 190, p99 about 233, OBSERVED) and he reads dark beside
+  it. The crane finish brings its scene to his white (`scene_gain_rgb` 0.701, 0.724, 0.679, linear); the mask-in had
+  no such step.
+- *The numbers.* The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate, not off a
+  generated plate. None is a rule and the step is off unless a render asks. Read the gains off this plate beside his
+  take before using them.
+
+**His shadow on the plate's floor** (`shadow`, `shadow_soft`; built 11 Dec 2026; a test, not judged by him). The
+card casts nothing by itself, so he reads as laid onto the paving. When `shadow` is over 0 the job runs one more
+Blender pass, `mask_in_shadow.py`, after the card pass and before the composite. With `shadow` at 0 that pass does not
+run and the composite is handed no shadow.
+
+- *The scene.* The guide's own set, built from its plan the way a shot guide builds it (`set_build.build_set`,
+  every texture left out). Every surface is drawn one plain white diffuse; the sky is put out and the plan's lamps
+  taken away. The one light is a sun lamp standing where the **plan's own sun** stands (`sky.sun.elevation` and
+  `sky.sun.azimuth`, `set_build.sun_direction`), its angular width `shadow_soft`. The claim hands the worker the
+  guide's built set and its plan (read from `built_sets` as the job's own user's, at the revision the guide was
+  written for; only when a shadow is asked). A plan with no sun stops the job in words: no direction is made up.
+- *The receiver.* Every surface of the guide's set as its plan builds it: the ground and the floors among them,
+  and a step, a wall or a crate where the set has one. The guide's stand-ins are not built and cast nothing.
+- *The caster.* A copy of his card, the same size and anchor, with his take's matte as its shape (alpha 0.5 and up
+  is solid), the take frame the card pass shows on each guide frame. It is unseen by the camera. A card is one flat
+  view, so a sun from the side would cast it as a sliver: the copy is turned about the upright line through his
+  floor point to face the sun's direction across the ground. That is **his front outline turned to face the sun: an
+  approximation of his shape from the sun's side, not his true side outline.**
+- *The factor.* On every frame, through the guide's keyed camera, two EEVEE renders at 8 samples in linear light:
+  the white set lit WITH the caster and WITHOUT it. The factor is the first over the second, clamped to 0..1, and 1
+  where the second has no light. So the set's own shading and its own shadows do not print onto the plate. It is
+  written as 16-bit grey (`shadow/f_####.png`). Nothing of the set's picture reaches the clip.
+- *The composite.* The plate (already brought to his white when asked) is multiplied in linear light by
+  `1 - shadow x (1 - factor)`, before he is laid over it. His pixels are not touched; the proof is taken as before
+  and stays 0 with the shadow on (tested in `mask_in_comp_test.py`, in `mask_in_test.py` with Blender real, and in
+  the worker's real run).
+- *The number.* 0.72 was the look on the earlier c16 shot ("shadow at 0.28 of lit", with a sun 4 degrees wide,
+  `docs/recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`). It is that shot's number, not a rule, and not the default. That shot
+  also had a thin contact line under him; this job does not draw one.
+- *What the report says.* `shadow` gives the two numbers, the sun used and where it was read
+  (`sun.from`), the caster in words, the receiver in words, on every frame how many pixels his shadow covers where it
+  takes more than half the sun's light (`in_shadow.px`), on how many frames it is in the picture and its count on the
+  first, middle and last frame, and the pass's seconds. A line under "things to know" says the same with the four
+  limits below. `edit-render-worker-api` reads the set's plan again at `complete` and refuses a report whose shadow
+  account is not what the job asked: asked and not said, said and not asked, other numbers, or another sun.
+- *Its cost.* On the synthetic run (6 frames at 720x1280, the Meditate terrace plan) the pass took 2.7 s, set build
+  included (OBSERVED, this machine). Two renders a frame, so it grows with the frame count and the size; it was not
+  timed at 131 frames at 1080x1920.
+- *Its limits, said wherever it is offered.* (1) It falls where the GUIDE's set is. The plate is a generated picture
+  that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it
+  does not bend over anything the plate drew that the guide's set does not have. (2) The caster is his front
+  outline turned to face the sun. (3) Nothing else of the plate casts onto him, and he takes no light from it. (4)
+  It is a draft step: a test until the owner judges it.
+
+**Bringing the five plate numbers live.** As with the matte numbers: a worker from before them refuses a job whose
+options name them, and `edit-render-worker-api` refuses a report whose finish has eight settings. The Studio worker
+is pulled and restarted and the function is redeployed in one window with no mask-in queued or running; the
+migration `20261211180000_mask_in_shadow.sql` goes in through Lovable in that window.
 
 The report also warns when his take is shown larger than its own size with `edge_colour` over 0: at that
 enlargement the chain's edge colour lays one flat colour over the whole soft edge (the pale band of the first B1
@@ -1714,14 +1784,19 @@ only.
   last, the head still cut and not resized, the marked still, the cut-to-black count, the report. Synthetic
   frames. **Not in CI.**
 - `mask_in_test.py`: Blender headless on a synthetic take and matte, and the stripe measurements of the card pass.
-  Skips where Blender is not installed; **not in CI**.
+  The shadow pass on a small set: one 16-bit factor a frame, the shadow falling away from the plan's sun, the set's
+  own shading not in the factor, the caster turned to the sun, a plan with no sun and a sun wider than 12 degrees
+  refused, and the composite over a flat plate with the shadow on (proof 0; the lit plate only gained, the shadowed
+  plate at 0.28 of its light in linear light). Skips where Blender is not installed; **not in CI**.
 - `maskIn.test.ts`: the worker's and the edge's validator held to one text; the options; every case of the plate's
   pairing; the take's rate; the colour rule; the finish's reach held to the Python constants; the card filter and
   the measured numbers held to `mask_in.py`; the note counted the same way as the SQL door.
 - `maskInJob.test.ts` (worker): the claim's inputs, the commands argument for argument, the plate refusals with
   ffprobe and ffmpeg real, and one whole job with Blender, ffmpeg and Python real on a synthetic take, matte and
   plate (6 frames at 720x1280), whose result the edge's `acceptMaskIn` accepts and whose tampered copies it refuses.
-  That run's `complete` body is kept as `__fixtures__/maskInBody.json` (numbers and hashes; no picture). Also: a
+  That run's `complete` body is kept as `__fixtures__/maskInBody.json` (numbers and hashes; no picture), the firmed
+  run's as `maskInBodyFirmed.json`, and a run with the three gains and the shadow on, over the Meditate terrace
+  plan, as `maskInBodyShadow.json`. Also: a
   30 fps take stopping before any decode, 23.976 passing, `take_frame_map` going on; a synthetic untagged 720p
   clip read wrong without the rule and within 2 levels with it; a failure sentence carrying no link, token or path.
 - `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,
@@ -1745,7 +1820,10 @@ from this job has been judged by him.
   placing and the outline. Relight and grade of his pixels to the plate are the next step, not in this job.
 - Nothing of the plate can stand in front of him. A railing, a guard or smoke the plate shows in front of where he
   sits is covered by him.
-- The card casts no shadow on the plate and takes no light from it.
+- The card takes no light from the plate. Its shadow on the plate's floor is a test option (`shadow`, above): it
+  falls where the guide's set is, it is cast by his front outline turned to face the sun, and nothing of the plate
+  casts onto him. No contact line is drawn under him.
+- The scene-to-his-white gains are typed by hand. Nothing here reads them off the plate.
 - `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
   PROBLEM_INDEX row, measured first, and not for this job to guess at.
 - The matte is not made or repaired here. A matte that carries background round his ear (take 6547: the grey

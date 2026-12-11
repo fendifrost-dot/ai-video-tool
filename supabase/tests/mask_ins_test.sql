@@ -1,5 +1,5 @@
--- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql replaced it. Runs with
--- every migration applied (scripts/db/throwaway.sh).
+-- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql and then
+-- 20261211180000_mask_in_shadow.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -104,6 +104,10 @@ begin
   v_other := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
     '{"finish": {"matte_floor": 0.15, "matte_ceiling": 0.6, "edge_colour": 0, "wrap": 0}}'::jsonb);
   if v_other = v_job then raise exception 'a mask-in with a firmed matte was answered with the plain one''s job'; end if;
+  -- a mask-in that brings the plate to his white and lays his shadow is taken, and is another mask-in again
+  v_other := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
+    '{"finish": {"scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679, "shadow": 0.72, "shadow_soft": 4}}'::jsonb);
+  if v_other = v_job then raise exception 'a mask-in with a gain and a shadow was answered with the plain one''s job'; end if;
 end $$;
 
 -- what the door refuses: a guide with no take card or two, a plate that is not this project's video, options out of bounds
@@ -125,6 +129,12 @@ select pg_temp.refused('a finish number that is text was stored', 'finish.grain 
 select pg_temp.refused('a matte floor past its bound was stored', 'finish.matte_floor has to be a number from 0 to 0.4', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_floor": 0.5}}');
 select pg_temp.refused('a matte ceiling under its bound was stored', 'finish.matte_ceiling has to be a number from 0.5 to 1', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_ceiling": 0.4}}');
 select pg_temp.refused('a matte floor that is text was stored', 'finish.matte_floor has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_floor": "0.15"}}');
+-- the five plate numbers are held to their bounds (20261211180000_mask_in_shadow.sql)
+select pg_temp.refused('a scene gain under its bound was stored', 'finish.scene_gain_r has to be a number from 0.2 to 2', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"scene_gain_r": 0.1}}');
+select pg_temp.refused('a scene gain past its bound was stored', 'finish.scene_gain_b has to be a number from 0.2 to 2', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"scene_gain_b": 2.5}}');
+select pg_temp.refused('a shadow past its bound was stored', 'finish.shadow has to be a number from 0 to 0.9', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.95}}');
+select pg_temp.refused('a sun wider than its bound was stored', 'finish.shadow_soft has to be a number from 0 to 12', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow_soft": 13}}');
+select pg_temp.refused('a shadow that is text was stored', 'finish.shadow has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": "0.72"}}');
 select pg_temp.refused('a take_frame_map nobody knows was stored', 'take_frame_map has to be', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"take_frame_map": "nearest"}');
 select pg_temp.refused('a note that is not text was stored', 'the note has to be text', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"note": 5}');
 

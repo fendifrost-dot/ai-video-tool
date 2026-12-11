@@ -608,3 +608,59 @@ describe("a mask-in's render is completed", () => {
     expect(mask(others)).toMatchObject({ status: "rendering", error: null });
   });
 });
+
+describe("a mask-in that asks for his shadow", () => {
+  const cast = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadow.json", "utf8")) as { spec: Row; plateAssetId: string; options: Row; sun: Row; maskIn: Row };
+  const plan = JSON.parse(readFileSync("workers/blender/__fixtures__/meditate_terrace_plan.json", "utf8")) as Row;
+  const SET_ID = (spec.set as Row).id as string;
+  const setRow = (over: Row = {}): Row => ({ id: SET_ID, user_id: OWNER, project_id: PROJECT, name: "Meditate terrace", plan: copy(plan), plan_revision: (spec.set as Row).plan_revision, ...over });
+  const shadowWorld = (over: Partial<Record<string, Row[]>> = {}) => world({ mask_ins: [maskRow({ options: cast.options })], built_sets: [setRow()], ...over });
+
+  it("is handed the guide's set and its plan, read as the job's own user's in its project; a mask-in with no shadow reads no set", async () => {
+    const db = fakeDb(shadowWorld());
+    const got = await claim(db);
+    expect(got.body).toMatchObject({ ok: true, maskIn: { options: cast.options }, set: { id: SET_ID, name: "Meditate terrace", planRevision: (spec.set as Row).plan_revision } });
+    expect(got.body.set.plan.sky.sun).toMatchObject({ elevation: 45, azimuth: 258 });
+    const read = db.log.find((c) => c.table === "built_sets" && c.op === "select")!;
+    expect(read.filters).toEqual([["eq", "id", SET_ID], ["eq", "user_id", OWNER], ["eq", "project_id", PROJECT]]);
+    const plain = fakeDb(world({ built_sets: [setRow()] }));
+    const plainGot = await claim(plain);
+    expect("set" in plainGot.body).toBe(false);
+    expect(plain.log.some((c) => c.table === "built_sets")).toBe(false);
+  });
+
+  it("is stopped in words when the set is gone, another account's, at another revision, or its plan gives no sun", async () => {
+    const noSun = copy(plan);
+    delete noSun.sky.sun;
+    for (const [sets, why] of [
+      [[], /cast from the guide's set: the built set this guide names was not found/],
+      [[setRow({ user_id: OTHER })], /the built set this guide names was not found/],
+      [[setRow({ plan_revision: 9 })], /plan is now at revision 9/],
+      [[setRow({ plan: noSun })], /sky\.sun|no sun/],
+    ] as [Row[], RegExp][]) {
+      const db = fakeDb(shadowWorld({ built_sets: sets }));
+      expectStopped(db, await claim(db), why);
+    }
+  });
+
+  it("on complete is held to the sun of the set's plan, read again: the same report is refused when the plan's sun has moved", async () => {
+    const shadowClaimed = (sets: Row[]) => fakeDb(world({ edit_renders: [jobRow({ status: "rendering", worker_id: WORKER_ID })], mask_ins: [maskRow({ status: "rendering", options: cast.options })], built_sets: sets, shot_guides: [guideRow({ spec: copy(cast.spec) })] }));
+    const files = cast.maskIn.files as { clip: Row; report: Row; stills: Row[] };
+    sizes.clear();
+    sizes.set(paths.clip, files.clip.bytes);
+    sizes.set(paths.report, files.report.bytes);
+    paths.stills.forEach((st, i) => sizes.set(st.path, files.stills[i].bytes));
+    const db = shadowClaimed([setRow()]);
+    const got = await complete(db, { maskIn: copy(cast.maskIn) });
+    expect(got.status).toBe(200);
+    expect(mask(db).report.shadow).toMatchObject({ applied: true, strength: 0.72, sun: { elevation: 45, azimuth: 258 } });
+    expect(mask(db).report.scene_gain).toMatchObject({ applied: true, rgb: [0.701, 0.724, 0.679] });
+    const moved = copy(plan);
+    moved.sky.sun.azimuth = 200;
+    const later = shadowClaimed([setRow({ plan: moved })]);
+    const refused = await complete(later, { maskIn: copy(cast.maskIn) });
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toMatch(/the report's sun is not the set plan's \(elevation 45, azimuth 200 degrees\)/);
+    expect(assetsMade(later)).toEqual([]);
+  });
+});

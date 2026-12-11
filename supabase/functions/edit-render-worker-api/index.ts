@@ -83,6 +83,7 @@ import {
   MASK_IN_METHOD,
   type MaskInFile,
   acceptMaskIn,
+  maskInShadowSet,
   guideForMaskIn,
   isMaskIn,
   maskInAlreadyFiled,
@@ -733,6 +734,16 @@ serve(async (req) => {
       const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);
       if (!shot) return await stop("the shot this mask-in is for was not found in this project: it may have been deleted");
+      // his shadow is cast from the guide's set and its plan's own sun: read only when the mask-in asks for it
+      let shadowSet: { id: string; name: string; plan: Record<string, unknown>; planRevision: number } | null = null;
+      if (Number(bound.options.finish.shadow) > 0) {
+        const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
+        const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+        if (setErr) return await stop(`the guide's built set could not be read (${setErr.message}). Queue the mask-in again.`);
+        const cast = maskInShadowSet(set, from.spec, bound.options);
+        if (!cast.ok) return await stop(cast.error);
+        shadowSet = cast.set;
+      }
       const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId].map((id) => id.toLowerCase()))];
       const { data: fileAssets, error: fileAssetsErr } = await db
         .from("project_assets")
@@ -802,6 +813,7 @@ serve(async (req) => {
         upload: null,
         guide: { id: bound.guideId, name: from.name, spec: from.spec, specRevision: bound.specRevision, shotId: bound.shotId },
         maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options },
+        ...(shadowSet ? { set: shadowSet } : {}),
         plate,
         takes: [{ card: from.person.name as string, take: takeDerived ? { ...take, derived: takeDerived } : take, matte }],
         uploads: { clip: clipUp, report: reportUp, stills: stillUps },
@@ -1368,7 +1380,17 @@ serve(async (req) => {
     if (shotErr) return json(500, { ok: false, error: "shot_read_failed", message: shotErr.message });
     if (!shot) return await refuse("the shot this mask-in is for was not found in this project: it may have been deleted");
     if (body.maskIn === undefined || body.maskIn === null) return await refuse("the worker sent no mask-in");
-    const accepted = acceptMaskIn(body.maskIn, from.spec, bound);
+    // a shadow is held to the sun of the set's plan as it is now, read again: the plan the job was handed
+    let sun: { elevation: number; azimuth: number } | null = null;
+    if (Number(bound.options.finish.shadow) > 0) {
+      const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
+      const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+      if (setErr) return json(500, { ok: false, error: "set_read_failed", message: setErr.message });
+      const cast = maskInShadowSet(set, from.spec, bound.options);
+      if (!cast.ok) return await refuse(cast.error);
+      sun = cast.sun;
+    }
+    const accepted = acceptMaskIn(body.maskIn, from.spec, { ...bound, sun });
     if (!accepted.ok) return await refuse(accepted.error);
     const result = accepted.value;
     const paths = maskInPaths(row.user_id, jobProject, bound.guideId, row.id, result.frames);

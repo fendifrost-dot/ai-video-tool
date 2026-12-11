@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, PLATE_FINISH_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -84,7 +84,16 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
-    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
+    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4 });
+    // the five plate numbers: held to their bounds as typed, and said for what they are beside their inputs
+    expect(checkMaskIn(PLATE, "", { scene_gain_r: "0.701", shadow: "0.72" })).toMatchObject({ ok: true, options: { finish: { scene_gain_r: 0.701, shadow: 0.72 } } });
+    expect(checkMaskIn(PLATE, "", { scene_gain_g: "0.1" })).toMatchObject({ ok: false });
+    expect(checkMaskIn(PLATE, "", { shadow: "0.95" })).toMatchObject({ ok: false });
+    expect(checkMaskIn(PLATE, "", { shadow_soft: "13" })).toMatchObject({ ok: false });
+    expect(PLATE_FINISH_WORDS).toMatch(/his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
+    expect(PLATE_FINISH_WORDS).toMatch(/None of these numbers touches his pixels\. A result made with them is a test until it is judged\.$/);
+    expect(PLATE_FINISH_WORDS).toMatch(/not off this kind of plate: no number is a rule/);
+    expect(PLATE_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
     expect(FINISH_BOUNDS.wrap).toEqual([0, 0.15]);
     expect(Object.keys(FINISH_BOUNDS)).toEqual(Object.keys(FINISH_DEFAULTS));
     // the two matte numbers: held to their bounds as typed, and said for what they are beside their inputs
@@ -136,6 +145,18 @@ describe("what a stored mask-in shows", () => {
     expect(render.face.first).toBeGreaterThan(0);
     expect(faceWords(render.face)).toMatch(/^His face is \d+ px wide on the first frame, \d+ px on the last, and \d+ px at its widest \(frame \d\)\.$/);
     expect(faceWords({ first: null, last: null, widest: null, widestFrame: null })).toBeNull();
+    // left alone, the plate is not mentioned among what was done to his pixels
+    expect(render.hisPixels.join(" ")).not.toMatch(/plate was brought|shadow/);
+    // a render that brought the plate to his white and laid his shadow says so, plainly, with its limit as a thing to know
+    const cast = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadow.json", "utf8")) as { spec: Rec; options: Rec; sun: { elevation: number; azimuth: number }; maskIn: Rec };
+    const castBound = maskInMatchesJob({ id: "m1", guide_id: "00000000-0000-4000-8000-00000000000a", shot_id: String(cast.spec.shot_id), spec_revision: 2, plate_asset_id: PLATE, options: cast.options, status: "rendering", job_id: "00000000-0000-4000-8000-00000000000b" }, "00000000-0000-4000-8000-00000000000b");
+    if (!castBound.ok) throw new Error(castBound.error);
+    const castAccepted = acceptMaskIn(cast.maskIn, cast.spec, { ...castBound, sun: cast.sun });
+    if (!castAccepted.ok) throw new Error(castAccepted.error);
+    const shadowed = maskInRender({ status: "complete", clip_path: "u/p/guides/g1/mask-ins/j1/mask_in.mp4", report: castAccepted.value.report })!;
+    expect(shadowed.hisPixels.join(" ")).toMatch(/The plate was brought to his white \(red 0\.701, green 0\.724, blue 0\.679, in linear light\); his pixels are not touched by it; his shadow was laid on the plate \(shadow 0\.72, the sun 4 degrees wide\); his pixels are not touched by it, and it is a test until the owner judges it\./);
+    expect(shadowed.warnings.join(" ")).toMatch(/the caster is his front outline turned to face the sun/);
+    expect(shadowed.finish).toMatchObject({ scene_gain_r: 0.701, shadow: 0.72 });
     // the clip's path is the row's own first; a report with no still gives none
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");

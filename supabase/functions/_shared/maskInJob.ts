@@ -35,12 +35,20 @@ import {
   maskInCardOf,
   maskInColourRule,
   maskInFinishReach,
+  maskInGainOf,
+  maskInGainOn,
+  maskInGainWords,
   maskInHisPixels,
   maskInMatteFirmed,
   maskInMatteWords,
   maskInProofErode,
   maskInProofLine,
   maskInRanges,
+  MASK_IN_SHADOW_CASTER,
+  MASK_IN_SHADOW_IN,
+  MASK_IN_SHADOW_LIMITS,
+  maskInShadowOn,
+  maskInShadowWords,
   maskInStills,
   maskInTakeRate,
   maskInVerdict,
@@ -49,7 +57,7 @@ import {
   validateMaskInOptions,
 } from "./maskIn.ts";
 import { GUIDE_LIMITS, guideSize, takeFramesOf, validateGuide } from "./shotGuide.ts";
-import { GUIDE_TAKE_TYPES, cardAngle, heldCamera } from "./shotGuideJob.ts";
+import { GUIDE_TAKE_TYPES, cardAngle, heldCamera, setForGuide } from "./shotGuideJob.ts";
 import { type SyncInput, type SyncInputRow, syncInputOf } from "./takeSync.ts";
 
 export const MASK_IN_METHOD = "mask-in";
@@ -104,6 +112,29 @@ export type MaskInRow = {
   clip_path?: unknown;
   report?: unknown;
 };
+
+/** Where a shadow's sun is read from, said in the kept report. */
+export const MASK_IN_SUN_FROM = "the guide's built set: its plan's sky.sun (elevation and azimuth), the sun the set itself is lit by";
+export type MaskInSun = { elevation: number; azimuth: number };
+
+/**
+ * Whether a mask-in's finish asks for his shadow, and if it does, the guide's built set as the worker is handed it
+ * and the plan's own sun. `set` is the built_sets row the caller read with the job's own user and project, for the
+ * set the guide names. The plan has to be at the revision the guide was written for (setForGuide), and it has to
+ * give a sun: no direction is made up. With no shadow asked nothing is read and nothing is handed. Pure.
+ */
+export function maskInShadowSet(
+  set: { id?: unknown; name?: unknown; plan?: unknown; plan_revision?: unknown } | null | undefined,
+  spec: Rec,
+  options: MaskInOptions,
+): { ok: true; set: { id: string; name: string; plan: Rec; planRevision: number } | null; sun: MaskInSun | null } | Fail {
+  if (!(maskInShadowOn as (finish: Rec) => boolean)(options.finish)) return { ok: true, set: null, sun: null };
+  const from = setForGuide(set, spec);
+  if (!from.ok) return no(`this mask-in asks for his shadow, which is cast from the guide's set: ${from.error}`);
+  const sun = recordOf(recordOf(from.plan.sky)?.sun);
+  if (!sun || !finite(sun.elevation) || !finite(sun.azimuth)) return no("this mask-in asks for his shadow and the set's plan gives no sun (sky.sun with an elevation and an azimuth), so there is no direction to cast it from. Give the plan its sun, or queue the mask-in with shadow 0.");
+  return { ok: true, set: { id: lower(set?.id as string), name: from.name, plan: from.plan, planRevision: from.planRevision }, sun: { elevation: sun.elevation, azimuth: sun.azimuth } };
+}
 
 export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; note?: string };
 export type TakeDerived = { method: string | null; asset_id: string | null; parent: boolean };
@@ -284,7 +315,7 @@ const quadOk = (v: unknown): v is number[][] => Array.isArray(v) && v.length ===
  * one pixel and taken at least as deep inside his matte as the outline finish reaches (maskInProofErode, worked
  * out here). The angle the card is seen from, the frames that warn and every sentence are worked out here.
  */
-export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: string; options: MaskInOptions }): { ok: true; value: MaskInResult } | Fail {
+export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: string; options: MaskInOptions; sun?: MaskInSun | null }): { ok: true; value: MaskInResult } | Fail {
   const rec = recordOf(raw);
   if (!rec) return no("the worker sent no mask-in");
   const report = recordOf(rec.report);
@@ -499,6 +530,69 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     stills.push({ label: wantedStills[i].label, frame: wantedStills[i].frame ?? head.frame, sha256: file.sha256, bytes: file.bytes });
   }
 
+  // ---- what was done to the PLATE before he was laid over it: the scene to his white and his shadow, each said
+  // when this job asked for it and not said when it did not, with the numbers it asked for. (A worker older than
+  // these numbers never gets this far: its finish has eight settings and the check above refuses it.)
+  const gainAsked = (maskInGainOn as (finish: Rec) => boolean)(asked);
+  const gainSaid = recordOf(report.scene_gain);
+  if (!gainSaid || typeof gainSaid.applied !== "boolean") return no("the report does not say whether the plate was brought to his white. Nothing was filed.");
+  if (gainAsked && gainSaid.applied !== true) return no("this mask-in asked for the plate to be brought to his white, and the report does not say it was. Nothing was filed.");
+  if (!gainAsked && gainSaid.applied !== false) return no("this mask-in asked for the plate as it was decoded, and the report says it was brought to his white. Nothing was filed.");
+  const gainRgb = (maskInGainOf as (finish: Rec) => number[])(asked);
+  const saidRgb = Array.isArray(gainSaid.rgb) ? gainSaid.rgb : [];
+  if (saidRgb.length !== 3 || saidRgb.some((v, i) => !finite(v) || Math.abs(v - gainRgb[i]) > 1e-9)) return no("the report's gains on the plate are not the three this mask-in asked for. Nothing was filed.");
+  const gainWords = (maskInGainWords as (finish: Rec) => Rec)(asked);
+  const shadowAsked = (maskInShadowOn as (finish: Rec) => boolean)(asked);
+  const shadowSaid = recordOf(report.shadow);
+  if (!shadowSaid || typeof shadowSaid.applied !== "boolean") return no("the report does not say whether his shadow was laid on the plate. Nothing was filed.");
+  if (shadowAsked && shadowSaid.applied !== true) return no("this mask-in asked for his shadow on the plate, and the report does not say it was laid. Nothing was filed.");
+  if (!shadowAsked && shadowSaid.applied !== false) return no("this mask-in asked for no shadow, and the report says his shadow was laid on the plate. Nothing was filed.");
+  let shadowKept: Rec = { applied: false, strength: 0, soft_degrees: asked.shadow_soft };
+  let shadowOrder: string[] = [];
+  if (shadowAsked) {
+    if (shadowSaid.strength !== asked.shadow || shadowSaid.soft_degrees !== asked.shadow_soft) return no("the report's shadow strength and sun width are not the two this mask-in asked for. Nothing was filed.");
+    const sun = recordOf(shadowSaid.sun);
+    const wantSun = bound.sun ?? null;
+    if (!wantSun) return no("this mask-in asked for his shadow and AVT has no sun from the set's plan to hold the report to. Nothing was filed.");
+    if (!sun || !finite(sun.elevation) || !finite(sun.azimuth) || Math.abs(sun.elevation - wantSun.elevation) > 1e-6 || Math.abs(sun.azimuth - wantSun.azimuth) > 1e-6) {
+      return no(`the report's sun is not the set plan's (elevation ${wantSun.elevation}, azimuth ${wantSun.azimuth} degrees). Nothing was filed.`);
+    }
+    const caster = recordOf(shadowSaid.caster);
+    if (caster?.what !== MASK_IN_SHADOW_CASTER) return no("the report does not say what cast his shadow: his front outline turned to face the sun. Nothing was filed.");
+    const inShadow = recordOf(shadowSaid.in_shadow);
+    const shadowPx = Array.isArray(inShadow?.px) && inShadow.px.length === frames && inShadow.px.every((v) => whole(v, 0, width * height)) ? (inShadow.px as number[]) : null;
+    if (!shadowPx) return no("the report does not say, on every frame, how many pixels his shadow covers. Nothing was filed.");
+    const present = shadowPx.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
+    const middle = Math.floor((frames + 1) / 2);
+    const seconds = finite(shadowSaid.seconds) && shadowSaid.seconds >= 0 ? shadowSaid.seconds : null;
+    const shadowWords = (maskInShadowWords as (finish: Rec) => Rec)(asked);
+    shadowKept = {
+      applied: true,
+      strength: asked.shadow,
+      soft_degrees: asked.shadow_soft,
+      what: shadowWords.what,
+      sun: { elevation: wantSun.elevation, azimuth: wantSun.azimuth, from: MASK_IN_SUN_FROM },
+      caster: { what: MASK_IN_SHADOW_CASTER, turned_to: finite(caster?.turned_to) ? caster.turned_to : null, card_heading: finite(caster?.card_heading) ? caster.card_heading : null },
+      receiver: plain(shadowSaid.receiver, 300),
+      in_shadow: {
+        what: `pixels of the frame where the factor is under ${MASK_IN_SHADOW_IN}: his outline takes more than half the sun's light there`,
+        px: shadowPx,
+        frames: present.length,
+        frames_list: maskInRanges(present),
+        px_at: { first: shadowPx[0], middle: shadowPx[middle - 1], last: shadowPx[frames - 1] },
+      },
+      seconds,
+      limits: [...MASK_IN_SHADOW_LIMITS],
+    };
+    shadowOrder = [`his shadow laid on the plate (${shadowWords.numbers}), in linear light`];
+  } else if (shadowSaid.strength !== 0) {
+    return no("the report's shadow says a strength this mask-in did not ask for. Nothing was filed.");
+  }
+  const gainKept: Rec = gainAsked
+    ? { applied: true, rgb: gainRgb, what: gainWords.what, chain: gainWords.chain, transfer: "sRGB to linear light, times the gain, back to sRGB, as crane_finish.py scene_to_his_white; kept in floating point until the frame is written" }
+    : { applied: false, rgb: [1, 1, 1] };
+  const gainOrder = gainAsked ? [`the plate brought to his white (${gainWords.numbers}), in linear light`] : [];
+
   const pass = recordOf(report.card_pass);
   const timings = recordOf(report.timings);
   const names = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 80).map((n) => plain(n, 40).replace(/[^A-Za-z0-9 _.-]/g, "")).filter(Boolean);
@@ -568,6 +662,8 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         under_frames: maskInRanges(under),
       },
     },
+    scene_gain: gainKept,
+    shadow: shadowKept,
     matte: {
       used: matteWords.used,
       firmed: firmAsked
@@ -613,7 +709,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: [...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },

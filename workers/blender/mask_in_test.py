@@ -26,7 +26,9 @@ SCRIPT = os.path.join(HERE, "mask_in.py")
 COMP = os.path.join(HERE, "mask_in_comp.py")
 WIDTH, HEIGHT = 720, 1280
 TAKE = (270, 480)
-CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
+CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
+         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
+SHADOW_SCRIPT = os.path.join(HERE, "mask_in_shadow.py")
 
 
 def the_guide(**over):
@@ -391,6 +393,163 @@ class RefusesWhatItCannotLay(unittest.TestCase):
 
     def test_a_card_with_no_decoded_frames_is_refused(self):
         self.refused("empty", the_guide(), "him", take=os.path.join(self.folder, "nothing-here"))
+
+
+def run_shadow(folder, plan, guide, take_folder, soft=4.0, extra=(), timeout=900):
+    os.makedirs(folder, exist_ok=True)
+    files = {}
+    for name, value in (("plan", plan), ("guide", guide), ("cards", {"him": take_folder})):
+        files[name] = os.path.join(folder, f"{name}.json")
+        with open(files[name], "w") as fh:
+            json.dump(value, fh)
+    out = os.path.join(folder, "shadow")
+    ran = subprocess.run([BLENDER, "--python-exit-code", "1", "-b", "--factory-startup", "-P", SHADOW_SCRIPT, "--", "--plan", files["plan"], "--guide", files["guide"], "--cards", files["cards"],
+                          "--out", out, "--soft", str(soft), "--samples", "8", *extra], capture_output=True, text=True, timeout=timeout)
+    report = None
+    if ran.returncode == 0:
+        with open(os.path.join(out, "shadow.json")) as fh:
+            report = json.load(fh)
+    return ran, out, report
+
+
+def sun_plan(elevation, azimuth):
+    """shot_guide_test's tiny plan (flat ground at 0, a crate, a post in front of him) with its sun put where asked."""
+    plan = tiny_plan()
+    plan["sky"]["sun"] = dict(plan["sky"]["sun"], elevation=elevation, azimuth=azimuth)
+    return plan
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class CastsHisShadowFromTheSetsSun(unittest.TestCase):
+    """The shadow pass on the tiny set: the sun behind him and to the side, his card at the origin facing -Y."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-shadow-")
+        cls.take = os.path.join(cls.folder, "take")
+        F.make_take(cls.take, 6, *TAKE)
+        cls.guide = the_guide()
+        # the sun 40 degrees up at azimuth 60: behind him (+Y) and to +X, so his shadow falls toward -Y and -X
+        cls.plan = sun_plan(40, 60)
+        cls.ran, cls.out, cls.report = run_shadow(cls.folder, cls.plan, cls.guide, cls.take)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+
+    def factor(self, n):
+        import cv2
+
+        image = cv2.imread(os.path.join(self.out, "f_%04d.png" % n), cv2.IMREAD_UNCHANGED)
+        self.assertEqual((image.dtype.name, image.shape), ("uint16", (HEIGHT, WIDTH)))
+        return image / 65535.0
+
+    def test_it_writes_one_grey_factor_a_frame_and_a_record_that_says_what_it_is(self):
+        self.assertEqual(sorted(os.listdir(self.out)), ["f_0001.png", "f_0002.png", "f_0003.png", "f_0004.png", "shadow.json"])
+        r = self.report
+        self.assertEqual((r["pass"], r["frames"], r["width"], r["height"], r["engine"]), ("shadow", 4, WIDTH, HEIGHT, "BLENDER_EEVEE"))
+        self.assertEqual((r["sun"]["elevation"], r["sun"]["azimuth"], r["sun"]["soft_degrees"]), (40.0, 60.0, 4.0))
+        self.assertIn("its plan's sky.sun", r["sun"]["from"])
+        self.assertEqual(r["caster"]["what"], "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline")
+        self.assertFalse(r["caster"]["seen_by_camera"])
+        # turned about the upright line through his floor point to face the sun across the ground (azimuth 60)
+        facing = GG.facing_of(r["caster"]["turned_to"])
+        self.assertAlmostEqual(math.degrees(math.atan2(facing[1], facing[0])) % 360, 60.0, places=3)
+        self.assertEqual(len(r["limits"]), 4)
+        self.assertGreater(r["timings"]["render"], 0)
+
+    def test_his_shadow_falls_away_from_the_sun_and_nothing_else_is_in_the_factor(self):
+        import numpy as np
+
+        factor = self.factor(1)
+        dark = factor < 0.5
+        self.assertGreater(int(dark.sum()), 2000)
+        self.assertGreaterEqual(float(factor.min()), 0.0)
+        self.assertLessEqual(float(factor.max()), 1.0)
+        # the set's own shading and shadows do not print: the sky, the crate's shade and the post's own shadow are 1
+        self.assertGreater(float((factor > 0.999).mean()), 0.9)
+        # on frame 1 the camera looks along +Y at him from 3 m: his shadow falls toward -X (frame left) and toward the camera (down the frame)
+        ys, xs = np.nonzero(dark)
+        self.assertLess(float(xs.mean()), WIDTH / 2)
+        self.assertGreater(float(ys.mean()), HEIGHT / 2)
+
+    def test_the_factor_of_a_frame_follows_the_take_frame_the_card_shows(self):
+        import numpy as np
+
+        counts = [int((self.factor(n) < 0.5).sum()) for n in (1, 2, 3, 4)]
+        self.assertGreater(counts[0], 0)
+        self.assertGreater(len(set(counts)), 1)          # the camera pushes in (his shadow leaves the bottom of the frame) and the take's frames differ
+        self.assertFalse(np.array_equal(self.factor(1), self.factor(4)))
+
+    def test_laid_on_the_plate_the_proof_is_zero_and_the_plate_darkens_only_where_the_factor_says(self):
+        import cv2
+        import numpy as np
+
+        card_ran, card_out, _ = run_card(os.path.join(self.folder, "cardpass"), self.guide, self.take)
+        self.assertEqual(card_ran.returncode, 0, card_ran.stderr[-1500:])
+        plate = os.path.join(self.folder, "plate")
+        os.makedirs(plate, exist_ok=True)
+        for number in (1, 2, 3, 4):
+            cv2.imwrite(os.path.join(plate, "f_%04d.png" % number), np.full((HEIGHT, WIDTH, 3), 170, np.uint8))
+        conform = os.path.join(self.folder, "conform.json")
+        with open(conform, "w") as fh:
+            json.dump({"map": "index", "frames": [1, 2, 3, 4], "width": WIDTH, "height": HEIGHT, "speed": 1, "said": []}, fh)
+        out = os.path.join(self.folder, "out")
+        settings = dict(CHAIN, shadow=0.72, scene_gain_r=0.9)
+        ran = subprocess.run([sys.executable, "-I", COMP, "--card", card_out, "--plate", plate, "--conform", conform, "--settings", json.dumps(settings), "--out", out, "--shadow", self.out],
+                             capture_output=True, text=True, timeout=600)
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        with open(os.path.join(out, "report.json")) as fh:
+            report = json.load(fh)
+        self.assertEqual(report["proof"]["levels"], 0)
+        counts = [int((self.factor(n) < 0.5).sum()) for n in (1, 2, 3, 4)]
+        self.assertEqual(report["shadow"]["in_shadow"]["px"], counts)
+        self.assertEqual(report["shadow"]["in_shadow"]["frames"], sum(1 for c in counts if c > 0))
+        self.assertEqual(report["shadow"]["in_shadow"]["px_at"], {"first": counts[0], "middle": counts[1], "last": counts[3]})
+        got = cv2.imread(os.path.join(out, "frames", "f_0001.png"), cv2.IMREAD_COLOR).astype(int)
+        card = card_picture(card_out, 1)
+        clear = card[..., 3] == 0
+        factor = self.factor(1)
+        lit, shade = clear & (factor > 0.999), clear & (factor < 0.01)
+        self.assertGreater(int(shade.sum()), 500)
+        # lit: only the gain; in full shadow the plate keeps 0.28 of its light, in linear light
+        lin = ((170 / 255 + 0.055) / 1.055) ** 2.4
+        to8 = lambda v: round(255 * (1.055 * v ** (1 / 2.4) - 0.055))  # noqa: E731
+        self.assertEqual(set(got[lit][:, 2].tolist()), {to8(lin * 0.9)})
+        self.assertEqual(set(got[lit][:, 1].tolist()), {170})
+        self.assertLessEqual(abs(int(np.median(got[shade][:, 1])) - to8(lin * 0.28)), 1)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class TheShadowPassRefusesWhatItCannotCast(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-shadow-no-")
+        cls.take = os.path.join(cls.folder, "take")
+        F.make_take(cls.take, 6, *TAKE)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def refused(self, name, plan, words, soft=4.0):
+        ran, out, _ = run_shadow(os.path.join(self.folder, name), plan, the_guide(), self.take, soft=soft, extra=("--no-render",))
+        self.assertEqual(ran.returncode, 1, ran.stdout[-1500:])
+        last = [line for line in ran.stderr.splitlines() if line.startswith("He was not masked in:")]
+        self.assertEqual(len(last), 1, ran.stderr[-1500:])
+        self.assertIn(words, last[0])
+        self.assertFalse(os.path.exists(os.path.join(out, "shadow.json")))
+
+    def test_a_plan_with_no_sun_stops_the_pass_in_words(self):
+        plan = tiny_plan()
+        del plan["sky"]["sun"]
+        self.refused("nosun", plan, "the set's plan gives no sun")
+
+    def test_a_sun_wider_than_twelve_degrees_is_refused(self):
+        self.refused("wide", tiny_plan(), "--soft must be a number of degrees from 0 to 12", soft=13.0)
 
 
 if __name__ == "__main__":

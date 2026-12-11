@@ -24,8 +24,10 @@ import guide_fixture as F  # noqa: E402
 import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
-OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
-CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
+OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
+       "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
+CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
+         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
 FFMPEG = shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if os.path.exists(p)), None)
 
 
@@ -83,7 +85,7 @@ def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, l
         inputs_file = os.path.join(folder, "inputs.json")
         with open(inputs_file, "w") as fh:
             json.dump(inputs, fh)
-    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg"}
+    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg", "shadow": ""}
 
 
 def stopped_with(test, job, settings):
@@ -696,6 +698,134 @@ class ThePairingAndTheStills(Folder):
         self.assertEqual(y1, HEIGHT)
         self.assertIn("no temporal step", report["matte"]["used"])
         self.assertEqual(len(report["matte"]["solid_share"]), 3)
+
+
+def shadow_pass(folder, frames, factor_of, soft=4.0):
+    """A shadow pass folder as mask_in_shadow.py writes it: f_####.png (16-bit grey factor) and shadow.json."""
+    out = os.path.join(folder, "shadow")
+    os.makedirs(out)
+    for n in range(1, frames + 1):
+        cv2.imwrite(os.path.join(out, M.SHADOW_PATTERN % n), (np.clip(factor_of(n), 0, 1) * 65535).round().astype(np.uint16))
+    with open(os.path.join(out, "shadow.json"), "w") as fh:
+        json.dump({"version": 1, "pass": "shadow", "rendered": True, "frames": frames, "width": WIDTH, "height": HEIGHT, "samples": 8, "engine": "BLENDER_EEVEE", "blender": "test",
+                   "sun": {"elevation": 45.0, "azimuth": 258.0, "direction": [-0.147, -0.692, 0.707], "soft_degrees": soft, "from": "the guide's built set: its plan's sky.sun"},
+                   "receiver": "test floor", "caster": {"what": M.SHADOW_CASTER, "at": [0, 0, 0], "card_heading": 180.0, "turned_to": 348.0, "shape": "test"},
+                   "factor": "test", "timings": {"seconds": 1.5}}, fh)
+    return out
+
+
+def a_band(n):
+    """A shadow factor: a band across the lower third, 0.25 of the light left, softer on frame 2, absent on frame 3."""
+    factor = np.ones((HEIGHT, WIDTH), np.float32)
+    if n == 1:
+        factor[220:300, 10:170] = 0.25
+    elif n == 2:
+        factor[230:300, 20:160] = 0.6
+    return factor
+
+
+class ThePlateToHisWhiteAndHisShadow(Folder):
+    GAIN = {**OFF, "scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679}
+    SHADOW = {**OFF, "shadow": 0.72, "shadow_soft": 4}
+
+    def test_left_at_1_and_0_the_plate_is_the_very_array_that_was_read(self):
+        plate = np.random.default_rng(3).random((8, 8, 3)).astype(np.float32)
+        self.assertIs(M.plate_finish(plate, None, 0.0, None), plate)
+        self.assertFalse(M.gain_on(OFF))
+        self.assertFalse(M.shadow_on(OFF))
+
+    def test_left_off_the_written_frames_are_byte_for_byte_those_of_a_finish_without_the_keys(self):
+        a = make_job(os.path.join(self.folder, "a"))
+        run(a, OFF)
+        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft")}
+        self.assertRaises(ValueError, M.read_settings, json.dumps(old))
+        report, said = run(a, OFF)
+        self.assertEqual(report["scene_gain"], {"applied": False, "rgb": [1.0, 1.0, 1.0]})
+        self.assertEqual(report["shadow"]["applied"], False)
+        self.assertFalse(any(l.startswith(("MASKIN plate:", "MASKIN shadow:")) for l in said))
+        # a run with the gain and the shadow written out as off is the run with them off: same bytes
+        b = make_job(os.path.join(self.folder, "b"))
+        run(b, {**OFF})
+        for n in (1, 2, 3):
+            with open(os.path.join(a["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(b["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
+                self.assertEqual(x.read(), y.read())
+
+    def test_the_gain_is_in_linear_light_on_the_plate_only_and_the_proof_holds(self):
+        job = make_job(self.folder)
+        report, said = run(job, self.GAIN)
+        self.assertEqual((report["proof"]["levels"], report["proof"]["has_to_be"]), (0, 0))
+        for n, take in enumerate((1, 2, 3), start=1):
+            card = card_frame(take)
+            got = out_frame(job, n).astype(np.float64)
+            solid = card[..., 3] == 65535
+            self.assertTrue(np.array_equal(got[solid], (card[..., :3][solid] // 257).astype(np.float64)), f"frame {n}: a solid pixel of him changed")
+            clear = card[..., 3] == 0
+            plate = cv2.cvtColor(plate_frame(n), cv2.COLOR_BGR2RGB).astype(np.float64) / 255
+            want = np.clip(M.srgb(M.lin(plate) * np.array([0.701, 0.724, 0.679])), 0, 1) * 255
+            self.assertLessEqual(np.abs(got[clear] - want[clear]).max(), 0.51, f"frame {n}: the plate is not the gain in linear light")
+        gain = report["scene_gain"]
+        self.assertTrue(gain["applied"])
+        self.assertEqual(gain["rgb"], [0.701, 0.724, 0.679])
+        self.assertIn("read off the Blender terrace plate, not off this plate: no number is a rule", gain["chain"])
+        self.assertTrue(report["finish"]["order"][0].startswith("the plate brought to his white (red 0.701, green 0.724, blue 0.679)"))
+        self.assertIn("the plate was brought to his white", report["his_pixels"]["plate"])
+        self.assertTrue(any(l.startswith("MASKIN plate: brought to his white") for l in said))
+        self.assertTrue(any("the plate was brought to his white" in w and "test until the owner judges it" in w for w in report["warnings"]))
+
+    def test_his_shadow_darkens_the_plate_by_its_factor_never_him_and_the_proof_holds(self):
+        job = make_job(self.folder)
+        job["shadow"] = shadow_pass(self.folder, 3, a_band)
+        report, said = run(job, self.SHADOW)
+        self.assertEqual((report["proof"]["levels"], report["proof"]["has_to_be"]), (0, 0))
+        for n, take in enumerate((1, 2, 3), start=1):
+            card = card_frame(take)
+            got = out_frame(job, n).astype(np.float64)
+            solid = card[..., 3] == 65535
+            self.assertTrue(np.array_equal(got[solid], (card[..., :3][solid] // 257).astype(np.float64)), f"frame {n}: a solid pixel of him changed")
+            clear = card[..., 3] == 0
+            plate = cv2.cvtColor(plate_frame(n), cv2.COLOR_BGR2RGB).astype(np.float64) / 255
+            factor = a_band(n).astype(np.float64)
+            want = np.clip(M.srgb(M.lin(plate) * (1 - 0.72 * (1 - factor))[..., None]), 0, 1) * 255
+            self.assertLessEqual(np.abs(got[clear] - want[clear]).max(), 0.51, f"frame {n}: the plate is not darkened by the factor")
+            if n == 3:
+                # a factor of 1 everywhere: the plate comes back as it was, level for level
+                self.assertTrue(np.array_equal(got[clear], cv2.cvtColor(plate_frame(n), cv2.COLOR_BGR2RGB)[clear].astype(np.float64)))
+        shadow = report["shadow"]
+        self.assertEqual((shadow["applied"], shadow["strength"], shadow["soft_degrees"]), (True, 0.72, 4.0))
+        self.assertEqual((shadow["sun"]["elevation"], shadow["sun"]["azimuth"]), (45.0, 258.0))
+        self.assertEqual(shadow["in_shadow"]["frames"], 1)
+        self.assertEqual(shadow["in_shadow"]["px_at"], {"first": 80 * 160, "middle": 0, "last": 0})
+        self.assertEqual(shadow["caster"]["what"], M.SHADOW_CASTER)
+        self.assertEqual(len(shadow["limits"]), 4)
+        self.assertIn("does not bend over anything the plate drew", shadow["limits"][0])
+        self.assertIn("test until the owner judges it", shadow["limits"][3])
+        self.assertTrue(report["finish"]["order"][0].startswith("his shadow laid on the plate (shadow 0.72, the sun 4 degrees wide)"))
+        self.assertTrue(any(l.startswith("MASKIN shadow: his shadow laid on the plate") for l in said))
+        self.assertTrue(any("cast from the sun at elevation 45.0 and azimuth 258.0" in w and "(2) the caster is his front outline turned to face the sun" in w for w in report["warnings"]))
+
+    def test_the_gain_comes_before_the_shadow_and_the_order_says_so(self):
+        job = make_job(self.folder)
+        job["shadow"] = shadow_pass(self.folder, 3, a_band)
+        report, _ = run(job, {**self.GAIN, "shadow": 0.5, "matte_floor": 0.1})
+        order = report["finish"]["order"]
+        self.assertTrue(order[0].startswith("the plate brought to his white"))
+        self.assertTrue(order[1].startswith("his shadow laid on the plate"))
+        self.assertTrue(order[2].startswith("the soft edge of his matte firmed"))
+        self.assertEqual(report["proof"]["levels"], 0)
+
+    def test_a_shadow_asked_without_its_pass_or_a_pass_not_asked_or_of_another_sun_is_refused(self):
+        job = make_job(self.folder)
+        self.assertIn("the shadow pass was not run", stopped_with(self, job, self.SHADOW))
+        job["shadow"] = shadow_pass(self.folder, 3, a_band)
+        self.assertIn("the finish asks for no shadow", stopped_with(self, job, OFF))
+        self.assertIn("another width of sun", stopped_with(self, job, {**self.SHADOW, "shadow_soft": 8}))
+        os.remove(os.path.join(job["shadow"], M.SHADOW_PATTERN % 2))
+        self.assertIn("frame 2 is missing", stopped_with(self, job, self.SHADOW))
+
+    def test_the_numbers_are_held_to_their_bounds(self):
+        for key, bad in (("scene_gain_r", 0.1), ("scene_gain_b", 2.5), ("shadow", 0.95), ("shadow_soft", 13)):
+            with self.assertRaises(ValueError):
+                M.read_settings(json.dumps({**OFF, key: bad}))
 
 
 if __name__ == "__main__":

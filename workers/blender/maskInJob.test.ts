@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
+import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInShadowCommand, maskInShadowScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
 import { MASK_IN_FINISH, maskInColourRule, maskInProofErode, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInPlain, maskInReason, maskInSaid, readMaskInReport, runMaskIn, takeDerivedOf } from "./maskInJob.mjs";
 import { WORKER_CAN, pollOnce, resolveBlenderBin, silentReviewArgv, spawnCommand } from "./worker.mjs";
-import { MATTE_ID, MATTE_SHA, TAKE_ID, TAKE_SHA, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
 import * as edge from "../../supabase/functions/_shared/maskInJob.ts";
 
 type Rec = Record<string, unknown>;
@@ -114,6 +114,41 @@ describe("what a claim hands a mask-in", () => {
   });
 });
 
+const TERRACE_PLAN = JSON.parse(readFileSync(join(process.cwd(), "workers/blender/__fixtures__/meditate_terrace_plan.json"), "utf8")) as Rec;
+const shadowSet = (over: Rec = {}) => ({ id: SET_ID, name: "Meditate terrace", plan: TERRACE_PLAN, planRevision: 3, ...over });
+
+describe("what a claim hands a mask-in that asks for his shadow", () => {
+  const asked = { finish: { shadow: 0.72 } };
+  const claim = (set: unknown) => ({ ...claimOf(), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: asked }, ...(set === undefined ? {} : { set }) });
+
+  it("is the guide's own set and its plan at the revision the guide was written for", () => {
+    const got = maskInInputs(claim(shadowSet()), HOST) as Rec;
+    expect(got).toMatchObject({ ok: true });
+    expect(got.plan).toBe(TERRACE_PLAN);
+    // with no shadow asked, no plan is handed on, whatever the claim carries
+    expect((maskInInputs({ ...claimOf(), set: shadowSet() }, HOST) as Rec).plan).toBeNull();
+  });
+
+  it("is refused in words with no set, another set, another revision or a plan that does not pass", () => {
+    expect(maskInInputs(claim(undefined), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/asks for his shadow and the claim handed no plan/) });
+    expect(maskInInputs(claim(shadowSet({ id: "00000000-0000-4000-8000-0000000000ab" })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/different set/) });
+    expect(maskInInputs(claim(shadowSet({ planRevision: 4 })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/revision 3 of the set's plan and the claim handed revision 4/) });
+    expect(maskInInputs(claim(shadowSet({ plan: { version: 1 } })), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/does not pass its check/) });
+  });
+
+  it("is read by AVT from the set's row only when the shadow is asked, and refused when the plan has no sun", () => {
+    const spec = spec6();
+    const row = { id: SET_ID, name: "Meditate terrace", plan: TERRACE_PLAN, plan_revision: 3 };
+    const off = (validateMaskInOptions({}) as { options: edge.MaskInOptions }).options;
+    const on = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+    expect(edge.maskInShadowSet(null, spec, off)).toEqual({ ok: true, set: null, sun: null });
+    const got = edge.maskInShadowSet(row, spec, on) as Rec;
+    expect(got).toMatchObject({ ok: true, set: { id: SET_ID, planRevision: 3 }, sun: { elevation: 45, azimuth: 258 } });
+    expect(edge.maskInShadowSet(null, spec, on)).toMatchObject({ ok: false, error: expect.stringMatching(/cast from the guide's set: the built set this guide names was not found/) });
+    expect(edge.maskInShadowSet({ ...row, plan_revision: 4 }, spec, on)).toMatchObject({ ok: false, error: expect.stringMatching(/revision 3/) });
+  });
+});
+
 describe("the commands a mask-in runs", () => {
   it("are the repo's own two scripts, with paths the worker made and no number from a job row", () => {
     expect(existsSync(maskInCardScriptPath())).toBe(true);
@@ -130,7 +165,23 @@ describe("the commands a mask-in runs", () => {
     expect(JSON.parse(comp[comp.indexOf("--settings") + 1])).toEqual({ ...MASK_IN_FINISH });
     expect(comp[comp.indexOf("--card") + 1]).toBe("/w/card");
     expect(comp[comp.indexOf("--plate") + 1]).toBe("/w/plate");
-    // a finish that is not six plain numbers never reaches a command line
+    // the composite is handed a shadow pass only when the finish asks for a shadow, and the other way round
+    expect(comp).not.toContain("--shadow");
+    const shadowFinish = { ...MASK_IN_FINISH, shadow: 0.72 };
+    const withShadow = maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: shadowFinish, shadowDir: "/w/shadow" });
+    expect(withShadow.slice(-2)).toEqual(["--shadow", "/w/shadow"]);
+    expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: shadowFinish })).toThrow(/no shadow pass/);
+    expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shadowDir: "/w/shadow" })).toThrow(/did not ask for/);
+    // the shadow pass: the repo's own script, local paths, the sun's width as a number held to 0..12, a fixed sample count
+    expect(existsSync(maskInShadowScriptPath())).toBe(true);
+    const cast = maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4 });
+    expect(cast.slice(0, 7)).toEqual(["/b/Blender", "--python-exit-code", "1", "-b", "--factory-startup", "-P", maskInShadowScriptPath()]);
+    expect(cast.slice(7)).toEqual(["--", "--plan", "/w/plan.json", "--guide", "/w/guide.json", "--cards", "/w/cards.json", "--out", "/w/shadow", "--soft", "4", "--samples", "8"]);
+    for (const soft of [-1, 12.5, Number.NaN, "4; rm -rf /" as unknown as number]) {
+      expect(() => maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft })).toThrow(/sun's width/);
+    }
+    expect(() => maskInShadowCommand({ blender: "/b/Blender", planFile: "plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4 })).toThrow(/absolute/);
+    // a finish that is not thirteen plain numbers never reaches a command line
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, wrap: "0.15; rm -rf /" } })).toThrow();
   });
 
@@ -799,5 +850,90 @@ describe.skipIf(!hasAll)("a mask-in that firms the soft edge of his matte, for r
     expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: plain })).toMatchObject({ ok: false });
     const other = (validateMaskInOptions({ finish: { ...asked.finish, matte_ceiling: 0.7 } }) as { options: edge.MaskInOptions }).options;
     expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: other })).toMatchObject({ ok: false });
+  });
+});
+
+describe.skipIf(!hasAll)("a mask-in with the plate brought to his white and his shadow on its floor, for real: the same synthetic take and plate, the Meditate terrace's plan and sun", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  let seconds = 0;
+  const spec = spec6();
+  // the chain's scene-to-his-white numbers and the shadow the c16 lock used: a test of the option, not a rule
+  const asked = { finish: { scene_gain_r: 0.701, scene_gain_g: 0.724, scene_gain_b: 0.679, shadow: 0.72, shadow_soft: 4, edge_colour: 0, wrap: 0, grain: 0 } };
+  const options = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+  const sun = { elevation: 45, azimuth: 258 };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-shadow-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=24", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate]);
+    const files: Record<string, string> = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4") };
+    const claim = claimOf(spec);
+    const started = Date.now();
+    body = (await runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: asked }, set: shadowSet() }, {
+      workDir: join(dir, "job"),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void said.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => ({ sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null })) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    })) as typeof body;
+    seconds = (Date.now() - started) / 1000;
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodyShadow.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, options, sun, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("says the plate was brought to his white, with the three numbers and the chain's own read off another plate", () => {
+    const gain = body.maskIn.report.scene_gain as Rec;
+    expect(gain).toMatchObject({ applied: true, rgb: [0.701, 0.724, 0.679] });
+    expect(String(gain.chain)).toMatch(/read off the Blender terrace plate, not off this plate: no number is a rule/);
+    expect(said.some((l) => l.event === "mask_in" && /^plate: brought to his white \(red 0\.701, green 0\.724, blue 0\.679\)/.test(l.detail))).toBe(true);
+  });
+
+  it("says his shadow was laid, from the plan's sun, where and on how many frames, with its limits and its seconds", () => {
+    const shadow = body.maskIn.report.shadow as Rec;
+    expect(shadow).toMatchObject({ applied: true, strength: 0.72, soft_degrees: 4, sun: { elevation: 45, azimuth: 258 } });
+    expect(String((shadow.sun as Rec).from)).toMatch(/plan's sky\.sun/);
+    expect((shadow.caster as Rec).what).toBe("his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline");
+    const inShadow = shadow.in_shadow as Rec;
+    expect((inShadow.px as number[]).length).toBe(6);
+    expect(inShadow.frames as number).toBeGreaterThan(0);
+    expect((inShadow.px_at as Rec).first as number).toBeGreaterThan(0);
+    expect((shadow.limits as string[]).length).toBe(4);
+    expect(shadow.seconds as number).toBeGreaterThan(0);
+    const order = (body.maskIn.report.finish as Rec).order as string[];
+    expect(order[0]).toMatch(/^the plate brought to his white/);
+    expect(order[1]).toMatch(/^his shadow laid on the plate \(shadow 0\.72, the sun 4 degrees wide\)/);
+    expect(said.some((l) => l.event === "mask_in" && /^shadow: his shadow laid on the plate/.test(l.detail))).toBe(true);
+    expect(said.some((l) => l.event === "progress" && /his shadow: the guide's set lit by its plan's sun/.test(l.detail))).toBe(true);
+    console.log(`mask-in with shadow, 6 frames at 720x1280: the shadow pass ${shadow.seconds} s, the whole job ${seconds.toFixed(1)} s`);
+  });
+
+  it("still proves his pixels at 0 with both on", () => {
+    expect((body.maskIn.report.proof as Rec).levels).toBe(0);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is a report AVT accepts for the job and sun that asked for it, and refuses any other account of the plate", () => {
+    const bound = { plateAssetId: PLATE_ID, options, sun };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    expect(value.warnings.join(" ")).toMatch(/His shadow was laid on the plate \(shadow 0\.72, the sun 4 degrees wide\), cast from the sun at elevation 45 degrees and azimuth 258 degrees/);
+    expect(value.warnings.join(" ")).toMatch(/The plate was brought to his white \(red 0\.701, green 0\.724, blue 0\.679\)/);
+    const without = (finish: Rec) => (validateMaskInOptions({ finish: { ...asked.finish, ...finish } }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: without({ shadow: 0 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: without({ scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, sun: { elevation: 45, azimuth: 250 } })).toMatchObject({ ok: false, error: expect.stringMatching(/sun is not the set plan's/) });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, sun: null })).toMatchObject({ ok: false, error: expect.stringMatching(/no sun from the set's plan/) });
   });
 });

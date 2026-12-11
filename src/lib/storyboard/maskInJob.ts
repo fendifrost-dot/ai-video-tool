@@ -39,6 +39,17 @@ export const MATTE_EDGE_WORDS =
   "Left at 0 and 1 the matte is used as it came. Use them when his take is shown larger than its own size and a thin part (an ear rim, an earring) fades into the plate. " +
   "It is not a touch-up of one place, and it does not repair a matte that is wrong in shape. A strong setting can bring out a fringe of the room he was filmed in along his collar or shoulder: check the head still. A result made with them is a test until it is judged.";
 
+/**
+ * What the five plate numbers of the finish do, said beside their inputs: the plate only, never him, only when
+ * asked, where the shadow's sun comes from, what casts it, its limits, and a test until he judges it.
+ */
+export const PLATE_FINISH_WORDS =
+  "Scene gain red, green and blue bring the plate to his white: each plate channel is multiplied in linear light before he is laid over it. Left at 1 the plate is laid as it was decoded. The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate, not off this kind of plate: no number is a rule. " +
+  "Shadow lays his shadow on the plate's floor: the share of the sun's light it takes at its darkest (0.72 was the look on an earlier shot, shadow at 0.28 of lit). Left at 0 there is none. Shadow soft is the sun's width in degrees. " +
+  "The shadow is cast in the guide's set by the sun of the set's plan, from his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline. " +
+  "It falls where the guide's floor is; the plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor and does not bend over anything the plate drew that the guide does not have. Nothing of the plate casts onto him and he takes no light from it. " +
+  "None of these numbers touches his pixels. A result made with them is a test until it is judged.";
+
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =
   "His take on its card is laid over the plate, frame by frame, through this guide's camera. A card is one flat view: it reads only while the camera stays near its front. Nothing of the plate is drawn in front of him, and he is not relit or graded to the plate here. The result is a draft, not the final picture.";
@@ -207,6 +218,8 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
     `${sentence(text(his.model) ?? "no model touches him and nothing of him is generated")} His take is resampled ${times === 1 ? "once" : `${times} times`} by this job (${text(his.resampled_by) ?? "the card pass"}).`,
     // which matte, said only when this render firmed its soft edge: left alone, the matte is as it came
     ...(rec(rec(report.matte)?.firmed)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
+    // what was done to the plate, said only when this render changed it: left alone, the plate is as it was decoded
+    ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
     ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),
   ];
   const scale = rec(rec(report.card_resample)?.shown_px_per_take_px);
