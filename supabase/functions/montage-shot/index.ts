@@ -167,8 +167,8 @@ type Body = {
    * under `cost`). Recorded on the job as method `guide-to-seedance` with the guide's asset id, sha256, built set id
    * and plan revision (`settings.guide`); a guide whose record carries none of those is still sent and the checklist
    * says so. Untested: no result is approved (VERIFIED_METHODS.md, "Needs confirmation"). Refused, in words: a guide
-   * without `continuous`; a guide on a shot he is in, or with `reference` (that shot goes through ALTER with the guide
-   * clip as the clip that is edited: `performance: true` when he raps in it, `false` when his mouth is at rest); an
+   * without `continuous`; a guide on a shot he is in, or with `reference` (he is masked in, never redrawn: the plate guide
+   * goes out with `continuous.withHim: false`, then his real take is laid over the plate by the mask-in job); an
    * asset that is not this project's, not a video, rejected, longer than 15 s or with no length on its record. */
 };
 
@@ -321,7 +321,7 @@ serve(async (req) => {
   // in words, before any lookup (guide.ts), and the clip is read as the caller, by id and project
   let guide: GuideFacts | null = null;
   if (body.guide !== undefined && body.guide !== null) {
-    // his mouth is at rest only where the call says so; a shot type alone does not say it
+    // kept for the refusal's signature; the answer no longer depends on his mouth (he is masked in either way)
     const mouthAtRest = mouthStill || body.mouth === "still";
     const no = guideRefusal({ continuous: !!continuous, withHim: !broll, reference: !!reference, mouthAtRest, performanceShot: shotType === "performance" });
     if (no) return json(no.status, { ok: false, error: no.error, detail: no.detail });

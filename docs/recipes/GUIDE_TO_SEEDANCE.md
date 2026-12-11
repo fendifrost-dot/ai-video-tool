@@ -1,8 +1,9 @@
 # A guide clip, then Seedance makes the picture
 
-**Status: untested. No result made this way has been approved.** Both routes on this page are under "Needs
-confirmation" in [`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md). The first draft of each is a test,
-and the post says so.
+**Status: one draft made, none judged by him. No result made this way has been approved.** OBSERVED, 11 Dec 2026: one
+plate was generated from a guide (Meditate B1) and his real take was masked in over it; see
+[The first run](#mask-in-first-run). The routes on this page are under "Needs confirmation" in
+[`../_shared/VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md). A draft is a test, and the post says so.
 
 Fendi, 10 Dec 2026: "we were supposed to build thr 3D scene out with the movements and then generate it inside
 higgsfield seedance to get precise movements, character and scene continuity." The rule, on one page:
@@ -145,7 +146,7 @@ The guide is read as the caller, by id and project, the way `reference.assetId` 
 
 ## Mask him in over the plate
 
-**Status: run once on his footage (Meditate B1, 11 Dec 2026), not judged by him.** OBSERVED, not a pass: the first
+**Status: first run on his footage on Meditate B1 (11 Dec 2026, three jobs), not judged by him.** OBSERVED, not a pass: the first
 result was posted to him as a draft and his verdict is not in. What that run showed is under
 [The first run](#mask-in-first-run). It is a $0 AVT job on the Studio (`queue_mask_in`; the worker's method `mask-in`). The
 rule it serves: [`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md). The job in full:
@@ -412,10 +413,14 @@ Control Center's source is not in this repo. Nothing here was learned by calling
 
 ## What only a paid draft can show
 
-- Whether Seedance follows the guide's camera path, framing and blocking and takes nothing of its look.
-- What Higgsfield charges with a guide as the one reference video, and at 480p or 1080p.
+- Whether Seedance follows the guide's camera path, framing and blocking and takes nothing of its look. One draft
+  says yes (OBSERVED, Meditate B1 plate, 11 Dec 2026: the push-in within about 2.5% of the guide's zoom at the last
+  frame, the look from the place still). One draft is not a rule: a faster or longer move is not shown.
+- What Higgsfield charges with a guide as the one reference video, and at 480p or 1080p. The B1 draft's final charge
+  was not reported on the job (list estimate $3.328 at 720p, 6 s).
 - Whether Control Center forwards 480p on `seedance-2.5-reference`.
-- The size and frame count of the clip that comes back: probe the first file.
+- The size and frame count of the clip that comes back: probe the first file. The B1 draft came back 720 by 1280,
+  145 frames for a 131-frame guide, colour untagged.
 - For ALTER: whether `new-location` holds his face and mouth on a guide clip, whether the place comes back as the
   target frame shows it with the camera moving, what the motion gate reads on a whole-background change, whether his
   face put back onto a guide draft holds in motion, and what the edit does with stand-in figures left in a guide (a

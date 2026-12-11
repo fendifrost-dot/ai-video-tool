@@ -1032,9 +1032,11 @@ generated from the guide later, in Seedance, by a paid step that is not part of 
 look real, and a guide is judged on geometry, position and motion. The job adds no material, sky, texture or look
 option of its own, and reads none of a plan's texture files: every `pbr` material is drawn as its flat colour.
 
-For a performance shot the guide clip is meant as the source of a Seedance video edit (`docs/alter/METHOD.md`) that
-keeps his performance and redraws the place. So his take in the guide is his own pixels, his own mouth, frame for
-frame: see "A take card" below.
+For a performance shot the guide does two jobs (his rule of 10 Dec 2026, `docs/rules/MASK_HIM_IN.md`). The plate
+guide, the same camera move with no take card, goes to Seedance, which makes the place and its people without him.
+The guide with his take card gives the mask-in job the camera that lays his real take over that plate. The guide
+clip is not sent through a video edit, and he is not redrawn. So his take in the guide is his own pixels, his own
+mouth, frame for frame: see "A take card" below.
 
 **Store a guide** (`shot_guide_save`). The spec is checked in three places with the same rules: before it is stored,
 when the worker claims the job (from the stored row), and again on the worker (`shotGuide.mjs`, copied word for word
