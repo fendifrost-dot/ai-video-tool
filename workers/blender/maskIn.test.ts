@@ -175,12 +175,91 @@ describe("the outline finish's numbers", () => {
       [{ note: 7 }, "options.note must be text"],
       [[1], "The options must be a record."],
       ["x", "The options must be a record."],
-      [{ note: "n".repeat(3000) }, "The options are"],
+      [{ note: "n".repeat(17000) }, "The options are"],
     ] as [unknown, string][]) {
       const got = worker.validateMaskInOptions(raw);
       expect(got.ok, words).toBe(false);
       expect(got.errors.join(" | ")).toContain(words);
     }
+  });
+});
+
+describe("matte shapes (options.matte_shapes): hand-given polygons on his matte", () => {
+  const square = [[10, 10], [40, 10], [40, 40], [10, 40]];
+  it("are checked and filled in: the feather 1 when left out, frames null for the whole shot, only when at least one is given", () => {
+    const got = worker.validateMaskInOptions({ matte_shapes: [{ op: "cut", polygon: square }, { op: "add", polygon: square, feather: 0, frames: [2, 9] }] });
+    expect(got).toMatchObject({ ok: true, errors: [] });
+    expect(got.options.matte_shapes).toEqual([{ op: "cut", polygon: square, feather: 1, frames: null }, { op: "add", polygon: square, feather: 0, frames: [2, 9] }]);
+    expect(Object.keys(got.options)).toEqual(["frame_map", "finish", "matte_shapes"]);
+    // none, or an empty list: the options are as they were before shapes, with no key for them
+    for (const raw of [{}, { matte_shapes: [] }, { matte_shapes: null }]) expect(Object.keys(worker.validateMaskInOptions(raw).options)).toEqual(["frame_map", "finish"]);
+    // points may lie partly outside the picture
+    expect(worker.validateMaskInOptions({ matte_shapes: [{ op: "cut", polygon: [[-20, 420], [290, 420], [290, 600]] }] }).ok).toBe(true);
+  });
+
+  it("refuse, in words, an unknown op or field, too few or too many points, a number that is not plain, a point too far out, a feather out of bounds, frames reversed or past a guide, and more than eight", () => {
+    const one = (shape: unknown) => worker.validateMaskInOptions({ matte_shapes: [shape] });
+    for (const [shape, words] of [
+      [{ op: "erase", polygon: square }, 'options.matte_shapes[0].op must be "cut"'],
+      [{ op: "cut", polygon: square, colour: 1 }, "options.matte_shapes[0].colour is not a field of a matte shape. The fields are: op, polygon, feather, frames"],
+      [{ op: "cut", polygon: square.slice(0, 2) }, "options.matte_shapes[0].polygon must be a list of 3 to 64 points"],
+      [{ op: "cut", polygon: Array.from({ length: 65 }, (_v, i) => [i, i % 2]) }, "options.matte_shapes[0].polygon must be a list of 3 to 64 points"],
+      [{ op: "cut", polygon: [[0, 0], [10, Number.NaN], [10, 10]] }, "options.matte_shapes[0].polygon[1] must be two numbers, [x, y]"],
+      [{ op: "cut", polygon: [[0, 0], [10, "5"], [10, 10]] }, "options.matte_shapes[0].polygon[1] must be two numbers, [x, y]"],
+      [{ op: "cut", polygon: [[0, 0], [10, 0, 1], [10, 10]] }, "options.matte_shapes[0].polygon[1] must be two numbers, [x, y]"],
+      [{ op: "cut", polygon: [[0, 0], [7681, 0], [10, 10]] }, "options.matte_shapes[0].polygon[1] is further outside the picture than a take's longest side (3840 px): x and y run from -3840 to 7680"],
+      [{ op: "cut", polygon: [[0, -3841], [10, 0], [10, 10]] }, "options.matte_shapes[0].polygon[0] is further outside the picture"],
+      [{ op: "cut", polygon: square, feather: 8.5 }, "options.matte_shapes[0].feather must be a number from 0 to 8"],
+      [{ op: "cut", polygon: square, feather: -1 }, "options.matte_shapes[0].feather must be a number from 0 to 8"],
+      [{ op: "cut", polygon: square, frames: [5, 2] }, "options.matte_shapes[0].frames runs backwards: the first frame (5) is after the last (2)"],
+      [{ op: "cut", polygon: square, frames: [0, 2] }, "options.matte_shapes[0].frames must be [first, last], two guide frames counted from 1"],
+      [{ op: "cut", polygon: square, frames: [1, 481] }, "options.matte_shapes[0].frames must be [first, last]"],
+      [{ op: "cut", polygon: square, frames: [1.5, 2] }, "options.matte_shapes[0].frames must be [first, last]"],
+      ["cut", "options.matte_shapes[0] must be a record"],
+    ] as [unknown, string][]) {
+      const got = one(shape);
+      expect(got.ok, words).toBe(false);
+      expect(got.errors.join(" | ")).toContain(words);
+    }
+    expect(worker.validateMaskInOptions({ matte_shapes: Array.from({ length: 9 }, () => ({ op: "cut", polygon: square })) }).errors).toEqual(["options.matte_shapes holds 9 shapes; 8 is the most"]);
+    expect(worker.validateMaskInOptions({ matte_shapes: { op: "cut" } }).errors).toEqual(["options.matte_shapes must be a list of shapes"]);
+    // eight shapes of 64 points each, written out with decimals, fit the options' size
+    const most = Array.from({ length: 8 }, () => ({ op: "cut", polygon: Array.from({ length: 64 }, (_v, i) => [-3839.25 + i, 7679.75 - i]), feather: 7.5, frames: [100, 480] }));
+    expect(worker.validateMaskInOptions({ matte_shapes: most, note: "n".repeat(400) }).ok).toBe(true);
+  });
+
+  it("are held to the guide's frames and, once the take is read, to one picture's size round his take's picture", () => {
+    const shapes = worker.validateMaskInOptions({ matte_shapes: [{ op: "cut", polygon: [[-270, 0], [540, 0], [540, 960]], frames: [1, 6] }] }).options.matte_shapes;
+    expect(worker.maskInShapesFit(shapes, { frames: 6, width: 270, height: 480 })).toEqual({ ok: true, errors: [] });
+    expect(worker.maskInShapesFit(shapes, { frames: 5 }).errors).toEqual(["options.matte_shapes[0].frames ends at guide frame 6 and the shot has 5 frames"]);
+    expect(worker.maskInShapesFit(shapes, { frames: 6, width: 269, height: 480 }).errors[0]).toMatch(/^options\.matte_shapes\[0\]\.polygon\[0\] is more than one picture's size outside his take's picture \(269 by 480\)/);
+    // a shape for the whole shot fits any number of frames
+    expect(worker.maskInShapesFit([{ op: "cut", polygon: square, feather: 1, frames: null }], { frames: 1 }).ok).toBe(true);
+  });
+
+  it("say what they are and what they are not, wherever they are offered: not tracked, his colour pixels untouched, a test", () => {
+    const words = worker.maskInShapesWords([{ op: "cut", polygon: square, feather: 1, frames: null }, { op: "add", polygon: square, feather: 0, frames: [3, 3] }]);
+    expect(words.line).toBe("his matte was changed by 2 hand-given shapes (1 cut and 1 add) before he was laid over the plate: they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it");
+    expect(words.each).toEqual(["shape 1: a cut of 4 points, feather 1 px, on the whole shot", "shape 2: an add of 4 points, feather 0 px, on guide frame 3"]);
+    expect(worker.MASK_IN_SHAPES_NOT_TRACKED).toMatch(/not tracked/);
+    expect(worker.MASK_IN_SHAPES_NOT_TRACKED).toMatch(/his ear, needs tracking, which this does not have/);
+    expect(worker.maskInMatteUsed({ ...worker.MASK_IN_FINISH }, [])).toBe(worker.MASK_IN_MATTE_AS_IT_CAME);
+    expect(worker.maskInMatteUsed({ ...worker.MASK_IN_FINISH }, [{ op: "cut", polygon: square, feather: 1, frames: null }])).toMatch(/^CHANGED, not as it came: 1 hand-given shape was \(1 cut\) laid on his take's matte before the card pass; they are not tracked\./);
+    const text = `${words.line} ${worker.MASK_IN_SHAPES_NOT_TRACKED} ${worker.MASK_IN_SHAPES_RULE}`;
+    expect(text).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|\b3D\b/i);
+  });
+
+  it("hold the same numbers as the guide's frames, the take's longest side and the Python that lays them", () => {
+    const shotGuide = readFileSync("workers/blender/shotGuide.mjs", "utf8");
+    expect(Number((shotGuide.match(/frames: (\d+),/) ?? [])[1])).toBe(worker.MASK_IN_SHAPES.framesMost);
+    const allow = readFileSync("workers/blender/allowlist.mjs", "utf8");
+    expect(Number((allow.match(/export const TAKE_SIDE_MAX = (\d+);/) ?? [])[1])).toBe(worker.MASK_IN_SHAPES.sideMost);
+    const py = readFileSync("workers/blender/mask_in_shapes.py", "utf8");
+    const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+    const pyText = (text: string, name: string) => (text.match(new RegExp(`^${name} = \\(([\\s\\S]*?)\\)\\n`, "m")) ?? [])[1]?.replace(/"\s*\n\s*"/g, "").replace(/^"|"$/g, "");
+    expect(pyText(py, "NOT_TRACKED")).toBe(worker.MASK_IN_SHAPES_NOT_TRACKED);
+    expect(pyText(comp, "SHAPES_NOT_TRACKED")).toBe(worker.MASK_IN_SHAPES_NOT_TRACKED);
+    expect(pyText(py, "RULE")).toBe(worker.MASK_IN_SHAPES_RULE);
   });
 });
 
@@ -511,7 +590,7 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
     // the door as the newest migration leaves it
-    const sql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });

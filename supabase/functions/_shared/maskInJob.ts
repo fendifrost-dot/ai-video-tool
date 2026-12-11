@@ -40,6 +40,7 @@ import {
   maskInGainWords,
   maskInHisPixels,
   maskInMatteFirmed,
+  maskInMatteUsed,
   maskInMatteWords,
   maskInProofErode,
   maskInProofLine,
@@ -49,6 +50,10 @@ import {
   MASK_IN_SHADOW_LIMITS,
   maskInShadowOn,
   maskInShadowWords,
+  MASK_IN_SHAPES_NOT_TRACKED,
+  MASK_IN_SHAPES_RULE,
+  maskInShapesFit,
+  maskInShapesWords,
   maskInStills,
   maskInTakeRate,
   maskInVerdict,
@@ -139,7 +144,9 @@ export function maskInShadowSet(
   return { ok: true, set: { id: lower(set?.id as string), name: from.name, planRevision: from.planRevision, sun: theSun }, sun: theSun };
 }
 
-export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; note?: string };
+/** A matte shape as the options give it, checked (maskIn.ts maskInShapesOf): frames null is the whole shot. */
+export type MaskInShape = { op: "cut" | "add"; polygon: number[][]; feather: number; frames: [number, number] | null };
+export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; matte_shapes?: MaskInShape[]; note?: string };
 export type TakeDerived = { method: string | null; asset_id: string | null; parent: boolean };
 
 /**
@@ -449,6 +456,66 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     firmHead = { frame: at.frame, part_clear: at.part_clear, to_solid: at.to_solid, to_clear: at.to_clear, still_part_clear: at.still_part_clear };
   }
   const matteWords = (maskInMatteWords as (finish: Rec) => Rec)(asked);
+
+  // ---- hand-given shapes on his matte: said when this job gave them, exactly as given, and not said when it did not.
+  // (A worker that knows them always writes matte.shapes; one older than them never gets here with shapes asked,
+  // since it refuses the option itself. The worker and this function go up in one window with no mask-in in flight.)
+  const shapesAsked: MaskInShape[] = Array.isArray(bound.options.matte_shapes) ? bound.options.matte_shapes : [];
+  const shapesRec = recordOf(matte?.shapes);
+  if (!shapesRec || typeof shapesRec.applied !== "boolean") return no("the report does not say whether hand-given shapes changed his matte. Nothing was filed.");
+  if (shapesAsked.length && shapesRec.applied !== true) return no("this mask-in gave shapes for his matte, and the report does not say they were laid. Nothing was filed.");
+  if (!shapesAsked.length && shapesRec.applied !== false) return no("this mask-in gave no shapes for his matte, and the report says shapes were laid on it. Nothing was filed.");
+  let shapesKept: Rec = { applied: false };
+  if (shapesAsked.length) {
+    const fit = (maskInShapesFit as (shapes: unknown, args: Rec) => { ok: boolean; errors: string[] })(shapesAsked, { frames, width: picture.width, height: picture.height });
+    if (!fit.ok) return no(`the shapes this mask-in gave do not fit this guide and his take: ${fit.errors.slice(0, 2).join("; ")}. Nothing was filed.`);
+    const list = Array.isArray(shapesRec.shapes) ? shapesRec.shapes : [];
+    if (list.length !== shapesAsked.length) return no(`this mask-in gave ${shapesAsked.length} shape${shapesAsked.length === 1 ? "" : "s"} for his matte and the report says ${list.length} were laid. Nothing was filed.`);
+    const takePx = (picture.width as number) * (picture.height as number);
+    const countOk = (v: unknown) => {
+      const c = recordOf(v);
+      return c && whole(c.frame, 1, frames) && whole(c.take_frame, 1, 10_000_000) && whole(c.over_half_before, 0, takePx) && whole(c.over_half_after, 0, takePx) && whole(c.changed, 0, takePx)
+        ? { frame: c.frame, take_frame: c.take_frame, over_half_before: c.over_half_before, over_half_after: c.over_half_after, changed: c.changed }
+        : null;
+    };
+    const keptShapes: Rec[] = [];
+    for (let i = 0; i < shapesAsked.length; i++) {
+      const want = shapesAsked[i];
+      const got = recordOf(list[i]);
+      const span: [number, number] = want.frames ?? [1, frames];
+      const samePolygon = Array.isArray(got?.polygon) && got.polygon.length === want.polygon.length && got.polygon.every((pt, k) => Array.isArray(pt) && pt.length === 2 && pt[0] === want.polygon[k][0] && pt[1] === want.polygon[k][1]);
+      if (!got || got.op !== want.op || !samePolygon || !finite(got.feather) || Math.abs(got.feather - want.feather) > 1e-9) return no(`the report's shape ${i + 1} on his matte is not the one this mask-in gave (its op, its points and its feather). Nothing was filed.`);
+      const gotFrames = Array.isArray(got.frames) ? got.frames : [];
+      if (gotFrames[0] !== span[0] || gotFrames[1] !== span[1] || got.whole_shot !== (want.frames === null)) return no(`the report's shape ${i + 1} on his matte is not laid on the frames this mask-in gave (${span[0]} to ${span[1]}). Nothing was filed.`);
+      const at = recordOf(got.at);
+      const middle = Math.floor((span[0] + span[1]) / 2);
+      const first = countOk(at?.first);
+      const mid = countOk(at?.middle);
+      const last = countOk(at?.last);
+      if (!first || !mid || !last || first.frame !== span[0] || mid.frame !== middle || last.frame !== span[1]) return no(`the report does not say, for shape ${i + 1}, how many matte pixels were over alpha 0.5 before and after it on the first, middle and last frame it covers. Nothing was filed.`);
+      for (const c of [first, mid, last]) if (c.take_frame !== wantedTake[(c.frame as number) - 1]) return no(`the report's counts for shape ${i + 1} are not of the take frame the guide shows on guide frame ${c.frame}. Nothing was filed.`);
+      const most = recordOf(got.changed_most);
+      if (!most || !whole(most.frame, span[0], span[1]) || !whole(most.px, 0, takePx) || (most.px as number) < Math.max(first.changed as number, mid.changed as number, last.changed as number)) return no(`the report does not say the most matte pixels shape ${i + 1} changed on a frame it covers. Nothing was filed.`);
+      const changedFrames = whole(got.changed_frames, 0, span[1] - span[0] + 1) ? got.changed_frames : null;
+      if (changedFrames === null || (most.px === 0) !== (changedFrames === 0) || got.none_changed !== (most.px === 0)) return no(`the report does not say on how many frames shape ${i + 1} changed his matte. Nothing was filed.`);
+      const beyond = Array.isArray(got.held_beyond) && got.held_beyond.every((r) => Array.isArray(r) && r.length === 2 && whole(r[0], 1, frames) && whole(r[1], r[0] as number, frames) && ((r[1] as number) < span[0] || (r[0] as number) > span[1])) ? (got.held_beyond as number[][]) : null;
+      if (!beyond) return no(`the report does not say on which guide frames outside its range shape ${i + 1} reaches through the take's held last frame. Nothing was filed.`);
+      keptShapes.push({ op: want.op, polygon: want.polygon, feather: want.feather, frames: span, whole_shot: want.frames === null, at: { first, middle: mid, last }, changed_most: { frame: most.frame, px: most.px }, changed_frames: changedFrames, none_changed: most.px === 0, held_beyond: beyond });
+    }
+    const shapeWords = (maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked);
+    shapesKept = {
+      applied: true,
+      what: "hand-given shapes laid on his matte, in the order given, before the card pass: every step after it reads the matte as the shapes leave it. His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it.",
+      line: shapeWords.line,
+      not_tracked: MASK_IN_SHAPES_NOT_TRACKED,
+      rule: MASK_IN_SHAPES_RULE,
+      counted_over: "pixels whose matte is over alpha 0.5 (128 of 255 and up), before and after that one shape; changed: pixels whose matte byte that shape changed",
+      take_size: [picture.width, picture.height],
+      shapes: keptShapes,
+      seconds: finite(shapesRec.seconds) && shapesRec.seconds >= 0 ? shapesRec.seconds : null,
+      measured_by: "the worker, on his decoded take frames before the card pass; AVT holds the shapes to the ones this mask-in gave and reads no pixel",
+    };
+  }
   const softSaid = recordOf(matte?.soft_edge);
   const softEdge = softSaid && (softSaid.take_px === null || (finite(softSaid.take_px) && softSaid.take_px >= 0 && softSaid.take_px <= 8192)) && (softSaid.px_at_most === null || whole(softSaid.px_at_most, 0, 65536))
     ? { take_px: softSaid.take_px, px_at_most: softSaid.px_at_most, frame: whole(softSaid.frame, 1, frames) ? softSaid.frame : null, what: "how wide the soft edge of his matte is at his head on the closest frame, in pixels of his take, on the matte as it was used; and that width in frame pixels at the most he is enlarged" }
@@ -698,7 +765,8 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     scene_gain: gainKept,
     shadow: shadowKept,
     matte: {
-      used: matteWords.used,
+      used: (maskInMatteUsed as (finish: Rec, shapes: unknown) => string)(asked, shapesAsked),
+      shapes: shapesKept,
       firmed: firmAsked
         ? { applied: true, floor: asked.matte_floor, ceiling: asked.matte_ceiling, rule: matteWords.rule, edge_line_at: matteWords.edge_line_at, edge_moves: matteWords.edge_moves, edge_moves_words: matteWords.edge_moves_words, floor_cuts: matteWords.floor_cuts, risk: matteWords.risk, head_still: firmHead }
         : { applied: false, floor: 0, ceiling: 1 },
@@ -742,7 +810,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: [...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },

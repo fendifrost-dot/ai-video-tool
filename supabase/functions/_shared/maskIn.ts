@@ -250,7 +250,8 @@ export function maskInMatteWords(finish) {
 }
 
 export const MASK_IN_LIMITS = Object.freeze({
-  optionsChars: 2000,
+  // room for eight matte shapes of 64 points each (matte_shapes); the SQL door counts the same
+  optionsChars: 16000,
   noteChars: 400,
   // a plate's own size and length, as its file says them
   plateSide: 8192,
@@ -267,6 +268,146 @@ const strict = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const whole = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const trim = (n, places = 3) => Number(Number(n).toFixed(places));
 
+/**
+ * Matte shapes (options.matte_shapes): hand-given polygons that cut from his matte or add to it, in pixels of his
+ * take's own picture (x right, y down, 0 0 the top-left corner of its top-left pixel). They change his MATTE only,
+ * never a colour pixel of his take. They are applied once, by the worker, to the matte as it came, in the order
+ * given, before anything else reads it: the card pass, the outline finish, the proof's core, the stills and the
+ * shadow pass all see the matte as the shapes leave it. They are NOT TRACKED: each is the same polygon on every
+ * frame it names.
+ */
+export const MASK_IN_SHAPES = Object.freeze({
+  most: 8,
+  pointsLeast: 3,
+  pointsMost: 64,
+  featherMost: 8,
+  featherDefault: 1,
+  // a guide's most frames (shotGuide.mjs GUIDE_LIMITS.frames; maskIn.test.ts holds the two together)
+  framesMost: 480,
+  // a take's longest side (allowlist.mjs TAKE_SIDE_MAX). Before the take is read a point may stand one such side
+  // outside the picture; the worker and AVT then hold it to one size of the take's own picture.
+  sideMost: 3840,
+  ops: Object.freeze(["cut", "add"]),
+  keys: Object.freeze(["op", "polygon", "feather", "frames"]),
+});
+/** What the shapes are not, said wherever they are offered (mask_in_shapes.py NOT_TRACKED). */
+export const MASK_IN_SHAPES_NOT_TRACKED =
+  "the shapes are not tracked: each is the same polygon, in pixels of his take's own picture, on every frame it names. It suits a thing that does not move in the take, such as a cushion or a floor line; a thing that moves, such as his ear, needs tracking, which this does not have";
+/** How a shape is drawn and laid on the matte (mask_in_shapes.py). */
+export const MASK_IN_SHAPES_RULE =
+  "each polygon is filled by the share of every take pixel it covers, then blurred by a Gaussian of sigma feather/2 cut at 2 x feather px; a cut multiplies the matte by (1 - shape), an add takes the larger of the matte and the shape; in the order given, on the matte as it came, on each frame the shape names, before the card pass";
+
+/**
+ * The matte shapes of a mask-in's options, checked. Returns { errors, shapes }: `shapes` is null when none were
+ * given (or the list is empty), otherwise the list with every feather filled in and `frames` null where the
+ * shape is for the whole shot. An unknown field is refused. Pure.
+ */
+export function maskInShapesOf(raw) {
+  const errors = [];
+  const fail = (words) => {
+    if (errors.length < 30) errors.push(words);
+  };
+  if (raw === undefined || raw === null) return { errors, shapes: null };
+  if (!Array.isArray(raw)) return { errors: ["options.matte_shapes must be a list of shapes"], shapes: null };
+  if (raw.length > MASK_IN_SHAPES.most) return { errors: [`options.matte_shapes holds ${raw.length} shapes; ${MASK_IN_SHAPES.most} is the most`], shapes: null };
+  const lo = -MASK_IN_SHAPES.sideMost;
+  const hi = 2 * MASK_IN_SHAPES.sideMost;
+  const shapes = [];
+  raw.forEach((shape, i) => {
+    const at = `options.matte_shapes[${i}]`;
+    if (!isRecord(shape)) {
+      fail(`${at} must be a record: op, polygon, feather, frames`);
+      return;
+    }
+    for (const key of Object.keys(shape)) if (!MASK_IN_SHAPES.keys.includes(key)) fail(`${at}.${key} is not a field of a matte shape. The fields are: ${MASK_IN_SHAPES.keys.join(", ")}`);
+    if (!MASK_IN_SHAPES.ops.includes(shape.op)) fail(`${at}.op must be "cut" (take the shape out of his matte) or "add" (put it into his matte)`);
+    let polygon = null;
+    if (!Array.isArray(shape.polygon) || shape.polygon.length < MASK_IN_SHAPES.pointsLeast || shape.polygon.length > MASK_IN_SHAPES.pointsMost) {
+      fail(`${at}.polygon must be a list of ${MASK_IN_SHAPES.pointsLeast} to ${MASK_IN_SHAPES.pointsMost} points, each [x, y] in pixels of his take's own picture`);
+    } else {
+      polygon = [];
+      shape.polygon.forEach((point, k) => {
+        const x = Array.isArray(point) && point.length === 2 ? strict(point[0]) : null;
+        const y = Array.isArray(point) && point.length === 2 ? strict(point[1]) : null;
+        if (x === null || y === null) fail(`${at}.polygon[${k}] must be two numbers, [x, y]`);
+        else if (x < lo || x > hi || y < lo || y > hi) fail(`${at}.polygon[${k}] is further outside the picture than a take's longest side (${MASK_IN_SHAPES.sideMost} px): x and y run from ${lo} to ${hi}`);
+        else polygon.push([x, y]);
+      });
+    }
+    let feather = MASK_IN_SHAPES.featherDefault;
+    if (shape.feather !== undefined && shape.feather !== null) {
+      const f = strict(shape.feather);
+      if (f === null || f < 0 || f > MASK_IN_SHAPES.featherMost) fail(`${at}.feather must be a number from 0 to ${MASK_IN_SHAPES.featherMost} (pixels of his take), or left out for ${MASK_IN_SHAPES.featherDefault}`);
+      else feather = f;
+    }
+    let frames = null;
+    if (shape.frames !== undefined && shape.frames !== null) {
+      const f = shape.frames;
+      if (!Array.isArray(f) || f.length !== 2 || !whole(f[0], 1, MASK_IN_SHAPES.framesMost) || !whole(f[1], 1, MASK_IN_SHAPES.framesMost)) fail(`${at}.frames must be [first, last], two guide frames counted from 1, or left out for the whole shot`);
+      else if (f[0] > f[1]) fail(`${at}.frames runs backwards: the first frame (${f[0]}) is after the last (${f[1]})`);
+      else frames = [f[0], f[1]];
+    }
+    shapes.push({ op: shape.op, polygon, feather, frames });
+  });
+  return { errors, shapes: errors.length || shapes.length === 0 ? null : shapes };
+}
+
+/**
+ * Whether checked shapes fit this shot and this take: each shape's frames inside the guide's frames, and each
+ * point within one size of the take's own picture outside it (x from -width to 2 x width, y from -height to 2 x
+ * height). `width` and `height` may be left out where the take has not been read (the SQL door, the queue): the
+ * frames are still held. Returns { ok, errors }. Pure.
+ */
+export function maskInShapesFit(shapes, { frames, width = null, height = null } = {}) {
+  const errors = [];
+  (Array.isArray(shapes) ? shapes : []).forEach((shape, i) => {
+    const at = `options.matte_shapes[${i}]`;
+    if (Array.isArray(shape.frames) && Number.isInteger(frames) && shape.frames[1] > frames) errors.push(`${at}.frames ends at guide frame ${shape.frames[1]} and the shot has ${frames} frames`);
+    if (Number.isInteger(width) && Number.isInteger(height)) {
+      const out = (shape.polygon ?? []).findIndex(([x, y]) => x < -width || x > 2 * width || y < -height || y > 2 * height);
+      if (out >= 0) errors.push(`${at}.polygon[${out}] is more than one picture's size outside his take's picture (${width} by ${height}): x runs from ${-width} to ${2 * width} and y from ${-height} to ${2 * height}`);
+    }
+  });
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Which matte the composite used, in one sentence, with the hand-given shapes first when there were any (mask_in_comp.py
+ * matte_used says the same). Pure.
+ */
+export function maskInMatteUsed(finish, shapes) {
+  const firm = maskInMatteWords(finish);
+  const list = Array.isArray(shapes) ? shapes : [];
+  if (!list.length) return firm.used;
+  const words = maskInShapesWords(list);
+  return `CHANGED, not as it came: ${list.length} hand-given shape${list.length === 1 ? " was" : "s were"} (${words.counted}) laid on his take's matte before the card pass; they are not tracked. ${firm.firmed ? `Then ${firm.used}` : "No temporal step, no choke, median, hold, freeze or re-key. A test until the owner judges it."}`;
+}
+
+/** A shape's frames as words: "guide frames 1 to 131" or "the whole shot". Pure. */
+function shapeFramesWords(frames) {
+  return Array.isArray(frames) ? (frames[0] === frames[1] ? `guide frame ${frames[0]}` : `guide frames ${frames[0]} to ${frames[1]}`) : "the whole shot";
+}
+
+/**
+ * The shapes in words, from the shapes alone: one line for the list, what they are not, and one short line a
+ * shape. Pure.
+ */
+export function maskInShapesWords(shapes) {
+  const list = Array.isArray(shapes) ? shapes : [];
+  if (!list.length) return { applied: false, line: "no hand-given shape changed his matte" };
+  const cuts = list.filter((s) => s.op === "cut").length;
+  const adds = list.length - cuts;
+  const counted = [cuts ? `${cuts} cut${cuts === 1 ? "" : "s"}` : "", adds ? `${adds} add${adds === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  return {
+    applied: true,
+    counted,
+    line: `his matte was changed by ${list.length} hand-given shape${list.length === 1 ? "" : "s"} (${counted}) before he was laid over the plate: they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it`,
+    each: list.map((s, i) => `shape ${i + 1}: ${s.op === "cut" ? "a cut" : "an add"} of ${Array.isArray(s.polygon) ? s.polygon.length : "?"} points, feather ${trim(Number(s.feather), 3)} px, on ${shapeFramesWords(s.frames)}`),
+    not_tracked: MASK_IN_SHAPES_NOT_TRACKED,
+    rule: MASK_IN_SHAPES_RULE,
+  };
+}
+
 /** An asset's id, as a mask-in names its plate: a uuid and nothing else. Pure. */
 export function plateAssetIdOk(id) {
   return typeof id === "string" && UUID.test(id);
@@ -276,7 +417,7 @@ export function plateAssetIdOk(id) {
  * Check a mask-in's options. Returns { ok, errors, options }. `options` is the whole of what a render is given:
  * { frame_map, finish, note } with every finish number filled in (the chain's where none was given), so a
  * stored row and a report say what was run and not what was left out; take_frame_map is there only when the job
- * gave it. An unknown field is refused. The note is counted in characters as the SQL door counts them
+ * gave it, and matte_shapes only when the job gave at least one (maskInShapesOf). An unknown field is refused. The note is counted in characters as the SQL door counts them
  * (char_length: code points), so a note the door stored is never refused here. Pure.
  */
 export function validateMaskInOptions(raw) {
@@ -285,7 +426,7 @@ export function validateMaskInOptions(raw) {
     if (errors.length < 30) errors.push(words);
   };
   const finish = { ...MASK_IN_FINISH };
-  const done = (frameMap = null, note = null, takeMap = null) => ({ ok: errors.length === 0, errors, options: { frame_map: frameMap, ...(takeMap ? { take_frame_map: takeMap } : {}), finish, ...(note ? { note } : {}) } });
+  const done = (frameMap = null, note = null, takeMap = null, shapes = null) => ({ ok: errors.length === 0, errors, options: { frame_map: frameMap, ...(takeMap ? { take_frame_map: takeMap } : {}), finish, ...(shapes ? { matte_shapes: shapes } : {}), ...(note ? { note } : {}) } });
   if (raw === undefined || raw === null) return done();
   if (!isRecord(raw)) {
     fail("The options must be a record.");
@@ -302,7 +443,9 @@ export function validateMaskInOptions(raw) {
     fail(`The options are ${size} characters of JSON; ${MASK_IN_LIMITS.optionsChars} is the most.`);
     return done();
   }
-  for (const key of Object.keys(raw)) if (!["frame_map", "take_frame_map", "finish", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, take_frame_map, finish, note`);
+  for (const key of Object.keys(raw)) if (!["frame_map", "take_frame_map", "finish", "matte_shapes", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, take_frame_map, finish, matte_shapes, note`);
+  const shaped = maskInShapesOf(raw.matte_shapes);
+  for (const words of shaped.errors) fail(words);
   let takeMap = null;
   if (raw.take_frame_map !== undefined && raw.take_frame_map !== null) {
     if (!TAKE_FRAME_MAPS.includes(raw.take_frame_map)) fail(`options.take_frame_map must be "index" (his take paired by frame number as it is), or left out`);
@@ -335,7 +478,7 @@ export function validateMaskInOptions(raw) {
       if (finish.matte_ceiling - finish.matte_floor < MASK_IN_MATTE_SPAN_MIN - 1e-9) fail(`options.finish.matte_ceiling must be at least ${MASK_IN_MATTE_SPAN_MIN} above options.finish.matte_floor`);
     }
   }
-  return done(frameMap, note, takeMap);
+  return done(frameMap, note, takeMap, shaped.shapes);
 }
 
 /**
@@ -558,6 +701,14 @@ export function maskInProofFrames(report) {
   return { checked: held ? deep.filter((v) => v > 0).length : null, frames };
 }
 
+/** His matte in one phrase: the hand-given shapes first when there were any, then the firming or the matte as it came. */
+function shapedLine(report, settings) {
+  const shapes = isRecord(report?.matte?.shapes) && report.matte.shapes.applied === true && Array.isArray(report.matte.shapes.shapes) ? report.matte.shapes.shapes : [];
+  const firm = maskInMatteWords(settings);
+  if (!shapes.length) return firm.line;
+  return `${maskInShapesWords(shapes).line}; ${firm.firmed ? firm.line : "his matte is otherwise used as the shapes leave it"}`;
+}
+
 /**
  * What this job does to his pixels, said once, from a report: no model, how many times his take is resampled (once,
  * by the card pass), what the outline step then changed (a band at his outline, with the levels and the depth
@@ -576,7 +727,7 @@ export function maskInHisPixels(report) {
     model: "no model touches him and nothing of him is generated",
     resampled_times: 1,
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
-    matte: maskInMatteWords(settings).line,
+    matte: shapedLine(report, settings),
     plate: [maskInGainWords(settings).line, maskInShadowWords(settings).line].join("; ") + (maskInGainOn(settings) || maskInShadowOn(settings) ? `. ${MASK_IN_PLATE_EDGE}` : ""),
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
@@ -660,6 +811,21 @@ export function maskInVerdict(report) {
         `In the head crop on frame ${at.frame ?? "?"}, ${Number(at.to_solid) || 0} pixels went from part-clear to solid and ${Number(at.to_clear) || 0} from part-clear to clear, of ${Number(at.part_clear) || 0} part-clear pixels. ` +
         `${words.edge_moves_words[0].toUpperCase()}${words.edge_moves_words.slice(1)}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at the head still. It is a test until the owner judges it.`,
     );
+  }
+  const shapesSaid = isRecord(matte.shapes) && matte.shapes.applied === true && Array.isArray(matte.shapes.shapes) ? matte.shapes.shapes.filter(isRecord) : [];
+  if (shapesSaid.length) {
+    const words = maskInShapesWords(shapesSaid.map((shape) => ({ ...shape, frames: shape.whole_shot === true ? null : shape.frames })));
+    const each = shapesSaid.map((shape, i) => {
+      const at = isRecord(shape.at) ? shape.at : {};
+      const count = (k) => (isRecord(at[k]) ? `${Number(at[k].over_half_before) || 0} before and ${Number(at[k].over_half_after) || 0} after on guide frame ${at[k].frame ?? "?"}` : "?");
+      const most = isRecord(shape.changed_most) ? shape.changed_most : {};
+      const beyond = framesIn(shape.held_beyond);
+      return `${words.each[i].slice(0, 1).toUpperCase()}${words.each[i].slice(1)}: pixels over alpha 0.5, ${count("first")}, ${count("middle")}, ${count("last")}; at most ${Number(most.px) || 0} matte pixels changed (guide frame ${most.frame ?? "?"})${beyond ? `; the take's held last frame carries it onto ${beyond} more guide frames (${maskInRangeWords(shape.held_beyond)})` : ""}.`;
+    });
+    lines.push(`His matte was changed by ${shapesSaid.length} hand-given shape${shapesSaid.length === 1 ? "" : "s"} (${words.counted}), in the order given, before the card pass: every step after it reads the matte as the shapes leave it. ${each.join(" ")} ${MASK_IN_SHAPES_NOT_TRACKED.slice(0, 1).toUpperCase()}${MASK_IN_SHAPES_NOT_TRACKED.slice(1)}. His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it. It is a test until the owner judges it.`);
+    shapesSaid.forEach((shape, i) => {
+      if (shape.none_changed === true) lines.push(`Shape ${i + 1} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).`);
+    });
   }
   const gainSaid = isRecord(report.scene_gain) && report.scene_gain.applied === true ? report.scene_gain : null;
   if (gainSaid) {

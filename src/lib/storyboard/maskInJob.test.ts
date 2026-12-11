@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, PLATE_FINISH_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MATTE_SHAPES_WORDS, matteShapesLine, PLATE_FINISH_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -120,6 +120,19 @@ describe("the form, checked before the door is asked", () => {
   });
 });
 
+describe("matte shapes, said for what they are", () => {
+  it("says they change the matte only, are not tracked, are typed through the tool, and are a test; a row's shapes in one line", () => {
+    expect(MATTE_SHAPES_WORDS).toMatch(/never its colour pixels/);
+    expect(MATTE_SHAPES_WORDS).toMatch(/The shapes are not tracked: each is the same polygon/);
+    expect(MATTE_SHAPES_WORDS).toMatch(/drawing them on this page is not built yet\. A result made with them is a test until it is judged\.$/);
+    expect(MATTE_SHAPES_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|3D|approved|verified|\u2014/i);
+    expect(matteShapesLine({})).toBeNull();
+    expect(matteShapesLine({ matte_shapes: [] })).toBeNull();
+    expect(matteShapesLine({ matte_shapes: [{ op: "cut" }] })).toBe("1 hand-given shape on his matte (1 cut), not tracked; his take's colour pixels are not changed.");
+    expect(matteShapesLine({ matte_shapes: [{ op: "cut" }, { op: "add" }, { op: "cut" }] })).toBe("3 hand-given shapes on his matte (2 cuts and 1 add), not tracked; his take's colour pixels are not changed.");
+  });
+});
+
 describe("what a stored mask-in shows", () => {
   it("is nothing until the mask-in is complete", () => {
     expect(maskInRender(null)).toBeNull();
@@ -162,6 +175,16 @@ describe("what a stored mask-in shows", () => {
     expect(shadowed.hisPixels.join(" ")).toMatch(/The plate was brought to his white \(red 0\.701, green 0\.724, blue 0\.679, in linear light\); his shadow was laid on the plate \(shadow 0\.72, the sun 4 degrees wide\), a test until the owner judges it\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\./);
     expect(shadowed.warnings.join(" ")).toMatch(/the caster is his front outline turned to face the sun/);
     expect(shadowed.finish).toMatchObject({ scene_gain_r: 0.701, shadow: 0.72 });
+    // a render whose matte was changed by hand-given shapes says so among what was done to his pixels, not tracked
+    const shaped = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShapes.json", "utf8")) as { spec: Rec; options: Rec; sun: { elevation: number; azimuth: number }; maskIn: Rec };
+    const shapedBound = maskInMatchesJob({ id: "m1", guide_id: "00000000-0000-4000-8000-00000000000a", shot_id: String(shaped.spec.shot_id), spec_revision: 2, plate_asset_id: PLATE, options: shaped.options, status: "rendering", job_id: "00000000-0000-4000-8000-00000000000b" }, "00000000-0000-4000-8000-00000000000b");
+    if (!shapedBound.ok) throw new Error(shapedBound.error);
+    const shapedAccepted = acceptMaskIn(shaped.maskIn, shaped.spec, { ...shapedBound, sun: shaped.sun });
+    if (!shapedAccepted.ok) throw new Error(shapedAccepted.error);
+    const reshaped = maskInRender({ status: "complete", clip_path: "u/p/guides/g1/mask-ins/j1/mask_in.mp4", report: shapedAccepted.value.report })!;
+    expect(reshaped.hisPixels.join(" ")).toMatch(/His matte was changed by 4 hand-given shapes \(3 cuts and 1 add\) before he was laid over the plate: they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it; his matte is otherwise used as the shapes leave it\./);
+    expect(reshaped.warnings.join(" ")).toMatch(/Shape 4 changed no pixel of his matte on any frame it names\./);
+    expect(render.hisPixels.join(" ")).not.toMatch(/hand-given/);
     // the clip's path is the row's own first; a report with no still gives none
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");

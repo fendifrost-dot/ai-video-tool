@@ -87,7 +87,7 @@ def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, l
         inputs_file = os.path.join(folder, "inputs.json")
         with open(inputs_file, "w") as fh:
             json.dump(inputs, fh)
-    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg", "shadow": ""}
+    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg", "shadow": "", "shapes": ""}
 
 
 def stopped_with(test, job, settings):
@@ -869,7 +869,7 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
             ours, theirs = make_job(os.path.join(self.folder, f"ours-{name}")), make_job(os.path.join(self.folder, f"main-{name}"))
             run(ours, settings)
             with contextlib.redirect_stdout(io.StringIO()):
-                main.run(types.SimpleNamespace(settings=json.dumps({k: settings[k] for k in old_keys}), **{k: v for k, v in theirs.items() if k != "shadow"}))
+                main.run(types.SimpleNamespace(settings=json.dumps({k: settings[k] for k in old_keys}), **{k: v for k, v in theirs.items() if k not in ("shadow", "shapes")}))
             for n in (1, 2, 3):
                 with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
                     self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
@@ -878,6 +878,115 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         for key, bad in (("scene_gain_r", 0.1), ("scene_gain_b", 2.5), ("shadow", 0.95), ("shadow_soft", 13)):
             with self.assertRaises(ValueError):
                 M.read_settings(json.dumps({**OFF, key: bad}))
+
+
+def a_shapes_record(shapes, frames=3, width=WIDTH, height=HEIGHT):
+    """mask_in_shapes.py's record for `shapes` (as the options give them), with plain counts."""
+    said = []
+    for sh in shapes:
+        a, b = sh.get("frames") or [1, frames]
+        count = {"over_half_before": 100, "over_half_after": 80, "changed": 20}
+        said.append({"op": sh["op"], "polygon": sh["polygon"], "feather": float(sh.get("feather", 1)), "frames": [a, b], "whole_shot": sh.get("frames") is None,
+                     "take_frames": [a, b], "held_beyond": [], "reach_px": 2, "covers_px": 50,
+                     "at": {k: {"frame": g, "take_frame": g, **count} for k, g in (("first", a), ("middle", (a + b) // 2), ("last", b))},
+                     "changed_most": {"frame": a, "px": 20}, "changed_frames": b - a + 1, "none_changed": False})
+    return {"applied": True, "version": 1, "what": "hand-given shapes", "not_tracked": M.SHAPES_NOT_TRACKED, "rule": "rule", "take_size": [width, height], "shapes": said, "take_frames_written": frames, "seconds": 0.1}
+
+
+class HisMatteShapedByHand(Folder):
+    """The composite does not lay the shapes (mask_in_shapes.py did, on his take's frames, before the card pass): it
+    holds their record to the job's own options and says it in the report. Its pixels do not depend on it."""
+
+    SHAPES = [{"op": "cut", "polygon": [[0, 280], [180, 280], [180, 400]], "feather": 1, "frames": None}, {"op": "add", "polygon": [[5, 5], [20, 5], [20, 20]], "feather": 0, "frames": [2, 3]}]
+
+    def shaped_job(self, name, record=True, shapes=None):
+        shapes = self.SHAPES if shapes is None else shapes
+        job = make_job(os.path.join(self.folder, name), inputs={"options": {"frame_map": None, "finish": OFF, "matte_shapes": shapes}})
+        if record:
+            job["shapes"] = os.path.join(self.folder, name, "shapes_done.json")
+            with open(job["shapes"], "w") as fh:
+                json.dump(a_shapes_record(shapes), fh)
+        return job
+
+    def test_the_record_is_kept_in_the_report_and_said_with_its_limits(self):
+        report, said = run(self.shaped_job("kept"), OFF)
+        shapes = report["matte"]["shapes"]
+        self.assertTrue(shapes["applied"])
+        self.assertEqual([s["op"] for s in shapes["shapes"]], ["cut", "add"])
+        self.assertEqual(shapes["line"], "his matte was changed by 2 hand-given shapes (1 cut and 1 add) before he was laid over the plate: they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it")
+        self.assertTrue(report["matte"]["used"].startswith("CHANGED, not as it came: 2 hand-given shapes were (1 cut and 1 add) laid on his take's matte before the card pass; they are not tracked."))
+        self.assertEqual(report["finish"]["order"][0], "his matte changed by 2 hand-given shapes (1 cut and 1 add), on his take's frames before the card pass")
+        self.assertTrue(report["his_pixels"]["matte"].endswith("; his matte is otherwise used as the shapes leave it"))
+        words = " ".join(report["warnings"])
+        self.assertIn("Shape 1: a cut of 3 points, feather 1 px, on the whole shot; pixels over alpha 0.5, 100 before and 80 after on the first", words)
+        self.assertIn("Shape 2: an add of 3 points, feather 0 px, on guide frames 2 to 3", words)
+        self.assertIn("The shapes are not tracked", words)
+        self.assertIn("It is a test until the owner judges it.", words)
+        self.assertEqual(report["proof"]["levels"], 0)
+
+    def test_a_shape_that_changed_nothing_is_a_warning_not_a_refusal(self):
+        job = self.shaped_job("nothing")
+        with open(job["shapes"]) as fh:
+            record = json.load(fh)
+        record["shapes"][1].update(none_changed=True, changed_frames=0, changed_most={"frame": 2, "px": 0})
+        with open(job["shapes"], "w") as fh:
+            json.dump(record, fh)
+        report, _said = run(job, OFF)
+        self.assertIn("shape 2 changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).", report["warnings"])
+
+    def test_shapes_given_without_their_record_a_record_not_given_or_another_shape_are_refused(self):
+        self.assertIn("no record of laying them", stopped_with(self, self.shaped_job("none", record=False), OFF))
+        job = make_job(os.path.join(self.folder, "unasked"), inputs={"options": {"frame_map": None, "finish": OFF}})
+        job["shapes"] = os.path.join(self.folder, "unasked", "shapes_done.json")
+        with open(job["shapes"], "w") as fh:
+            json.dump(a_shapes_record(self.SHAPES), fh)
+        self.assertIn("not of the shapes the job gave", stopped_with(self, job, OFF))
+        other = self.shaped_job("other")
+        with open(other["shapes"], "w") as fh:
+            json.dump(a_shapes_record([{**self.SHAPES[0], "polygon": [[0, 281], [180, 280], [180, 400]]}, self.SHAPES[1]]), fh)
+        self.assertIn("not of the shapes the job gave", stopped_with(self, other, OFF))
+
+    def test_the_written_frames_do_not_depend_on_the_record(self):
+        """The record is words: with or without it, the same card pass gives the same bytes."""
+        shaped, plain = self.shaped_job("with"), make_job(os.path.join(self.folder, "without"))
+        run(shaped, OFF)
+        run(plain, OFF)
+        for n in (1, 2, 3):
+            with open(os.path.join(shaped["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(plain["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
+                self.assertEqual(x.read(), y.read(), f"frame {n}")
+
+
+class NoShapesIsMainAt5ac423a0(Folder):
+    def test_with_no_shapes_the_frames_are_byte_for_byte_those_of_main_at_5ac423a0(self):
+        """mask_in_comp.py as it was at 5ac423a0 (the ground-plane shadow, before matte shapes), run on the same job with
+        every finish this test file knows, the plate numbers and the shadow among them: the same bytes."""
+        import importlib.util
+
+        try:
+            text = subprocess.run(["git", "show", "5ac423a0:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git or commit 5ac423a0 is not here (a shallow clone)")
+        if "matte_shapes" in text or "--shapes" in text:
+            self.skipTest("that commit already has matte shapes")
+        path = os.path.join(self.folder, "main_5ac423a0_mask_in_comp.py")
+        with open(path, "w") as fh:
+            fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
+        spec = importlib.util.spec_from_file_location("main_5ac423a0_mask_in_comp", path)
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        cases = (("off", OFF, False), ("chain", CHAIN, False), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6}, False),
+                 ("plate", {**CHAIN, "scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679, "shadow": 0.72}, True))
+        for name, settings, cast in cases:
+            ours, theirs = make_job(os.path.join(self.folder, f"ours-{name}")), make_job(os.path.join(self.folder, f"main-{name}"))
+            if cast:
+                ours["shadow"] = shadow_pass(os.path.join(self.folder, f"ours-{name}"), 3, a_band)
+                theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{name}"), 3, a_band)
+            run(ours, settings)
+            with contextlib.redirect_stdout(io.StringIO()):
+                main.run(types.SimpleNamespace(settings=json.dumps(settings), **{k: v for k, v in theirs.items() if k != "shapes"}))
+            for n in (1, 2, 3):
+                with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
+                    self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
 
 
 if __name__ == "__main__":
