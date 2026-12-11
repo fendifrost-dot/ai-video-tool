@@ -1,4 +1,5 @@
--- Holds 20261211000000_mask_ins.sql. Runs with every migration applied (scripts/db/throwaway.sh).
+-- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql replaced it. Runs with
+-- every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -99,6 +100,10 @@ begin
   if v_other = v_job then raise exception 'a mask-in with other options was answered with the first one''s job'; end if;
   v_other := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a4', '{}'::jsonb);
   if v_other = v_job then raise exception 'a mask-in over another plate was answered with the first one''s job'; end if;
+  -- a mask-in that firms the soft edge of his matte is taken, and is another mask-in than the plain one
+  v_other := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
+    '{"finish": {"matte_floor": 0.15, "matte_ceiling": 0.6, "edge_colour": 0, "wrap": 0}}'::jsonb);
+  if v_other = v_job then raise exception 'a mask-in with a firmed matte was answered with the plain one''s job'; end if;
 end $$;
 
 -- what the door refuses: a guide with no take card or two, a plate that is not this project's video, options out of bounds
@@ -116,6 +121,10 @@ select pg_temp.refused('a frame_map nobody knows was stored', 'frame_map has to 
 select pg_temp.refused('a wrap past the approved limit was stored', 'finish.wrap has to be a number from 0 to 0.15', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"wrap": 0.5}}');
 select pg_temp.refused('a choke of the matte was stored', 'finish has no "choke"', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"choke": 0.15}}');
 select pg_temp.refused('a finish number that is text was stored', 'finish.grain has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"grain": "1.7"}}');
+-- the two numbers that firm the soft edge of his matte are held to their bounds (20261211120000_mask_in_matte_edge.sql)
+select pg_temp.refused('a matte floor past its bound was stored', 'finish.matte_floor has to be a number from 0 to 0.4', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_floor": 0.5}}');
+select pg_temp.refused('a matte ceiling under its bound was stored', 'finish.matte_ceiling has to be a number from 0.5 to 1', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_ceiling": 0.4}}');
+select pg_temp.refused('a matte floor that is text was stored', 'finish.matte_floor has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"matte_floor": "0.15"}}');
 select pg_temp.refused('a take_frame_map nobody knows was stored', 'take_frame_map has to be', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"take_frame_map": "nearest"}');
 select pg_temp.refused('a note that is not text was stored', 'the note has to be text', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"note": 5}');
 

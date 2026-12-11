@@ -10,7 +10,8 @@ Run by the worker and by nothing else, with the worker's Python (numpy, OpenCV),
              decoded them with one ffmpeg command, allowlist.mjs plateDecodeCommand)
   --conform  which plate frame each guide frame shows, and what was done to the plate to get there
              (maskIn.mjs plateConform): this script follows it and decides nothing about time itself
-  --settings the outline finish, every number given (maskIn.mjs MASK_IN_FINISH)
+  --settings the outline finish, every number given (maskIn.mjs MASK_IN_FINISH), matte_floor and matte_ceiling
+             among them
 
 What it is: his real take, on one flat card, over a plate. No model touches him and nothing of him is
 generated. It reads only
@@ -18,6 +19,14 @@ while the camera stays near the card's front; it is not a 3D figure.
 
 What it does on every guide frame, in order:
 
+  0. ONLY WHEN ASKED (matte_floor over 0 or matte_ceiling under 1; both are off when left out): the soft edge of
+     his matte is firmed, alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on the card pass's alpha, on
+     that frame by itself. Matte values at or under the floor become clear and values at or over the ceiling
+     become solid. Every step below then reads the firmed matte: the composite, the edge colour, the wrap and
+     the proof's core. That is NOT the matte as it came, and the report says so in words, with how many pixels
+     at his head went from part-clear to solid and from part-clear to clear. It is a test until the owner judges
+     it (docs/PROBLEM_INDEX.md: a matte fix only as a test shown to him). With 0 and 1 the matte is used exactly
+     as it came and the frames are the frames this script wrote before the two numbers existed;
   1. composite: card over plate, straight alpha from his matte (out = plate x (1 - a) + card x a);
   2. the outline finish, the chain's own (scripts/edit/blender/comp_scene.py, docs/videos/meditate/build/
      08_FINISH.md): his outline takes the colour of his body just inside it (edge colour from inside), then
@@ -27,7 +36,11 @@ What it does on every guide frame, in order:
      card pass's frame, rounded to 8 bits, on the DEEP CORE of his matte: alpha exactly 1, eroded past the
      reach of the outline finish on that frame (proof_erode_px: worked out from the wrap and from his size on
      screen, and written down). The most the two differ has to be 0 of 255 levels; any other number stops the
-     job, no report is written and nothing is filed. What that says, and no more: past the finish's reach,
+     job, no report is written and nothing is filed. WHICH ALPHA: the matte the composite used. With the
+     matte as it came that is the card pass's own alpha, as before. With the matte firmed it is the firmed
+     alpha, whose solid part holds every pixel that was solid in the matte as it came, so every pixel the
+     proof checked before is still checked, and more; the deep core of the matte as it came is counted beside
+     it (proof.pixels_as_it_came) and has to be there, as before. What that says, and no more: past the finish's reach,
      the written pre-grain frame holds the card pass's pixels. It says nothing of the card pass itself, which
      resamples his take once (card.json card_resample), nor of the grain and the one encode that follow;
   4. what the finish did nearer his outline is measured apart from the proof (finish.core_change): inside
@@ -36,8 +49,10 @@ What it does on every guide frame, in order:
   5. after every frame is written: ONE film grain, last, over the whole frame (film_grain.py, unchanged),
      with the vignette when one is asked for. Off at 0.
 
-NOTHING HERE WORKS ON THE MATTE ACROSS TIME, and nothing chokes, medians, holds, freezes or re-keys it
-(docs/PROBLEM_INDEX.md, "Never"). The matte is used as it came. `edge_tween` is taken and reported and
+NOTHING HERE WORKS ON THE MATTE ACROSS TIME, and nothing medians, holds, freezes or re-keys it
+(docs/PROBLEM_INDEX.md, "Never"). The matte is used as it came UNLESS the job asked for its soft edge to be
+firmed (step 0), which is off when left out. A floor over 0 cuts the faintest part of his soft edge, which is
+what a choke does to that part: the report names it for what it is. `edge_tween` is taken and reported and
 applies nothing: the chain's outline blend works across a HELD picture toward the next one, and a card shows
 a new take frame on every guide frame, so there is no hold to blend across. The report says so.
 
@@ -89,6 +104,10 @@ MARK = (255, 0, 255)         # R, G, B of a touched pixel in the marked head sti
 BODY = 0.98                  # comp_scene.py's own line between his body and his soft edge
 WIDE_BLUR_PX = 30.0          # comp_scene.py: the plate blurred this wide (at 3840 high) is what wraps onto his edge
 NOT_SOLID_WARN = 0.02        # past this share of his body under alpha 1, the report warns
+MATTE_SPAN_MIN = 0.1         # matte_ceiling stands at least this far above matte_floor: the two bounds give it
+EDGE_SOLID = 0.95            # the width of his soft edge is measured from SOFT up to this alpha
+LARGER_THAN_TAKE = 1.001     # past this many frame pixels to one take pixel, his take is shown larger than its own size
+FIRST_RUN = 'docs/recipes/GUIDE_TO_SEEDANCE.md, "The first run"'
 CROP_MARGIN = 0.5            # the head crop: this share of the head's box added on every side
 CROP_MIN = 64
 STILLS = ("first", "middle", "last")
@@ -101,7 +120,14 @@ SETTINGS = {                 # name: (least, most). The chain's numbers are mask
     "grain": (0.0, 8.0),
     "grain_size": (0.3, 3.0),
     "vignette": (0.0, 0.6),
+    # the soft edge of his matte, firmed. Off at 0 and 1: the matte is then used as it came
+    "matte_floor": (0.0, 0.4),
+    "matte_ceiling": (0.5, 1.0),
 }
+MATTE_AS_IT_CAME = "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key"
+FIRM_RULE = ("alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on the card pass's alpha, on every frame by itself, "
+             "before the composite, the edge colour, the wrap and the proof's core. Nothing across time.")
+FIRM_RISK = "a firmed matte can bring out a fringe of the room he was filmed in along his outline: the head still is the check"
 LIMITS = [
     "one flat view of the take: it reads only while the camera stays near the card's front. It is not a 3D figure.",
     "nothing of the set is drawn in front of him: where the plate has something in front of where his card stands, he is laid over it.",
@@ -145,7 +171,74 @@ def read_settings(text):
         v = s[name]
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not np.isfinite(v) or v < low or v > high:
             raise ValueError(f"{name} must be a number from {low:g} to {high:g}")
+    if float(s["matte_ceiling"]) - float(s["matte_floor"]) < MATTE_SPAN_MIN - 1e-9:
+        raise ValueError(f"matte_ceiling must be at least {MATTE_SPAN_MIN:g} above matte_floor")
     return {k: float(s[k]) for k in SETTINGS}
+
+
+def short(value):
+    """A setting as it is written in a sentence: three places at the most, no trailing zeros."""
+    return f"{round(float(value), 3):g}"
+
+
+def matte_firmed(settings):
+    """Whether this render firms the soft edge of his matte: either number off its resting value (0 and 1)."""
+    return settings["matte_floor"] > 0.0 or settings["matte_ceiling"] < 1.0
+
+
+def firm_matte(alpha, solid, floor, ceiling):
+    """The soft edge of his matte, firmed: alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1). Matte
+    values at or under `floor` become clear and values at or over `ceiling` become solid, on this frame by
+    itself. Returns (alpha, solid) as the composite uses them. With floor 0 and ceiling 1 it returns the very
+    arrays it was given: the matte as it came. It never divides by less than MATTE_SPAN_MIN."""
+    floor, ceiling = float(floor), float(ceiling)
+    if floor <= 0.0 and ceiling >= 1.0:
+        return alpha, solid
+    span = ceiling - floor
+    if not span >= MATTE_SPAN_MIN - 1e-9:
+        raise ValueError(f"matte_ceiling must be at least {MATTE_SPAN_MIN:g} above matte_floor")
+    low, high = np.float32(floor), np.float32(ceiling)
+    firmed = np.clip((alpha - low) / np.float32(span), 0.0, 1.0).astype(np.float32)
+    firmed[alpha >= high] = 1.0
+    firmed[alpha <= low] = 0.0
+    return firmed, firmed >= 1.0
+
+
+def firm_counts(came, solid_came, used, where=None):
+    """What firming did to the part-clear pixels of his matte (alpha over 0 and under 1 as it came), inside
+    `where` (a pair of slices) or on the whole frame: how many there were, how many became solid, how many
+    became clear, how many are still part-clear."""
+    part = (came > 0) & ~solid_came
+    solid, clear = part & (used >= 1.0), part & (used <= 0.0)
+    if where is not None:
+        part, solid, clear = part[where], solid[where], clear[where]
+    total, to_solid, to_clear = int(part.sum()), int(solid.sum()), int(clear.sum())
+    return {"part_clear": total, "to_solid": to_solid, "to_clear": to_clear, "still_part_clear": total - to_solid - to_clear}
+
+
+def soft_edge_width(alpha, scale, where=None):
+    """How wide the soft edge of his matte is on one frame, in pixels of his take: from each clear pixel that
+    touches his soft edge (alpha at or under SOFT), the distance to the nearest nearly solid pixel (alpha at or
+    over EDGE_SOLID), less the one pixel a hard edge gives; the middle one, over `scale`. It is measured from
+    outside him, so a soft part inside him (an ear, an earring) does not count as edge. `where` is a pair of
+    slices to measure inside. None when there is nothing to measure."""
+    if scale is None or not float(scale) > 0:
+        return None
+    there, nearly = alpha > SOFT, alpha >= EDGE_SOLID
+    if not there.any() or not nearly.any():
+        return None
+    rim = (cv2.dilate(there.astype(np.uint8), np.ones((3, 3), np.uint8)) > 0) & ~there
+    far = cv2.distanceTransform((~nearly).astype(np.uint8), cv2.DIST_L2, 5)
+    if where is not None:
+        rim, far = rim[where], far[where]
+    if not rim.any():
+        return None
+    return round(max(0.0, float(np.median(far[rim])) - 1.0) / float(scale), 2)
+
+
+def band_px(take_px, most):
+    """His soft edge at the most he is enlarged, in whole pixels of the frame (halves go up, as maskIn.mjs rounds)."""
+    return int(math.floor(float(take_px) * float(most) + 0.5))
 
 
 def read_card(path):
@@ -334,18 +427,26 @@ def count_pictures(path):
     return n
 
 
-def prove_written(card_dir, frames_dir, frames, erode_px):
+def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0):
     """THE PROOF, on what was written. Every written frame is read back from disk and compared with the card
     pass's frame, rounded to 8 bits, on the deep core of his matte (alpha exactly 1, eroded erode_px[n] pixels
     with a square, past the finish's reach). Any difference stops the job with a sentence.
 
+    WHICH ALPHA: the matte the composite used. With `floor` 0 and `ceiling` 1 that is the matte as it came,
+    as before. With the matte firmed it is the firmed alpha. Firming only ever makes a solid pixel stay solid,
+    so the firmed matte's solid part holds every pixel that was solid as it came, and its deep core holds the
+    whole deep core of the matte as it came: every pixel the proof checked before is still checked, and more.
+    That is held here on every frame (the job stops if it were ever not so), and the deep core and the plain
+    core of the matte as it came are counted beside the proof (pixels_as_it_came, plain_core_px_as_it_came).
+
     Beside it, and apart from it: what the finish changed inside the PLAIN core (eroded CORE_ERODE_PX), where
     the wrap's band does reach. Returns (proof, deep core pixels a frame, plain core pixels a frame, change)."""
-    proof = {"levels": 0, "frame": None, "pixels": 0}
+    proof = {"levels": 0, "frame": None, "pixels": 0, "pixels_as_it_came": 0, "plain_core_px_as_it_came": 0}
     change = {"levels": 0, "frame": None, "pixels": 0, "core_px": 0, "pixels_most": 0, "pixels_most_frame": None, "depth_px": 0.0, "depth_frame": None, "frames": 0, "pixels_all": 0}
     deep_px, core_px = [], []
     for n in range(1, frames + 1):
-        colour, _alpha, solid = read_card(os.path.join(card_dir, FRAME_PATTERN % n))
+        colour, alpha_came, solid_came = read_card(os.path.join(card_dir, FRAME_PATTERN % n))
+        _alpha, solid = firm_matte(alpha_came, solid_came, floor, ceiling)
         written = cv2.imread(os.path.join(frames_dir, FRAME_PATTERN % n), cv2.IMREAD_COLOR)
         if written is None or written.dtype != np.uint8 or written.shape[:2] != solid.shape:
             raise ValueError(f"the written frame {n} could not be read back to take the proof on")
@@ -354,6 +455,13 @@ def prove_written(card_dir, frames_dir, frames, erode_px):
         count = int(deep.sum())
         deep_px.append(count)
         proof["pixels"] += count
+        if solid is solid_came:
+            proof["pixels_as_it_came"] += count
+        else:
+            deep_came = core_of(solid_came, erode_px[n - 1], square=True)
+            if (deep_came & ~deep).any():
+                raise ValueError(f"on frame {n} the deep core of his matte as it came is not inside the deep core of the firmed matte, so the proof would check less than it did before. No report was written and nothing is filed")
+            proof["pixels_as_it_came"] += int(deep_came.sum())
         if count:
             most = int(apart[deep].max())
             if most != 0:
@@ -361,6 +469,7 @@ def prove_written(card_dir, frames_dir, frames, erode_px):
                                  f"(alpha 1, eroded {erode_px[n - 1]} px, past the reach of the outline finish). It has to be 0 there. No report was written and nothing is filed")
         core = core_of(solid)
         core_px.append(int(core.sum()))
+        proof["plain_core_px_as_it_came"] += core_px[-1] if solid is solid_came else int(core_of(solid_came).sum())
         moved = core & (apart > 0)
         pixels = int(moved.sum())
         if pixels:
@@ -393,6 +502,8 @@ def his_pixels(settings, change, grain_on):
         "model": "no model touches him and nothing of him is generated",
         "resampled_times": 1,
         "resampled_by": "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
+        "matte": (f"the soft edge of his matte was firmed (matte floor {short(settings['matte_floor'])}, ceiling {short(settings['matte_ceiling'])}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it"
+                  if matte_firmed(settings) else "his matte is used as it came"),
         "outline": "; ".join(outline) if outline else "the outline step is off",
         "changed_by_the_finish": band,
         "then": ("one film grain over the whole frame, then one encode" if grain_on else "one encode, with no grain") + ". The encode stores colour at half resolution (4:2:0), as a delivery file does.",
@@ -452,10 +563,15 @@ def run(args):
     scales, faces = person["take_px_scale"], person["face"]["px"]
     boxes, solid_share, edge_px, erode_px, reach_px, cut_px = [], [], [], [], [], []
     body_apart = {"levels": 0, "frame": None}
+    floor, ceiling, firm_on = settings["matte_floor"], settings["matte_ceiling"], matte_firmed(settings)
+    firm_words = f"matte floor {short(floor)}, ceiling {short(ceiling)}"
     for n in range(1, frames + 1):
         colour, alpha, solid = read_card(os.path.join(args.card, FRAME_PATTERN % n))
         if alpha.shape != (height, width):
             raise ValueError(f"his card's frame {n} is {alpha.shape[1]} by {alpha.shape[0]} and the guide is {width} by {height}")
+        # 0: only when asked, the soft edge of his matte firmed. Every step below reads the matte as it is used.
+        # With the floor at 0 and the ceiling at 1 these are the very arrays the card pass gave: the matte as it came.
+        alpha, solid = firm_matte(alpha, solid, floor, ceiling)
         plate = read_plate(os.path.join(args.plate, FRAME_PATTERN % shown[n - 1]), width, height)
         body = alpha >= BODY
         # 1: the plain composite. Where his matte is 0.98 to 1 the plate shows through him: how much is measured
@@ -486,15 +602,19 @@ def run(args):
         raise ValueError(f"his card is in the picture on none of the guide's {frames} frames: there is nobody to mask in. Check where the guide's camera looks and where the card stands")
     # 3 and 4: the proof, on the frames as they were written, and what the finish did nearer his outline
     say(0.82, "reading the written frames back for the proof")
-    proof, deep_px, core_px, change = prove_written(args.card, frames_dir, frames, erode_px)
-    if sum(core_px) == 0:
-        raise ValueError("his matte is solid nowhere (no pixel of it is alpha 1 with 3 pixels of alpha 1 round it), so there is no core to prove his pixels on. Check the matte asset is the take's matte, white where he is")
-    if proof["pixels"] == 0:
+    proof, deep_px, core_px, change = prove_written(args.card, frames_dir, frames, erode_px, floor, ceiling)
+    # the two stops are taken on the matte AS IT CAME, firmed or not: firming a matte does not stand in for a
+    # matte with a solid body. With the matte as it came these are the same two counts as before.
+    firmed_too = ". Firming the matte does not stand in for a solid matte: the proof still needs the matte as it came to be solid that deep" if firm_on else ""
+    if proof["plain_core_px_as_it_came"] == 0:
+        raise ValueError("his matte is solid nowhere (no pixel of it is alpha 1 with 3 pixels of alpha 1 round it), so there is no core to prove his pixels on. Check the matte asset is the take's matte, white where he is" + firmed_too)
+    if proof["pixels_as_it_came"] == 0:
         raise ValueError(f"the solid part of his matte is too thin to take the proof on: with a wrap of {settings['wrap']:g} the outline finish reaches up to {max(reach_px)} pixels inside his outline, and no pixel of him is that deep on any frame. "
-                         "Queue it with the wrap at 0, or frame him closer")
+                         "Queue it with the wrap at 0, or frame him closer" + firmed_too)
     no_core = [n for n in range(1, frames + 1) if boxes[n - 1] is not None and deep_px[n - 1] == 0]
     print(f"MASKIN proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most {proof['levels']} of 255 levels on the deep core of his matte "
-          f"(alpha 1, eroded {min(erode_px)} to {max(erode_px)} px, past the reach of the outline finish): {proof['pixels']} pixels checked on {sum(1 for v in deep_px if v > 0)} of {frames} frames", flush=True)
+          f"(alpha 1, eroded {min(erode_px)} to {max(erode_px)} px, past the reach of the outline finish): {proof['pixels']} pixels checked on {sum(1 for v in deep_px if v > 0)} of {frames} frames"
+          + (f". The core is the firmed matte's; it holds the whole deep core of the matte as it came ({proof['pixels_as_it_came']} pixels)" if firm_on else ""), flush=True)
     if change["levels"]:
         print(f"MASKIN finish: nearer his outline the outline finish changed his card's pixels by up to {change['levels']} of 255 levels: {change['pixels']} of {change['core_px']} pixels of the 3 px core on frame {change['frame']}, "
               f"reaching {change['depth_px']:g} px inside his outline", flush=True)
@@ -514,7 +634,8 @@ def run(args):
     head_still = {"file": HEAD_STILL, "frame": near, "why_this_frame": why, "box_px": box, "box_from": box_from, "width": box[2] - box[0], "height": box[3] - box[1],
                   "face_px": faces[near - 1], "take_px_scale": scales[near - 1], "resized": False}
     # the same crop with every pixel the outline step touched marked: what the finish touched at his ear
-    _colour, near_alpha, _solid = read_card(os.path.join(args.card, FRAME_PATTERN % near))
+    _colour, came_alpha, came_solid = read_card(os.path.join(args.card, FRAME_PATTERN % near))
+    near_alpha, _solid = firm_matte(came_alpha, came_solid, floor, ceiling)
     repainted = repainted_by_edge_colour(near_alpha, ec_px[near - 1])
     inside_after = max(2.0, INSIDE_TAKE_PX * float(scales[near - 1] or 1.0))
     inside = repainted & (depth_inside(near_alpha >= SOFT) > inside_after)
@@ -531,6 +652,39 @@ def run(args):
         "inside_means": f"more than {INSIDE_TAKE_PX:g} take pixels ({inside_after:.1f} px here) from the outside of his matte: not his outer edge",
         "pixels_inside_whole_frame": int(inside.sum()),
     }
+    # how wide his soft edge is at his head on that frame, in pixels of his take, on the matte as it was used
+    most_scale = max((v for v in scales if v is not None), default=None)
+    edge_take_px = soft_edge_width(near_alpha, scales[near - 1], crop)
+    edge_from = "the head crop of the closest frame"
+    if edge_take_px is None:
+        edge_take_px, edge_from = soft_edge_width(near_alpha, scales[near - 1]), "the whole of the closest frame: the head crop holds no clear pixel beside his edge"
+    soft_edge = {
+        "what": f"how wide the soft edge of his matte is (alpha {SOFT:g} to {EDGE_SOLID:g}), in pixels of his take, on the matte as it was used: the middle distance from a clear pixel that touches his soft edge to the nearest nearly solid pixel, less one. Measured from outside him, so a soft part inside him does not count",
+        "take_px": edge_take_px, "frame": near, "from": edge_from if edge_take_px is not None else "not measured: nothing to measure on the closest frame",
+        "px_at_most": None if edge_take_px is None or most_scale is None else band_px(edge_take_px, most_scale),
+    }
+    # what firming did to his matte at his head on that frame: counted on the matte as it came against the matte as it was used
+    if firm_on:
+        mid = (floor + ceiling) / 2.0
+        moves = "outward" if mid < 0.5 - 1e-9 else "inward" if mid > 0.5 + 1e-9 else "nowhere"
+        at_head, whole_frame = firm_counts(came_alpha, came_solid, near_alpha, crop), firm_counts(came_alpha, came_solid, near_alpha)
+        firmed = {
+            "applied": True, "floor": floor, "ceiling": ceiling, "rule": FIRM_RULE,
+            "what": f"the soft edge of his matte was firmed ({firm_words}): matte values at or under {short(floor)} are clear and values at or over {short(ceiling)} are solid. This is NOT the matte as it came. It is a test until the owner judges it.",
+            "edge_line_at": round(mid, 4), "edge_moves": moves,
+            "edge_moves_words": (f"the half-way line of his edge now sits where the matte as it came was {short(mid)}: "
+                                 + {"outward": "his outline is a little larger than the matte as it came draws it", "inward": "his outline is a little smaller than the matte as it came draws it, which is what a choke does",
+                                    "nowhere": "his outline sits where the matte as it came draws it"}[moves]),
+            "floor_cuts": "a floor over 0 makes the faintest part of his soft edge clear, which is what a choke does to that part" if floor > 0 else "the floor is 0: nothing of his soft edge was made clear",
+            "risk": FIRM_RISK,
+            "head_still": {"frame": near, "box_px": box, **at_head,
+                           "what": "in the head crop of the closest frame: pixels of his matte that were part-clear as it came (alpha over 0 and under 1), how many of them firming made solid, how many it made clear, and how many are still part-clear"},
+            "closest_frame": {"frame": near, **whole_frame},
+        }
+        print(f"MASKIN matte: the soft edge of his matte was firmed ({firm_words}). This is not the matte as it came. In the head crop on frame {near}, {at_head['to_solid']} pixels went from part-clear to solid and {at_head['to_clear']} from part-clear to clear, "
+              f"of {at_head['part_clear']} part-clear pixels. A test until the owner judges it", flush=True)
+    else:
+        firmed = {"applied": False, "floor": floor, "ceiling": ceiling, "what": "matte_floor 0 and matte_ceiling 1: the matte is used as it came"}
 
     # 4: one grain, last
     grain = None
@@ -555,7 +709,18 @@ def run(args):
         warnings.append(f"his card is not in the picture on {len(absent)} of {frames} frames.")
     if thin:
         warnings.append(f"his matte is not fully solid inside him on {len(thin)} of {frames} frames (at the least {min(measured) * 100:.1f}% of his body is alpha 1). The plate shows through his body there by up to "
-                        f"{body_apart['levels']} of 255 levels. The matte was used as it came: nothing was choked, filled or re-keyed.")
+                        f"{body_apart['levels']} of 255 levels. "
+                        + (f"That is measured on the firmed matte ({firm_words}): beyond that remap nothing was filled or re-keyed." if firm_on else "The matte was used as it came: nothing was choked, filled or re-keyed."))
+    if firm_on:
+        at_head = firmed["head_still"]
+        warnings.append(f"the soft edge of his matte was firmed ({firm_words}): matte values at or under {short(floor)} are clear and values at or over {short(ceiling)} are solid. This is not the matte as it came. "
+                        f"In the head crop on frame {near}, {at_head['to_solid']} pixels went from part-clear to solid and {at_head['to_clear']} from part-clear to clear, of {at_head['part_clear']} part-clear pixels ({at_head['still_part_clear']} are still part-clear). "
+                        f"{firmed['edge_moves_words'][0].upper()}{firmed['edge_moves_words'][1:]}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at {HEAD_STILL}. It is a test until the owner judges it.")
+    if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
+        band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None
+                else "the whole soft edge of his matte")
+        warnings.append(f"his take is shown larger than its own size (up to {most_scale:.2f} frame pixels to one pixel of his take). The chain's edge colour number was set with him smaller than that. "
+                        f"At this enlargement edge colour {short(settings['edge_colour'])} lays one flat colour over {band}. On Meditate B1 the band was gone with edge colour 0 and wrap 0 (seen on the draft, not judged by the owner: {FIRST_RUN}).")
     if no_core:
         warnings.append(f"on {len(no_core)} of {frames} frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check on those frames.")
     if change["levels"]:
@@ -620,7 +785,11 @@ def run(args):
             "absent_frames": ranges_of(absent),
         },
         "matte": {
-            "used": "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key",
+            # which matte the composite used: as it came, or with its soft edge firmed. Every count below is of the matte as it was used
+            "used": (f"FIRMED, not as it came: the soft edge of his matte was remapped on every frame by itself ({firm_words}) before he was laid over the plate. No temporal step, no median, hold, freeze or re-key. A test until the owner judges it"
+                     if firm_on else MATTE_AS_IT_CAME),
+            "firmed": firmed,
+            "soft_edge": soft_edge,
             "solid_share": solid_share,
             "least_solid_share": None if not measured else min(measured),
             "not_solid_frames": ranges_of(thin),
@@ -637,6 +806,12 @@ def run(args):
             "levels": proof["levels"],
             "has_to_be": 0,
             "pixels": proof["pixels"],
+            # which alpha the proof's core is cut from, and how much of it is the deep core of the matte as it came
+            "core_alpha": "firmed" if firm_on else "as it came",
+            "core_alpha_words": (f"the FIRMED matte ({firm_words}), which is the matte the composite used and is not the matte as it came. Its solid part holds every pixel that was solid in the matte as it came, "
+                                 "so the proof checked every pixel it would have checked on the matte as it came (pixels_as_it_came), and more. The matte as it came still has to be solid that deep, as before"
+                                 if firm_on else "the matte as it came: this render did not firm it (matte_floor 0, matte_ceiling 1)"),
+            "pixels_as_it_came": proof["pixels_as_it_came"],
             "frames": frames,
             "core_erode_px": CORE_ERODE_PX,
             "erode_px": erode_px,
@@ -651,7 +826,7 @@ def run(args):
         },
         "finish": {
             "settings": settings,
-            "order": ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+            "order": ([f"the soft edge of his matte firmed ({firm_words}), on every frame by itself"] if firm_on else []) + ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
             "scale_rule": {"on_him": "a length on him is in pixels of his take, multiplied on each frame by how many pixels of this frame one pixel of his take covers (take_px_scale)",
                            "on_the_frame": f"a length on the frame is in pixels of a frame {FULL_HEIGHT:g} high, scaled by this frame's height ({height}) over it"},
             "edge_colour": {"px_of_take": settings["edge_colour"], "px_here": ec_px, "px_here_least": min(ec_px), "px_here_most": max(ec_px), "px_here_at_head_still": ec_px[near - 1],
@@ -666,7 +841,8 @@ def run(args):
                             "pixels_most": change["pixels_most"], "pixels_most_frame": change["pixels_most_frame"], "depth_px": change["depth_px"], "depth_frame": change["depth_frame"],
                             "frames": change["frames"], "pixels_all": change["pixels_all"]},
             "grain": grain if grain else {"applied": False},
-            "not_done": ["a choke of the matte", "a relight or a grade of him", "the scene's lens blur (the plate is a picture with its own lens)", "any step across time"],
+            "not_done": (["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] if firm_on
+                         else ["a choke of the matte", "a firming of the soft edge of his matte (matte_floor 0, matte_ceiling 1: the matte is used as it came)"]) + ["a relight or a grade of him", "the scene's lens blur (the plate is a picture with its own lens)", "any step across time"],
         },
         "left_out": card_report.get("left_out") or [],
         "stills": stills,

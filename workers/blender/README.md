@@ -1625,9 +1625,51 @@ set per render, 0 switches a step off, and none is a rule:
 | `grain` | 1.7 | 0 to 8 | One film grain over the whole frame, once, last. |
 | `grain_size` | 0.9 | 0.3 to 3 | The grain's clump size, in pixels of a frame 3840 high, scaled to this frame. |
 | `vignette` | 0 | 0 to 0.6 | Off: the plate is a picture with its own lens. |
+| `matte_floor` | 0 | 0 to 0.4 | **Off at 0.** With `matte_ceiling`: firms the soft edge of his whole matte (below). Matte values at or under it become clear. |
+| `matte_ceiling` | 1 | 0.5 to 1 | **Off at 1.** Matte values at or over it become solid. |
 
-There is no choke, median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
-(`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came.
+There is no median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
+(`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came, unless a render moves `matte_floor` or
+`matte_ceiling`.
+
+**Firming the soft edge of his matte** (`matte_floor`, `matte_ceiling`; built 11 Dec 2026; a test, not judged by
+him). When either is off its resting number the card pass's alpha is remapped,
+`alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1)`, on every frame by itself, before the composite, the
+edge colour, the wrap and the proof. It is a **broad refine**: it acts on his whole outline (scalp, ear, beard,
+collar, shoulders) and on every frame of the render. It is **not a touch-up of one place**, nothing is marked or
+painted, and nothing is done across time.
+
+- *What it is for.* A take shown larger than its own size. On Meditate B1 the matte's soft edge is about 7 take
+  pixels wide; at 1.82 of the take's size that is about 13 pixels on screen, and the rim of his ear and his earring
+  sit inside it and fade. A narrower edge keeps thin parts solid.
+- *Which way his outline moves.* The half-way line of his edge sits where the matte as it came was
+  `(floor + ceiling) / 2`. Under 0.5 his outline grows a little; over 0.5 it shrinks, which is what a choke does. A
+  floor over 0 clears the faintest part of his edge, which is what a choke does to that part. The report says both.
+- *What it costs.* A firmed matte shows more of whatever the take holds in its soft edge. Where that is the room
+  he was filmed in (a pale wall behind a collar), a fringe appears. On a checking sheet of B1's closest frame, floor
+  0.15 with ceiling 0.6 gave a defined ear rim and little fringe; a plain gain of 3 brought a white fringe out along
+  his collar. That sheet was an agent's check, not a render of this job.
+- *What it does not do.* It does not repair a matte that is wrong in shape, and it cannot treat his ear without
+  treating his collar. A touch-up of one place (a region marked on a frame and followed through the shot) is a
+  separate tool and is not built.
+- *The proof still holds.* Firming only ever keeps a solid pixel solid, so the proof's core holds the whole deep
+  core of the matte as it came (`proof.pixels_as_it_came`), and more. A matte that is solid nowhere still stops the
+  job: firming does not stand in for a solid matte.
+- *What the report says.* `matte.used` starts "FIRMED, not as it came"; `matte.firmed` gives the two numbers, the
+  rule, which way his outline moved, and in the head crop of the closest frame how many part-clear pixels became
+  solid, became clear, or stayed part-clear; `matte.soft_edge` gives the width of his soft edge at his head in take
+  pixels and in frame pixels at the most he is enlarged. A line under "things to know" says the same in words.
+  `edit-render-worker-api` refuses a report that says anything else of the matte than the job asked.
+- *Bringing it live.* A worker from before these two numbers refuses a job whose options name them, and
+  `edit-render-worker-api` refuses a report whose finish has six settings. Neither order of the two deploys keeps
+  mask-ins working in between, so the Studio worker is pulled and restarted and the function is redeployed in one
+  window with no mask-in queued or running. Anything refused in that window cost $0 and is queued again.
+- *Its status.* `docs/PROBLEM_INDEX.md` still says "Never: median, choke or re-key" for a fading part, and a matte fix is "only as a test shown to Fendi". Every result made with
+  these numbers on is that test, posted beside the same shot with them off, until he judges it.
+
+The report also warns when his take is shown larger than its own size with `edge_colour` over 0: at that
+enlargement the chain's edge colour lays one flat colour over the whole soft edge (the pale band of the first B1
+run).
 
 **What comes out**, in `project-exports` under `<user>/<project>/guides/<guide>/mask-ins/<job>/`:
 
@@ -1643,7 +1685,7 @@ There is no choke, median, hold, freeze, dip-fill, flow-carry or re-key of the m
 Everything is filed as reference: a draft, not selected, not judged, not the final picture.
 
 **Warnings change nothing.** The card seen from the side; frames where his matte is not fully solid inside him (the
-plate shows through his body there: the matte was used as it came); frames where no part of his matte is solid past
+plate shows through his body there: the matte was used as it came, or as firmed when the render asked); frames where no part of his matte is solid past
 the reach of the outline finish, so the proof had nothing to check there; frames where his card is out of the picture; a take shorter than the guide
 (the card holds its last take frame, as a guide's card does); a take paired by `take_frame_map`; the guide's
 other people not drawn; a plate paired by `frame_map`; a plate or a take whose file does not say its colour
@@ -1707,7 +1749,9 @@ from this job has been judged by him.
 - `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
   PROBLEM_INDEX row, measured first, and not for this job to guess at.
 - The matte is not made or repaired here. A matte that carries background round his ear (take 6547: the grey
-  panel) shows it at a close framing; the head still is there to catch it before a post.
+  panel) shows it at a close framing; the head still is there to catch it before a post. `matte_floor` and
+  `matte_ceiling` firm the soft edge of the whole matte when asked; they do not fix one place, and a touch-up of
+  one place is not built.
 - Nothing ties the mask-in's guide to the guide the plate was generated from, or the plate to the guide at all,
   beyond its shape and length: a plate from another move is laid without complaint.
 - A mask-in whose job was cancelled or reaped keeps saying `queued` on its row; the screen and `mask_in_get` read

@@ -30,6 +30,14 @@ export const PLATE_TYPES: readonly string[] = SUBJECT_3D_TAKE_TYPES;
 export const FINISH_DEFAULTS = MASK_IN_FINISH as Readonly<Record<string, number>>;
 export const FINISH_BOUNDS = MASK_IN_BOUNDS as Readonly<Record<string, readonly number[]>>;
 export const PLATE_FPS = MASK_IN_FPS as number;
+/**
+ * What the two matte numbers of the finish do, said beside their inputs: the whole outline, only when asked,
+ * never a touch-up of one place, and a test until he judges it.
+ */
+export const MATTE_EDGE_WORDS =
+  "Matte floor and matte ceiling firm the soft edge of his whole matte, on every frame, only when you move them: matte values at or under the floor become clear and values at or over the ceiling become solid. " +
+  "Left at 0 and 1 the matte is used as it came. Use them when his take is shown larger than its own size and a thin part (an ear rim, an earring) fades into the plate. " +
+  "It is not a touch-up of one place, and it does not repair a matte that is wrong in shape. A strong setting can bring out a fringe of the room he was filmed in along his collar or shoulder: check the head still. A result made with them is a test until it is judged.";
 
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =
@@ -197,6 +205,8 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
   const times = num(his.resampled_times) ?? 1;
   const hisPixels = [
     `${sentence(text(his.model) ?? "no model touches him and nothing of him is generated")} His take is resampled ${times === 1 ? "once" : `${times} times`} by this job (${text(his.resampled_by) ?? "the card pass"}).`,
+    // which matte, said only when this render firmed its soft edge: left alone, the matte is as it came
+    ...(rec(rec(report.matte)?.firmed)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
     ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),
   ];
   const scale = rec(rec(report.card_resample)?.shown_px_per_take_px);

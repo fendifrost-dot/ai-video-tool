@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -84,9 +84,17 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
-    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0 });
+    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
     expect(FINISH_BOUNDS.wrap).toEqual([0, 0.15]);
     expect(Object.keys(FINISH_BOUNDS)).toEqual(Object.keys(FINISH_DEFAULTS));
+    // the two matte numbers: held to their bounds as typed, and said for what they are beside their inputs
+    expect(checkMaskIn(PLATE, "", { matte_floor: "0.15", matte_ceiling: "0.6" })).toMatchObject({ ok: true, options: { finish: { matte_floor: 0.15, matte_ceiling: 0.6 } } });
+    expect(checkMaskIn(PLATE, "", { matte_floor: "0.5" })).toMatchObject({ ok: false });
+    expect(checkMaskIn(PLATE, "", { matte_ceiling: "0.4" })).toMatchObject({ ok: false });
+    expect(MATTE_EDGE_WORDS).toMatch(/firm the soft edge of his whole matte, on every frame, only when you move them/);
+    expect(MATTE_EDGE_WORDS).toMatch(/It is not a touch-up of one place/);
+    expect(MATTE_EDGE_WORDS).toMatch(/a test until it is judged/);
+    expect(MATTE_EDGE_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
   });
 
   it("refuses a plate that is not a video of this project, by the same list the worker API holds", () => {

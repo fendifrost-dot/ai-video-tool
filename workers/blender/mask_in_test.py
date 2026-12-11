@@ -26,7 +26,7 @@ SCRIPT = os.path.join(HERE, "mask_in.py")
 COMP = os.path.join(HERE, "mask_in_comp.py")
 WIDTH, HEIGHT = 720, 1280
 TAKE = (270, 480)
-CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0}
+CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
 
 
 def the_guide(**over):

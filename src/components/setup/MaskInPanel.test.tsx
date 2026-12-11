@@ -247,7 +247,7 @@ describe("Mask him in, on a guide's row", () => {
     expect(facts[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
     expect(facts.join(" ")).toMatch(/resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
     expect(facts.join(" ")).toMatch(/His face is \d+ px wide on the first frame/);
-    expect(facts.at(-1)).toBe("Outline finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0.");
+    expect(facts.at(-1)).toBe("Outline finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1.");
     // a mask-in of an older revision of the guide, and one whose plate has since been deleted, say so
     expect(within(rows[2]).getByTestId("setup-mask-in-older").textContent).toBe("The guide has been saved since (it is at spec revision 2). This is the move as it was at revision 1.");
     expect(rows[2].textContent).toMatch(/Plate deleted since, guide at spec revision 1/);

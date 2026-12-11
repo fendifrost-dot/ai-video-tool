@@ -162,7 +162,8 @@ plate goes on. The report gives the levels and the depth measured.
 figure. A move that goes to his side is a cut to his side take, or a question for him; it is not this job stretched.
 
 **What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
-him. It does not make or repair his matte. A result is a draft of the placing and the outline.
+him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
+[Firming the soft edge](#mask-in-matte-edge)). A result is a draft of the placing and the outline.
 
 **How sharp he comes through.** The picture is the guide's size and no larger, and his take is resampled once to
 fit it. Measured on stripes at 1:1: on the pixel grid the card pass keeps 99% of detail 1 pixel wide; half a pixel
@@ -247,7 +248,8 @@ Guide `b48d6786` (revision 2, take 6547 frames 500 to 630 on its card) over the 
 - **The matte on this take is about 3 take pixels inside his real edge**, and the take's own picture holds his real
   pixels out to the matte's outer limit. So the soft edge is him, not the room behind him, on most of his outline.
   His ear rim and earring are the exception: thin parts the soft edge crosses. A cleaner ear at a close framing is
-  a matte question; this job does not make or repair a matte.
+  a matte question; this job does not make or repair a matte. It can firm the matte's soft edge when asked
+  ([below](#mask-in-matte-edge)).
 - **He did not slide.** His cushion against the plate's flagstones, tracked on the finished frames: within 3.5 px
   of 1920 through frame 37 and 4.4 px at frame 43, after which the floor leaves the frame. The plate's push-in
   drifts from the guide's by about 2.5% at the end, where no floor is in frame.
@@ -255,8 +257,39 @@ Guide `b48d6786` (revision 2, take 6547 frames 500 to 630 on its card) over the 
   terrace still), no shadow of him on the floor, no lens match, no performance match, and it was judged from frame
   sheets and measurements, not played. The plate is 720p shown at 1080 by 1920.
 
+<a id="mask-in-matte-edge"></a>
+
+### Firming the soft edge of his matte (built 11 Dec 2026; a test, not judged by him)
+
+Fendi, 10 Dec 2026, on the B1 draft: "Please fix the mask on my ear as well". Then, 11 Dec 2026: "Is a mask touch up
+built in or a broad refine? Because I'm confused how this would be built in that it is broad enough that it is
+practical". The answer, as built:
+
+- **It is a broad refine, not a touch-up.** Two numbers of a mask-in's finish, `matte_floor` (0 to 0.4, off at 0)
+  and `matte_ceiling` (0.5 to 1, off at 1). With either moved, matte values at or under the floor become clear and
+  values at or over the ceiling become solid, on his whole outline and on every frame. Nothing is marked at the ear
+  and nothing is painted. No model touches him.
+- **Why broad is the practical form.** The ear is a symptom. The cause is general: a soft edge a few take pixels
+  wide, shown larger than the take's own size, spreads over any thin part. That happens on any close framing of any
+  take, so one setting per render covers it with nothing to mark.
+- **What it costs.** It firms his collar, beard and shoulders with his ear. A strong setting brings out a fringe of
+  the room he was filmed in. It does not repair a matte that is wrong in shape.
+- **What a touch-up would be.** A region marked on one frame and followed through the shot, with the correction
+  only there. It is a separate, larger tool and is not built. It earns its place only if the broad setting cannot
+  fix his ear without hurting his collar.
+- **How to run it.** Queue the same mask-in with `finish: { matte_floor, matte_ceiling }` (Setup, "Mask him in",
+  "Outline finish"; or `queue_mask_in`). First numbers to try on a close framing: floor 0.15, ceiling 0.6, with edge
+  colour 0 and wrap 0. Look at `still_head_closest.png` for his ear and for a fringe along his collar. Post it
+  beside the same shot with the two numbers off, as a test (`docs/PROBLEM_INDEX.md`: "a matte fix only as a test
+  shown to Fendi").
+
+The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Firming the soft edge of his
+matte".
+
 ### What is not known
 
+- Whether firming the matte's soft edge gives him a clean ear on B1 without a fringe at his collar. No render of it
+  through AVT had been made when this was written.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.

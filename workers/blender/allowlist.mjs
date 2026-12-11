@@ -345,11 +345,11 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
 }
 
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
-const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette"];
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling"];
 
 /**
  * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
- * own. The finish is written here as JSON from six plain numbers, which the caller has already held to their
+ * own. The finish is written here as JSON from eight plain numbers, which the caller has already held to their
  * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number stops the command being built,
  * so no text from a job row reaches the command line.
  */

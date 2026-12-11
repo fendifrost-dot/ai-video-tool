@@ -91,11 +91,58 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * it to its own frame. The report gives the number used beside the number given (mask_in_comp.py). The
  * vignette is 0: step 11 does not list one, and the plate is a picture with its own lens. The chain's scene
  * steps (the scene to his white, the lens blur by distance) have no place here: there is no scene pass.
- * There is no choke: the matte is used as it came.
+ * There is no choke, and the matte is used as it came, unless a render asks for its soft edge to be firmed:
+ * matte_floor and matte_ceiling, off at 0 and 1. With either off its resting number the card pass's alpha is
+ * remapped on every frame by itself, alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on his WHOLE
+ * outline, before the composite, the edge colour, the wrap and the proof. It is not a touch-up of one place and
+ * it does nothing across time. A floor over 0 makes the faintest part of his soft edge clear, which is what a
+ * choke does to that part; the report says so. A result made with it is a test until the owner judges it
+ * (docs/PROBLEM_INDEX.md: "a matte fix only as a test shown to Fendi").
  */
-export const MASK_IN_FINISH = Object.freeze({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0 });
+export const MASK_IN_FINISH = Object.freeze({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
 /** The same bounds the crane's finish holds (craneMove.mjs BOUNDS.finish_*): the wrap stops at 0.15, the PROBLEM_INDEX limit. */
-export const MASK_IN_BOUNDS = Object.freeze({ edge_colour: [0, 12], edge_tween: [0, 24], wrap: [0, 0.15], grain: [0, 8], grain_size: [0.3, 3], vignette: [0, 0.6] });
+export const MASK_IN_BOUNDS = Object.freeze({ edge_colour: [0, 12], edge_tween: [0, 24], wrap: [0, 0.15], grain: [0, 8], grain_size: [0.3, 3], vignette: [0, 0.6], matte_floor: [0, 0.4], matte_ceiling: [0.5, 1] });
+/** Past this many frame pixels to one pixel of his take, his take is shown larger than its own size (mask_in_comp.py LARGER_THAN_TAKE). */
+export const MASK_IN_LARGER_THAN_TAKE = 1.001;
+/** matte_ceiling stands at least this far above matte_floor. The two bounds already give it (0.5 - 0.4); it is held by name too. */
+export const MASK_IN_MATTE_SPAN_MIN = 0.1;
+/** Whether a finish firms the soft edge of his matte: either number off its resting value (0 and 1). Pure. */
+export function maskInMatteFirmed(finish) {
+  return Number(finish?.matte_floor) > 0 || Number(finish?.matte_ceiling) < 1;
+}
+/** What a report says of a matte no render firmed (mask_in_comp.py MATTE_AS_IT_CAME). */
+export const MASK_IN_MATTE_AS_IT_CAME = "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key";
+/**
+ * What firming the soft edge of his matte is, in words, from the two numbers alone: which matte the composite
+ * used, where the half-way line of his edge now sits and which way that moves his outline, and what a floor over
+ * 0 does. It is a remap of the whole matte on every frame by itself, never a touch-up of one place. Pure.
+ */
+export function maskInMatteWords(finish) {
+  const floor = Number(finish?.matte_floor) || 0;
+  const ceiling = finish?.matte_ceiling === undefined || finish?.matte_ceiling === null ? 1 : Number(finish.matte_ceiling);
+  if (!maskInMatteFirmed({ matte_floor: floor, matte_ceiling: ceiling })) {
+    return { firmed: false, floor: 0, ceiling: 1, used: MASK_IN_MATTE_AS_IT_CAME, line: "his matte is used as it came" };
+  }
+  const mid = Math.round(((floor + ceiling) / 2) * 10000) / 10000;
+  const moves = mid < 0.5 - 1e-9 ? "outward" : mid > 0.5 + 1e-9 ? "inward" : "nowhere";
+  const numbers = `matte floor ${trim(floor, 3)}, ceiling ${trim(ceiling, 3)}`;
+  return {
+    firmed: true,
+    floor,
+    ceiling,
+    numbers,
+    used: `FIRMED, not as it came: the soft edge of his matte was remapped on every frame by itself (${numbers}), on his whole outline, before he was laid over the plate. No temporal step, no median, hold, freeze or re-key. A test until the owner judges it.`,
+    line: `the soft edge of his matte was firmed (${numbers}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it`,
+    rule: "alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on the card pass's alpha, on every frame by itself, before the composite, the edge colour, the wrap and the proof's core. Nothing across time.",
+    edge_line_at: mid,
+    edge_moves: moves,
+    edge_moves_words:
+      `the half-way line of his edge now sits where the matte as it came was ${trim(mid, 3)}: ` +
+      (moves === "outward" ? "his outline is a little larger than the matte as it came draws it" : moves === "inward" ? "his outline is a little smaller than the matte as it came draws it, which is what a choke does" : "his outline sits where the matte as it came draws it"),
+    floor_cuts: floor > 0 ? "a floor over 0 makes the faintest part of his soft edge clear, which is what a choke does to that part" : "the floor is 0: nothing of his soft edge was made clear",
+    risk: "a firmed matte can bring out a fringe of the room he was filmed in along his outline: the head still is the check",
+  };
+}
 
 export const MASK_IN_LIMITS = Object.freeze({
   optionsChars: 2000,
@@ -180,6 +227,7 @@ export function validateMaskInOptions(raw) {
         else if (n < min || n > max) fail(`options.finish.${key} must be between ${min} and ${max}`);
         else finish[key] = n;
       }
+      if (finish.matte_ceiling - finish.matte_floor < MASK_IN_MATTE_SPAN_MIN - 1e-9) fail(`options.finish.matte_ceiling must be at least ${MASK_IN_MATTE_SPAN_MIN} above options.finish.matte_floor`);
     }
   }
   return done(frameMap, note, takeMap);
@@ -423,6 +471,7 @@ export function maskInHisPixels(report) {
     model: "no model touches him and nothing of him is generated",
     resampled_times: 1,
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
+    matte: maskInMatteWords(settings).line,
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
       ? `the outline step changed his pixels by up to ${levels} of 255 levels in a band reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline (${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} pixels of the 3 px solid core on frame ${change.frame}); deeper than that the written frames hold the card pass's pixels to the level (the proof)`
@@ -492,8 +541,31 @@ export function maskInVerdict(report) {
   if (absent) lines.push(`His card is not in the picture on ${absent} of ${frames} frames (${maskInRangeWords(person.absent_frames)}).`);
   const matte = isRecord(report.matte) ? report.matte : {};
   const thin = framesIn(matte.not_solid_frames);
+  const firmedHere = isRecord(matte.firmed) && matte.firmed.applied === true;
   if (thin) {
-    lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. The matte was used as it came.`);
+    lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. ${firmedHere ? "That is measured on the firmed matte: beyond that remap nothing was filled or re-keyed." : "The matte was used as it came."}`);
+  }
+  const firmedSaid = firmedHere ? matte.firmed : null;
+  if (firmedSaid) {
+    const words = maskInMatteWords({ matte_floor: firmedSaid.floor, matte_ceiling: firmedSaid.ceiling });
+    const at = isRecord(firmedSaid.head_still) ? firmedSaid.head_still : {};
+    lines.push(
+      `The soft edge of his matte was firmed (${words.numbers}), on his whole outline and on every frame: matte values at or under ${trim(words.floor, 3)} are clear and values at or over ${trim(words.ceiling, 3)} are solid. This is not the matte as it came. ` +
+        `In the head crop on frame ${at.frame ?? "?"}, ${Number(at.to_solid) || 0} pixels went from part-clear to solid and ${Number(at.to_clear) || 0} from part-clear to clear, of ${Number(at.part_clear) || 0} part-clear pixels. ` +
+        `${words.edge_moves_words[0].toUpperCase()}${words.edge_moves_words.slice(1)}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at the head still. It is a test until the owner judges it.`,
+    );
+  }
+  const shownMost = Number(report.card_resample?.shown_px_per_take_px?.most);
+  const edgeColourAsked = Number(report.finish?.settings?.edge_colour) || 0;
+  if (Number.isFinite(shownMost) && shownMost > MASK_IN_LARGER_THAN_TAKE && edgeColourAsked > 0) {
+    const soft = isRecord(matte.soft_edge) ? matte.soft_edge : {};
+    const band = Number.isFinite(Number(soft.px_at_most)) && soft.px_at_most !== null && Number.isFinite(Number(soft.take_px)) && soft.take_px !== null
+      ? `a band about ${soft.px_at_most} pixels wide round his outline (his soft edge is about ${trim(Number(soft.take_px), 2)} take pixels wide at his head on frame ${soft.frame ?? "?"})`
+      : "the whole soft edge of his matte";
+    lines.push(
+      `His take is shown larger than its own size (up to ${shownMost.toFixed(2)} frame pixels to one pixel of his take). The chain's edge colour number was set with him smaller than that. ` +
+        `At this enlargement edge colour ${trim(edgeColourAsked, 3)} lays one flat colour over ${band}. On Meditate B1 the band was gone with edge colour 0 and wrap 0 (seen on the draft, not judged by the owner: docs/recipes/GUIDE_TO_SEEDANCE.md, "The first run").`,
+    );
   }
   const bare = framesIn(matte.no_core_frames);
   if (bare) lines.push(`On ${bare} of ${frames} frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check there.`);
