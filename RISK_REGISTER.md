@@ -822,7 +822,9 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Residual:**
   - On the first kill the row is not yet marked, so jobs after it in that one call sit out the lease, 4 to 5 minutes. From the second claim on it goes last.
   - A row that kills the function costs about five leases, 20 to 25 minutes, before it is closed. It harms only itself and any other marked row behind it in the same call; several such rows close one after another.
-  - A healthy job that is mid-download when the function dies for another reason keeps one count and the note, and goes last on its next claim.
+  - A healthy job that is mid-download when the function dies for another reason keeps one count and the note, and goes last on its next claim. If it already carried five failures of another kind, that one lost download closes it on the next claim.
+  - A marked row goes last, so when the jobs ahead of it use up the 90-second budget it is handed back untried and its count does not rise. Under that load on every call it is neither saved nor closed until the load drops or its 7-day window ends. It delays only itself.
+  - If the write that takes the count back fails after a save, the count stays one high.
   - A plain row closed this way stays `succeeded` with no asset. The `ingest-provider-job` backfill a page can call picks such rows oldest first with no count (`ingest-provider-job/index.ts`), so a page that calls it can try the same save again. Not changed here.
   - Why saving `8536cfeb` hit the limit is **not known**. The direct download is capped at 200 MB and is held whole in memory, then copied (`dressConform.ts`, `readBounded`); the inline path for a provider that returns the bytes in its reply is not capped (`ingestClip.ts`). HYPOTHESIS: the clip is held in memory more than once during the save. Test: read the row's provider reply for the file's size and run one save of it with the function's memory logged.
   - Not tested live. The change is proved by unit tests against mocks: they cannot kill a function, and they do not run the claim SQL or the lease.

@@ -286,6 +286,17 @@ describe("every job's download is counted before it begins (a save that kills th
     expect(patches.at(-1)).toEqual({ progress_failures: 1, progress_note: "could not read the clip's record" });
   });
 
+  it("a dressed job whose downloads never returned is set failed without another download", async () => {
+    const dressedJob = job({ progress_failures: 5, progress_note: "download attempt 5" });
+    const payload = dressedJob.request_payload_json as Record<string, unknown>;
+    dressedJob.request_payload_json = { ...payload, settings: { route: "genjutsu_swap", dress: { sourceAssetId: "take-1", window: [0, 4], songStart: 10, sourceSeconds: 4 } } };
+    const { d, calls, patches } = deps();
+    const r = await advanceJob(dressedJob, d);
+    expect(r.did).toEqual(["given up: download attempts", "finished"]);
+    expect(calls).toEqual([]);
+    expect(patches[0]).toEqual({ status: "failed", error_text: "the dressed clip could not be downloaded in 5 attempts", progress_note: "given up: download attempts" });
+  });
+
   it("a row whose last download never returned is tried LAST, after the jobs claimed with it", async () => {
     const order: string[] = [];
     const { d } = deps({
