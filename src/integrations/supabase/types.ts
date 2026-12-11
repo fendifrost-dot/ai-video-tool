@@ -1602,6 +1602,90 @@ export type Database = {
           },
         ]
       }
+      mask_ins: {
+        Row: {
+          clip_path: string | null
+          created_at: string
+          error: string | null
+          guide_id: string
+          id: string
+          job_id: string | null
+          options: NonNullable<Json>
+          plate_asset_id: string | null
+          project_id: string
+          report: Json | null
+          shot_id: string
+          spec_revision: number
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clip_path?: string | null
+          created_at?: string
+          error?: string | null
+          guide_id: string
+          id?: string
+          job_id?: string | null
+          options?: NonNullable<Json>
+          plate_asset_id?: string | null
+          project_id: string
+          report?: Json | null
+          shot_id: string
+          spec_revision: number
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          clip_path?: string | null
+          created_at?: string
+          error?: string | null
+          guide_id?: string
+          id?: string
+          job_id?: string | null
+          options?: NonNullable<Json>
+          plate_asset_id?: string | null
+          project_id?: string
+          report?: Json | null
+          shot_id?: string
+          spec_revision?: number
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mask_ins_guide_id_fkey"
+            columns: ["guide_id"]
+            isOneToOne: false
+            referencedRelation: "shot_guides"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mask_ins_plate_asset_id_fkey"
+            columns: ["plate_asset_id"]
+            isOneToOne: false
+            referencedRelation: "project_assets"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mask_ins_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "mask_ins_shot_id_fkey"
+            columns: ["shot_id"]
+            isOneToOne: false
+            referencedRelation: "shots"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       mcp_upload_events: {
         Row: {
           bucket: string
@@ -4843,6 +4927,10 @@ export type Database = {
           p_project_id: string
           p_shot_id: string
         }
+        Returns: string
+      }
+      queue_mask_in: {
+        Args: { p_guide_id: string; p_options?: Json; p_plate_asset_id: string }
         Returns: string
       }
       queue_putback_job: {
