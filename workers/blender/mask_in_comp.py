@@ -865,7 +865,7 @@ def run(args):
                         f"It is in the picture on {shadow['in_shadow']['frames']} of {frames} frames ({shadow['in_shadow']['px_at']['first']}, {shadow['in_shadow']['px_at']['middle']} and {shadow['in_shadow']['px_at']['last']} pixels on the first, middle and last frame). "
                         f"It falls on one flat ground plane at {float(ground.get('z') or 0):.3f} m, the height of his contact (the lowest solid row of his matte on his card). "
                         + (f"{low[:1].upper()}{low[1:]}. " if ground.get("low_sun") and low else "")
-                        + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees about the middle of the lowest band of his matte. {PLATE_EDGE} "
+                        + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. {PLATE_EDGE} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SHADOW_LIMITS)))
     if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None

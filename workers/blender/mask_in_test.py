@@ -617,6 +617,10 @@ class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
         cls.raised = os.path.join(cls.folder, "raised")
         make_shape_take(cls.raised, 6, (0.3, 0.7), (0.1, 0.85))
         cls.runs["raised"] = run_shadow(os.path.join(cls.folder, "raised"), (40, 90.0), top_down_guide(), cls.raised)
+        # a wide base (a seated figure: 0.72 m of a 0.9 m card) with the sun behind him and to his left: a turn of 30 degrees
+        cls.wide = os.path.join(cls.folder, "wide")
+        make_shape_take(cls.wide, 6, (0.1, 0.9), (0.1, 1.0))
+        cls.runs["wide"] = run_shadow(os.path.join(cls.folder, "wide"), (40, 120.0), top_down_guide(), cls.wide)
         # a sun 2 degrees up: the plane is sized for 5 and the record says so; it still renders
         cls.runs["low"] = run_shadow(os.path.join(cls.folder, "low"), (2, 90.0), top_down_guide(), cls.plain)
 
@@ -693,8 +697,26 @@ class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
         self.assertLessEqual(max(abs(r - base_row) for r in first), 2.0)
         self.assertEqual(enclosed_lit(factor), 0)
 
+    def test_a_wide_base_meets_his_shadow_along_its_width_when_his_outline_is_turned(self):
+        import numpy as np
+
+        out, report = self.ran("wide")
+        self.assertAlmostEqual(abs(report["caster"]["turn_degrees"]), 30.0, places=3)
+        self.assertEqual(report["caster"]["twist"]["rows"], 96)
+        self.assertAlmostEqual(report["caster"]["twist"]["none_at_share_down"], 1.0, delta=0.003)
+        self.assertAlmostEqual(report["caster"]["twist"]["all_at_share_down"], 0.1, delta=0.003)
+        dark = read_factor(out, 1) < 0.5
+        # his base is the line y = 0, x from -0.36 to 0.36 m. Across its middle 0.5 m the first shadow row is his base
+        # row: turned whole about its middle by 30 degrees, the ends of this stretch would start 0.125 m (11 pixels) off
+        base_row = HEIGHT / 2
+        half = int(0.25 / TOP_M_PER_PX)
+        first = [int(np.flatnonzero(dark[:, c])[0]) for c in range(int(WIDTH / 2) - half, int(WIDTH / 2) + half)]
+        self.assertLessEqual(max(abs(r - base_row) for r in first), 2.0)
+        # and no dark pixel lies behind his base (up the frame from it) by more than the soft edge
+        self.assertEqual(int(dark[: int(base_row) - 3].sum()), 0)
+
     def test_nothing_lit_is_inside_any_of_his_shadows(self):
-        for name in ("behind", "front", "aside", "raised", "low"):
+        for name in ("behind", "front", "aside", "raised", "low", "wide"):
             out, _report = self.ran(name)
             for n in (1, 4):
                 self.assertEqual(enclosed_lit(read_factor(out, n)), 0, f"{name}, frame {n}")

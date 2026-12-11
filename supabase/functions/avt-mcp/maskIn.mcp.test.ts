@@ -137,7 +137,7 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/The guide's set and its stand-ins are not built in that pass/);
     expect(queue.description).toMatch(/the ground plane's height and how it was found/);
     expect(queue.description).not.toMatch(/plain set|casting none of its own/);
-    expect(queue.description).toMatch(/it turns at most 90 degrees and his left stays his left; it turns about the middle of the lowest band of his matte/);
+    expect(queue.description).toMatch(/it turns at most 90 degrees and his left stays his left; the turn grows with height about the upright line through the middle of the lowest band of his matte \(the median over the shot\) and his base is not turned, so his shadow starts at his base along its width\./);
     expect(queue.description).toMatch(/\(3\) the plate's own light is whatever the generator drew and can disagree with the set plan's sun/);
     expect(queue.description).toMatch(/\(1\) it falls on one flat ground plane at the height of his contact, seen through the guide's camera\. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor\./);
     expect(queue.description).toMatch(/\(4\) the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one\./);

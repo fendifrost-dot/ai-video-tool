@@ -680,7 +680,7 @@ export function maskInVerdict(report) {
         `It is in the picture on ${Number(inShadow.frames) || 0} of ${frames} frames (pixels where it takes more than half the sun's light: ${px.first ?? "?"} on the first frame, ${px.middle ?? "?"} on the middle, ${px.last ?? "?"} on the last). ` +
         `${ground && Number.isFinite(Number(ground.z)) && ground.z !== null ? `It falls on one flat ground plane at ${Number(ground.z).toFixed(3)} m, the height of his contact (the lowest solid row of his matte on his card). ` : ""}` +
         `${low ? `${low.slice(0, 1).toUpperCase()}${low.slice(1)}. ` : ""}` +
-        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees about the middle of the lowest band of his matte. ` : ""}${MASK_IN_PLATE_EDGE} ` +
+        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. ` : ""}${MASK_IN_PLATE_EDGE} ` +
         `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
   }

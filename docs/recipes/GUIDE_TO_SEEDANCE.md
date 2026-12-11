@@ -328,8 +328,10 @@ plate makes that band darker or warmer.
   words), the plane and his caster are in that pass: the guide's set and its stand-ins are not built. The caster is
   his take's matte on a copy of his card, turned square to the sun: **his front outline turned to face the sun, an
   approximation of his shape from the sun's side, not his true side outline.** It turns at most 90 degrees (the
-  nearer of the two ways square to the sun), so his left stays his left, and it turns about the middle of the lowest
-  band of his matte, so his shadow stays at his base. The pass gives a factor (lit with him over lit without him, 32
+  nearer of the two ways square to the sun), so his left stays his left. The turn grows with height about the upright line through the
+  middle of the lowest band of his matte: the row of his contact is not turned, so his base stays on his card's own
+  line along its whole width and his shadow starts there, and the top of his outline takes all of the turn (turned
+  whole, the ends of a wide seated base swung off his base: 13 px in the test). The pass gives a factor (lit with him over lit without him, 32
   samples, 4 shadow rays, not blurred); the plate is multiplied by `1 - shadow x (1 - factor)` in linear light. 0.72
   (shadow at 0.28 of lit, a sun 4 degrees wide) was the look on the earlier c16 shot
   ([`HIS_TAKE_IN_A_BUILT_PLATE.md`](HIS_TAKE_IN_A_BUILT_PLATE.md)); it is that shot's number, not a rule and not the

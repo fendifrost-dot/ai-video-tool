@@ -80,6 +80,7 @@ SHAPE_ALPHA = 0.5             # the matte counts as his shape from this alpha up
 SAMPLES = 32                  # EEVEE samples a render: measured, the soft edge's pixel noise at a 4 degree sun is 0.003 (mean) here against 0.035 at 8
 SHADOW_RAYS = 4               # EEVEE shadow rays a sample (Blender's default is 1): with SAMPLES, what made the soft edge smooth
 PIVOT_BAND = 0.05             # the lowest share of his matte's height whose horizontal middle is the pivot of the turn
+CASTER_ROWS = 96              # strips up the caster: each row of his picture is turned by its own share of the turn
 PIVOT_FRAMES = 24             # the most take frames the pivot and his contact are measured on (evenly through the shot), median taken
 CASTER_WORDS = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline"
 GROUND_WORDS = ("one flat ground plane at the height of his contact, seen through the guide's camera, plain white, lit by the plan's sun alone. "
@@ -88,6 +89,8 @@ CONTACT_WORDS = (f"the bottom of the lowest solid row of his matte (alpha {SHAPE
                  "taken once for the shot, as a height in the world through his card's own place, height and anchor")
 PIVOT_WORDS = (f"the upright line through the horizontal middle of the lowest {PIVOT_BAND * 100:g}% of his matte's height, the median over the take frames the shot shows, "
                "taken once for the shot: his contact point stays where it is")
+TWIST_WORDS = ("the turn grows with height: the row of his contact keeps his card's own heading, so his base stays on his card's own line "
+               "along its whole width and his shadow starts at his base; the turn reaches all of turn_degrees at the top of his outline")
 FACTOR_WORDS = ("lit with the caster over lit without it, clamped to 0..1, and 1 where there is no light to take away (off the plane: the sky, past the horizon, "
                 "past its edge). Nothing but his caster casts, so there are no lines or holes in it from anything else")
 # The same six sentences as maskIn.mjs MASK_IN_SHADOW_LIMITS and mask_in_comp.py SHADOW_LIMITS (maskIn.test.ts holds them together).
@@ -202,13 +205,14 @@ def caster_heading(direction, card_heading):
 
 
 def base_of(alphas):
-    """His base on the card, measured once for the shot: (pivot, contact), each the median over the mattes given
+    """His base on the card, measured once for the shot: (pivot, contact, top), each the median over the mattes given
     (top row first). The pivot is a share of the picture's width from its left: for each matte the median column of
     its solid pixels in the lowest PIVOT_BAND of its solid rows. The contact is a share of the picture's height from
-    its top: for each matte the bottom edge of its lowest solid row. None when no matte has a solid pixel."""
+    its top: for each matte the bottom edge of its lowest solid row. The top is the same share for the top edge of
+    its highest solid row. None when no matte has a solid pixel."""
     import numpy as np
 
-    middles, bottoms = [], []
+    middles, bottoms, tops = [], [], []
     for alpha in alphas:
         solid = np.asarray(alpha) >= SHAPE_ALPHA
         rows = np.flatnonzero(solid.any(axis=1))
@@ -219,15 +223,10 @@ def base_of(alphas):
         _ys, xs = np.nonzero(solid[bottom - band + 1: bottom + 1])
         middles.append((float(np.median(xs)) + 0.5) / solid.shape[1])
         bottoms.append((bottom + 1.0) / solid.shape[0])
+        tops.append(float(top) / solid.shape[0])
     if not middles:
         return None
-    return float(np.median(middles)), float(np.median(bottoms))
-
-
-def pivot_share(alphas):
-    """The pivot alone (base_of's first number), or None."""
-    base = base_of(alphas)
-    return None if base is None else base[0]
+    return float(np.median(middles)), float(np.median(bottoms)), float(np.median(tops))
 
 
 def take_alphas(card):
@@ -323,21 +322,43 @@ def caster_material():
     return mat, picture
 
 
-def build_caster(card, heading, pivot_u, collection):
-    """A copy of his card, the same size, turned to `heading` about the upright line through his pivot: the point
-    of the card `pivot_u` across its picture at the card's own anchor height. Returns the caster, its picture node,
-    its corners and the pivot in the world."""
+def twist_share(v, contact_v, top_v):
+    """How much of the turn a row of his picture takes: none at his contact and below it, all of it at the top of
+    his outline and above it, in a straight line between. `v` is a share of the picture's height from its top."""
+    span = contact_v - top_v
+    if span <= 1e-9:
+        return 1.0 if v < contact_v else 0.0
+    return max(0.0, min(1.0, (contact_v - v) / span))
+
+
+def build_caster(card, heading, pivot_u, contact_v, top_v, collection):
+    """A copy of his card, the same size, whose rows turn toward `heading` about the upright line through his pivot
+    (the point of the card `pivot_u` across its picture): the row of his contact keeps the card's own heading, so
+    his base stays on his card's own line along its whole width, and the turn grows in a straight line with height
+    to all of it at the top of his outline. Returns the caster, its picture node, the corners of the fully turned
+    card and the pivot in the world."""
     x, y, z, card_heading = card["track"][0]
     width, height = card["picture"]
     anchor = tuple(float(v) for v in card.get("anchor") or (0.5, 1.0))
     standing = GG.card_corners((x, y, z), card_heading, card["card"]["height"], width / height, anchor)
     pivot = standing["point"](pivot_u, anchor[1])
     geometry = GG.card_corners(pivot, heading, card["card"]["height"], width / height, (pivot_u, anchor[1]))
+    turn = signed_turn(card_heading, heading)
+    points, faces, uvs = [], [], []
+    for i in range(CASTER_ROWS + 1):
+        v = i / CASTER_ROWS
+        row = GG.card_corners(pivot, card_heading + turn * twist_share(v, contact_v, top_v), card["card"]["height"], width / height, (pivot_u, anchor[1]))
+        points.append(tuple(row["point"](0.0, v)))
+        points.append(tuple(row["point"](1.0, v)))
+    for i in range(CASTER_ROWS):
+        upper, lower = i / CASTER_ROWS, (i + 1) / CASTER_ROWS
+        faces.append((2 * i + 2, 2 * i + 3, 2 * i + 1, 2 * i))          # bottom left, bottom right, top right, top left
+        uvs.extend(((0.0, 1.0 - lower), (1.0, 1.0 - lower), (1.0, 1.0 - upper), (0.0, 1.0 - upper)))
     mesh = bpy.data.meshes.new("mask_in_caster")
-    mesh.from_pydata([tuple(c) for c in geometry["corners"]], [], [(0, 1, 2, 3)])
+    mesh.from_pydata(points, [], faces)
     mesh.update()
     uv = mesh.uv_layers.new(name="UVMap")
-    for i, corner in enumerate(((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))):
+    for i, corner in enumerate(uvs):
         uv.data[i].uv = corner
     material, node = caster_material()
     mesh.materials.append(material)
@@ -390,9 +411,9 @@ def run(args):
     base = base_of(take_alphas(card))
     if base is None:
         raise ValueError("his matte has no solid pixel on the take frames this shot shows, so his shadow has no shape to cast")
-    pivot_u, contact_v = base
+    pivot_u, contact_v, top_v = base
     caster_collection = SG.new_collection("Mask-in shadow caster")
-    caster, caster_node, caster_geometry, pivot = build_caster(card, turned, pivot_u, caster_collection)
+    caster, caster_node, caster_geometry, pivot = build_caster(card, turned, pivot_u, contact_v, top_v, caster_collection)
     x, y, z, card_heading = card["track"][0]
     anchor = tuple(float(v) for v in card.get("anchor") or (0.5, 1.0))
     standing = GG.card_corners((x, y, z), card_heading, card["card"]["height"], card["picture"][0] / card["picture"][1], anchor)
@@ -466,7 +487,8 @@ def run(args):
                    "turn_degrees": round(float(turn), 4),
                    "pivot": {"what": PIVOT_WORDS, "share_across": round(float(pivot_u), 4), "at": SG.round_list(pivot)},
                    "shape": f"the take's matte, alpha {SHAPE_ALPHA:g} and up solid, the take frame the card pass shows on each guide frame",
-                   "corners": [SG.round_list(c) for c in caster_geometry["corners"]], "seen_by_camera": False},
+                   "corners": [SG.round_list(c) for c in caster_geometry["corners"]], "seen_by_camera": False,
+                   "twist": {"what": TWIST_WORDS, "none_at_share_down": round(float(contact_v), 4), "all_at_share_down": round(float(top_v), 4), "rows": CASTER_ROWS}},
         "factor": FACTOR_WORDS,
         "clip": {"dir": ".", "pattern": FRAME_PATTERN, "start": 1, "frames": frames if not args.no_render else 0, "channels": "grey, 16 bits"},
         "limits": LIMITS,
