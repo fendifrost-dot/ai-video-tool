@@ -24,8 +24,9 @@ not polished toward a photograph.
   ([PR #642](https://github.com/fendifrost-dot/ai-video-tool/pull/642)), three look passes on the palace
   ([PR #643](https://github.com/fendifrost-dot/ai-video-tool/pull/643)). The options stay in the tool, off by
   default. They are not the direction, and no more of them is built for this purpose.
-- **No result of this workflow exists yet.** No guide has been sent to Seedance from the built set. The first one is
-  a draft he judges.
+- **One draft exists, and no result is approved.** OBSERVED, 11 Dec 2026: the Meditate B1 plate guide went to
+  Seedance (job `b051cfbd`, asset `a5b700b6`) and his real take was masked in over it (job `77942cf6`). Both were
+  posted to him as drafts; his verdict is not in.
 
 ## What still holds
 
@@ -54,10 +55,10 @@ the verified method." One page: [`MASK_HIM_IN.md`](MASK_HIM_IN.md).
   same camera move.
 - **His side and back.** His front stays his exact take. When the camera goes to his side or behind him, his other
   takes supply those views, redrawn only where needed. No joined result is approved yet.
-- **Built, not run live:** the AVT step that lays his take over a plate with the guide's camera move is the job
+- **Live since 11 Dec 2026:** the AVT step that lays his take over a plate with the guide's camera move is the job
   `mask-in` (`queue_mask_in`; [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md#mask-him-in)). It
-  places him on one flat card and finishes his outline. It does not relight or grade him, it has not been run on
-  his footage, and he has not judged a result.
+  places him on one flat card and finishes his outline. It does not relight or grade him. It was first run on his footage on Meditate B1
+  (11 Dec 2026, three jobs), and he has not judged that result.
 
 ## The agent's reading (not his words)
 

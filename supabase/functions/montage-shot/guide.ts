@@ -75,34 +75,17 @@ export async function guideClipOf(read: GuideRead, projectId: string, guide: unk
 }
 
 /**
- * Who a guide on montage-shot is for. A shot he is IN is not generated from a guide here: he is kept by ALTER, with
- * the guide clip as the clip that is edited (decided 10 Dec 2026: how he appears in a generated shot already has a
- * method in AVT, so no second one is built here; docs/rules/BLENDER_SCENE_THEN_SEEDANCE.md; the run sheet is
- * docs/recipes/GUIDE_TO_SEEDANCE.md). Said in words, never ignored.
- *
- * ALTER's `performance` is about his MOUTH, not about his being in the shot: true only when he raps in it (the mouth
- * rule goes in the prompt and the mouth gate judges the draft); false when his mouth is at rest. So the answer names
- * the one this call asked for, and names both when the call does not say.
+ * Who a guide on montage-shot is for. A shot he is IN is not generated from a guide here, and he is not redrawn: his
+ * filmed performance is masked in (Fendi, 10 Dec 2026: "I should be masked into the shot, not redrawn";
+ * docs/rules/MASK_HIM_IN.md). The place and its people are made from the plate guide without him, and his real take
+ * is laid over that plate by the mask-in job (queue_mask_in). Said in words, never ignored. Until 11 Dec 2026 this
+ * answer pointed at an ALTER pass on the guide clip; that reading was the agent's and is withdrawn.
  */
 export const GUIDE_NEEDS_CONTINUOUS =
   "a guide goes with continuous: { action } — one take that follows the guide's one camera path. A montage cuts between angles, so it cannot follow one. Nothing was sent.";
-const ALTER_HEAD =
-  "a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset \"new-location\", video_url = the guide clip, the place as the target frame, his face pictures) and ";
-const ALTER_TAIL =
-  " The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, \"Guide to ALTER\". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.";
-/** He raps in the shot this call asked for. */
-export const GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER =
-  `${ALTER_HEAD}performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.)${ALTER_TAIL}`;
-/** He is in the shot this call asked for with his mouth at rest: mouth: "still", or a silent reference clip. */
-export const GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER =
-  `${ALTER_HEAD}performance: false, because this call has him in the shot with his mouth at rest (mouth: \"still\", or a silent reference clip). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move.${ALTER_TAIL}`;
-/**
- * He is put into a shot that is not a performance shot, and the call says nothing of his mouth. The call does not
- * settle it (the same call without a guide has him rap the lyric lines), so neither value is picked: both are named,
- * with which is which, and what the wrong one costs.
- */
-export const GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER =
-  `${ALTER_HEAD}say performance for his mouth in the guide's take: performance: true if he raps in it, performance: false if his mouth is at rest in it. This call puts him in a shot that is not a performance shot and says nothing of his mouth, so neither is picked here. The wrong one costs: performance: false on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off; performance: true on a mouth at rest puts both on a mouth that does not move.${ALTER_TAIL}`;
+/** One answer for every call that puts him in a guided shot: rapping, mouth at rest, or a silent reference clip of him. */
+export const GUIDE_WITH_HIM_IS_MASKED_IN =
+  "a shot he is in is not generated from a guide on montage-shot, and he is not redrawn. His filmed performance is masked in: send the plate guide (the same camera move with no take card) with continuous.withHim: false and no reference, so the place and its people are made without him; then lay his real take over that plate through the guide that has his take card (Setup, Shot guides, \"Mask him in\", or queue_mask_in). The rule is docs/rules/MASK_HIM_IN.md; the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, \"Mask him in over the plate\". A shot of an action he never filmed is recipe F, without a guide. Nothing was sent.";
 
 /** What no test in this repo can show: each is learned on the first paid draft, and said in every dry run until then. */
 export const GUIDE_UNPROVEN: readonly string[] = [
@@ -136,23 +119,13 @@ export function guidePreflight(callerMethod: unknown, given: unknown, deviations
 }
 
 /**
- * Whether a guide may be sent with this call, before any lookup. `withHim`: the call puts him in the shot.
- * `mouthAtRest`: the call asks for his mouth at rest (mouth: "still"). A reference clip is a silent clip of him, so
- * it too is him with his mouth at rest. `performanceShot`: the shot row is a performance shot, where he raps unless
- * the call says otherwise. Him in any other shot with nothing said of his mouth is not settled by the call, and the
- * answer picks neither value.
+ * Whether a guide may be sent with this call, before any lookup. `withHim`: the call puts him in the shot. A
+ * reference clip is a clip of him, so it too is him in the shot. `mouthAtRest` and `performanceShot` are what the
+ * call says of his mouth; the answer is the same for each, since he is masked in whatever his mouth does.
  */
 export function guideRefusal(input: { continuous: boolean; withHim: boolean; reference: boolean; mouthAtRest: boolean; performanceShot: boolean }): Refusal | null {
   if (!input.continuous) return refuse(400, "guide_needs_continuous", GUIDE_NEEDS_CONTINUOUS);
-  if (input.withHim || input.reference) {
-    const said =
-      input.mouthAtRest || input.reference
-        ? GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER
-        : input.performanceShot
-          ? GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER
-          : GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER;
-    return refuse(422, "guide_with_him_goes_to_alter", said);
-  }
+  if (input.withHim || input.reference) return refuse(422, "guide_with_him_is_masked_in", GUIDE_WITH_HIM_IS_MASKED_IN);
   return null;
 }
 
