@@ -6,10 +6,12 @@ No Blender and no footage of anybody. The "card pass" is guide_fixture's plain f
 RGBA, the shape mask_in.py writes; the plate is noise. The grain test needs ffmpeg and is skipped without it.
 """
 import contextlib
+import hashlib
 import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -709,7 +711,9 @@ def shadow_pass(folder, frames, factor_of, soft=4.0):
     with open(os.path.join(out, "shadow.json"), "w") as fh:
         json.dump({"version": 1, "pass": "shadow", "rendered": True, "frames": frames, "width": WIDTH, "height": HEIGHT, "samples": 8, "engine": "BLENDER_EEVEE", "blender": "test",
                    "sun": {"elevation": 45.0, "azimuth": 258.0, "direction": [-0.147, -0.692, 0.707], "soft_degrees": soft, "from": "the guide's built set: its plan's sky.sun"},
-                   "receiver": "test floor", "caster": {"what": M.SHADOW_CASTER, "at": [0, 0, 0], "card_heading": 180.0, "turned_to": 348.0, "shape": "test"},
+                   "receiver": "test floor", "set_casts": False, "shadow_rays": 4, "smoothing": "none",
+                   "caster": {"what": M.SHADOW_CASTER, "at": [0, 0, 0], "card_heading": 180.0, "turned_to": 168.0, "turn_degrees": -12.0,
+                              "pivot": {"what": "test", "share_across": 0.48, "at": [-0.02, 0, 0]}, "shape": "test"},
                    "factor": "test", "timings": {"seconds": 1.5}}, fh)
     return out
 
@@ -769,6 +773,9 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertIn("read off the Blender terrace plate, not off this plate: no number is a rule", gain["chain"])
         self.assertTrue(report["finish"]["order"][0].startswith("the plate brought to his white (red 0.701, green 0.724, blue 0.679)"))
         self.assertIn("the plate was brought to his white", report["his_pixels"]["plate"])
+        # no shadow was asked, so the gain is not said to come before one
+        self.assertNotIn("his shadow", gain["what"])
+        self.assertIn("at his soft edge and in the wrap band the picture is a mix of him and the plate as finished", gain["what"])
         self.assertTrue(any(l.startswith("MASKIN plate: brought to his white") for l in said))
         self.assertTrue(any("the plate was brought to his white" in w and "test until the owner judges it" in w for w in report["warnings"]))
 
@@ -796,9 +803,18 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertEqual(shadow["in_shadow"]["frames"], 1)
         self.assertEqual(shadow["in_shadow"]["px_at"], {"first": 80 * 160, "middle": 0, "last": 0})
         self.assertEqual(shadow["caster"]["what"], M.SHADOW_CASTER)
-        self.assertEqual(len(shadow["limits"]), 4)
+        self.assertEqual((shadow["caster"]["turn_degrees"], shadow["caster"]["pivot"]["share_across"], shadow["set_casts"]), (-12.0, 0.48, False))
+        self.assertEqual(len(shadow["limits"]), 6)
         self.assertIn("does not bend over anything the plate drew", shadow["limits"][0])
-        self.assertIn("test until the owner judges it", shadow["limits"][3])
+        self.assertIn("turned at most 90 degrees so that his left stays his left", shadow["limits"][1])
+        self.assertIn("can disagree with the set plan's sun", shadow["limits"][2])
+        self.assertIn("cast no shadows of their own", shadow["limits"][3])
+        self.assertIn("stand-in people cast nothing and receive nothing", shadow["limits"][3])
+        self.assertIn("test until the owner judges it", shadow["limits"][5])
+        # said exactly: the plate changes, his core does not (the proof), and his soft edge mixes him with the plate as finished
+        for said_of_him in (shadow["what"], report["his_pixels"]["plate"]):
+            self.assertIn("Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished", said_of_him)
+        self.assertNotIn("not touched", json.dumps(report))
         self.assertTrue(report["finish"]["order"][0].startswith("his shadow laid on the plate (shadow 0.72, the sun 4 degrees wide)"))
         self.assertTrue(any(l.startswith("MASKIN shadow: his shadow laid on the plate") for l in said))
         self.assertTrue(any("cast from the sun at elevation 45.0 and azimuth 258.0" in w and "(2) the caster is his front outline turned to face the sun" in w for w in report["warnings"]))
@@ -821,6 +837,32 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertIn("another width of sun", stopped_with(self, job, {**self.SHADOW, "shadow_soft": 8}))
         os.remove(os.path.join(job["shadow"], M.SHADOW_PATTERN % 2))
         self.assertIn("frame 2 is missing", stopped_with(self, job, self.SHADOW))
+
+    def test_left_off_the_frames_are_byte_for_byte_those_of_main_before_these_numbers(self):
+        """origin/main's mask_in_comp.py (before the five plate numbers), run on the same job: the same bytes."""
+        import importlib.util
+
+        try:
+            text = subprocess.run(["git", "show", "origin/main:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git or origin/main is not here")
+        if "shadow" in text:
+            self.skipTest("origin/main already has the plate numbers")
+        path = os.path.join(self.folder, "main_mask_in_comp.py")
+        with open(path, "w") as fh:
+            fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
+        spec = importlib.util.spec_from_file_location("main_mask_in_comp", path)
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        old_keys = ("edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling")
+        for name, settings in (("off", OFF), ("chain", CHAIN), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6})):
+            ours, theirs = make_job(os.path.join(self.folder, f"ours-{name}")), make_job(os.path.join(self.folder, f"main-{name}"))
+            run(ours, settings)
+            with contextlib.redirect_stdout(io.StringIO()):
+                main.run(types.SimpleNamespace(settings=json.dumps({k: settings[k] for k in old_keys}), **{k: v for k, v in theirs.items() if k != "shadow"}))
+            for n in (1, 2, 3):
+                with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
+                    self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
 
     def test_the_numbers_are_held_to_their_bounds(self):
         for key, bad in (("scene_gain_r", 0.1), ("scene_gain_b", 2.5), ("shadow", 0.95), ("shadow_soft", 13)):

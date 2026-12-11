@@ -115,7 +115,14 @@ describe("the outline finish's numbers", () => {
     const words = worker.maskInGainWords(asked.options.finish);
     expect(words).toMatchObject({ applied: true, rgb: [0.701, 0.724, 0.679], numbers: "red 0.701, green 0.724, blue 0.679" });
     expect(words.chain).toMatch(/read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it/);
-    expect(words.line).toMatch(/his pixels are not touched by it/);
+    expect(words.line).toBe("the plate was brought to his white (red 0.701, green 0.724, blue 0.679, in linear light)");
+    // said exactly: the plate changes, his core does not, his soft edge mixes him with the plate as finished
+    expect(words.what).toMatch(/It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\.$/);
+    // with no shadow asked the gain is not said to come before one
+    expect(words.what).not.toMatch(/his shadow/);
+    expect(worker.maskInGainWords({ ...asked.options.finish, shadow: 0.5 }).what).toMatch(/before his shadow and before he was laid over it/);
+    expect(JSON.stringify([words, worker.maskInShadowWords({ shadow: 0.5 }), worker.maskInHisPixels({ finish: { settings: { scene_gain_r: 0.8, shadow: 0.5 } } })])).not.toMatch(/not touched/);
+    expect(worker.maskInHisPixels({ finish: { settings: { scene_gain_r: 0.8 } } }).plate).toMatch(/\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte/);
     expect(worker.MASK_IN_CHAIN_SCENE_GAIN).toEqual([0.701, 0.724, 0.679]);
   });
 
@@ -134,10 +141,25 @@ describe("the outline finish's numbers", () => {
     expect(words).toMatchObject({ applied: true, strength: 0.72, soft: 4, numbers: "shadow 0.72, the sun 4 degrees wide" });
     expect(words.what).toMatch(/the plate keeps 0\.28 of its light/);
     expect(worker.MASK_IN_SHADOW_CASTER).toBe("his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline");
-    expect(worker.MASK_IN_SHADOW_LIMITS).toHaveLength(4);
+    expect(worker.MASK_IN_SHADOW_LIMITS).toHaveLength(6);
     expect(worker.MASK_IN_SHADOW_LIMITS[0]).toMatch(/followed the guide's camera only approximately/);
-    expect(worker.MASK_IN_SHADOW_LIMITS[2]).toMatch(/he takes no light from it/);
-    expect(worker.MASK_IN_SHADOW_LIMITS[3]).toMatch(/a test until the owner judges it/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[1]).toMatch(/turned at most 90 degrees so that his left stays his left/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[2]).toMatch(/can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[3]).toMatch(/every surface of the guide's plain set, and those surfaces cast no shadows of their own.*stand-in people cast nothing and receive nothing/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[4]).toMatch(/he takes no light from it/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[5]).toMatch(/a test until the owner judges it/);
+    // the same six sentences in the shadow pass and the composite, and the same words of what the plate numbers do to him
+    const python = (file: string, name: string) => {
+      const text = readFileSync(`workers/blender/${file}`, "utf8");
+      const at = text.indexOf(`\n${name} = [`);
+      return text.slice(at, text.indexOf("\n]", at));
+    };
+    for (const file of ["mask_in_shadow.py", "mask_in_comp.py"]) {
+      const block = python(file, file === "mask_in_shadow.py" ? "LIMITS" : "SHADOW_LIMITS");
+      for (const limit of worker.MASK_IN_SHADOW_LIMITS.filter((_l, i) => i !== 1)) expect(block).toContain(JSON.stringify(limit));
+      expect(block).toContain('", turned at most 90 degrees so that his left stays his left."');
+    }
+    expect(readFileSync("workers/blender/mask_in_comp.py", "utf8").replace(/"\s*\n\s*"/g, "")).toContain(worker.MASK_IN_PLATE_EDGE);
     expect(JSON.stringify([words, worker.maskInGainWords({ scene_gain_r: 0.8 }), worker.MASK_IN_SHADOW_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
   });
 

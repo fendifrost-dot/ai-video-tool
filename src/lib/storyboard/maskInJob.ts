@@ -45,10 +45,11 @@ export const MATTE_EDGE_WORDS =
  */
 export const PLATE_FINISH_WORDS =
   "Scene gain red, green and blue bring the plate to his white: each plate channel is multiplied in linear light before he is laid over it. Left at 1 the plate is laid as it was decoded. The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate, not off this kind of plate: no number is a rule. " +
-  "Shadow lays his shadow on the plate's floor: the share of the sun's light it takes at its darkest (0.72 was the look on an earlier shot, shadow at 0.28 of lit). Left at 0 there is none. Shadow soft is the sun's width in degrees. " +
-  "The shadow is cast in the guide's set by the sun of the set's plan, from his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline. " +
-  "It falls where the guide's floor is; the plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor and does not bend over anything the plate drew that the guide does not have. Nothing of the plate casts onto him and he takes no light from it. " +
-  "None of these numbers touches his pixels. A result made with them is a test until it is judged.";
+  "Shadow lays his shadow on the plate: the share of the sun's light it takes at its darkest (0.72 was the look on an earlier shot, shadow at 0.28 of lit). Left at 0 there is none. Shadow soft is the sun's width in degrees. " +
+  "The shadow is cast by the sun of the set's plan, from his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline, turned at most 90 degrees so his left stays his left. " +
+  "It is received by every surface of the guide's plain set, not by the plate's own floor, and the set's surfaces cast no shadows of their own; the guide's stand-in people cast nothing and receive nothing. The plate followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor and does not bend over anything the plate drew that the guide does not have. " +
+  "The plate's own light is whatever the generator drew: his shadow can point another way than the plate's own shadows, so look at it. Nothing of the plate casts onto him and he takes no light from it. " +
+  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =

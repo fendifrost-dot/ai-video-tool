@@ -12,6 +12,8 @@ import {
   MASK_IN_BOUNDS,
   MASK_IN_CARD_LINE,
   MASK_IN_FINISH,
+  MASK_IN_PLATE_EDGE,
+  MASK_IN_SHADOW_LIMITS,
   MASK_IN_FPS,
   MASK_IN_HIS_PIXELS_LINE,
   MASK_IN_LIMITS,
@@ -46,14 +48,16 @@ const MATTE_WORDS =
 const plateWord = (key: string) => finishWord([key, (MASK_IN_FINISH as Record<string, number>)[key]]);
 /** The five numbers that change the PLATE, never him, said for what they are and what they are not. */
 const PLATE_WORDS =
-  `Five more numbers of the finish change the PLATE, never him, and each ONLY when asked. The scene to his white: ${["scene_gain_r", "scene_gain_g", "scene_gain_b"].map(plateWord).join(", ")}. ` +
-  "Left at 1 the plate is laid as it was decoded. Moved, each plate channel is multiplied by its gain in linear light (sRGB to linear, times the gain, back), before his shadow and before he is laid over it: the chain's step 1 of the finish moved onto the plate, because here the plate is the scene. " +
+  `Five more numbers of the finish change the PLATE, and each ONLY when asked. The scene to his white: ${["scene_gain_r", "scene_gain_g", "scene_gain_b"].map(plateWord).join(", ")}. ` +
+  "Left at 1 the plate is laid as it was decoded. Moved, each plate channel is multiplied by its gain in linear light (sRGB to linear, times the gain, back), before his shadow when one is asked and before he is laid over it: the chain's step 1 of the finish moved onto the plate, because here the plate is the scene. " +
   "The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender terrace plate, not off a generated plate: no number is a rule. " +
-  `His shadow on the plate's floor: ${plateWord("shadow")} is the share of the sun's light his shadow takes off the plate at its darkest (0.72 was the look on the earlier c16 shot, shadow at 0.28 of lit; it is that shot's number, not a rule), and ${plateWord("shadow_soft")} is the sun's width in degrees. ` +
-  "Left at 0 no shadow is laid and no extra pass runs. Over 0, the worker renders one more Blender pass in the guide's own set, every surface plain white, lit by the sun of the set's plan (sky.sun; a plan with no sun stops the job in words), with his take's matte as the caster's shape, the take frame the card shows on each guide frame. " +
-  "The caster is his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline. The pass gives a factor (lit with him over lit without him), so the set's own shading does not print, and the plate is multiplied in linear light by 1 - shadow x (1 - factor). Nothing of the set's picture reaches the clip. " +
-  "Its limits: it falls where the GUIDE's set is, and the plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor and does not bend over anything the plate drew that the guide's set does not have; the guide's stand-ins cast nothing; nothing of the plate casts onto him and he takes no light from it. " +
-  "The report says the numbers, the sun used and where it was read, on how many frames the shadow is in the picture and its pixel count on the first, middle and last frame, and the pass's seconds. The proof is unchanged and taken with these on. A result made with any of them is a TEST until the owner judges it.";
+  `His shadow: ${plateWord("shadow")} is the share of the sun's light his shadow takes off the plate at its darkest (0.72 was the look on the earlier c16 shot, shadow at 0.28 of lit; it is that shot's number, not a rule), and ${plateWord("shadow_soft")} is the sun's width in degrees. ` +
+  "Left at 0 no shadow is laid and no extra pass runs. Over 0, the worker renders one more Blender pass (EEVEE, 32 samples, 4 shadow rays, not blurred) on the guide's own plain set: every surface white, receiving light and shadow and casting none of its own, lit by the sun of the set's plan (sky.sun; a plan with no sun stops the job in words), with his take's matte as the caster's shape, the take frame the card shows on each guide frame. " +
+  "The caster is his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline. Of the two ways square to the sun it takes the one nearer his card's own heading, so it turns at most 90 degrees and his left stays his left; it turns about the middle of the lowest band of his matte (the median over the shot), so his shadow stays at his base. " +
+  "The pass gives a factor (lit with him over lit without him), and the plate is multiplied in linear light by 1 - shadow x (1 - factor). Nothing of the set's picture reaches the clip. " +
+  `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l: string, i: number) => `(${i + 1}) ${l}`).join(" ")} ` +
+  `What these numbers do to him: ${MASK_IN_PLATE_EDGE} ` +
+  "The report says the numbers, the sun used and where it was read, the caster's turn and pivot, on how many frames the shadow is in the picture and its pixel count on the first, middle and last frame, and the pass's seconds. The proof is unchanged and taken with these on. A result made with any of them is a TEST until the owner judges it.";
 
 export const MASK_IN_TOOLS = [
   {

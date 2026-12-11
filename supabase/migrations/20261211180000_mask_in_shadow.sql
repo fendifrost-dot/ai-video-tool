@@ -1,20 +1,24 @@
--- Mask-in: five more numbers of the finish, all on the PLATE and none on him (11 Dec 2026).
+-- Mask-in: five more numbers of the finish, all of which change the PLATE (11 Dec 2026).
 --
 -- scene_gain_r, scene_gain_g, scene_gain_b [0.2, 2], off at 1: the scene to his white, the chain's step 1 of the
 -- finish (crane_finish.py scene_to_his_white), moved onto the plate. Each plate channel is multiplied in linear
 -- light before anything is laid on it. The chain's own numbers (0.701, 0.724, 0.679) were read off the Blender
 -- terrace plate, not off a generated plate: none is a rule, and the step is off unless a render asks.
 --
--- shadow [0, 0.9], off at 0, and shadow_soft [0, 12] degrees, 4 when left out: his shadow on the plate's floor.
--- The worker renders one more Blender pass in the guide's own set, lit by the set plan's own sun, with his matte
--- as the caster's shape (his front outline turned to face the sun: an approximation of his shape from the sun's
--- side, not his true side outline), and multiplies the plate by 1 - shadow x (1 - factor). It falls where the
--- guide's set is; the plate followed the guide's camera only approximately. A plan with no sun stops the job in
+-- shadow [0, 0.9], off at 0, and shadow_soft [0, 12] degrees, 4 when left out: his shadow on the plate. The
+-- worker renders one more Blender pass on the guide's own plain set (its surfaces receive and cast nothing of
+-- their own), lit by the set plan's own sun, with his matte as the caster's shape (his front outline turned to
+-- face the sun: an approximation of his shape from the sun's side, not his true side outline, turned at most 90
+-- degrees), and multiplies the plate by 1 - shadow x (1 - factor). It falls where the guide's set is, not on the
+-- plate's own floor; the plate followed the guide's camera only approximately, and its own light can disagree
+-- with the plan's sun. A plan with no sun stops the job in
 -- words when it is claimed; this door does not read the plan.
 --
 -- Why: on Meditate B1 he sits on the paving with no shadow, and he reads dark beside a bright plate (plate luma
 -- p50 about 190, p99 about 233). docs/SHOT_RULES.md rule 5: he belongs to the room. He is masked in, never redrawn:
--- nothing here touches his pixels, and the proof on the deep core of his matte stays 0. A result made with any of
+-- these change the plate. Nothing is done to his take's pixels inside the core of his matte, and the proof there
+-- stays 0; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it
+-- always is. A result made with any of
 -- these on is a test until the owner judges it.
 --
 -- What changes here: only the door's list of finish numbers. The function is the one in
@@ -102,7 +106,7 @@ begin
       -- the same bounds as workers/blender/maskIn.mjs MASK_IN_BOUNDS. A mask-in does not hold, fill or re-key
       -- his matte. matte_floor and matte_ceiling firm its soft edge only when a render asks (0 and 1: as it came).
       -- scene_gain_r/g/b bring the PLATE to his white (1: off) and shadow lays his shadow on the plate (0: off),
-      -- shadow_soft being the sun's width in degrees. Neither touches his pixels.
+      -- shadow_soft being the sun's width in degrees. Both change the plate, not his take's pixels.
       case v_key
         when 'edge_colour' then v_low := 0; v_high := 12;
         when 'edge_tween' then v_low := 0; v_high := 24;
@@ -215,6 +219,6 @@ revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon
 grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;
 
 comment on function public.queue_mask_in(uuid, uuid, jsonb) is
-  'Queue the $0 mask-in of a shot guide''s one take card over a plate (a video asset of the guide''s project), for the owner''s Studio worker: his real take on one flat card rendered through the guide''s camera and laid over the plate frame by frame, a silent clip, five stills and a report with the proof. Options: frame_map (index or nearest, for a plate that is not 24 frames a second), take_frame_map (index, for a take that is not 24 frames a second), finish (edge_colour, edge_tween, wrap, grain, grain_size, vignette, matte_floor and matte_ceiling, which firm the soft edge of his whole matte on every frame only when asked: 0 and 1 leave it as it came; scene_gain_r, scene_gain_g and scene_gain_b, which bring the plate, never him, to his white in linear light only when asked: 1 leaves it; shadow and shadow_soft, which lay his shadow on the plate from the guide''s set and its plan''s own sun only when asked: shadow 0 lays none), note. Makes the mask_ins row and the job; the job carries the mask-in id, no path and no command. Returns the job id.';
+  'Queue the $0 mask-in of a shot guide''s one take card over a plate (a video asset of the guide''s project), for the owner''s Studio worker: his real take on one flat card rendered through the guide''s camera and laid over the plate frame by frame, a silent clip, five stills and a report with the proof. Options: frame_map (index or nearest, for a plate that is not 24 frames a second), take_frame_map (index, for a take that is not 24 frames a second), finish (edge_colour, edge_tween, wrap, grain, grain_size, vignette, matte_floor and matte_ceiling, which firm the soft edge of his whole matte on every frame only when asked: 0 and 1 leave it as it came; scene_gain_r, scene_gain_g and scene_gain_b, which bring the plate to his white in linear light only when asked: 1 leaves it; shadow and shadow_soft, which lay his shadow on the plate from the guide''s set and its plan''s own sun only when asked: shadow 0 lays none), note. Makes the mask_ins row and the job; the job carries the mask-in id, no path and no command. Returns the job id.';
 
 notify pgrst, 'reload schema';

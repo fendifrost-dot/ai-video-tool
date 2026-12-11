@@ -176,7 +176,7 @@ describe("the commands a mask-in runs", () => {
     expect(existsSync(maskInShadowScriptPath())).toBe(true);
     const cast = maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft: 4 });
     expect(cast.slice(0, 7)).toEqual(["/b/Blender", "--python-exit-code", "1", "-b", "--factory-startup", "-P", maskInShadowScriptPath()]);
-    expect(cast.slice(7)).toEqual(["--", "--plan", "/w/plan.json", "--guide", "/w/guide.json", "--cards", "/w/cards.json", "--out", "/w/shadow", "--soft", "4", "--samples", "8"]);
+    expect(cast.slice(7)).toEqual(["--", "--plan", "/w/plan.json", "--guide", "/w/guide.json", "--cards", "/w/cards.json", "--out", "/w/shadow", "--soft", "4", "--samples", "32"]);
     for (const soft of [-1, 12.5, Number.NaN, "4; rm -rf /" as unknown as number]) {
       expect(() => maskInShadowCommand({ blender: "/b/Blender", planFile: "/w/plan.json", guideFile: "/w/guide.json", cardsFile: "/w/cards.json", outDir: "/w/shadow", soft })).toThrow(/sun's width/);
     }
@@ -908,7 +908,9 @@ describe.skipIf(!hasAll)("a mask-in with the plate brought to his white and his 
     expect((inShadow.px as number[]).length).toBe(6);
     expect(inShadow.frames as number).toBeGreaterThan(0);
     expect((inShadow.px_at as Rec).first as number).toBeGreaterThan(0);
-    expect((shadow.limits as string[]).length).toBe(4);
+    expect((shadow.limits as string[]).length).toBe(6);
+    expect(Math.abs((shadow.caster as Rec).turn_degrees as number)).toBeLessThanOrEqual(90);
+    expect(shadow.set_casts).toBe(false);
     expect(shadow.seconds as number).toBeGreaterThan(0);
     const order = (body.maskIn.report.finish as Rec).order as string[];
     expect(order[0]).toMatch(/^the plate brought to his white/);
@@ -918,7 +920,7 @@ describe.skipIf(!hasAll)("a mask-in with the plate brought to his white and his 
     console.log(`mask-in with shadow, 6 frames at 720x1280: the shadow pass ${shadow.seconds} s, the whole job ${seconds.toFixed(1)} s`);
   });
 
-  it("still proves his pixels at 0 with both on", () => {
+  it("still proves the deep core of his matte at 0 with both on", () => {
     expect((body.maskIn.report.proof as Rec).levels).toBe(0);
     expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
   });

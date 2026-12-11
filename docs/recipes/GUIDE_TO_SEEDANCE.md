@@ -164,7 +164,8 @@ figure. A move that goes to his side is a cut to his side take, or a question fo
 **What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
 him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
 [Firming the soft edge](#mask-in-matte-edge)). When a render asks, it brings the PLATE to his white and lays his
-shadow on the plate's floor ([The plate to his white, and his shadow](#mask-in-shadow)); neither touches his pixels.
+shadow on the plate ([The plate to his white, and his shadow](#mask-in-shadow)); both change the plate, and so what
+shows through his soft edge.
 A result is a draft of the placing and the outline.
 
 **How sharp he comes through.** The picture is the guide's size and no larger, and his take is resampled once to
@@ -306,12 +307,14 @@ matte".
 
 <a id="mask-in-shadow"></a>
 
-### The plate to his white, and his shadow on its floor (built 11 Dec 2026; a test, not judged by him)
+### The plate to his white, and his shadow (built 11 Dec 2026; a test, not judged by him)
 
 Why: he must belong to the room ([`../SHOT_RULES.md`](../SHOT_RULES.md) rule 5), and he is masked in, never redrawn
 ([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md)). On the B1 draft he sits on the paving with no shadow, and
-the plate is bright beside him (luma p50 about 190, p99 about 233; OBSERVED). Both of these steps change the PLATE
-only. Neither touches his pixels, and the proof is taken with them on.
+the plate is bright beside him (luma p50 about 190, p99 about 233; OBSERVED). Both of these steps change the plate.
+Nothing is done to his take's pixels inside the core of his matte: the proof is taken with them on. At his soft edge
+and in the wrap band the picture is a mix of him and the plate as finished, as it always is, so a darker or warmer
+plate makes that band darker or warmer.
 
 - **The plate to his white** (`scene_gain_r`, `scene_gain_g`, `scene_gain_b`, 0.2 to 2, off at 1). The chain's step
   1 of the finish, the scene to his white, moved onto the plate: each plate channel multiplied in linear light
@@ -319,28 +322,37 @@ only. Neither touches his pixels, and the proof is taken with them on.
   not off a generated plate. No number is a rule. Read the gains off this plate beside his take before using them
   (RECOMMENDATION).
 - **His shadow** (`shadow`, 0 to 0.9, off at 0; `shadow_soft`, the sun's width, 0 to 12 degrees, 4 when left out).
-  One more Blender pass in the guide's own set, every surface plain white, lit by the sun of the set's plan
-  (`sky.sun`; a plan with no sun stops the job in words). The caster is his take's matte on a copy of his card,
-  turned to face the sun: **his front outline turned to face the sun, an approximation of his shape from the sun's
-  side, not his true side outline.** The pass gives a factor (lit with him over lit without him), so the set's own
-  shading does not print; the plate is multiplied by `1 - shadow x (1 - factor)` in linear light. 0.72 (shadow at
+  One more Blender pass on the guide's own plain set: every surface white, receiving light and shadow and casting
+  none of its own, lit by the sun of the set's plan (`sky.sun`; a plan with no sun stops the job in words). The
+  caster is his take's matte on a copy of his card, turned square to the sun: **his front outline turned to face the
+  sun, an approximation of his shape from the sun's side, not his true side outline.** It turns at most 90 degrees
+  (the nearer of the two ways square to the sun), so his left stays his left, and it turns about the middle of the
+  lowest band of his matte, so his shadow stays at his base. The pass gives a factor (lit with him over lit without
+  him, 32 samples, 4 shadow rays, not blurred); the plate is multiplied by `1 - shadow x (1 - factor)` in linear
+  light. 0.72 (shadow at
   0.28 of lit, a sun 4 degrees wide) was the look on the earlier c16 shot
   ([`HIS_TAKE_IN_A_BUILT_PLATE.md`](HIS_TAKE_IN_A_BUILT_PLATE.md)); it is that shot's number, not a rule and not the
   default. That shot also had a thin contact line under him; this job does not draw one.
-- **Its limits, said with every post.** (1) It falls where the GUIDE's set is. The plate followed the guide's camera
-  only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the
-  plate drew that the guide's set does not have. (2) The caster is his front outline turned to face the sun. (3)
-  Nothing else of the plate casts onto him and he takes no light from it. (4) It is a draft step, a test until he
+- **Its limits, said with every post.** (1) It falls where the GUIDE's set is, not on the plate's own floor. The
+  plate followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it
+  does not bend over anything the plate drew that the guide's set does not have. (2) The caster is his front outline
+  turned to face the sun, turned at most 90 degrees so that his left stays his left. (3) The plate's own light is
+  whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the
+  plate's own shadows: look at it. (4) It is received by every surface of the guide's plain set, and those surfaces
+  cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground,
+  and a surface turned away from the sun takes none. The guide's stand-in people cast nothing and receive nothing.
+  (5) Nothing else of the plate casts onto him and he takes no light from it. (6) It is a draft step, a test until he
   judges it.
-- **What the report says.** The numbers, the sun used and where it was read from, on how many frames the shadow is in
-  the picture, its pixel count on the first, middle and last frame, and the pass's seconds. On the synthetic run
-  (6 frames at 720 by 1280) the pass took 2.7 s (OBSERVED); it has not been timed on a 131-frame B1 render.
+- **What the report says.** The numbers, the sun used and where it was read from, the caster's turn and pivot, on
+  how many frames the shadow is in the picture, its pixel count on the first, middle and last frame, and the pass's
+  seconds. OBSERVED on this machine: 5.1 s on the synthetic run (6 frames at 720 by 1280); 1.28 s a frame at 1080 by
+  1920 on the terrace plan, so about 2.8 minutes for a 131-frame shot. It has not been timed on a B1 render.
 - **How to run it.** Queue the same mask-in with `finish: { shadow, shadow_soft }` and, apart, the three gains. One
-  change per pass: post it beside the same shot with the numbers off. Watch the clip in motion with the song for the
-  shadow sliding against the plate's floor.
+  change per pass: post it beside the same shot with the numbers off. Look at which way the plate's own shadows
+  fall before anything else. Watch the clip in motion with the song for the shadow sliding against the plate's
+  floor.
 
-The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow on the plate's
-floor".
+The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow".
 
 ### What is not known
 

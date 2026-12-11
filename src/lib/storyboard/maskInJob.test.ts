@@ -91,7 +91,10 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", { shadow: "0.95" })).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "", { shadow_soft: "13" })).toMatchObject({ ok: false });
     expect(PLATE_FINISH_WORDS).toMatch(/his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
-    expect(PLATE_FINISH_WORDS).toMatch(/None of these numbers touches his pixels\. A result made with them is a test until it is judged\.$/);
+    expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(PLATE_FINISH_WORDS).toMatch(/received by every surface of the guide's plain set, not by the plate's own floor/);
+    expect(PLATE_FINISH_WORDS).toMatch(/his shadow can point another way than the plate's own shadows/);
+    expect(PLATE_FINISH_WORDS).toMatch(/stand-in people cast nothing and receive nothing/);
     expect(PLATE_FINISH_WORDS).toMatch(/not off this kind of plate: no number is a rule/);
     expect(PLATE_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
     expect(FINISH_BOUNDS.wrap).toEqual([0, 0.15]);
@@ -154,7 +157,7 @@ describe("what a stored mask-in shows", () => {
     const castAccepted = acceptMaskIn(cast.maskIn, cast.spec, { ...castBound, sun: cast.sun });
     if (!castAccepted.ok) throw new Error(castAccepted.error);
     const shadowed = maskInRender({ status: "complete", clip_path: "u/p/guides/g1/mask-ins/j1/mask_in.mp4", report: castAccepted.value.report })!;
-    expect(shadowed.hisPixels.join(" ")).toMatch(/The plate was brought to his white \(red 0\.701, green 0\.724, blue 0\.679, in linear light\); his pixels are not touched by it; his shadow was laid on the plate \(shadow 0\.72, the sun 4 degrees wide\); his pixels are not touched by it, and it is a test until the owner judges it\./);
+    expect(shadowed.hisPixels.join(" ")).toMatch(/The plate was brought to his white \(red 0\.701, green 0\.724, blue 0\.679, in linear light\); his shadow was laid on the plate \(shadow 0\.72, the sun 4 degrees wide\), a test until the owner judges it\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\./);
     expect(shadowed.warnings.join(" ")).toMatch(/the caster is his front outline turned to face the sun/);
     expect(shadowed.finish).toMatchObject({ scene_gain_r: 0.701, shadow: 0.72 });
     // the clip's path is the row's own first; a report with no still gives none

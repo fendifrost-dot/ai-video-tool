@@ -151,12 +151,18 @@ CHAIN_SCENE_GAIN = (0.701, 0.724, 0.679)   # crane finish scene_gain_rgb, read o
 SHADOW_IN = 0.5               # a pixel is in his shadow where the factor is under this: more than half the sun's light taken
 SHADOW_PATTERN = "f_%04d.png"
 SHADOW_CASTER = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline"
+# The same six sentences as mask_in_shadow.py LIMITS and maskIn.mjs MASK_IN_SHADOW_LIMITS (maskIn.test.ts holds them together).
 SHADOW_LIMITS = [
-    "it falls where the guide's set is. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
-    "the caster is " + SHADOW_CASTER + ".",
+    "it falls where the guide's set is, not on the plate's own floor. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
+    "the caster is " + SHADOW_CASTER + ", turned at most 90 degrees so that his left stays his left.",
+    "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
+    "it is received by every surface of the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, and a surface turned away from the sun takes none. The guide's stand-in people cast nothing and receive nothing.",
     "nothing else of the plate casts onto him, and he takes no light from it.",
     "it is a draft step: a test until the owner judges it.",
 ]
+# What the plate numbers do to him, said exactly (maskIn.mjs MASK_IN_PLATE_EDGE): the proof covers the deep core only.
+PLATE_EDGE = ("It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band "
+              "the picture is a mix of him and the plate as finished, as it always is.")
 MATTE_AS_IT_CAME = "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key"
 FIRM_RULE = ("alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on the card pass's alpha, on every frame by itself, "
              "before the composite, the edge colour, the wrap and the proof's core. Nothing across time.")
@@ -577,9 +583,9 @@ def his_pixels(settings, change, grain_on):
         "matte": (f"the soft edge of his matte was firmed (matte floor {short(settings['matte_floor'])}, ceiling {short(settings['matte_ceiling'])}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it"
                   if matte_firmed(settings) else "his matte is used as it came"),
         "plate": "; ".join([
-            (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light); his pixels are not touched by it" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
-            (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide); his pixels are not touched by it, and it is a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
-        ]),
+            (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light)" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
+            (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
+        ]) + (". " + PLATE_EDGE if gain_on(settings) or shadow_on(settings) else ""),
         "outline": "; ".join(outline) if outline else "the outline step is off",
         "changed_by_the_finish": band,
         "then": ("one film grain over the whole frame, then one encode" if grain_on else "one encode, with no grain") + ". The encode stores colour at half resolution (4:2:0), as a delivery file does.",
@@ -789,7 +795,7 @@ def run(args):
     if gain is not None:
         gw = f"red {short(gain[0])}, green {short(gain[1])}, blue {short(gain[2])}"
         scene_gain.update({
-            "what": f"the plate was brought to his white: each of its channels multiplied in linear light ({gw}), before his shadow and before he was laid over it. His pixels are not touched by it.",
+            "what": f"the plate was brought to his white: each of its channels multiplied in linear light ({gw}), before {'his shadow and before ' if shadow_report else ''}he was laid over it. {PLATE_EDGE}",
             "chain": f"the chain's step 1 of the finish (the scene to his white), moved onto the plate. The chain's own numbers ({', '.join(f'{v:g}' for v in CHAIN_SCENE_GAIN)}) were read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it.",
             "chain_numbers": list(CHAIN_SCENE_GAIN),
             "transfer": "sRGB to linear light, times the gain, back to sRGB, as crane_finish.py scene_to_his_white; kept in floating point until the frame is written",
@@ -801,15 +807,16 @@ def run(args):
         middle = (frames + 1) // 2
         shadow = {
             "applied": True, "strength": settings["shadow"], "soft_degrees": settings["shadow_soft"],
-            "what": f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide): the plate multiplied in linear light by 1 - shadow x (1 - factor), before he was laid over it. His pixels are not touched by it.",
+            "what": f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide): the plate multiplied in linear light by 1 - shadow x (1 - factor), before he was laid over it. {PLATE_EDGE}",
             "sun": {"elevation": sun.get("elevation"), "azimuth": sun.get("azimuth"), "direction": sun.get("direction"), "from": sun.get("from")},
             "receiver": shadow_report.get("receiver"),
-            "caster": {"what": SHADOW_CASTER, **{k: (shadow_report.get("caster") or {}).get(k) for k in ("at", "card_heading", "turned_to", "shape")}},
+            "set_casts": shadow_report.get("set_casts"),
+            "caster": {"what": SHADOW_CASTER, **{k: (shadow_report.get("caster") or {}).get(k) for k in ("at", "card_heading", "turned_to", "turn_degrees", "pivot", "shape")}},
             "factor": shadow_report.get("factor"),
             "in_shadow": {"what": f"pixels of the frame where the factor is under {SHADOW_IN:g}: his outline takes more than half the sun's light there", "px": shadow_px, "frames": len(present_shadow),
                           "frames_list": ranges_of(present_shadow), "px_at": {"first": shadow_px[0], "middle": shadow_px[middle - 1], "last": shadow_px[-1]}, "darkest": shadow_dark},
             "seconds": (shadow_report.get("timings") or {}).get("seconds"),
-            "pass": {k: shadow_report.get(k) for k in ("engine", "blender", "samples")},
+            "pass": {k: shadow_report.get(k) for k in ("engine", "blender", "samples", "shadow_rays", "smoothing")},
             "limits": SHADOW_LIMITS,
         }
         print(f"MASKIN shadow: his shadow laid on the plate (shadow {short(settings['shadow'])}, sun {short(settings['shadow_soft'])} degrees wide, elevation {sun.get('elevation')}, azimuth {sun.get('azimuth')}, from the guide's set plan): "
@@ -848,11 +855,12 @@ def run(args):
                         f"In the head crop on frame {near}, {at_head['to_solid']} pixels went from part-clear to solid and {at_head['to_clear']} from part-clear to clear, of {at_head['part_clear']} part-clear pixels ({at_head['still_part_clear']} are still part-clear). "
                         f"{firmed['edge_moves_words'][0].upper()}{firmed['edge_moves_words'][1:]}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at {HEAD_STILL}. It is a test until the owner judges it.")
     if gain is not None:
-        warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. His pixels are not touched by it. "
+        warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {PLATE_EDGE} "
                         f"That is {scene_gain['chain']} It is a test until the owner judges it.")
     if shadow_report:
         warnings.append(f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), cast from the sun at elevation {shadow['sun']['elevation']} and azimuth {shadow['sun']['azimuth']} degrees, read from {shadow['sun']['from']}. "
                         f"It is in the picture on {shadow['in_shadow']['frames']} of {frames} frames ({shadow['in_shadow']['px_at']['first']}, {shadow['in_shadow']['px_at']['middle']} and {shadow['in_shadow']['px_at']['last']} pixels on the first, middle and last frame). "
+                        f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees about the middle of the lowest band of his matte. {PLATE_EDGE} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SHADOW_LIMITS)))
     if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None

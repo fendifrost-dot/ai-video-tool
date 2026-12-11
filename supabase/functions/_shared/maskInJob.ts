@@ -559,9 +559,17 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     }
     const caster = recordOf(shadowSaid.caster);
     if (caster?.what !== MASK_IN_SHADOW_CASTER) return no("the report does not say what cast his shadow: his front outline turned to face the sun. Nothing was filed.");
+    // the caster is turned at most 90 degrees (his left stays his left), about a pivot on his card
+    if (!finite(caster.turn_degrees) || Math.abs(caster.turn_degrees) > 90 + 1e-6) return no("the report does not say his caster was turned at most 90 degrees, so his shadow could be mirrored. Nothing was filed.");
+    const pivot = recordOf(caster.pivot);
+    const pivotAt = Array.isArray(pivot?.at) && pivot.at.length === 3 && pivot.at.every(finite) ? (pivot.at as number[]) : null;
+    if (!pivot || !finite(pivot.share_across) || pivot.share_across < 0 || pivot.share_across > 1 || !pivotAt) return no("the report does not say where his caster was turned about (the middle of the lowest band of his matte). Nothing was filed.");
+    if (shadowSaid.set_casts !== false) return no("the report does not say the set's surfaces cast nothing of their own in the shadow pass. Nothing was filed.");
     const inShadow = recordOf(shadowSaid.in_shadow);
     const shadowPx = Array.isArray(inShadow?.px) && inShadow.px.length === frames && inShadow.px.every((v) => whole(v, 0, width * height)) ? (inShadow.px as number[]) : null;
     if (!shadowPx) return no("the report does not say, on every frame, how many pixels his shadow covers. Nothing was filed.");
+    const darkest = Array.isArray(inShadow?.darkest) && inShadow.darkest.length === frames && inShadow.darkest.every((v) => finite(v) && v >= 0 && v <= (asked.shadow as number) + 1e-9) ? (inShadow.darkest as number[]) : null;
+    if (!darkest) return no("the report does not say, on every frame, how much of the plate's light his shadow takes at its darkest (at most the shadow asked). Nothing was filed.");
     const present = shadowPx.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
     const middle = Math.floor((frames + 1) / 2);
     const seconds = finite(shadowSaid.seconds) && shadowSaid.seconds >= 0 ? shadowSaid.seconds : null;
@@ -572,14 +580,23 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       soft_degrees: asked.shadow_soft,
       what: shadowWords.what,
       sun: { elevation: wantSun.elevation, azimuth: wantSun.azimuth, from: MASK_IN_SUN_FROM },
-      caster: { what: MASK_IN_SHADOW_CASTER, turned_to: finite(caster?.turned_to) ? caster.turned_to : null, card_heading: finite(caster?.card_heading) ? caster.card_heading : null },
-      receiver: plain(shadowSaid.receiver, 300),
+      caster: {
+        what: MASK_IN_SHADOW_CASTER,
+        turned_to: finite(caster?.turned_to) ? caster.turned_to : null,
+        card_heading: finite(caster?.card_heading) ? caster.card_heading : null,
+        turn_degrees: caster.turn_degrees,
+        pivot: { what: plain(pivot.what, 300), share_across: pivot.share_across, at: pivotAt },
+      },
+      receiver: plain(shadowSaid.receiver, 600),
+      set_casts: false,
       in_shadow: {
         what: `pixels of the frame where the factor is under ${MASK_IN_SHADOW_IN}: his outline takes more than half the sun's light there`,
         px: shadowPx,
         frames: present.length,
         frames_list: maskInRanges(present),
         px_at: { first: shadowPx[0], middle: shadowPx[middle - 1], last: shadowPx[frames - 1] },
+        darkest,
+        darkest_what: "on every frame, the share of the plate's light his shadow takes where it is darkest: shadow x (1 - the least factor)",
       },
       seconds,
       limits: [...MASK_IN_SHADOW_LIMITS],
