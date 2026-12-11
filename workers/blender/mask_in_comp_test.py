@@ -29,11 +29,13 @@ CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_siz
 FFMPEG = shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if os.path.exists(p)), None)
 
 
-def card_frame(index, alpha_top=65535):
-    """One card frame as mask_in.py writes it: 16-bit, straight alpha, B G R A on disk."""
+def card_frame(index, alpha_top=65535, edit=None):
+    """One card frame as mask_in.py writes it: 16-bit, straight alpha, B G R A on disk. `edit` changes it in place."""
     rgba = F.frame(index, WIDTH, HEIGHT).astype(np.uint16) * 257
     if alpha_top != 65535:
         rgba[..., 3] = np.minimum(rgba[..., 3], alpha_top)
+    if edit is not None:
+        edit(rgba)
     return rgba
 
 
@@ -42,15 +44,17 @@ def plate_frame(number):
     return cv2.GaussianBlur(rng.integers(0, 256, (HEIGHT, WIDTH, 3), dtype=np.uint8), (0, 0), 3)
 
 
-def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, left_out=(), plates=None):
-    """A job folder: card/ (frames and card.json), plate/ and conform.json. Returns the argparse-shaped args."""
+def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, left_out=(), plates=None, scale=1.0, edit=None, conform_colour=None, inputs=None):
+    """A job folder: card/ (frames and card.json), plate/ and conform.json. Returns the argparse-shaped args.
+    `scale` is what the card pass says one take pixel covers; `edit` changes each card frame in place;
+    `conform_colour` and `inputs` are what the worker writes about the plate's and the take's files."""
     frames = len(takes)
     shown = list(shown or range(1, frames + 1))
     card, plate = os.path.join(folder, "card"), os.path.join(folder, "plate")
     os.makedirs(card)
     os.makedirs(plate)
     for n, take in enumerate(takes, start=1):
-        cv2.imwrite(os.path.join(card, M.FRAME_PATTERN % n), cv2.cvtColor(card_frame(take, alpha_top), cv2.COLOR_RGBA2BGRA))
+        cv2.imwrite(os.path.join(card, M.FRAME_PATTERN % n), cv2.cvtColor(card_frame(take, alpha_top, edit), cv2.COLOR_RGBA2BGRA))
     for number in sorted(set(plates if plates is not None else shown)):
         cv2.imwrite(os.path.join(plate, M.FRAME_PATTERN % number), plate_frame(number))
     head = [F.HEAD["cx"] - F.HEAD["rx"], F.HEAD["cy"] - F.HEAD["ry"], F.HEAD["cx"] + F.HEAD["rx"], F.HEAD["cy"] + F.HEAD["ry"]]
@@ -62,18 +66,31 @@ def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, l
         "person": {"name": "him", "kind": "take_card", "limit": "one flat view", "at": [0, 0, 0], "heading": 0,
                    "take": {"start_frame": takes[0], "count": frames, "frames": list(takes), "held_frames": [], "picture": {"width": WIDTH, "height": HEIGHT}, "pattern": "f_%04d.png"},
                    "card": {"width": 0.9, "height": 1.6}, "quad_px": [[[0, HEIGHT], [WIDTH, HEIGHT], [WIDTH, 0], [0, 0]]] * frames,
-                   "head_px": [head_px] * frames, "take_px_scale": [1.0] * frames,
+                   "head_px": [head_px] * frames, "take_px_scale": [scale] * frames,
                    "angle": {"degrees": [2.0] * frames, "warn_past": 20.0},
                    "face": {"px": list(faces or [40.0] * frames), "from": "test"}},
         "left_out": list(left_out),
+        "card_resample": {"interpolation": "Linear", "filter_px": [0.01] * frames},
         "clip": {"dir": ".", "pattern": "f_%04d.png", "start": 1, "frames": frames},
     }
     with open(os.path.join(card, "card.json"), "w") as fh:
         json.dump(report, fh)
     conform = os.path.join(folder, "conform.json")
     with open(conform, "w") as fh:
-        json.dump({"map": "index", "frames": shown, "width": WIDTH, "height": HEIGHT, "said": ["paired"], "speed": 1}, fh)
-    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": "", "ffmpeg": FFMPEG or "ffmpeg"}
+        json.dump({"map": "index", "frames": shown, "width": WIDTH, "height": HEIGHT, "said": ["paired"], "speed": 1, **({"colour": conform_colour} if conform_colour else {})}, fh)
+    inputs_file = ""
+    if inputs is not None:
+        inputs_file = os.path.join(folder, "inputs.json")
+        with open(inputs_file, "w") as fh:
+            json.dump(inputs, fh)
+    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg"}
+
+
+def stopped_with(test, job, settings):
+    """mask_in_comp.run has to stop: the sentence it stopped with."""
+    with test.assertRaises(ValueError) as stopped, contextlib.redirect_stdout(io.StringIO()):
+        M.run(types.SimpleNamespace(settings=json.dumps(settings), **job))
+    return str(stopped.exception)
 
 
 def run(job, settings):
@@ -96,16 +113,70 @@ class Folder(unittest.TestCase):
 
 
 class TheProof(Folder):
-    def test_inside_the_solid_core_the_composite_is_his_card_and_the_number_is_printed(self):
+    def test_the_written_frames_are_read_back_and_hold_the_cards_pixels_on_the_deep_core(self):
         job = make_job(self.folder)
         report, said = run(job, OFF)
-        self.assertEqual(report["proof"]["levels"], 0)
-        self.assertEqual(report["proof"]["has_to_be"], 0)
-        self.assertGreater(report["proof"]["pixels"], 3 * 5000)
+        proof = report["proof"]
+        self.assertEqual((proof["levels"], proof["has_to_be"]), (0, 0))
+        # with the finish off nothing reaches inside him: the deep core is the plain core's depth, taken with a square
+        self.assertEqual((proof["erode_px"], proof["finish_reach_px"], proof["core_erode_px"]), ([3, 3, 3], [0, 0, 0], 3))
+        self.assertEqual(proof["pixels"], sum(report["matte"]["proof_core_px"]))
+        self.assertGreater(proof["pixels"], 3 * 5000)
+        self.assertIn("read back from disk", proof["what"])
+        self.assertIn("the card pass's frames rounded to 8 bits", proof["what"])
+        self.assertEqual(len(proof["does_not_cover"]), 3)
+        self.assertIn("resamples his take once", proof["does_not_cover"][0])
         line = next(l for l in said if l.startswith("MASKIN proof:"))
-        self.assertIn("at most 0 of 255 levels", line)
-        self.assertIn(f"{report['proof']['pixels']} pixels checked over 3 frames", line)
-        self.assertIn("before the outline finish", line)
+        self.assertIn("the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels", line)
+        self.assertIn("eroded 3 to 3 px", line)
+        self.assertIn(f"{proof['pixels']} pixels checked over 3 frames", line)
+        self.assertFalse(any(l.startswith("MASKIN finish:") for l in said))
+        self.assertIn("it does not say they are his take's untouched pixels", report["limits"][3])
+
+    def test_with_the_wrap_on_the_proof_is_taken_past_the_wraps_reach_and_says_how_far(self):
+        job = make_job(self.folder)
+        report, said = run(job, CHAIN)
+        proof, change = report["proof"], report["finish"]["core_change"]
+        # at 1 take pixel a frame pixel: the band's erosion (4), its wide blur (4 x 5, and 1) and its fine blur (3, and 1)
+        self.assertEqual(M.finish_reach(M.read_settings(json.dumps(CHAIN)), 1.0), {"edge_colour": 0, "wrap": 29})
+        self.assertEqual((proof["finish_reach_px"], proof["erode_px"]), ([29, 29, 29], [30, 30, 30]))
+        self.assertEqual(proof["levels"], 0)
+        self.assertEqual(proof["pixels"], sum(report["matte"]["proof_core_px"]))
+        self.assertGreater(proof["pixels"], 3 * 1000)
+        self.assertLess(proof["pixels"], sum(report["matte"]["core_px"]))
+        # what the finish did nearer his outline is its own measurement, and it is not nothing
+        self.assertGreater(change["levels"], 5)
+        self.assertGreater(change["pixels"], 1000)
+        self.assertEqual(change["core_px"], report["matte"]["core_px"][change["frame"] - 1])
+        self.assertGreater(change["depth_px"], 3)
+        self.assertLess(change["depth_px"], 29)                    # the reach is never under what was measured
+        self.assertEqual(change["frames"], 3)
+        line = next(l for l in said if l.startswith("MASKIN finish:"))
+        self.assertIn(f"by up to {change['levels']} of 255 levels: {change['pixels']} of {change['core_px']} pixels of the 3 px core on frame {change['frame']}", line)
+        his = report["his_pixels"]
+        self.assertEqual(his["outline"], "edge pixels take the colour of his own neighbouring pixels; a light wrap of the blurred plate goes on his edge band")
+        self.assertIn(f"by up to {change['levels']} of 255 levels in a band reaching {change['depth_px']:g} px inside his outline", his["changed_by_the_finish"])
+        self.assertNotIn("repaint", json.dumps(report).lower())
+        warning = next(w for w in report["warnings"] if w.startswith("the outline finish changed his card's pixels"))
+        self.assertIn(f"up to {change['levels']} of 255 levels", warning)
+        self.assertIn(f"{change['pixels']} of {change['core_px']} core pixels", warning)
+        self.assertIn(f"reaching {change['depth_px']:g} px inside his outline", warning)
+
+    def test_the_wraps_band_is_nothing_past_the_reach_at_any_size_on_screen(self):
+        alpha = np.zeros((600, 600), np.float32)
+        alpha[40:560, 40:560] = 1.0
+        alpha[300:304, 296:300] = 0.9                               # a part inside him his matte does not hold solid
+        settings = M.read_settings(json.dumps(CHAIN))
+        for scale in (0.2, 0.37, 0.5, 1.0, 1.26, 2.0, 3.3):
+            band = M.edge_band(alpha, scale)
+            deep = M.core_of(alpha >= 1.0, M.proof_erode(settings, scale), square=True)
+            self.assertGreater(int(deep.sum()), 1000, scale)
+            self.assertLess(float(band[deep].max()), 1e-6, f"scale {scale}: the band reaches past the erosion")
+            self.assertGreater(float(band[M.core_of(alpha >= 1.0)].max()), 0.01, f"scale {scale}: the band never reached the plain core")
+        self.assertEqual(M.finish_reach(M.read_settings(json.dumps(dict(CHAIN, wrap=0))), 1.0), {"edge_colour": 0, "wrap": 0})
+        self.assertEqual(M.finish_reach(settings, None), {"edge_colour": 0, "wrap": 0})
+        self.assertEqual(M.proof_erode(M.read_settings(json.dumps(OFF)), 2.0), M.CORE_ERODE_PX)
+        self.assertEqual([M.finish_reach(settings, v)["wrap"] for v in (0.2, 0.5, 1.26, 2.0)], [1 + 5 + 4, 2 + 11 + 4, 6 + 27 + 4, 8 + 41 + 4])
 
     def test_with_the_finish_off_his_pixels_are_his_cards_and_the_rest_is_the_plate(self):
         job = make_job(self.folder)
@@ -118,15 +189,53 @@ class TheProof(Folder):
             clear = card[..., 3] == 0
             self.assertTrue(np.array_equal(got[clear], cv2.cvtColor(plate_frame(n), cv2.COLOR_BGR2RGB)[clear]), f"frame {n}: the plate changed where he is not")
 
-    def test_a_composite_that_alters_his_core_stops_the_job_and_writes_no_report(self):
+    def test_a_written_frame_altered_deep_inside_him_fails_the_proof(self):
         job = make_job(self.folder)
-        honest = M.over
-        self.addCleanup(setattr, M, "over", honest)
-        M.over = lambda colour, alpha, plate: honest(colour * 0.97, alpha, plate)
-        with self.assertRaises(ValueError) as stopped, contextlib.redirect_stdout(io.StringIO()):
-            M.run(types.SimpleNamespace(settings=json.dumps(OFF), **job))
-        self.assertIn("inside the solid core of his matte. It has to be 0", str(stopped.exception))
+        report, _ = run(job, CHAIN)
+        erode = report["proof"]["erode_px"]
+        frames = os.path.join(job["out"], "frames")
+        proof, deep_px, _core_px, _change = M.prove_written(job["card"], frames, 3, erode)
+        self.assertEqual((proof["levels"], deep_px), (0, report["matte"]["proof_core_px"]))
+        # one pixel of frame 2 on disk, in the middle of his body, one level off
+        y, x = int(0.6 * HEIGHT), WIDTH // 2
+        solid = card_frame(2)[..., 3] == 65535
+        self.assertTrue(M.core_of(solid, erode[1], square=True)[y, x])
+        path = os.path.join(frames, M.FRAME_PATTERN % 2)
+        picture = cv2.imread(path, cv2.IMREAD_COLOR)
+        picture[y, x, 1] += 1
+        cv2.imwrite(path, picture)
+        with self.assertRaises(ValueError) as stopped:
+            M.prove_written(job["card"], frames, 3, erode)
+        self.assertIn("on frame 2 the written picture differs from the card pass's frame by 1 of 255 levels on 1 pixels of the deep core of his matte", str(stopped.exception))
+        self.assertIn("It has to be 0 there", str(stopped.exception))
+        # a frame that is not there to read back is not a pass
+        os.remove(path)
+        with self.assertRaises(ValueError) as gone:
+            M.prove_written(job["card"], frames, 3, erode)
+        self.assertIn("the written frame 2 could not be read back", str(gone.exception))
+
+    def test_a_proof_taken_nearer_his_outline_than_the_finish_reaches_stops_the_job_and_writes_no_report(self):
+        # the reach understated (as if the wrap reached nowhere): the proof then stands on pixels the wrap changed,
+        # and the job stops on what is on disk
+        job = make_job(self.folder)
+        honest = M.finish_reach
+        self.addCleanup(setattr, M, "finish_reach", honest)
+        M.finish_reach = lambda settings, scale: {"edge_colour": 0, "wrap": 0}
+        said = stopped_with(self, job, CHAIN)
+        self.assertIn("the written picture differs from the card pass's frame by", said)
+        self.assertIn("eroded 3 px", said)
         self.assertFalse(os.path.exists(os.path.join(job["out"], "report.json")))
+
+    def test_a_matte_too_thin_to_prove_past_the_wrap_stops_the_job_and_names_the_wrap(self):
+        # shown at twice its size the wrap reaches 53 px inside him, and this figure is nowhere that deep
+        job = make_job(self.folder, scale=2.0)
+        said = stopped_with(self, job, CHAIN)
+        self.assertIn("too thin to take the proof on", said)
+        self.assertIn("reaches up to 53 pixels inside his outline", said)
+        self.assertIn("wrap at 0", said)
+        self.assertFalse(os.path.exists(os.path.join(job["out"], "report.json")))
+        report, _ = run(job, dict(CHAIN, wrap=0))
+        self.assertEqual((report["proof"]["levels"], report["proof"]["erode_px"]), (0, [3, 3, 3]))
 
     def test_the_core_is_alpha_exactly_one_eroded(self):
         solid = np.zeros((40, 40), bool)
@@ -136,6 +245,12 @@ class TheProof(Folder):
         self.assertTrue(core[10 + M.CORE_ERODE_PX, 20])
         # at the frame's own border the core does not reach the border: outside the frame is not him
         self.assertFalse(M.core_of(np.ones((20, 20), bool))[0, 10])
+        # the square core: every pixel within that many rows and columns is solid, corners too
+        solid[12, 12] = False
+        self.assertTrue(bool(M.core_of(solid, 2)[14, 14]))
+        self.assertFalse(M.core_of(solid, 2, square=True)[14, 14])
+        self.assertTrue(M.core_of(solid, 2, square=True)[15, 15])
+        self.assertEqual(float(M.depth_inside(solid)[20, 10]), 1.0)
         self.assertEqual(M.most_apart(np.zeros((4, 4, 3), np.float32), np.ones((4, 4, 3), np.float32), np.zeros((4, 4), bool)), 0)
 
     def test_a_matte_that_is_solid_nowhere_stops_the_job_in_words(self):
@@ -184,10 +299,12 @@ class TheOutlineFinish(Folder):
         self.assertEqual((finish["edge_colour"]["px_here_least"], finish["edge_colour"]["px_here_most"], finish["edge_colour"]["applied"]), (3.0, 3.0, True))
         self.assertEqual(finish["grain"], {"applied": False})
         self.assertIn("a choke of the matte", finish["not_done"])
+        self.assertFalse(any(w.startswith("the outline finish changed") for w in report["warnings"]))
+        self.assertEqual(finish["order"][3:5], ["the frame written", "the proof, on the written frames"])
         shutil.rmtree(job["out"])
         wrapped, _ = run(job, CHAIN)
-        self.assertEqual(wrapped["proof"]["levels"], 0)            # the proof is taken before the finish
-        self.assertGreaterEqual(wrapped["finish"]["core_change"]["levels"], 0)
+        self.assertEqual(wrapped["proof"]["levels"], 0)            # taken on the written frames, past the wrap's reach
+        self.assertGreater(wrapped["finish"]["core_change"]["levels"], 0)      # the wrap's band does reach the plain core
         self.assertTrue(wrapped["finish"]["wrap"]["applied"])
 
     def test_the_edge_tween_is_recorded_and_changes_no_pixel(self):
@@ -232,6 +349,108 @@ class TheOutlineFinish(Folder):
         still = cv2.imread(os.path.join(job["out"], "still_first.png"), cv2.IMREAD_COLOR)
         self.assertTrue(np.array_equal(still, cv2.imread(os.path.join(job["out"], "frames", "f_0001.png"), cv2.IMREAD_COLOR)))
         self.assertEqual(report["stills_are"], "the frames after the outline finish, before the grain and before any encode")
+
+
+def cut_to_black(rgba):
+    """A take cut to black outside a hard outline, under its soft matte: no colour where the matte is under half."""
+    rgba[rgba[..., 3] < 32768, :3] = 0
+
+
+def a_soft_patch_in_his_head(rgba):
+    """A part inside him his matte does not hold solid (an ear, an earring): alpha 0.9 in the middle of his head."""
+    y, x = int(F.HEAD["cy"] * HEIGHT), int(F.HEAD["cx"] * WIDTH)
+    rgba[y - 3:y + 3, x - 3:x + 3, 3] = int(0.9 * 65535)
+
+
+class WhatTheFinishTouched(Folder):
+    def test_a_take_cut_to_black_under_a_soft_matte_is_counted_and_warned_about(self):
+        job = make_job(self.folder, edit=cut_to_black)
+        report, _ = run(job, CHAIN)
+        cut = report["matte"]["cut_to_black"]
+        dark, edge = cut["px"][0]
+        self.assertGreater(dark, 100)
+        self.assertGreater(cut["worst_share"], cut["warn_past"])
+        self.assertAlmostEqual(cut["worst_share"], max(d / e for d, e in cut["px"]), places=3)
+        warning = next(w for w in report["warnings"] if w.startswith("his take looks cut to black"))
+        self.assertIn("those edge pixels take the colour of his own neighbouring pixels", warning)
+        self.assertIn("With edge_colour at 0 they show as a dark rim", warning)
+        shutil.rmtree(job["out"])
+        bare, _ = run(job, dict(CHAIN, edge_colour=0))
+        self.assertIn("edge_colour is 0, so they show as a dark rim round him", next(w for w in bare["warnings"] if w.startswith("his take looks cut to black")))
+        self.assertEqual(M.cut_to_black(*M.read_card(os.path.join(job["card"], "f_0001.png"))[:2], 1.0), (dark, edge))
+
+    def test_a_take_that_keeps_its_colour_in_its_soft_edge_is_not_warned_about(self):
+        report, _ = run(make_job(self.folder), CHAIN)
+        self.assertEqual(report["matte"]["cut_to_black"]["worst_share"], 0.0)
+        self.assertGreater(report["matte"]["cut_to_black"]["px"][0][1], 100)
+        self.assertFalse(any("cut to black" in w for w in report["warnings"]))
+
+    def test_the_marked_head_still_shows_what_the_outline_step_touched(self):
+        job = make_job(self.folder, edit=a_soft_patch_in_his_head)
+        report, _ = run(job, CHAIN)
+        head, paint = report["head_still"], report["head_still"]["outline_touched"]
+        self.assertEqual(paint["file"], "still_head_closest_outline_touched.png")
+        plain = cv2.imread(os.path.join(job["out"], head["file"]), cv2.IMREAD_COLOR)
+        marked = cv2.imread(os.path.join(job["out"], paint["file"]), cv2.IMREAD_COLOR)
+        self.assertEqual(plain.shape, marked.shape)
+        is_marked = (marked == np.array(paint["marked_rgb"][::-1], np.uint8)).all(axis=2)
+        differs = (marked != plain).any(axis=2)
+        self.assertEqual(int(is_marked.sum()), paint["pixels"])
+        self.assertTrue(np.array_equal(differs | is_marked, is_marked))      # nothing else in the crop changed
+        # the patch in the middle of his head is touched, is marked, and is counted as inside him
+        self.assertEqual(paint["pixels_inside"], 36)
+        x0, y0 = head["box_px"][:2]
+        self.assertTrue(is_marked[int(F.HEAD["cy"] * HEIGHT) - y0, int(F.HEAD["cx"] * WIDTH) - x0])
+        warning = next(w for w in report["warnings"] if w.startswith("the outline step touched"))
+        self.assertIn(f"36 pixels inside him in the head crop (of {paint['pixels']} touched there)", warning)
+        self.assertIn("took the colour of his own neighbouring pixels", warning)
+        self.assertIn("still_head_closest_outline_touched.png", warning)
+
+    def test_with_edge_colour_off_or_a_solid_head_nothing_inside_him_is_marked(self):
+        job = make_job(self.folder, edit=a_soft_patch_in_his_head)
+        report, _ = run(job, dict(CHAIN, edge_colour=0))
+        self.assertEqual((report["head_still"]["outline_touched"]["pixels"], report["head_still"]["outline_touched"]["pixels_inside"]), (0, 0))
+        marked = cv2.imread(os.path.join(job["out"], "still_head_closest_outline_touched.png"), cv2.IMREAD_COLOR)
+        self.assertTrue(np.array_equal(marked, cv2.imread(os.path.join(job["out"], "still_head_closest.png"), cv2.IMREAD_COLOR)))
+        self.assertFalse(any(w.startswith("the outline step touched") for w in report["warnings"]))
+        shutil.rmtree(self.folder)
+        os.makedirs(self.folder)
+        solid, _ = run(make_job(self.folder), CHAIN)
+        self.assertGreater(solid["head_still"]["outline_touched"]["pixels"], 100)           # his outer edge
+        self.assertEqual(solid["head_still"]["outline_touched"]["pixels_inside"], 0)
+        self.assertFalse(any(w.startswith("the outline step touched") for w in solid["warnings"]))
+
+
+class WhatTheFilesSaid(Folder):
+    def test_an_untagged_plate_or_take_is_said_with_the_matrix_it_was_read_with(self):
+        job = make_job(self.folder, conform_colour={"space": None, "range": None, "tagged": False, "assumed": "bt709", "height": 1280},
+                       inputs={"take": {"fps": 24, "colour": {"space": None, "tagged": False, "assumed": None, "height": 480}}})
+        report, _ = run(job, OFF)
+        plate = next(w for w in report["warnings"] if w.startswith("the plate's file does not say"))
+        self.assertIn("decoded as BT.709 because it is 1280 pixels high (720 or more)", plate)
+        take = next(w for w in report["warnings"] if w.startswith("the take's file does not say"))
+        self.assertIn("under 720 pixels high, so ffmpeg's own reading of an untagged file (BT.601) was used", take)
+
+    def test_tagged_files_and_a_24_fps_take_raise_no_line(self):
+        job = make_job(self.folder, conform_colour={"space": "bt709", "range": "tv", "tagged": True, "assumed": None, "height": 1280},
+                       inputs={"take": {"fps": 23.976, "colour": {"space": "bt709", "tagged": True, "assumed": None, "height": 2160}}})
+        report, _ = run(job, OFF)
+        self.assertEqual(report["warnings"], [])
+
+    def test_a_take_at_another_rate_paired_by_frame_number_says_the_speed_it_plays_at(self):
+        job = make_job(self.folder, inputs={"take": {"fps": 30}})
+        report, _ = run(job, OFF)
+        self.assertEqual(len(report["warnings"]), 1)
+        self.assertIn("the take is 30 frames a second and a guide is 24", report["warnings"][0])
+        self.assertIn('take_frame_map "index"', report["warnings"][0])
+        self.assertIn("0.80 of its own speed", report["warnings"][0])
+
+    def test_the_report_says_how_his_take_was_resampled_and_at_what_size_it_is_shown(self):
+        job = make_job(self.folder, faces=[50.0, 90.5, 70.0])
+        report, _ = run(job, OFF)
+        resample = report["card_resample"]
+        self.assertEqual((resample["interpolation"], resample["filter_px"]), ("Linear", [0.01, 0.01, 0.01]))
+        self.assertEqual(resample["shown_px_per_take_px"], {"first": 1.0, "last": 1.0, "at_widest_face": 1.0, "widest_face_frame": 2, "least": 1.0, "most": 1.0})
 
 
 class ThePairingAndTheStills(Folder):
@@ -306,6 +525,18 @@ class ThePairingAndTheStills(Folder):
         self.assertIn("one flat view of the take", report["limits"][0])
         self.assertIn("not a 3D figure", report["limits"][0])
         self.assertIn("nothing of the set is drawn in front of him", report["limits"][1])
+        self.assertIn("resampled once", report["limits"][3])
+        self.assertEqual(len(report["limits"]), 4)
+        his = report["his_pixels"]
+        self.assertEqual((his["model"], his["resampled_times"]), ("no model touches him and nothing of him is generated", 1))
+        self.assertIn("sized and positioned to follow the camera", his["resampled_by"])
+        self.assertEqual(his["outline"], "the outline step is off")
+        self.assertIn("changed no pixel inside the 3 px solid core", his["changed_by_the_finish"])
+        self.assertIn("one encode, with no grain", his["then"])
+        # nothing a person reads says his pixels were repainted, redrawn or rebuilt
+        text = json.dumps(report).lower()
+        for word in ("repaint", "redraw", "rebuil", "re-creat", "recreat"):
+            self.assertNotIn(word, text)
         self.assertEqual(report["left_out"], ["guard"])
         self.assertTrue(any("guard" in w for w in report["warnings"]))
         self.assertEqual(len(report["person"]["matte_box_px"]), 3)

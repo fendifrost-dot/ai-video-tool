@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { MASK_IN_WORDS } from "@/lib/storyboard/maskInJob";
+import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS } from "@/lib/storyboard/maskInJob";
 import { MaskInPanel } from "./MaskInPanel";
 
 type Row = Record<string, unknown>;
@@ -83,7 +83,7 @@ const FOLDER = "u/p/guides/g1/mask-ins/j1";
 /** The report as AVT stores it: its own numbers, and where the files were filed. */
 const stored = (songCopy: string | null) => ({
   ...accepted.value.report,
-  outputs: { bucket: "project-exports", clip: { path: `${FOLDER}/mask_in.mp4`, asset_id: "a1" }, stills: [{ label: "head_closest", frame: 6, path: `${FOLDER}/still_head_closest.png`, asset_id: "a5" }], song_copy_asset_id: songCopy },
+  outputs: { bucket: "project-exports", clip: { path: `${FOLDER}/mask_in.mp4`, asset_id: "a1" }, stills: [{ label: "head_closest", frame: 6, path: `${FOLDER}/still_head_closest.png`, asset_id: "a5" }, { label: "head_outline_touched", frame: 6, path: `${FOLDER}/still_head_closest_outline_touched.png`, asset_id: "a6" }], song_copy_asset_id: songCopy },
 });
 const maskIn = (over: Row = {}): Row => ({ id: "m1", project_id: "p1", guide_id: "g1", spec_revision: 2, plate_asset_id: PLATE, options: {}, status: "queued", error: null, job_id: "j1", created_at: "2026-12-10T22:00:00Z", updated_at: "2026-12-10T22:00:00Z", ...over });
 
@@ -116,6 +116,12 @@ describe("Mask him in, on a guide's row", () => {
     expect(db.reads).toEqual([]);
     open();
     expect(screen.getByTestId("setup-mask-in-words").textContent).toBe(MASK_IN_WORDS);
+    // the limit line, once: no model, nothing of him generated, resampled once, the outline band, the measured numbers
+    const limit = screen.getByTestId("setup-mask-in-limit").textContent ?? "";
+    expect(limit).toBe(MASK_IN_LIMIT_LINE);
+    expect(limit).toMatch(/^No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
+    expect(limit).toMatch(/half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4/);
+    expect(screen.getAllByTestId("setup-mask-in-limit")).toHaveLength(1);
     expect((await screen.findByTestId("setup-mask-in-empty")).textContent).toBe("No mask-in of this guide yet.");
     // the list is read without any report
     expect(db.reads.find((r) => r.table === "mask_ins")!.columns).not.toMatch(/report/);
@@ -136,9 +142,10 @@ describe("Mask him in, on a guide's row", () => {
     await screen.findByTestId("setup-mask-in-empty");
     typePlate(` ${PLATE.toUpperCase()} `);
     fireEvent.change(screen.getByTestId("setup-mask-in-frame-map"), { target: { value: "index" } });
+    fireEvent.change(screen.getByTestId("setup-mask-in-take-frame-map"), { target: { value: "index" } });
     fireEvent.change(screen.getByTestId("setup-mask-in-finish-grain"), { target: { value: "0" } });
     fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
-    await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: "g1", p_plate_asset_id: PLATE, p_options: { frame_map: "index", finish: { grain: 0 } } } }]));
+    await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: "g1", p_plate_asset_id: PLATE, p_options: { frame_map: "index", take_frame_map: "index", finish: { grain: 0 } } } }]));
     const row = await screen.findByTestId("setup-mask-in-row");
     expect(row.getAttribute("data-state")).toBe("rendering");
     expect(within(row).getByTestId("setup-mask-in-state").textContent).toBe("The Studio is laying him over the plate (50%)…");
@@ -221,7 +228,18 @@ describe("Mask him in, on a guide's row", () => {
     // the proof, in the report's own number
     const proof = within(rows[1]).getByTestId("setup-mask-in-proof");
     expect(proof.getAttribute("data-levels")).toBe("0");
-    expect(proof.textContent).toMatch(/^Proof: inside the solid core of his matte the picture is his own take, 0 of 255 levels apart on [\d,]+ pixels\.$/);
+    expect(proof.textContent).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
+    expect(proof.textContent).not.toMatch(/his own take|the picture/);
+    // what the job did to his pixels, and at what scale he is shown
+    const his = [...within(rows[1]).getByTestId("setup-mask-in-his-pixels").querySelectorAll("li")].map((li) => li.textContent ?? "");
+    expect(his[0]).toMatch(/^No model touches him and nothing of him is generated\. His take is resampled once by this job/);
+    expect(his.join(" ")).toMatch(/The outline step changed his pixels by up to \d+ of 255 levels in a band reaching [\d.]+ px inside his outline/);
+    expect(his.at(-1)).toMatch(/^One pixel of his take covers [\d.]+ frame pixels on the first frame, [\d.]+ on the last, and [\d.]+ where his face is widest \(frame 6\)\. The picture is 720 by 1280, the guide's size, and no larger\.$/);
+    // the marked still: the same crop, with what the outline step touched counted
+    const marked = (await within(rows[1]).findByTestId("setup-mask-in-outline-touched")) as HTMLImageElement;
+    expect(marked.getAttribute("src")).toBe(`https://signed.test/${FOLDER}/still_head_closest_outline_touched.png`);
+    expect(within(rows[1]).getByTestId("setup-mask-in-outline-touched-words").textContent).toMatch(/^The same crop with every pixel the outline step touched marked magenta: [\d,]+ pixels, \d+ of them inside him and not at his outer edge\. There, edge pixels take the colour of his own neighbouring pixels\. A check picture, not a frame of the clip\.$/);
+    expect(rows[1].textContent).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
     const warned = within(rows[1]).getByTestId("setup-mask-in-warnings");
     expect(warned.querySelector("p")?.textContent).toBe(accepted.value.headline);
     expect([...warned.querySelectorAll("li")].map((li) => li.textContent)).toEqual(accepted.value.warnings);

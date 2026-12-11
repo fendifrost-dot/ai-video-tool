@@ -219,29 +219,54 @@ describe("pairing a plate's frames to the guide's", () => {
 });
 
 describe("what a mask-in keeps and says", () => {
-  it("keeps four stills: first, middle, last, and his head at the closest frame", () => {
+  it("keeps five stills: first, middle, last, his head at the closest frame, and that crop with what the outline step touched marked", () => {
     expect(worker.maskInStills(131)).toEqual([
       { label: "first", frame: 1, file: "still_first.png" },
       { label: "middle", frame: 66, file: "still_middle.png" },
       { label: "last", frame: 131, file: "still_last.png" },
       { label: "head_closest", frame: null, file: "still_head_closest.png" },
+      { label: "head_outline_touched", frame: null, file: "still_head_closest_outline_touched.png" },
     ]);
+    expect(worker.MASK_IN_TOUCHED_STILL).toBe("still_head_closest_outline_touched.png");
   });
 
-  it("says the proof in the headline of a clean report", () => {
-    const report = { frames: 131, plate: pair({ plate: plate({ frames: 131, width: 1080, height: 1920 }) }).conform, person: { angle: { warn_frames: [], behind_frames: [], warn_past: 20, most: 4 }, absent_frames: [], take: { held_frames: [] } }, matte: { not_solid_frames: [], no_core_frames: [] }, proof: { levels: 0, pixels: 9000 }, left_out: [] };
-    expect(worker.maskInVerdict(report)).toEqual({ tone: "ok", headline: "He is laid over the plate on 131 frames. Inside the solid core of his matte the composite is his card to the level (0 of 255 apart, 9000 pixels checked).", lines: [] });
+  it("says the proof in the headline of a clean report, as exactly what was compared and what it does not cover", () => {
+    const report = {
+      frames: 131,
+      plate: pair({ plate: plate({ frames: 131, width: 1080, height: 1920 }) }).conform,
+      person: { angle: { warn_frames: [], behind_frames: [], warn_past: 20, most: 4 }, absent_frames: [], take: { held_frames: [] } },
+      matte: { not_solid_frames: [], no_core_frames: [] },
+      proof: { levels: 0, pixels: 9000, erode_px_least: 30, erode_px_most: 30 },
+      finish: { settings: { edge_colour: 3, wrap: 0 }, core_change: { levels: 0 }, grain: { applied: true } },
+      left_out: [],
+    };
+    expect(worker.maskInVerdict(report)).toEqual({
+      tone: "ok",
+      headline:
+        "He is laid over the plate on 131 frames. Proof: deep inside his matte (alpha 1, eroded 30 px, past the outline finish's reach; 9000 pixels) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed nothing inside the 3 px solid core, and one grain and one encode follow.",
+      lines: [],
+    });
+    // no grain: the sentence says so; a range of erosions is said as a range
+    expect(worker.maskInProofLine({ ...report, proof: { levels: 0, pixels: 9000, erode_px_least: 22, erode_px_most: 38 }, finish: { ...report.finish, grain: { applied: false } } })).toContain("eroded 22 to 38 px");
+    expect(worker.maskInProofLine({ ...report, finish: { ...report.finish, grain: { applied: false } } })).toMatch(/and one encode follows\.$/);
+    // it never says more than was compared
+    expect(worker.maskInVerdict(report).headline).not.toMatch(/his own take|the picture|the frames it wrote|his card to the level/i);
+    for (const text of [worker.maskInVerdict(report).headline, worker.MASK_IN_HIS_PIXELS_LINE, worker.MASK_IN_CARD_LINE]) {
+      expect(text).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    }
     expect(worker.maskInVerdict(null).tone).toBe("none");
   });
 
-  it("lists what to know, none of which changed a pixel of him", () => {
+  it("lists what to know, each as what was measured", () => {
     const report = {
       frames: 131,
-      plate: pair().conform,
+      plate: { ...pair().conform, colour: { space: null, range: null, tagged: false, assumed: "bt709", height: 1280 } },
       person: { angle: { warn_frames: [[100, 131]], behind_frames: [], warn_past: 20, most: 31.2 }, absent_frames: [[1, 2]], take: { held_frames: [[130, 131]] } },
-      matte: { not_solid_frames: [[5, 9]], least_solid_share: 0.912, no_core_frames: [] },
-      proof: { levels: 0, pixels: 9000, body: { levels: 14 } },
-      inputs: { take: { fps: 30 } },
+      matte: { not_solid_frames: [[5, 9]], least_solid_share: 0.912, no_core_frames: [[7, 7]], cut_to_black: { worst_share: 0.6, warn_past: 0.25, worst_frame: 4, dark: 600, edge: 1000 } },
+      proof: { levels: 0, pixels: 9000, erode_px_least: 30, erode_px_most: 30, body: { levels: 14 } },
+      finish: { settings: { edge_colour: 3, wrap: 0.15 }, core_change: { levels: 20, frame: 6, pixels: 1790, core_px: 7794, depth_px: 21.24 }, grain: { applied: true } },
+      head_still: { outline_touched: { pixels: 1981, pixels_inside: 36 } },
+      inputs: { take: { fps: 30, colour: { space: null, range: null, tagged: false, assumed: null, height: 480 }, derived_from: { method: "placed-take", asset_id: TAKE, parent: false } } },
       left_out: ["guard"],
     };
     const got = worker.maskInVerdict(report);
@@ -249,16 +274,138 @@ describe("what a mask-in keeps and says", () => {
     expect(got.lines).toEqual([
       "The plate's last 13 frames are not used: it is longer than the guide.",
       "The plate was resized once from 720 by 1280 to 1080 by 1920 (bicubic). No model.",
+      "The take's file does not say which colour matrix it was written with. It is under 720 pixels high, so ffmpeg's own reading of an untagged file (BT.601) was used, the way a browser reads such a file. If its colour is off beside the asset as it plays, export it tagged.",
+      "The plate's file does not say which colour matrix it was written with. It was decoded as BT.709 because it is 1280 pixels high (720 or more), the way a browser reads such a file. If its colour is off beside the asset as it plays, export it tagged.",
+      "The take on this card is already a placed copy of the original; this job resamples it once more.",
       "The card is seen from more than 20 degrees off its front on 32 of 131 frames (most 31.2 degrees). A card is one flat view of the take: it reads only near its front.",
       "His card is not in the picture on 2 of 131 frames (1 to 2).",
       "His matte is not fully solid inside him on 5 of 131 frames (at the least 91.2% of his body is alpha 1): the plate shows through his body there by up to 14 of 255 levels. The matte was used as it came.",
+      "On 1 of 131 frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check there.",
+      "His take looks cut to black outside a hard outline while its matte is soft: on frame 4, 600 of 1000 pixels of his soft edge beside his body are near black where the body next to them is not. With edge colour from inside on, those edge pixels take the colour of his own neighbouring pixels. With edge_colour at 0 they show as a dark rim round him.",
+      "The outline finish changed his card's pixels inside the 3 px solid core of his matte by up to 20 of 255 levels: 1790 of 7794 core pixels on frame 6, reaching 21.2 px inside his outline. That is the light wrap's band, and the proof is taken deeper than that. With the wrap at 0 nothing inside the core changes.",
+      "The outline step touched 36 pixels inside him in the head crop (of 1981 touched there): parts of his matte under alpha 0.98 that are not his outer edge, such as an ear, an earring or glasses, took the colour of his own neighbouring pixels. Look at the marked head still (still_head_closest_outline_touched.png).",
       "The take's last frame is held for 2 frames.",
-      "The take is 30 frames a second and a guide is 24. The card shows one take frame on each guide frame, so the take plays at 0.80 of its own speed.",
+      "The take is 30 frames a second and a guide is 24. This mask-in said to pair it by frame number (take_frame_map \"index\"): the card shows one take frame on each guide frame, so the take plays at 0.80 of its own speed.",
       "The guide's other people are not drawn by a mask-in: guard.",
     ]);
-    expect(got.headline).toContain("8 things to know.");
+    expect(got.headline).toContain("the outline finish changed up to 20 of 255 levels in a band 21.2 px inside his outline");
+    expect(got.headline).toContain("15 things to know.");
+    expect(got.lines.join(" ")).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    // with edge colour off, the cut to black is said as what shows
+    const off = worker.maskInVerdict({ ...report, finish: { ...report.finish, settings: { edge_colour: 0, wrap: 0.15 } } });
+    expect(off.lines.join(" ")).toContain("edge_colour is 0, so they show as a dark rim round him.");
+    // a derived take that is not a placed copy is said for what its row says, and a row that says nothing adds no line
+    const other = worker.maskInVerdict({ ...report, inputs: { take: { derived_from: { method: "conform-24", asset_id: TAKE, parent: false } } } });
+    expect(other.lines.join(" ")).toContain("The take on this card is already a copy made from another asset (its row says: conform-24); if that copy was resized or placed, his pixels were resampled then, and this job resamples it once more.");
+    expect(worker.maskInVerdict({ ...report, inputs: { take: {} } }).lines.join(" ")).not.toMatch(/already a/);
   });
 
+  it("says what the job did to his pixels, once: no model, resampled once, the outline band as measured", () => {
+    const his = worker.maskInHisPixels({ finish: { settings: { edge_colour: 3, wrap: 0.15 }, core_change: { levels: 20, frame: 6, pixels: 1790, core_px: 7794, depth_px: 21.24 }, grain: { applied: true } } });
+    expect(his).toMatchObject({ model: "no model touches him and nothing of him is generated", resampled_times: 1, outline: "edge pixels take the colour of his own neighbouring pixels; a light wrap of the blurred plate goes on his edge band" });
+    expect(his.changed_by_the_finish).toContain("by up to 20 of 255 levels in a band reaching 21.2 px inside his outline (1790 of 7794 pixels of the 3 px solid core on frame 6)");
+    expect(his.then).toMatch(/^one film grain over the whole frame, then one encode/);
+    const off = worker.maskInHisPixels({ finish: { settings: { edge_colour: 0, wrap: 0 }, core_change: { levels: 0 }, grain: { applied: false } } });
+    expect(off).toMatchObject({ outline: "the outline step is off", resampled_times: 1 });
+    expect(off.changed_by_the_finish).toMatch(/^the outline step changed no pixel inside the 3 px solid core/);
+    expect(off.then).toMatch(/^one encode, with no grain/);
+    expect(worker.MASK_IN_HIS_PIXELS_LINE).toMatch(/^No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
+  });
+});
+
+describe("a take that is not at the guide's rate (H1)", () => {
+  it("stops in a plain sentence, 23.976 counting as 24, unless the job says to pair it by frame number", () => {
+    expect(worker.maskInTakeRate({ fps: 24 })).toEqual({ ok: true, fps: 24, same: true, speed: 1 });
+    expect(worker.maskInTakeRate({ fps: 23.976 })).toMatchObject({ ok: true, same: true });
+    expect(worker.maskInTakeRate({ fps: 24.06 }).ok).toBe(false);
+    const thirty = worker.maskInTakeRate({ fps: 30 });
+    expect(thirty.ok).toBe(false);
+    expect(thirty.error).toBe(
+      `his take is 30 frames a second and a guide is 24. A card shows one take frame on each guide frame, and a take is not retimed in silence (it would play at 0.8 of its own speed, and his mouth would leave the song). Export the take at 24 frames a second, make its matte from that very file, and save the guide with them; or queue the mask-in again with take_frame_map "index" to pair the take by frame number as it is.`,
+    );
+    expect(worker.maskInTakeRate({ fps: 30, takeFrameMap: "index" })).toEqual({ ok: true, fps: 30, same: false, speed: 0.8 });
+    expect(worker.maskInTakeRate({ fps: null }).error).toContain("his take gives no frame rate that reads");
+    expect(worker.maskInTakeRate({ fps: null, takeFrameMap: "index" })).toEqual({ ok: true, fps: null, same: false, speed: null });
+    expect(worker.maskInTakeRate({ fps: 30, takeFrameMap: "nearest" }).ok).toBe(false);
+    expect(worker.maskInTakeRate().ok).toBe(false);
+  });
+
+  it("is an option of its own, kept only when it is given, and only \"index\"", () => {
+    expect(worker.TAKE_FRAME_MAPS).toEqual(["index"]);
+    expect(worker.validateMaskInOptions({ take_frame_map: "index" }).options).toEqual({ frame_map: null, take_frame_map: "index", finish: { ...worker.MASK_IN_FINISH } });
+    expect("take_frame_map" in worker.validateMaskInOptions({}).options).toBe(false);
+    expect("take_frame_map" in worker.validateMaskInOptions({ take_frame_map: null }).options).toBe(false);
+    expect(worker.validateMaskInOptions({ take_frame_map: "nearest" }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ take_frame_map: 1 }).ok).toBe(false);
+  });
+});
+
+describe("the note is counted the way the SQL door counts it (M6)", () => {
+  it("counts characters as char_length does: code points, not UTF-16 units", () => {
+    // 400 characters outside the basic plane are 800 UTF-16 units: the door stores it, so this accepts it
+    const wide = "\u{1F3AC}".repeat(400);
+    expect(wide.length).toBe(800);
+    expect(worker.validateMaskInOptions({ note: wide })).toMatchObject({ ok: true, options: { note: wide } });
+    expect(worker.validateMaskInOptions({ note: `${wide}x` }).errors).toEqual(["options.note must be text of 400 characters or fewer"]);
+    expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
+    expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
+    const sql = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
+    expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
+    expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
+  });
+});
+
+describe("how deep the proof is taken, and how the card pass filters his take: one set of numbers with the Python", () => {
+  const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+  const cardPass = readFileSync("workers/blender/mask_in.py", "utf8");
+  const pyNumber = (text: string, name: string) => Number((text.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+
+  it("reaches as far as the composite's own arithmetic: nothing with the wrap off, and past the wrap's band with it on (B1)", () => {
+    const on = { ...worker.MASK_IN_FINISH };
+    // the numbers mask_in_comp_test.py holds finish_reach to, scale by scale
+    expect([0.2, 0.5, 1, 1.26, 2].map((scale) => worker.maskInFinishReach(on, scale))).toEqual([10, 17, 29, 37, 53]);
+    expect(worker.maskInProofErode(on, 1)).toBe(30);
+    expect(worker.maskInFinishReach({ ...on, wrap: 0 }, 1)).toBe(0);
+    // edge colour reaches no pixel that is alpha 1: with the wrap off the proof is taken on the plain 3 px core
+    expect(worker.maskInProofErode({ ...on, wrap: 0 }, 3)).toBe(worker.MASK_IN_CORE_ERODE_PX);
+    expect(worker.maskInProofErode(on, null)).toBe(3);
+    expect(worker.MASK_IN_CORE_ERODE_PX).toBe(3);
+    expect(pyNumber(comp, "CORE_ERODE_PX")).toBe(worker.MASK_IN_CORE_ERODE_PX);
+    expect(pyNumber(comp, "PROOF_MARGIN_PX")).toBe(worker.MASK_IN_PROOF_MARGIN_PX);
+    expect(pyNumber(comp, "FINE_BLUR")).toBe(0.6);
+    expect(comp).toContain(`HEAD_STILL_TOUCHED = "${worker.MASK_IN_TOUCHED_STILL}"`);
+  });
+
+  it("filters the card pass by his size on screen: the narrowest at 1:1 and over, widening to 1.5 px where it would alias, never \"Closest\" (H3)", () => {
+    expect(worker.MASK_IN_CARD.interpolation).toBe("Linear");
+    expect(cardPass).toContain(`CARD_INTERPOLATION = "${worker.MASK_IN_CARD.interpolation}"`);
+    expect(pyNumber(cardPass, "FILTER_NARROW")).toBe(worker.MASK_IN_CARD.narrow);
+    expect(pyNumber(cardPass, "FILTER_WIDE")).toBe(worker.MASK_IN_CARD.wide);
+    expect(pyNumber(cardPass, "FILTER_WIDE_AT")).toBe(worker.MASK_IN_CARD.wideAt);
+    expect(cardPass).not.toMatch(/interpolation = "Closest"/);
+    expect([3, 1, 0.875, 0.75, 0.5, null].map((scale) => worker.maskInCardFilter(scale))).toEqual([0.01, 0.01, 0.755, 1.5, 1.5, 1.5]);
+    // the measured numbers are the Python's own, which mask_in_test.py holds to renders
+    const measured = JSON.parse((cardPass.match(/^CARD_RESAMPLE_MEASURED = (\{[\s\S]*?^\})/m) ?? [])[1] ?? "null");
+    expect(measured).not.toBeNull();
+    for (const key of ["at_1_to_1", "at_0.5"]) expect(worker.MASK_IN_CARD.measured[key]).toEqual(measured[key]);
+    // and the line a person reads says those numbers
+    const at = measured.at_1_to_1;
+    expect(worker.MASK_IN_CARD_LINE).toContain(`on the pixel grid it keeps ${Math.round(at.on_the_grid["1px"] * 100)}% of detail 1 pixel wide`);
+    expect(worker.MASK_IN_CARD_LINE).toContain(`half a pixel off the grid it keeps ${Math.round(at.half_a_pixel_off["1px"] * 100)}% of detail 1 pixel wide, ${Math.round(at.half_a_pixel_off["2px"] * 100)}% of 2 pixels and ${Math.round(at.half_a_pixel_off["4px"] * 100)}% of 4`);
+    expect(worker.MASK_IN_CARD_LINE).toContain("The picture is the guide's size and no larger.");
+  });
+
+  it("names an untagged file's matrix by its height, the rule worker.mjs already records (H2)", () => {
+    expect(worker.UNTAGGED_BT709_HEIGHT).toBe(720);
+    expect(worker.maskInColourRule({ space: null, height: 720 }).assumed).toBe("bt709");
+    expect(worker.maskInColourRule({ space: null, height: 718 }).assumed).toBeNull();
+    expect(worker.maskInColourRule({ space: "bt709", height: 2160 })).toEqual({ space: "bt709", range: null, tagged: true, assumed: null, height: 2160 });
+    // a tag is a short plain word or it is no tag
+    expect(worker.maskInColourRule({ space: "bt709; rm", height: 2160 })).toMatchObject({ space: null, tagged: false, assumed: "bt709" });
+  });
+});
+
+describe("what a mask-in writes as words", () => {
   it("writes frame stretches as words", () => {
     expect(worker.maskInRanges([3, 4, 5, 9])).toEqual([[3, 5], [9, 9]]);
     expect(worker.maskInRangeWords([[3, 5], [9, 9]])).toBe("3 to 5, 9");

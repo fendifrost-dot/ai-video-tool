@@ -42,8 +42,9 @@
 // over a plate through a saved shot guide's camera. The claim reads the mask-in's own row (the guide, the spec
 // revision, the plate, the options), the guide's spec from the guide's own row, and signs the card's take, its
 // matte and the plate, each read as the job's own user's in the job's own project, plus one upload URL per file.
-// `complete` takes { maskIn } (the report, held to the guide's spec and the row's options, with the proof: inside
-// the solid core of his matte the composite differs from his card by 0), files the clip and four stills on the
+// `complete` takes { maskIn } (the report, held to the guide's spec and the row's options, with the proof: on the
+// deep core of his matte the written pre-grain frames differ from the card pass's frames by 0), writes to the
+// mask_ins row first (a row that is gone stops it with nothing filed), files the clip and five stills on the
 // guide's shot as reference, and fills in the mask_ins row. A failed job marks that row failed too.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
@@ -91,6 +92,7 @@ import {
   maskInNote,
   maskInPaths,
   maskInSummary,
+  takeDerivedOf,
 } from "../_shared/maskInJob.ts";
 import {
   SUBJECT_3D_METHOD,
@@ -734,7 +736,7 @@ serve(async (req) => {
       const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId].map((id) => id.toLowerCase()))];
       const { data: fileAssets, error: fileAssetsErr } = await db
         .from("project_assets")
-        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json,parent_asset_id")
         .in("id", fileIds)
         .eq("user_id", row.user_id)
         .eq("project_id", jobProject);
@@ -748,6 +750,9 @@ serve(async (req) => {
       const take = await signedFor(located.take);
       const matte = await signedFor(located.matte);
       const plate = await signedFor(located.plate);
+      // whether the card's take is itself a copy made from another asset, read off the row this claim already read
+      const takeId = (from.person.take_asset_id as string).toLowerCase();
+      const takeDerived = takeDerivedOf(((fileAssets ?? []) as { id?: unknown; parent_asset_id?: unknown; metadata_json?: unknown }[]).find((r) => typeof r.id === "string" && r.id.toLowerCase() === takeId));
       if (!take || !matte || !plate) {
         const missing = !take ? located.take : !matte ? located.matte : located.plate;
         return await stop(`the ${missing.role} (asset ${missing.assetId}) could not be signed: the file may not be in Storage`);
@@ -798,7 +803,7 @@ serve(async (req) => {
         guide: { id: bound.guideId, name: from.name, spec: from.spec, specRevision: bound.specRevision, shotId: bound.shotId },
         maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options },
         plate,
-        takes: [{ card: from.person.name as string, take, matte }],
+        takes: [{ card: from.person.name as string, take: takeDerived ? { ...take, derived: takeDerived } : take, matte }],
         uploads: { clip: clipUp, report: reportUp, stills: stillUps },
         ...song,
       });
@@ -1306,10 +1311,12 @@ serve(async (req) => {
     return json(error ? 500 : 200, { ok: !error, setId: named.setId, status, complete: result.complete, words: result.words, blendPath: paths.blend, assetIds });
   }
 
-  // A MASK-IN's result is a clip, a report and four stills under the job's own folder. The report is held to the
+  // A MASK-IN's result is a clip, a report and five stills under the job's own folder. The report is held to the
   // guide's own spec and the mask-in's own row, both read again (acceptMaskIn), and it has to carry the proof at
-  // 0. Each file is read back from Storage for its size, and the clip and stills are filed on the guide's shot
-  // as reference: not a take, not selected, not judged.
+  // 0. Each file is read back from Storage for its size. Then the mask-in's own row is written to BEFORE anything
+  // is filed (a row that was deleted, or handed to another job, stops here with nothing filed), the clip and
+  // stills are filed on the guide's shot as reference (not a take, not selected, not judged), and the row is
+  // filled in. If the row goes in the moment the files are being filed, the refusal says what was left on the shot.
   if (body.action === "complete" && isMaskIn(row)) {
     const jobProject = (row.project_id as string) || "";
     const refuse = async (why: string) => {
@@ -1389,6 +1396,19 @@ serve(async (req) => {
       if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
     }
 
+    // The mask-in's row, written to before a file is filed on the shot. It names this job and is waiting or
+    // rendering, or nothing is filed: a row deleted since the claim cannot leave a clip and stills on the shot.
+    const { data: holding, error: holdingErr } = await db
+      .from("mask_ins")
+      .update({ status: "rendering", error: null, updated_at: new Date().toISOString() })
+      .eq("id", named.maskInId)
+      .eq("user_id", row.user_id)
+      .eq("job_id", row.id)
+      .in("status", ["queued", "rendering"])
+      .select("id");
+    if (holdingErr) return json(500, { ok: false, error: "mask_in_write_failed", message: holdingErr.message });
+    if (!Array.isArray(holding) || holding.length !== 1) return await refuse("the mask-in was deleted, or handed to another job, while it was being rendered. Nothing was filed. Queue it again.");
+
     const guideName = from.name.slice(0, 80);
     const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
       // `complete` can be sent twice (an answer lost on the way back): the asset filed the first time is used again
@@ -1436,7 +1456,15 @@ serve(async (req) => {
         asset_type: "reference_image",
         sha256: file.sha256,
         size_bytes: file.bytes,
-        notes: maskInNote(guideName, file.label === "head_closest" ? `his head at the closest frame, frame ${file.frame}, cut from the frame and not resized` : `still, frame ${file.frame}`, result),
+        notes: maskInNote(
+          guideName,
+          file.label === "head_closest"
+            ? `his head at the closest frame, frame ${file.frame}, cut from the frame and not resized`
+            : file.label === "head_outline_touched"
+              ? `his head at the closest frame, frame ${file.frame}, with every pixel the outline step touched marked magenta (a check picture, not a frame of the clip)`
+              : `still, frame ${file.frame}`,
+          result,
+        ),
         metadata_json: metaOf(file, { still: file.label, frame: file.frame }),
       });
       if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
@@ -1481,7 +1509,13 @@ serve(async (req) => {
       .in("status", ["queued", "rendering"])
       .select("id");
     if (doneErr) return json(500, { ok: false, error: "mask_in_write_failed", message: doneErr.message });
-    if (!Array.isArray(done) || done.length !== 1) return await refuse("the mask-in was deleted while it was being rendered. Queue it again.");
+    if (!Array.isArray(done) || done.length !== 1) {
+      // The row went in the moment its files were being filed (it was there when this job wrote to it above). This
+      // function deletes no asset: what was filed stays on the shot as reference, and the sentence says so.
+      return await refuse(
+        `the mask-in was deleted, or handed to another job, while its files were being filed. ${assetIds.length} files of this job were already filed on the shot as reference (a clip and its stills): remove them on the shot's board if they are not wanted. Queue it again.`,
+      );
+    }
 
     const summary = maskInSummary(guideName, result);
     const previous = String(row.log_text ?? "");

@@ -7,14 +7,16 @@
 -- shot. I just need to be masked into the shot." (docs/rules/MASK_HIM_IN.md.) A shot guide gives the camera move
 -- and where his take card stands. A plate is a video of the place, made elsewhere from that move without him. A
 -- mask-in is a $0 job on the owner's Studio worker that renders his take card alone through the guide's camera
--- and lays it over the plate, paired frame by frame by frame number. His pixels are laid, never redrawn. It is
+-- and lays it over the plate, paired frame by frame by frame number. No model touches him and nothing of him is
+-- generated: his take is sized and positioned to follow the camera, which resamples it once. It is
 -- his take on ONE FLAT CARD: it reads only while the camera stays near the card's front. Nothing here generates
 -- a picture, and nothing here changes a take, a shot's selection or a cut.
 --
 -- A client can read and delete its own mask-ins and cannot write one. A row is made only by queue_mask_in below,
 -- which also queues the job; the result (the report and the clip's path) is written only by
 -- edit-render-worker-api (service role) from a report it checks against the guide's spec, the row's options and
--- the proof (inside the solid core of his matte the composite differs from his card by 0). The job row carries
+-- the proof (on the deep core of his matte the written pre-grain frames differ from the card pass's frames by
+-- 0). The job row carries
 -- the mask-in's id and no path, command or number that is trusted: what the job does is read from this row, the
 -- guide's own row and the assets' own rows. The options are held here to the same bounds the edge function and
 -- the worker hold them to (workers/blender/maskIn.mjs MASK_IN_BOUNDS; supabase/functions/_shared/maskInJob.test.ts
@@ -36,7 +38,9 @@ create table if not exists public.mask_ins (
   shot_id uuid not null references public.shots(id) on delete cascade,
   -- the plate: a video asset of this project. A plate that is deleted leaves the record of what was made from it.
   plate_asset_id uuid references public.project_assets(id) on delete set null,
-  -- frame_map (null, 'index' or 'nearest'), finish (edge_colour, edge_tween, wrap, grain, grain_size, vignette), note
+  -- frame_map (null, 'index' or 'nearest'), take_frame_map (left out, or 'index': a take that is not 24 frames a
+  -- second is paired to the guide by frame number), finish (edge_colour, edge_tween, wrap, grain, grain_size,
+  -- vignette), note (at most 400 characters, counted as char_length counts them)
   options jsonb not null default '{}'::jsonb,
   status text not null default 'queued' check (status in ('queued', 'rendering', 'complete', 'failed')),
   -- the edit_renders row that renders this mask-in
@@ -76,7 +80,7 @@ grant select, delete on table public.mask_ins to authenticated;
 grant all on table public.mask_ins to service_role;
 
 comment on table public.mask_ins is
-  'A mask-in: the performer''s real take, on one flat card, laid over a plate through a saved shot guide''s camera ($0, on the owner''s Studio worker). A row is made only by queue_mask_in; clip_path and report are written only by edit-render-worker-api after a mask-in job whose report carries the proof at 0. His pixels are laid, not redrawn. A card reads only near its front.';
+  'A mask-in: the performer''s real take, on one flat card, laid over a plate through a saved shot guide''s camera ($0, on the owner''s Studio worker). A row is made only by queue_mask_in; clip_path and report are written only by edit-render-worker-api after a mask-in job whose report carries the proof at 0. No model touches him and nothing of him is generated; his take is resampled once, by the card pass. A card reads only near its front.';
 
 -- Queue the $0 mask-in of a guide's one take card over a plate. Returns the job id.
 create or replace function public.queue_mask_in(
@@ -128,13 +132,18 @@ begin
     raise exception 'the options are too large';
   end if;
   for v_key in select jsonb_object_keys(v_options) loop
-    if v_key not in ('frame_map', 'finish', 'note') then
-      raise exception 'the options have no "%": they are frame_map, finish and note', v_key;
+    if v_key not in ('frame_map', 'take_frame_map', 'finish', 'note') then
+      raise exception 'the options have no "%": they are frame_map, take_frame_map, finish and note', v_key;
     end if;
   end loop;
   if v_options ? 'frame_map' and jsonb_typeof(v_options -> 'frame_map') <> 'null' then
     if jsonb_typeof(v_options -> 'frame_map') <> 'string' or (v_options ->> 'frame_map') not in ('index', 'nearest') then
       raise exception 'frame_map has to be "index" or "nearest", or left out';
+    end if;
+  end if;
+  if v_options ? 'take_frame_map' and jsonb_typeof(v_options -> 'take_frame_map') <> 'null' then
+    if jsonb_typeof(v_options -> 'take_frame_map') <> 'string' or (v_options ->> 'take_frame_map') <> 'index' then
+      raise exception 'take_frame_map has to be "index", or left out';
     end if;
   end if;
   if v_options ? 'note' and jsonb_typeof(v_options -> 'note') <> 'null' then
@@ -255,6 +264,6 @@ revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon
 grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;
 
 comment on function public.queue_mask_in(uuid, uuid, jsonb) is
-  'Queue the $0 mask-in of a shot guide''s one take card over a plate (a video asset of the guide''s project), for the owner''s Studio worker: his real take on one flat card rendered through the guide''s camera and laid over the plate frame by frame, a silent clip, four stills and a report with the proof. Options: frame_map (index or nearest, for a plate that is not 24 frames a second), finish (edge_colour, edge_tween, wrap, grain, grain_size, vignette), note. Makes the mask_ins row and the job; the job carries the mask-in id, no path and no command. Returns the job id.';
+  'Queue the $0 mask-in of a shot guide''s one take card over a plate (a video asset of the guide''s project), for the owner''s Studio worker: his real take on one flat card rendered through the guide''s camera and laid over the plate frame by frame, a silent clip, five stills and a report with the proof. Options: frame_map (index or nearest, for a plate that is not 24 frames a second), take_frame_map (index, for a take that is not 24 frames a second), finish (edge_colour, edge_tween, wrap, grain, grain_size, vignette), note. Makes the mask_ins row and the job; the job carries the mask-in id, no path and no command. Returns the job id.';
 
 notify pgrst, 'reload schema';

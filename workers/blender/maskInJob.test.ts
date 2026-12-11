@@ -4,9 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
-import { MASK_IN_FINISH, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
-import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInReason, maskInSaid, readMaskInReport, runMaskIn } from "./maskInJob.mjs";
+import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
+import { MASK_IN_FINISH, maskInColourRule, maskInProofErode, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInPlain, maskInReason, maskInSaid, readMaskInReport, runMaskIn, takeDerivedOf } from "./maskInJob.mjs";
 import { WORKER_CAN, pollOnce, resolveBlenderBin, silentReviewArgv, spawnCommand } from "./worker.mjs";
 import { MATTE_ID, MATTE_SHA, TAKE_ID, TAKE_SHA, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
 import * as edge from "../../supabase/functions/_shared/maskInJob.ts";
@@ -57,24 +57,29 @@ describe("the worker and AVT name a mask-in the same way", () => {
     expect(MASK_IN_REPORT_MAX_BYTES).toBe(edge.MASK_IN_REPORT_FILE_MAX_BYTES);
   });
 
-  it("keeps a mask-in's files in the folder the claim signs: four stills, named as the worker writes them", () => {
+  it("keeps a mask-in's files in the folder the claim signs: five stills, named as the worker writes them", () => {
     const paths = edge.maskInPaths("u", "p", "g1", "j1", 6);
     expect(paths.clip).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");
     expect(paths.report).toBe("u/p/guides/g1/mask-ins/j1/report.json");
-    expect(paths.stills.map((s) => s.path.split("/").pop())).toEqual(["still_first.png", "still_middle.png", "still_last.png", "still_head_closest.png"]);
-    expect(paths.stills.map((s) => s.frame)).toEqual([1, 3, 6, null]);
+    expect(paths.stills.map((s) => s.path.split("/").pop())).toEqual(["still_first.png", "still_middle.png", "still_last.png", "still_head_closest.png", "still_head_closest_outline_touched.png"]);
+    expect(paths.stills.map((s) => s.frame)).toEqual([1, 3, 6, null, null]);
+    // no file a person opens is named for a thing that was not done to him
+    expect(paths.stills.map((s) => s.path).join(" ")).not.toMatch(/repaint|redraw|rebuil|generat/i);
   });
 });
 
 describe("what a claim hands a mask-in", () => {
-  it("is a guide with one take card, the plate the mask-in names, the card's two files and a signed place for six files", () => {
+  it("is a guide with one take card, the plate the mask-in names, the card's two files and a signed place for seven files", () => {
     const got = maskInInputs(claimOf(), HOST) as Rec;
     expect(got).toMatchObject({ ok: true, guideId: "g1", specRevision: 2, name: "B1 push in" });
     expect((got.person as Rec).name).toBe("him");
     expect(got.options).toEqual({ frame_map: null, finish: { ...MASK_IN_FINISH } });
     expect(got.plate).toMatchObject({ role: "plate", assetId: PLATE_ID });
     expect((got.takes as Rec[]).length).toBe(1);
-    expect(((got.uploads as Rec).stills as Rec[]).map((s) => s.label)).toEqual(["first", "middle", "last", "head_closest"]);
+    expect(((got.uploads as Rec).stills as Rec[]).map((s) => s.label)).toEqual(["first", "middle", "last", "head_closest", "head_outline_touched"]);
+    // a claim from an AVT that signs four stills is refused in words: the worker and AVT are one version
+    const four = claimOf();
+    expect(maskInInputs({ ...four, uploads: { ...four.uploads, stills: four.uploads.stills.slice(0, 4) } }, HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/five stills/) });
   });
 
   it("is refused in words when the guide has no take card, or two", () => {
@@ -159,13 +164,44 @@ describe("the commands a mask-in runs", () => {
 describe("what the scripts say", () => {
   it("keeps the script's own sentence over a later line, and the proof line for the job's log", () => {
     expect(maskInReason("Traceback...\nHe was not masked in: the plate has 4 frames and the guide 6. Queue the mask-in again when that is put right.\nBlender quit")).toMatch(/^He was not masked in: the plate has 4 frames/);
-    expect(maskInSaid("PROGRESS 0.5 frame 3\nMASKIN proof: inside the solid core of his matte the composite differs from his card by at most 0 of 255 levels\n{\"ok\":true}")).toEqual(["proof: inside the solid core of his matte the composite differs from his card by at most 0 of 255 levels"]);
+    expect(maskInSaid("PROGRESS 0.5 frame 3\nMASKIN proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels on the deep core of his matte\n{\"ok\":true}")).toEqual([
+      "proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels on the deep core of his matte",
+    ]);
+  });
+
+  it("scrubs every sentence it logs or stops with: no link, no token, no absolute path (M3)", () => {
+    const dirty = [
+      "the plate: could not fetch https://p.supabase.co/storage/v1/object/sign/a/b.mp4?token=abc.def end",
+      "ffmpeg: /Users/someone/avt/work/job-1/plate/f_0001.png: No such file or directory",
+      "open('/private/tmp/x/y.json') failed, token=abc123, see file:///Users/a/b",
+      "path=~/Library/x/y and C:\\Users\\a\\b.txt",
+      "line one\nline two",
+    ];
+    for (const text of dirty) {
+      const clean = maskInPlain(text) as string;
+      expect(clean).not.toMatch(/https?:|file:|supabase\.co|token=(?!\[hidden\])|\/Users\/|\/private\/|~\/|[A-Z]:\\|\n/);
+    }
+    expect(maskInPlain(dirty[0])).toBe("the plate: could not fetch [link] end");
+    expect(maskInPlain(dirty[1])).toBe("ffmpeg: [path]: No such file or directory");
+    // what is not a link, a token or a path is left as it was: rates, sizes, a file's own name
+    const plainText = "the take is 30 frames a second and a guide is 24 (0.8 of its own speed). 720/1280, 4:2:0, written to frames/f_0001.png and report.json";
+    expect(maskInPlain(plainText)).toBe(plainText);
+    expect((maskInPlain("x".repeat(5000)) as string).length).toBeLessThanOrEqual(600);
+  });
+
+  it("reads where the card's take came from only as plain values, and says nothing when the claim said nothing", () => {
+    expect(takeDerivedOf({ assetId: TAKE_ID })).toBeNull();
+    expect(takeDerivedOf({ derived: null })).toBeNull();
+    expect(takeDerivedOf({ derived: { method: "placed-take", asset_id: MATTE_ID.toUpperCase(), parent: false } })).toEqual({ method: "placed-take", asset_id: MATTE_ID, parent: false });
+    // a method is a short plain word, an id is an id: nothing else is carried into a log or a report
+    expect(takeDerivedOf({ derived: { method: "x https://a.b/c?token=1 <script>", asset_id: "/etc/passwd", parent: true } })).toEqual({ method: "x httpsa.bctoken1 script", asset_id: null, parent: true });
   });
 
   it("reads a report only when it is of this guide and carries the proof at 0", () => {
     const dir = mkdtempSync(join(tmpdir(), "avt-maskin-report-"));
     const file = join(dir, "report.json");
     const good = { kind: "mask-in", rendered: true, frames: 6, width: 720, height: 1280, proof: { levels: 0, pixels: 5000 } };
+    expect(() => readMaskInReport(join(dir, "none.json"), spec6())).toThrow();
     const write = (v: unknown) => writeFileSync(file, typeof v === "string" ? v : JSON.stringify(v));
     write(good);
     expect(readMaskInReport(file, spec6())).toMatchObject({ kind: "mask-in" });
@@ -313,6 +349,207 @@ describe.skipIf(!hasMedia)("a plate that cannot be paired to the guide stops the
   });
 });
 
+describe.skipIf(!hasMedia)("a take that is not 24 frames a second stops the job before a frame is decoded, unless the job says how to pair it (real ffmpeg, synthetic take)", () => {
+  let dir = "";
+  let plate = "";
+  const takeAt = (name: string, rate: number, matteRate = rate) => {
+    const folder = join(dir, name);
+    execFileSync(PYTHON as string, ["-W", "ignore", "-c", `import sys, guide_fixture as g; g.make_take_videos(sys.argv[1], 10, 270, 480, ffmpeg=sys.argv[2], take_fps=${rate}, matte_fps=${matteRate})`, folder, FFMPEG as string], { cwd: join(process.cwd(), "workers/blender") });
+    return { take: join(folder, "take.mp4"), matte: join(folder, "matte.mp4") };
+  };
+  const run = (files: Record<string, string>, options: Rec = {}) => {
+    const workDir = mkdtempSync(join(dir, "job-"));
+    const said: string[] = [];
+    const job = runMaskIn(claimOf(spec6(), { maskIn: { plateAssetId: PLATE_ID, options } }), {
+      workDir,
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (_e: string, extra: { detail?: string } = {}) => void said.push(String(extra.detail ?? "")),
+      uploadFile: vi.fn() as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      // no Blender is at this path: a job that got as far as the card pass stops there, and says so
+      blender: "/nowhere/Blender",
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+    });
+    return { job, said, workDir };
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-rate-"));
+    mkdirSync(join(dir, "cache"), { recursive: true });
+    plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=24", "-frames:v", "8", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate]);
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("a take at 30 frames a second: stopped in a plain sentence, with no take frame decoded (H1)", async () => {
+    const { job, workDir } = run({ plate, ...takeAt("thirty", 30) });
+    const why = await job.then(() => "", (e: Error) => e.message);
+    expect(why).toMatch(/take is 30 frames a second/);
+    expect(why).toMatch(/take_frame_map/);
+    expect(existsSync(join(workDir, "takes", "01"))).toBe(false);
+    expect(existsSync(join(workDir, "plate"))).toBe(false);
+  });
+
+  it("a matte at another rate than the guide, read as its own file: stopped the same way, with no take frame decoded (H1)", async () => {
+    const { job, workDir } = run({ plate, ...takeAt("matte-thirty", 24, 30) });
+    const why = await job.then(() => "", (e: Error) => e.message);
+    expect(why).toMatch(/^the matte of his take is 30 frames a second and a guide is 24\. A matte is paired to its take frame by frame/);
+    expect(why).toMatch(/take_frame_map "index"/);
+    expect(why).not.toMatch(/https?:|token=|\/(Users|var|private|tmp)\//);
+    expect(existsSync(join(workDir, "takes", "01"))).toBe(false);
+  });
+
+  it("23.976 counts as 24, as it does for the plate", async () => {
+    const { job, said, workDir } = run({ plate, ...takeAt("ntsc", 23.976) });
+    // the take passes and is decoded; the job then stops at the card pass, where there is no Blender
+    await expect(job).rejects.toThrow();
+    expect(existsSync(join(workDir, "takes", "01", "f_0001.png"))).toBe(true);
+    expect(said.join("\n")).not.toMatch(/paired by frame number because the job said so/);
+  });
+
+  it("the same take with take_frame_map \"index\": paired by frame number, said in the log, and the failure sentence that follows carries no link, token or path (M3)", async () => {
+    const { job, said, workDir } = run({ plate, ...takeAt("thirty", 30) }, { take_frame_map: "index" });
+    const why = await job.then(() => "", (e: Error) => e.message);
+    expect(existsSync(join(workDir, "takes", "01", "f_0001.png"))).toBe(true);
+    expect(said.join("\n")).toMatch(/His take is 30 frames a second and the guide is 24\. It is paired by frame number because the job said so \(take_frame_map "index"\): it plays at 0\.80 of its own speed/);
+    // it stopped where there is no Blender: the sentence names no folder of this machine
+    expect(why.length).toBeGreaterThan(0);
+    for (const text of [why, ...said]) {
+      expect(text).not.toContain(dir);
+      expect(text).not.toContain("/nowhere");
+      expect(text).not.toMatch(/https?:|token=|supabase\.co/);
+    }
+  });
+
+  it("a fetch that fails with a signed link, a token and a path in its error: none of them is in the sentence the job stops with (M3)", async () => {
+    const workDir = mkdtempSync(join(dir, "job-"));
+    const job = runMaskIn(claimOf(), {
+      workDir,
+      dir: join(dir, "cache"),
+      fetchOne: (async () => {
+        throw new Error(`GET ${signed("u/p/plate.mp4")} failed: ENOENT ${join(dir, "cache", "plate.part")}`);
+      }) as never,
+      uploadFile: vi.fn() as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: "/nowhere/Blender",
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+    });
+    const why = await job.then(() => "", (e: Error) => e.message);
+    expect(why).toMatch(/\[link\]/);
+    expect(why).not.toContain(TOKEN);
+    expect(why).not.toContain("supabase.co");
+    expect(why).not.toContain(dir);
+    expect(why).not.toMatch(/token=(?!\[hidden\])/);
+  });
+});
+
+describe.skipIf(!hasMedia)("a file that names no colour matrix is decoded as BT.709 when it is 720 pixels high or more (real ffmpeg, a synthetic flat colour) (H2)", () => {
+  let dir = "";
+  const RGB = [200, 30, 30];
+  /** A flat (200,30,30) clip written with the BT.709 matrix, with its colour tags left out or written. */
+  const clip = (name: string, size: string, tagged: boolean, frames = 3) => {
+    const file = join(dir, name);
+    execFileSync(FFMPEG as string, [
+      "-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `color=c=0xC81E1E:s=${size}:r=24`, "-frames:v", String(frames), "-an",
+      "-vf", `scale=out_color_matrix=bt709:out_range=tv,format=yuv420p${tagged ? "" : ",setparams=colorspace=unknown:color_primaries=unknown:color_trc=unknown"}`,
+      "-c:v", "libx264", "-qp", "0", ...(tagged ? ["-colorspace", "bt709", "-color_range", "tv"] : []), file,
+    ]);
+    return file;
+  };
+  const white = (name: string, size: string) => {
+    const file = join(dir, name);
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `color=c=white:s=${size}:r=24`, "-frames:v", "3", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-color_range", "tv", file]);
+    return file;
+  };
+  const tags = (file: string) => (readPlateProbe(execFileSync(FFPROBE as string, plateProbeCommand({ ffprobe: FFPROBE as string, file }).slice(1)).toString()) as { colour: { space: string | null }; height: number });
+  /** The first pixel of a written PNG, as 8-bit R, G, B (a PNG holds RGB: no matrix is involved in reading it). */
+  const pixel = (png: string) => [...execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-i", png, "-frames:v", "1", "-vf", "crop=1:1:10:10", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).subarray(0, 3)];
+  const near = (got: number[], want: number[], by: number) => got.every((v, i) => Math.abs(v - want[i]) <= by);
+  const run = (argv: string[]) => execFileSync(argv[0], argv.slice(1));
+  const plateOut = (file: string, size: [number, number], matrix: string | null) => {
+    const out = mkdtempSync(join(dir, "plate-"));
+    run(plateDecodeCommand({ ffmpeg: FFMPEG as string, plateFile: file, outDir: out, count: 1, width: size[0], height: size[1], ...(matrix ? { matrix } : {}) }) as string[]);
+    return pixel(join(out, "f_0001.png"));
+  };
+  const takeOut = (file: string, matte: string, size: [number, number], matrix: string | null) => {
+    const out = mkdtempSync(join(dir, "take-"));
+    run(takeDecodeCommand({ ffmpeg: FFMPEG as string, takeFile: file, matteFile: matte, outDir: out, first: 1, count: 1, width: size[0], height: size[1], ...(matrix ? { matrix } : {}) }) as string[]);
+    return pixel(join(out, "f_0001.png"));
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-colour-"));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("the test clip really carries no colour tag, and the tagged one does", () => {
+    expect(tags(clip("untagged.mp4", "1280x720", false))).toMatchObject({ colour: { space: null }, height: 720 });
+    expect(tags(clip("tagged.mp4", "1280x720", true))).toMatchObject({ colour: { space: "bt709" } });
+  });
+
+  it("the rule: BT.709 at 720 high or more, ffmpeg's own reading under that, and nothing assumed of a tagged file", () => {
+    expect(maskInColourRule({ space: null, range: null, height: 720 })).toMatchObject({ tagged: false, assumed: "bt709", height: 720 });
+    expect(maskInColourRule({ space: null, range: null, height: 2160 })).toMatchObject({ tagged: false, assumed: "bt709" });
+    expect(maskInColourRule({ space: null, range: null, height: 719 })).toMatchObject({ tagged: false, assumed: null });
+    expect(maskInColourRule({ space: "bt709", range: "tv", height: 1080 })).toMatchObject({ tagged: true, assumed: null, space: "bt709", range: "tv" });
+    expect(maskInColourRule({ space: "smpte170m", range: "tv", height: 1080 })).toMatchObject({ tagged: true, assumed: null });
+    expect(maskInColourRule({})).toMatchObject({ tagged: false, assumed: null, height: null });
+  });
+
+  it("an untagged plate: wrong by the old reading, right to within 2 levels with the rule's matrix", () => {
+    const file = clip("untagged.mp4", "1280x720", false);
+    const old = plateOut(file, [1280, 720], null);
+    // the fault the review measured: read with BT.601, the red goes dull and the blue lifts
+    expect(near(old, RGB, 4)).toBe(false);
+    expect(old[0]).toBeLessThan(RGB[0] - 8);
+    const now = plateOut(file, [1280, 720], maskInColourRule({ ...tags(file).colour, height: tags(file).height }).assumed as string);
+    expect(near(now, RGB, 2)).toBe(true);
+    // a tagged plate is read by its own tag, with no matrix forced on it
+    expect(near(plateOut(clip("tagged.mp4", "1280x720", true), [1280, 720], null), RGB, 2)).toBe(true);
+  });
+
+  it("an untagged take shares the fault and the fix", () => {
+    const file = clip("untagged.mp4", "1280x720", false);
+    const matte = white("matte.mp4", "1280x720");
+    expect(near(takeOut(file, matte, [1280, 720], null), RGB, 4)).toBe(false);
+    expect(near(takeOut(file, matte, [1280, 720], "bt709"), RGB, 2)).toBe(true);
+    expect(() => takeDecodeCommand({ ffmpeg: FFMPEG as string, takeFile: file, matteFile: matte, outDir: dir, first: 1, count: 1, width: 1280, height: 720, matrix: "bt601; rm -rf /" })).toThrow(/bt709/);
+    expect(() => plateDecodeCommand({ ffmpeg: FFMPEG as string, plateFile: file, outDir: dir, count: 1, width: 1280, height: 720, matrix: "smpte170m" })).toThrow(/bt709/);
+  });
+
+  it("the job says the assumption in its log and writes it into the plate's facts", async () => {
+    const tall = clip("untagged_tall.mp4", "720x1280", false, 8);
+    const workDir = mkdtempSync(join(dir, "job-"));
+    const said: string[] = [];
+    const job = runMaskIn(claimOf(spec6(), { maskIn: { plateAssetId: PLATE_ID, options: {} } }), {
+      workDir,
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => {
+        if (input.role !== "plate") throw new Error("stop here: this test reads the plate only");
+        return { path: tall, sha256: sha(readFileSync(tall)), verified: true, cached: false };
+      }) as never,
+      say: async (_e: string, extra: { detail?: string } = {}) => void said.push(String(extra.detail ?? "")),
+      uploadFile: vi.fn() as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: "/nowhere/Blender",
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+    });
+    await expect(job).rejects.toThrow(/stop here/);
+    expect(said.join("\n")).toMatch(/The plate's file does not say which colour matrix it was written with\. It is 1280 pixels high \(720 or more\), so it is decoded as BT\.709/);
+  });
+});
+
 describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and the worker's Python on a synthetic take and a synthetic plate", () => {
   let dir = "";
   let body: { maskIn: { report: Rec; files: { clip: Rec; report: Rec; stills: Rec[] }; take: Rec; plate: Rec }; songCopy?: unknown };
@@ -363,11 +600,40 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
   }, 600_000);
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("prints the proof, and it is 0 on a solid core that is there", () => {
+  it("prints the proof: the written pre-grain frames against the card pass's, 0 on a deep core that is there, past the finish's reach", () => {
     const report = body.maskIn.report;
-    expect((report.proof as Rec).levels).toBe(0);
-    expect((report.proof as Rec).pixels as number).toBeGreaterThan(1000);
-    expect(said.some((l) => l.event === "mask_in" && /^proof: inside the solid core of his matte .* at most 0 of 255 levels/.test(l.detail))).toBe(true);
+    const proof = report.proof as Rec;
+    expect(proof.levels).toBe(0);
+    expect(proof.pixels as number).toBeGreaterThan(1000);
+    expect(said.some((l) => l.event === "mask_in" && /^proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels on the deep core of his matte/.test(l.detail))).toBe(true);
+    // the erosion used is said for every frame, and it is past what this finish reaches at his size on screen
+    const scales = (report.person as Rec).take_px_scale as number[];
+    const erode = proof.erode_px as number[];
+    expect(erode.length).toBe(6);
+    erode.forEach((px, n) => expect(px).toBe(maskInProofErode(options.finish, scales[n])));
+    erode.forEach((px, n) => expect(px).toBeGreaterThan((proof.finish_reach_px as number[])[n]));
+    expect((report.matte as Rec).proof_core_px).toHaveLength(6);
+    // what the finish changed inside the plain core is its own measurement, with its levels, count and depth
+    const change = (report.finish as Rec).core_change as Rec;
+    expect(change.levels as number).toBeGreaterThan(0);
+    expect(change.pixels as number).toBeGreaterThan(0);
+    expect(change.depth_px as number).toBeGreaterThan(0);
+    expect(change.depth_px as number).toBeLessThan(erode[(change.depth_frame as number) - 1]);
+  });
+
+  it("says what it did to his pixels, once: no model, resampled once by the card pass, and what the outline step changed", () => {
+    const report = body.maskIn.report;
+    const his = report.his_pixels as Rec;
+    expect(his.resampled_times).toBe(1);
+    expect(String(his.model)).toMatch(/no model touches him and nothing of him is generated/);
+    const card = report.card_resample as Rec;
+    expect(card.interpolation).toBe("Linear");
+    expect((card.filter_px as number[]).length).toBe(6);
+    expect(card.shown_px_per_take_px).toMatchObject({ first: expect.any(Number), last: expect.any(Number), at_widest_face: expect.any(Number) });
+    // nothing a person reads says his pixels were redrawn, repainted, rebuilt or re-created
+    const text = JSON.stringify(report);
+    expect(text).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat/i);
+    expect(said.map((l) => l.detail).join(" ")).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat/i);
   });
 
   it("says exactly what was done to the plate: paired by frame number, resized once with the named filter, its tail not used", () => {
@@ -378,9 +644,9 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     expect(body.maskIn.plate).toMatchObject({ asset_id: PLATE_ID, frames: 20, fps: 24, width: 540, height: 960, colour: { space: "bt709", range: "tv" } });
   });
 
-  it("uploads a silent clip, the report and four full-size pictures, and hands back no link and no path", () => {
-    expect(sent.map((s) => s.url)).toEqual([up("mask_in.mp4"), up("report.json"), up("still_first.png"), up("still_middle.png"), up("still_last.png"), up("still_head_closest.png")]);
-    expect(sent.map((s) => s.type)).toEqual(["video/mp4", "application/json", "image/png", "image/png", "image/png", "image/png"]);
+  it("uploads a silent clip, the report and five pictures, and hands back no link and no path", () => {
+    expect(sent.map((s) => s.url)).toEqual([up("mask_in.mp4"), up("report.json"), up("still_first.png"), up("still_middle.png"), up("still_last.png"), up("still_head_closest.png"), up("still_head_closest_outline_touched.png")]);
+    expect(sent.map((s) => s.type)).toEqual(["video/mp4", "application/json", "image/png", "image/png", "image/png", "image/png", "image/png"]);
     expect(audioStreams).toBe("");
     // a PNG's size is at bytes 16 to 24: the three stills are the guide's own frame, the head still is a crop of it
     const sizeOf = (head: Buffer) => [head.readUInt32BE(16), head.readUInt32BE(20)];
@@ -388,6 +654,12 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     const headStill = body.maskIn.report.head_still as Rec;
     expect(sizeOf(sent[5].head)).toEqual([headStill.width, headStill.height]);
     expect(headStill.resized).toBe(false);
+    // the marked still is the same crop, and the report counts what is marked on it
+    expect(sizeOf(sent[6].head)).toEqual([headStill.width, headStill.height]);
+    const touched = headStill.outline_touched as Rec;
+    expect(touched.file).toBe("still_head_closest_outline_touched.png");
+    expect(touched.pixels as number).toBeGreaterThan(0);
+    expect(touched.pixels_inside as number).toBeLessThanOrEqual(touched.pixels as number);
     const text = JSON.stringify(body);
     expect(text).not.toContain(TOKEN);
     expect(text).not.toContain("supabase.co");
@@ -418,11 +690,13 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
     expect(accepted).toMatchObject({ ok: true });
     const value = (accepted as { value: edge.MaskInResult }).value;
-    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart/);
+    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+( to \d+)? px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\. \d+ things to know\.$/);
+    expect(value.report.his_pixels).toMatchObject({ resampled_times: 1 });
     expect((value.report.proof as Rec).levels).toBe(0);
     expect((value.report.inputs as Rec).plate).toEqual({ asset_id: PLATE_ID, sha256: (body.maskIn.plate as Rec).sha256, verified: true });
-    expect(value.files.stills.map((s) => s.label)).toEqual(["first", "middle", "last", "head_closest"]);
+    expect(value.files.stills.map((s) => s.label)).toEqual(["first", "middle", "last", "head_closest", "head_outline_touched"]);
     expect(value.files.stills[3].frame).toBe((body.maskIn.report.head_still as Rec).frame);
+    expect(value.files.stills[4].frame).toBe((body.maskIn.report.head_still as Rec).frame);
     expect(value.warnings.join(" ")).toMatch(/guard/);
 
     const changed = (edit: (b: { report: Rec; files: Rec; take: Rec; plate: Rec }) => void, over: Partial<typeof bound> = {}) => {
@@ -432,7 +706,12 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     };
     expect(changed((b) => void ((b.report.proof as Rec).levels = 1))).toMatchObject({ ok: false, error: expect.stringMatching(/^the proof is not 0/) });
     expect(changed((b) => void ((b.report.proof as Rec).pixels = 0))).toMatchObject({ ok: false });
-    expect(changed((b) => void ((b.report.proof as Rec).pixels = ((b.report.proof as Rec).pixels as number) + 1))).toMatchObject({ ok: false, error: expect.stringMatching(/sum of the cores/) });
+    expect(changed((b) => void ((b.report.proof as Rec).pixels = ((b.report.proof as Rec).pixels as number) + 1))).toMatchObject({ ok: false, error: expect.stringMatching(/sum of the proof's cores/) });
+    // a proof taken nearer his outline than this finish reaches is refused, whatever it says it measured
+    expect(changed((b) => void (((b.report.proof as Rec).erode_px as number[])[2] = 3))).toMatchObject({ ok: false, error: expect.stringMatching(/on frame 3 the proof was taken 3 px inside his matte/) });
+    expect(changed((b) => void ((b.report.card_resample as Rec).interpolation = "Closest"))).toMatchObject({ ok: false, error: expect.stringMatching(/Linear interpolation/) });
+    expect(changed((b) => void (((b.report.card_resample as Rec).filter_px as number[])[5] = 1.5))).toMatchObject({ ok: false, error: expect.stringMatching(/filter/) });
+    expect(changed((b) => void (b.take.fps = 30))).toMatchObject({ ok: false, error: expect.stringMatching(/30 frames a second/) });
     expect(changed((b) => void (((b.report.camera as Rec).at as number[][])[2][0] += 0.05))).toMatchObject({ ok: false, error: expect.stringMatching(/was not rendered through this guide's camera/) });
     expect(changed((b) => void (((b.report.plate as Rec).frames as number[])[5] = 7))).toMatchObject({ ok: false, error: expect.stringMatching(/plate frame/) });
     expect(changed((b) => void ((((b.report.person as Rec).take as Rec).frames as number[])[0] = 2))).toMatchObject({ ok: false, error: expect.stringMatching(/take frame/) });
@@ -442,7 +721,7 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     expect(changed((b) => void (b.plate.fps = 30))).toMatchObject({ ok: false, error: expect.stringMatching(/cannot be paired/) });
     expect(changed((b) => void (b.plate.frames = 5))).toMatchObject({ ok: false, error: expect.stringMatching(/cannot be paired/) });
     expect(changed((b) => void ((b.take.take as Rec).asset_id = PLATE_ID))).toMatchObject({ ok: false });
-    expect(changed((b) => void ((b.files.stills as Rec[]).pop()))).toMatchObject({ ok: false, error: expect.stringMatching(/four stills/) });
+    expect(changed((b) => void ((b.files.stills as Rec[]).pop()))).toMatchObject({ ok: false, error: expect.stringMatching(/five stills/) });
     expect(changed((b) => void (b.files.clip = { sha256: "nope", bytes: 10 }))).toMatchObject({ ok: false });
     // and a report that is right for other options is not this mask-in's
     expect(changed(() => {}, { options: { ...options, finish: { ...options.finish, grain: 0 } } })).toMatchObject({ ok: false });

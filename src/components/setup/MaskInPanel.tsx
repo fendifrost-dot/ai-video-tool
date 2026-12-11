@@ -12,6 +12,7 @@ import {
   FINISH_BOUNDS,
   FINISH_DEFAULTS,
   MASK_IN_JOB_GONE,
+  MASK_IN_LIMIT_LINE,
   MASK_IN_WORDS,
   PLATE_FPS,
   anyMaskInActive,
@@ -77,13 +78,17 @@ async function loadRender(projectId: string, maskInId: string): Promise<RenderLo
   return { render, clip: render.clip ? { ...render.clip, song: false } : null };
 }
 
-/** What a mask-in left: its clip, his head at the closest frame, the proof and what there is to know. */
+/** What a mask-in left: its clip, his head at the closest frame (plain, and with what the outline step touched marked), the proof and what there is to know. */
 function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow }) {
   const query = useQuery<RenderLoaded>({ queryKey: maskInKeys.render(row.id, row.updated_at ?? null), queryFn: () => loadRender(projectId, row.id), staleTime: Infinity });
   const clip = query.data?.clip ?? null;
   const render = query.data?.render ?? null;
   const head = render?.headStill ?? null;
-  const refs = useMemo(() => [...(clip ? [{ bucket: clip.bucket, path: clip.path }] : []), ...(head ? [{ bucket: head.bucket, path: head.path }] : [])], [clip, head]);
+  const marked = render?.outlineStill ?? null;
+  const refs = useMemo(
+    () => [...(clip ? [{ bucket: clip.bucket, path: clip.path }] : []), ...(head ? [{ bucket: head.bucket, path: head.path }] : []), ...(marked ? [{ bucket: marked.bucket, path: marked.path }] : [])],
+    [clip, head, marked],
+  );
   const urls = useSignedRefs(refs);
 
   if (query.error) {
@@ -96,6 +101,7 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
   if (!render) return null;
   const clipUrl = clip ? urls[mediaRefKey(clip)] : undefined;
   const headUrl = head ? urls[mediaRefKey(head)] : undefined;
+  const markedUrl = marked ? urls[mediaRefKey(marked)] : undefined;
   const face = faceWords(render.face);
   return (
     <div className="space-y-2" data-testid="setup-mask-in-render">
@@ -116,10 +122,29 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
             <figcaption className="text-[10px] text-foreground/45">His head where his face is widest{head.frame !== null ? ` (frame ${head.frame})` : ""}, cut from the frame and not resized. Look at his outline here.</figcaption>
           </figure>
         )}
+        {marked && (
+          <figure className="w-[220px] space-y-1">
+            {markedUrl ? (
+              <img src={markedUrl} alt="His head at the closest frame, with the pixels the outline step touched marked" className="w-full rounded-lg border border-border/60 bg-black" data-testid="setup-mask-in-outline-touched" />
+            ) : (
+              <div className="aspect-square w-full rounded-lg border border-border/60 bg-black/40" />
+            )}
+            <figcaption className="text-[10px] text-foreground/45" data-testid="setup-mask-in-outline-touched-words">
+              The same crop with every pixel the outline step touched marked magenta{marked.pixels !== null ? `: ${marked.pixels.toLocaleString("en-US")} pixels` : ""}
+              {marked.pixelsInside !== null ? `, ${marked.pixelsInside.toLocaleString("en-US")} of them inside him and not at his outer edge` : ""}. There, edge pixels take the colour of his own neighbouring pixels. A check picture, not a frame of the clip.
+            </figcaption>
+          </figure>
+        )}
       </div>
       <p className="text-[11px] text-foreground/70" data-testid="setup-mask-in-proof" data-levels={render.proofLevels ?? ""}>
-        Proof: inside the solid core of his matte the picture is his own take, {render.proofLevels ?? "?"} of 255 levels apart{render.proofPixels !== null ? ` on ${render.proofPixels.toLocaleString("en-US")} pixels` : ""}.
+        {render.proofLine}
       </p>
+      <ul className="list-disc space-y-0.5 pl-4 text-[11px] text-foreground/60" data-testid="setup-mask-in-his-pixels">
+        {render.hisPixels.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+        {render.shown && <li>{render.shown}</li>}
+      </ul>
       <div className={cn("space-y-1 text-[11px]", render.warnings.length ? "text-amber-200/90" : "text-foreground/70")} data-testid="setup-mask-in-warnings" data-count={render.warnings.length}>
         <p>{render.headline}</p>
         {render.warnings.length > 0 && (
@@ -153,7 +178,7 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
 
 /**
  * "Mask him in" on a guide's row. The guide's one take card is laid over a plate (a video of this project, named by
- * its id) through the guide's camera, on the Studio, at $0. Nothing is generated and nothing of him is redrawn.
+ * its id) through the guide's camera, on the Studio, at $0. No model touches him and nothing of him is generated.
  * Closed until it is asked for: the list is read only while it is open. Nothing here says a result is approved.
  */
 export function MaskInPanel({ projectId, guideId, people, specRevision }: { projectId: string; guideId: string; people: unknown; specRevision: number }) {
@@ -161,6 +186,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
   const [open, setOpen] = useState(false);
   const [plate, setPlate] = useState("");
   const [frameMap, setFrameMap] = useState("");
+  const [takeFrameMap, setTakeFrameMap] = useState("");
   const [finish, setFinish] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string[] | null>(null);
@@ -183,7 +209,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
   };
 
   const queue = async () => {
-    const checked = checkMaskIn(plate, frameMap, finish);
+    const checked = checkMaskIn(plate, frameMap, finish, takeFrameMap);
     if (!checked.ok) {
       setRefused(checked.errors);
       return;
@@ -244,6 +270,9 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
       <p className="text-[11px] text-foreground/60" data-testid="setup-mask-in-words">
         {MASK_IN_WORDS}
       </p>
+      <p className="text-[11px] text-foreground/50" data-testid="setup-mask-in-limit">
+        {MASK_IN_LIMIT_LINE}
+      </p>
 
       {guideRefusal ? (
         <p className="text-[11px] text-amber-200/90" data-testid="setup-mask-in-guide-refusal">
@@ -261,6 +290,13 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
               <option value="">Stop and say so (a plate is paired frame for frame)</option>
               <option value="index">Pair by frame number: the plate changes speed</option>
               <option value="nearest">Pair by the nearest frame in time: plate frames are dropped or repeated</option>
+            </select>
+          </label>
+          <label className="block text-[10px] text-foreground/50">
+            If his take is not {PLATE_FPS} frames a second
+            <select value={takeFrameMap} onChange={(e) => setTakeFrameMap(e.target.value)} className="mt-0.5 block h-8 rounded-md border border-input bg-background px-2 text-[11px] text-foreground" data-testid="setup-mask-in-take-frame-map">
+              <option value="">Stop and say so (a card shows one take frame on each guide frame)</option>
+              <option value="index">Pair by frame number: his take changes speed</option>
             </select>
           </label>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">

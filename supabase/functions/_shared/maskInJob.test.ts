@@ -18,8 +18,9 @@ import {
   maskInNote,
   maskInPaths,
   maskInSummary,
+  takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_FINISH, MASK_IN_LIMITS, PLATE_FRAME_MAPS } from "./maskIn.ts";
+import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInProofErode } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -75,6 +76,7 @@ describe("the mask-in's own row decides what the job does", () => {
   it("runs only when the mask-in names the job back, and reads the guide, the revision, the plate and the options from the row", () => {
     expect(maskInMatchesJob(row(), JOB)).toEqual({ ok: true, guideId: GUIDE, shotId: SHOT_ID, specRevision: 4, plateAssetId: PLATE, options: { frame_map: null, finish: { ...MASK_IN_FINISH } } });
     expect(maskInMatchesJob(row({ options: { frame_map: "nearest", finish: { grain: 0 } } }), JOB.toUpperCase())).toMatchObject({ ok: true, options: { frame_map: "nearest", finish: { ...MASK_IN_FINISH, grain: 0 } } });
+    expect(maskInMatchesJob(row({ options: { take_frame_map: "index" } }), JOB)).toMatchObject({ ok: true, options: { frame_map: null, take_frame_map: "index" } });
   });
 
   it("refuses a job the row does not name, a row that is finished, and a row with a part missing or options that do not pass", () => {
@@ -155,6 +157,7 @@ describe("where a mask-in's files live", () => {
       { label: "middle", frame: 6, path: `${paths.folder}/still_middle.png` },
       { label: "last", frame: 12, path: `${paths.folder}/still_last.png` },
       { label: "head_closest", frame: null, path: `${paths.folder}/still_head_closest.png` },
+      { label: "head_outline_touched", frame: null, path: `${paths.folder}/still_head_closest_outline_touched.png` },
     ]);
   });
 });
@@ -178,7 +181,113 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
     // nothing the worker wrote as a sentence is kept: the warnings are AVT's own, from the checked numbers
     expect(value.warnings).toEqual(report.warnings);
     expect(value.warnings.join(" ")).toMatch(/guard/);
-    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart/);
+    expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\./);
+    // the headline says what was compared and nothing more
+    expect(value.headline).not.toMatch(/his own take|the picture|the frames it wrote|his card to the level/i);
+  });
+
+  it("keeps the proof as exactly what was measured: where, how deep, against what, and what it does not cover (B1)", () => {
+    const proof = value.report.proof as Rec;
+    const scales = (value.report.person as Rec).take_px_scale as number[];
+    expect(proof.what).toBe("the most the written pre-grain frames, read back from disk, differ from the card pass's frames rounded to 8 bits, on the deep core of his matte (alpha exactly 1, eroded past the reach of the outline finish), in 8-bit levels");
+    expect(proof.compared).toBe("the written frame (8-bit, after the outline finish, before the grain) with the card pass's frame (16-bit, rounded to 8)");
+    expect(proof.does_not_cover).toEqual(["the card pass itself, which resamples his take once (card_resample)", "the band nearer his outline, which the outline finish changes (finish.core_change)", "the film grain and the one encode, which follow"]);
+    expect(String(proof.measured_by)).toMatch(/^the worker, on the pre-grain frames it wrote and read back from disk; AVT holds the report/);
+    for (const text of [proof.what, proof.compared, proof.measured_by]) expect(String(text)).not.toMatch(/his own take|his take's|the picture/);
+    // the erosion used on every frame is at least what this finish reaches at his size on screen there, and is said
+    expect(proof.erode_px).toEqual(scales.map((scale) => maskInProofErode(kept.options.finish, scale)));
+    expect([proof.erode_px_least, proof.erode_px_most]).toEqual([Math.min(...(proof.erode_px as number[])), Math.max(...(proof.erode_px as number[]))]);
+    expect(proof.core_erode_px).toBe(3);
+    expect(proof.pixels).toBe(((value.report.matte as Rec).proof_core_px as number[]).reduce((a, b) => a + b, 0));
+    // what the finish changed in the plain core is kept apart from the proof, with levels, count and depth
+    const change = (value.report.finish as Rec).core_change as Rec;
+    expect(change).toMatchObject({ levels: expect.any(Number), frame: expect.any(Number), pixels: expect.any(Number), core_px: expect.any(Number), depth_px: expect.any(Number) });
+    expect(change.levels as number).toBeGreaterThan(0);
+    expect(value.warnings.join(" ")).toMatch(new RegExp(`The outline finish changed his card's pixels inside the 3 px solid core of his matte by up to ${change.levels} of 255 levels: ${change.pixels} of ${change.core_px} core pixels on frame ${change.frame}, reaching [\\d.]+ px inside his outline`));
+    expect((value.report.finish as Rec).order).toEqual(["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"]);
+  });
+
+  it("says what the job did to his pixels, once, and how the card pass resampled him (H3)", () => {
+    const report = value.report;
+    expect(report.what_it_is).toBe("his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.");
+    expect(report.his_pixels).toMatchObject({ model: "no model touches him and nothing of him is generated", resampled_times: 1 });
+    expect(String((report.his_pixels as Rec).changed_by_the_finish)).toMatch(/^the outline step changed his pixels by up to \d+ of 255 levels in a band reaching [\d.]+ px inside his outline/);
+    const card = report.card_resample as Rec;
+    const scales = (report.person as Rec).take_px_scale as number[];
+    expect(card).toMatchObject({ times: 1, interpolation: "Linear", measured: MASK_IN_CARD.measured });
+    expect(card.shown_px_per_take_px).toEqual({ first: scales[0], last: scales[5], at_widest_face: scales[(((report.person as Rec).face as Rec).widest_frame as number) - 1], widest_face_frame: ((report.person as Rec).face as Rec).widest_frame, least: Math.min(...scales), most: Math.max(...scales) });
+    expect(String(card.output)).toBe("the frame is 720 by 1280, the guide's size: his take is never shown with more pixels than that");
+    expect((report.limits as string[])[3]).toMatch(/^his take is sized and positioned to follow the camera, so its pixels are resampled once \(card_resample\), and the picture is the guide's size and no larger\. The proof says the written pre-grain frames hold the card pass's pixels deep inside his matte; it does not say they are his take's untouched pixels\.$/);
+    // nothing a person reads in the kept report says his pixels were redrawn, repainted, rebuilt or re-created
+    expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    // the card pass is held to the rule: never another interpolation, and the filter his size on screen gives
+    expect(errorOf(changed((b) => void ((b.report.card_resample as Rec).interpolation = "Closest")))).toMatch(/^the card pass did not read his take with Linear interpolation \(it says Closest\)/);
+    expect(errorOf(changed((b) => void ((b.report.card_resample as Rec).interpolation = "Cubic")))).toMatch(/Linear interpolation/);
+    expect(errorOf(changed((b) => void delete b.report.card_resample))).toMatch(/Linear interpolation/);
+    expect(errorOf(changed((b) => void (((b.report.card_resample as Rec).filter_px as number[])[5] = 1.5)))).toMatch(/^on frame 6 the card pass used a 1\.5 px filter; at his size on screen there it is 0\.01 px$/);
+    expect(errorOf(changed((b) => void ((b.report.card_resample as Rec).filter_px as number[]).pop()))).toMatch(/filter on every frame/);
+  });
+
+  it("holds the take to the guide's rate unless the row said to pair it by frame number (H1)", () => {
+    expect(errorOf(changed((b) => void (b.take.fps = 30)))).toMatch(/^him: his take is 30 frames a second and a guide is 24\./);
+    expect(errorOf(changed((b) => void (b.take.fps = null)))).toMatch(/gives no frame rate that reads/);
+    const paired = changed((b) => void (b.take.fps = 30), { options: { ...kept.options, take_frame_map: "index" } });
+    expect(paired).toMatchObject({ ok: true });
+    expect((paired as { value: MaskInResult }).value.warnings.join(" ")).toContain(`The take is 30 frames a second and a guide is 24. This mask-in said to pair it by frame number (take_frame_map "index")`);
+    expect(changed((b) => void (b.take.fps = 23.976))).toMatchObject({ ok: true });
+    expect(TAKE_FRAME_MAPS).toEqual(["index"]);
+  });
+
+  it("works out again what an untagged file was decoded as, from its height, and warns (H2)", () => {
+    // the fixture's take is 480 high and names no matrix: ffmpeg's own reading, said
+    expect((value.report.inputs as Rec).take).toMatchObject({ colour: { tagged: false, assumed: null, height: 480 } });
+    expect(value.warnings.join(" ")).toMatch(/The take's file does not say which colour matrix it was written with\. It is under 720 pixels high/);
+    expect((value.report.plate as Rec).colour).toEqual({ space: "bt709", range: "tv", tagged: true, assumed: null, height: 960 });
+    // the same plate with no tag is 960 high: BT.709, whatever the worker wrote of it
+    const untagged = changed((b) => {
+      b.plate.colour = { space: null, range: null };
+      ((b.report.plate as Rec).colour as Rec).assumed = "bt2020";
+    });
+    expect(untagged).toMatchObject({ ok: true });
+    const got = (untagged as { value: MaskInResult }).value;
+    expect((got.report.plate as Rec).colour).toEqual({ space: null, range: null, tagged: false, assumed: "bt709", height: 960 });
+    expect(got.warnings.join(" ")).toContain("The plate's file does not say which colour matrix it was written with. It was decoded as BT.709 because it is 960 pixels high (720 or more)");
+  });
+
+  it("counts what is near black at his soft edge and what the outline step touched at his head, and says each as a consequence (M1, M2)", () => {
+    const cut = (value.report.matte as Rec).cut_to_black as Rec;
+    expect(cut).toMatchObject({ warn_past: 0.25, worst_share: expect.any(Number) });
+    expect((cut.px as unknown[]).length).toBe(6);
+    expect(value.warnings.join(" ")).not.toMatch(/cut to black/);
+    const dark = changed((b) => void ((((b.report.matte as Rec).cut_to_black as Rec).px as number[][])[3] = [600, 1000]));
+    expect(dark).toMatchObject({ ok: true });
+    expect((dark as { value: MaskInResult }).value.warnings.join(" ")).toContain("His take looks cut to black outside a hard outline while its matte is soft: on frame 4, 600 of 1000 pixels of his soft edge beside his body are near black where the body next to them is not. With edge colour from inside on, those edge pixels take the colour of his own neighbouring pixels. With edge_colour at 0 they show as a dark rim round him.");
+    expect(errorOf(changed((b) => void ((((b.report.matte as Rec).cut_to_black as Rec).px as number[][])[3] = [1001, 1000])))).toMatch(/near black beside his body/);
+    expect(errorOf(changed((b) => void delete (b.report.matte as Rec).cut_to_black))).toMatch(/near black beside his body/);
+    const touched = (value.report.head_still as Rec).outline_touched as Rec;
+    expect(touched).toMatchObject({ file: "still_head_closest_outline_touched.png", pixels: expect.any(Number), pixels_inside: expect.any(Number) });
+    expect(String(touched.what)).toContain("edge pixels take the colour of his own neighbouring pixels");
+    const inside = changed((b) => void ((((b.report.head_still as Rec).outline_touched as Rec).pixels_inside as number) = 36));
+    expect((inside as { value: MaskInResult }).value.warnings.join(" ")).toMatch(/^.*The outline step touched 36 pixels inside him in the head crop \(of \d+ touched there\)/);
+    expect(errorOf(changed((b) => void delete (b.report.head_still as Rec).outline_touched))).toMatch(/how many pixels of the head crop the outline step touched/);
+    expect(errorOf(changed((b) => void (((b.report.head_still as Rec).outline_touched as Rec).pixels_inside = 1e9)))).toMatch(/how many pixels of the head crop/);
+  });
+
+  it("carries a derived take as plain values only, and warns in plain words; says nothing when the worker said nothing", () => {
+    expect("derived_from" in ((value.report.inputs as Rec).take as Rec)).toBe(false);
+    expect(value.warnings.join(" ")).not.toMatch(/already a/);
+    const placed = changed((b) => void (b.take.derived_from = { method: "placed-take", asset_id: MATTE_ID.toUpperCase(), parent: false, note: "https://x.example/?token=1" }));
+    expect(placed).toMatchObject({ ok: true });
+    const got = (placed as { value: MaskInResult }).value;
+    expect(((got.report.inputs as Rec).take as Rec).derived_from).toEqual({ method: "placed-take", asset_id: MATTE_ID, parent: false, said_by: "the take's own asset row, read by AVT when the job was handed over" });
+    expect(got.warnings).toContain("The take on this card is already a placed copy of the original; this job resamples it once more.");
+    expect(JSON.stringify(got.report)).not.toContain("token=");
+    // what AVT reads off the take's own row at the claim
+    expect(takeDerivedOf({ metadata_json: null, parent_asset_id: null })).toBeNull();
+    expect(takeDerivedOf(null)).toBeNull();
+    expect(takeDerivedOf({ metadata_json: { derived_from: { asset_id: TAKE_ID, method: "placed-take", extra: "x" } } })).toEqual({ method: "placed-take", asset_id: TAKE_ID, parent: false });
+    expect(takeDerivedOf({ metadata_json: {}, parent_asset_id: MATTE_ID })).toEqual({ method: null, asset_id: MATTE_ID, parent: true });
+    expect(takeDerivedOf({ metadata_json: { derived_from: "a string" }, parent_asset_id: "not-an-id" })).toBeNull();
   });
 
   it("keeps the plate's pairing as AVT worked it out, not as the worker wrote it", () => {
@@ -199,16 +308,29 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
     const head = value.report.head_still as Rec;
     expect(head.frame).toBe(face.widest_frame);
     expect(head.resized).toBe(false);
-    expect(value.files.stills.map((s) => [s.label, s.frame])).toEqual([["first", 1], ["middle", 3], ["last", 6], ["head_closest", head.frame]]);
+    expect(value.files.stills.map((s) => [s.label, s.frame])).toEqual([["first", 1], ["middle", 3], ["last", 6], ["head_closest", head.frame], ["head_outline_touched", head.frame]]);
   });
 
-  it("is refused when the proof is not 0, was taken on no pixel, or not on the core the report gives", () => {
-    expect(errorOf(changed((b) => void ((b.report.proof as Rec).levels = 1)))).toMatch(/^the proof is not 0: inside the solid core of his matte the composite differs from his card by 1 of 255 levels/);
+  it("is refused when the proof is not 0, was taken on no pixel, not on the deep core the report gives, or nearer his outline than the finish reaches (B1)", () => {
+    expect(errorOf(changed((b) => void ((b.report.proof as Rec).levels = 1)))).toBe("the proof is not 0: on the deep core of his matte the written frames differ from the card pass's frames by 1 of 255 levels. Nothing was filed.");
     expect(errorOf(changed((b) => void delete b.report.proof))).toMatch(/^the proof is not 0/);
     expect(errorOf(changed((b) => void ((b.report.proof as Rec).levels = "0")))).toMatch(/^the proof is not 0/);
-    expect(errorOf(changed((b) => void ((b.report.proof as Rec).pixels = 0)))).toMatch(/sum of the cores/);
-    expect(errorOf(changed((b) => void ((b.report.proof as Rec).pixels = ((b.report.proof as Rec).pixels as number) - 1)))).toMatch(/sum of the cores/);
-    expect(errorOf(changed((b) => void ((b.report.matte as Rec).core_px = [0, 0, 0, 0, 0, 0])))).toMatch(/sum of the cores/);
+    expect(errorOf(changed((b) => void ((b.report.proof as Rec).pixels = 0)))).toMatch(/sum of the proof's cores, or it is none/);
+    expect(errorOf(changed((b) => void ((b.report.proof as Rec).pixels = ((b.report.proof as Rec).pixels as number) - 1)))).toMatch(/sum of the proof's cores/);
+    expect(errorOf(changed((b) => void ((b.report.matte as Rec).proof_core_px = [0, 0, 0, 0, 0, 0])))).toMatch(/sum of the proof's cores/);
+    // a deep core cannot be larger than the plain core it is cut from
+    expect(errorOf(changed((b) => void ((b.report.matte as Rec).core_px = [0, 0, 0, 0, 0, 0])))).toMatch(/larger than the solid core it is cut from/);
+    expect(errorOf(changed((b) => void delete (b.report.matte as Rec).proof_core_px))).toMatch(/the proof's core, on every frame/);
+    // the erosion is worked out here from the row's finish and the reported scale: a proof taken nearer is refused
+    const least = maskInProofErode(kept.options.finish, ((kept.maskIn.report as Rec).person as Rec).take_px_scale ? (((kept.maskIn.report as Rec).person as Rec).take_px_scale as number[])[5] : 1);
+    expect(errorOf(changed((b) => void (((b.report.proof as Rec).erode_px as number[])[5] = least - 1)))).toMatch(new RegExp(`^on frame 6 the proof was taken ${least - 1} px inside his matte, and with this finish at his size on screen there the outline finish reaches ${least - 1} px: ${least} px is the least\\. Nothing was filed\\.$`));
+    expect(errorOf(changed((b) => void (((b.report.proof as Rec).erode_px as number[])[0] = 3)))).toMatch(/^on frame 1 the proof was taken 3 px inside his matte/);
+    expect(errorOf(changed((b) => void delete (b.report.proof as Rec).erode_px))).toMatch(/how far inside his matte it was taken on every frame/);
+    // a proof taken deeper than the least is accepted (the least is worked out from the scale the worker reports)
+    expect(changed((b) => void (((b.report.proof as Rec).erode_px as number[])[5] = least + 5))).toMatchObject({ ok: true });
+    // what the finish changed in the plain core has to come with its count and depth, and cannot be non-zero with the wrap off
+    expect(errorOf(changed((b) => void delete ((b.report.finish as Rec).core_change as Rec).depth_px))).toMatch(/does not give the frame, the count of pixels and how deep they reach/);
+    expect(errorOf(changed((b) => void (((b.report.finish as Rec).core_change as Rec).core_px = 1)))).toMatch(/count of pixels and how deep|not that frame's core/);
   });
 
   it("is refused when the camera is not where the guide's keys put it, on a key or between two", () => {
@@ -251,7 +373,7 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   it("is refused when the head still is not said, was resized, or a file's record is missing, too large or out of order", () => {
     expect(errorOf(changed((b) => void ((b.report.head_still as Rec).resized = true)))).toMatch(/not resized/);
     expect(errorOf(changed((b) => void delete b.report.head_still))).toMatch(/which frame his head was cut from/);
-    expect(errorOf(changed((b) => void (b.files.stills as Rec[]).pop()))).toMatch(/four stills/);
+    expect(errorOf(changed((b) => void (b.files.stills as Rec[]).pop()))).toMatch(/five stills/);
     expect(errorOf(changed((b) => void (b.files.stills as Rec[]).reverse()))).toMatch(/missing or out of order/);
     expect(errorOf(changed((b) => void (b.files.clip = { sha256: "nope", bytes: 10 })))).toMatch(/clip has no sha256/);
     expect(errorOf(changed((b) => void ((b.files.clip as Rec).bytes = 2 * 1024 * 1024 * 1024)))).toMatch(/MB/);
@@ -271,8 +393,10 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 
   it("says a job's result in one line, and notes its assets for what they are", () => {
-    expect(maskInSummary("B1 push in", value)).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: 0 of 255 levels apart inside the solid core of his matte \(\d+ pixels\)\./);
+    expect(maskInSummary("B1 push in", value)).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
     const note = maskInNote("B1 push in", "clip, silent", value);
+    expect(note).toMatch(/no model touches him and nothing of him is generated; his take resampled once, by the card pass/);
+    expect(`${note} ${maskInSummary("B1 push in", value)}`).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|his own take/i);
     expect(note).toMatch(/one flat card over a plate/);
     expect(note).toMatch(/not selected, not judged/);
     expect(note).not.toMatch(/3D/);
@@ -294,13 +418,16 @@ describe("the SQL door (supabase/migrations/20261211000000_mask_ins.sql), read a
   it("holds the options, the note, the frame map and the plate's types to the same limits", () => {
     expect(door).toContain(`octet_length(v_options::text) > ${MASK_IN_LIMITS.optionsChars} then`);
     expect(door).toContain(`char_length(v_options ->> 'note') > ${MASK_IN_LIMITS.noteChars} then`);
-    expect(door).toContain(`v_key not in ('frame_map', 'finish', 'note')`);
+    expect(door).toContain(`v_key not in ('frame_map', 'take_frame_map', 'finish', 'note')`);
+    expect(door).toContain(`(v_options ->> 'take_frame_map') <> '${TAKE_FRAME_MAPS[0]}'`);
     expect(door).toContain(`(v_options ->> 'frame_map') not in (${PLATE_FRAME_MAPS.map((m) => `'${m}'`).join(", ")})`);
     expect(door).toContain(`v_plate_type not in (${PLATE_TYPES.map((t) => `'${t}'`).join(", ")})`);
     // the job it queues is the method the worker API knows, and carries no path, command or option
     expect(door).toContain(`'method_id', '${MASK_IN_METHOD}'`);
     const settings = door.slice(door.indexOf("jsonb_build_object("), door.indexOf("returning id into v_job"));
     expect(settings).not.toMatch(/options|path|command|frame_map|finish/);
+    // the note is counted in characters on both sides (char_length is code points; maskIn.test.ts holds the edge to it)
+    expect(door).not.toMatch(/octet_length\(v_options ->> 'note'\)/);
   });
 
   it("is a security-definer door with a fixed search path, for a signed-in user only, over a table a client cannot write", () => {

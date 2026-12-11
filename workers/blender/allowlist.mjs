@@ -184,10 +184,16 @@ export function readTakeProbe(stdout) {
  * take with an edit list did. Fewer files than asked is then what the worker counts and stops on. `width` and
  * `height` are the take's own size as the probe read it.
  *
+ * `matrix` is for a take whose file names no colour matrix: "bt709" has it read as BT.709 (maskIn.mjs
+ * maskInColourRule decides when). Left out, the command is the one a shot guide has always run, and ffmpeg reads
+ * the file's own tag, or BT.601 where there is none. The matte is a grey picture: only its brightness is read,
+ * so no matrix applies to it.
+ *
  * Every argument is built here. The two inputs are files the worker fetched from AVT, the output folder is the
  * job's own, and the numbers are whole and in range. A job row supplies nothing.
  */
-export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, count, width, height } = {}) {
+export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, count, width, height, matrix = null } = {}) {
+  if (matrix !== null && matrix !== "bt709") throw new Error("the take decode knows one matrix for an untagged file: bt709");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the take decode needs ffmpeg");
   for (const [what, value] of [["take file", takeFile], ["matte file", matteFile], ["output folder", outDir]]) {
     if (!absolute(value)) throw new Error(`the take decode needs an absolute ${what} path`);
@@ -198,7 +204,7 @@ export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, 
   const pick = `select='between(n,${first - 1},${first + count - 2})',settb=1/1000,setpts=N*40`;
   const graph = [
     "sws_flags=accurate_rnd+full_chroma_int+bicubic",
-    `[0:v:0]${pick},format=rgba[take]`,
+    `[0:v:0]${pick},${matrix ? `scale=in_color_matrix=${matrix}:in_range=auto:out_range=full,` : ""}format=rgba[take]`,
     `[1:v:0]${pick},scale=${width}:${height}:in_range=auto:out_range=full,format=gray[matte]`,
     "[take][matte]alphamerge=shortest=1[card]",
   ].join(";");
@@ -278,10 +284,16 @@ export function readPlateProbe(stdout) {
  * through the same filter untouched in size, for its one conversion to RGB. No model, no second pass. `width` and
  * `height` are the guide's.
  *
+ * `matrix` is for a plate whose file names no colour matrix: "bt709" has it read as BT.709, the way a browser
+ * plays an untagged file 720 pixels high or more (maskIn.mjs maskInColourRule decides when). Left out, ffmpeg
+ * reads the file's own tag, or BT.601 where there is none: an untagged BT.709 plate read that way comes out with
+ * its reds and greens off (measured: 200, 30, 30 came back 185, 11, 31).
+ *
  * Every argument is built here. The input is a file the worker fetched from AVT, the output folder is the job's
  * own, and the numbers are whole and in range. A job row supplies nothing.
  */
-export function plateDecodeCommand({ ffmpeg, plateFile, outDir, count, width, height } = {}) {
+export function plateDecodeCommand({ ffmpeg, plateFile, outDir, count, width, height, matrix = null } = {}) {
+  if (matrix !== null && matrix !== "bt709") throw new Error("the plate decode knows one matrix for an untagged file: bt709");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the plate decode needs ffmpeg");
   for (const [what, value] of [["plate file", plateFile], ["output folder", outDir]]) {
     if (!absolute(value)) throw new Error(`the plate decode needs an absolute ${what} path`);
@@ -291,7 +303,7 @@ export function plateDecodeCommand({ ffmpeg, plateFile, outDir, count, width, he
   if (!wholeIn(width, 2, PLATE_OUT_MAX) || !wholeIn(height, 2, PLATE_OUT_MAX)) throw new Error(`the plate decode needs the guide's frame size, each side from 2 to ${PLATE_OUT_MAX}`);
   const graph = [
     "sws_flags=accurate_rnd+full_chroma_int+bicubic",
-    `[0:v:0]select='between(n,0,${count - 1})',settb=1/1000,setpts=N*40,scale=${width}:${height}:in_range=auto:out_range=full,format=rgb24[plate]`,
+    `[0:v:0]select='between(n,0,${count - 1})',settb=1/1000,setpts=N*40,scale=${width}:${height}:${matrix ? `in_color_matrix=${matrix}:` : ""}in_range=auto:out_range=full,format=rgb24[plate]`,
   ].join(";");
   return [
     ffmpeg,

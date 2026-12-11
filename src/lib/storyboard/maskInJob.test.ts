@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MASK_IN_JOB_GONE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -20,6 +20,7 @@ const stored = (outputs: Rec = {}) => ({
     stills: [
       { label: "first", frame: 1, path: "u/p/guides/g1/mask-ins/j1/still_first.png", asset_id: "a2" },
       { label: "head_closest", frame: 6, path: "u/p/guides/g1/mask-ins/j1/still_head_closest.png", asset_id: "a5" },
+      { label: "head_outline_touched", frame: 6, path: "u/p/guides/g1/mask-ins/j1/still_head_closest_outline_touched.png", asset_id: "a6" },
     ],
     song_copy_asset_id: null,
     ...outputs,
@@ -29,7 +30,10 @@ const row = (over: Partial<MaskInRow> = {}): MaskInRow => ({ id: "m1", guide_id:
 
 describe("what a mask-in's row says", () => {
   it("says what a mask-in is and what it is not, in words that never call it 3D or approved", () => {
-    expect(MASK_IN_WORDS).toMatch(/His pixels are laid, not redrawn/);
+    // the limit line, said once: what the job does to his pixels, and what the card pass keeps of them, as measured
+    expect(MASK_IN_LIMIT_LINE).toMatch(/^No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\. The outline step then changes only a band at his outline: edge pixels take the colour of his own neighbouring pixels/);
+    expect(MASK_IN_LIMIT_LINE).toMatch(/half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. The picture is the guide's size and no larger\.$/);
+    expect(`${MASK_IN_WORDS} ${MASK_IN_LIMIT_LINE}`).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|3D|approved|verified/i);
     expect(MASK_IN_WORDS).toMatch(/A card is one flat view: it reads only while the camera stays near its front/);
     expect(MASK_IN_WORDS).toMatch(/not relit or graded to the plate here/);
     expect(MASK_IN_WORDS).toMatch(/a draft, not the final picture\.$/);
@@ -74,6 +78,9 @@ describe("the form, checked before the door is asked", () => {
   it("sends only what was changed, and holds each number to the worker's own bounds", () => {
     expect(checkMaskIn(PLATE, "nearest", { wrap: "0.1", grain: "0", edge_colour: " " })).toEqual({ ok: true, plateAssetId: PLATE, options: { frame_map: "nearest", finish: { wrap: 0.1, grain: 0 } } });
     expect(checkMaskIn(PLATE, "", { wrap: "0.5" })).toEqual({ ok: false, errors: ["options.finish.wrap must be between 0 and 0.15."] });
+    // a take at another rate is paired by frame number only when the form says so
+    expect(checkMaskIn(PLATE, "", {}, "index")).toEqual({ ok: true, plateAssetId: PLATE, options: { take_frame_map: "index" } });
+    expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
     expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0 });
@@ -101,7 +108,15 @@ describe("what a stored mask-in shows", () => {
     const render = maskInRender({ status: "complete", clip_path: "u/p/guides/g1/mask-ins/j1/mask_in.mp4", report: stored() })!;
     expect(render).toMatchObject({ frames: 6, width: 720, height: 1280, proofLevels: 0, proofPixels: accepted.value.proofPixels, songCopyAssetId: null });
     expect(render.headline).toBe(accepted.value.headline);
-    expect(render.headline).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart/);
+    expect(render.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px/);
+    // the proof as exactly what was compared, and what the job did to his pixels, as measured
+    expect(render.proofLine).toMatch(/^Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\.$/);
+    expect(render.proofLine).not.toMatch(/his own take|the picture/);
+    expect(render.hisPixels[0]).toBe("No model touches him and nothing of him is generated. His take is resampled once by this job (the card pass: his take is sized and positioned to follow the camera, once (card_resample)).");
+    expect(render.hisPixels[1]).toMatch(/^The outline step changed his pixels by up to \d+ of 255 levels in a band reaching [\d.]+ px inside his outline/);
+    expect(render.hisPixels[2]).toMatch(/^One film grain over the whole frame, then one encode\./);
+    expect(render.shown).toMatch(/^One pixel of his take covers 0\.62 frame pixels on the first frame, 1\.27 on the last, and 1\.27 where his face is widest \(frame 6\)\. The picture is 720 by 1280, the guide's size, and no larger\.$/);
+    expect(render.outlineStill).toEqual({ bucket: "project-exports", path: "u/p/guides/g1/mask-ins/j1/still_head_closest_outline_touched.png", frame: 6, pixels: ((accepted.value.report.head_still as Rec).outline_touched as Rec).pixels, pixelsInside: ((accepted.value.report.head_still as Rec).outline_touched as Rec).pixels_inside });
     expect(render.warnings).toEqual(accepted.value.warnings);
     expect(render.plate[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
     expect(render.plate.join(" ")).toMatch(/The plate was resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
@@ -116,6 +131,7 @@ describe("what a stored mask-in shows", () => {
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");
     expect(other.headStill).toBeNull();
+    expect(other.outlineStill).toBeNull();
     expect(other.songCopyAssetId).toBe("a9");
   });
 });

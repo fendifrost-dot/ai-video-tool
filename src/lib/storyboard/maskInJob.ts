@@ -2,14 +2,26 @@
  * A mask-in (SQL `queue_mask_in`, method "mask-in").
  *
  * A mask-in is his real take, on a shot guide's one flat take card, laid over a plate (a video of the project)
- * frame by frame through the guide's camera. His pixels are laid, not redrawn. It is one flat view of the take: it
- * reads only while the camera stays near the card's front. It is a draft, not the final picture.
+ * frame by frame through the guide's camera. No model touches him and nothing of him is generated: his take is
+ * sized and positioned to follow the camera, which resamples it once. It is one flat view of the take: it reads
+ * only while the camera stays near the card's front. It is a draft, not the final picture.
  *
  * This file only turns a `mask_ins` row into the words the Setup page shows, and says early what the database and
  * the Studio would refuse later. The option check itself is the shared one (`_shared/maskIn.ts`, the same text the
  * worker runs). No network.
  */
-import { MASK_IN_BOUNDS, MASK_IN_FINISH, MASK_IN_FPS, maskInCardOf, maskInVerdict, validateMaskInOptions } from "../../../supabase/functions/_shared/maskIn.ts";
+import {
+  MASK_IN_BOUNDS,
+  MASK_IN_CARD_LINE,
+  MASK_IN_FINISH,
+  MASK_IN_FPS,
+  MASK_IN_HIS_PIXELS_LINE,
+  maskInCardOf,
+  maskInHisPixels,
+  maskInProofLine,
+  maskInVerdict,
+  validateMaskInOptions,
+} from "../../../supabase/functions/_shared/maskIn.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "../../../supabase/functions/_shared/subject3d.ts";
 
 /** The asset types a plate may be: the project's video assets, the same list the worker API holds (`PLATE_TYPES`). */
@@ -21,7 +33,9 @@ export const PLATE_FPS = MASK_IN_FPS as number;
 
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =
-  "His take on its card is laid over the plate, frame by frame, through this guide's camera. His pixels are laid, not redrawn. A card is one flat view: it reads only while the camera stays near its front. Nothing of the plate is drawn in front of him, and he is not relit or graded to the plate here. The result is a draft, not the final picture.";
+  "His take on its card is laid over the plate, frame by frame, through this guide's camera. A card is one flat view: it reads only while the camera stays near its front. Nothing of the plate is drawn in front of him, and he is not relit or graded to the plate here. The result is a draft, not the final picture.";
+/** The limit line, said once beside the control: what this job does to his pixels, and what the card pass keeps of them. */
+export const MASK_IN_LIMIT_LINE = `${MASK_IN_HIS_PIXELS_LINE as string} ${MASK_IN_CARD_LINE as string}`;
 
 export type MaskInRow = {
   id: string;
@@ -46,6 +60,11 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 const text = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const rec = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** A line with a capital first letter and a full stop. */
+const sentence = (s: string): string => {
+  const t = s.charAt(0).toUpperCase() + s.slice(1);
+  return /[.!?]$/.test(t) ? t : `${t}.`;
+};
 
 function reasonOf(...reasons: (string | null | undefined)[]): string {
   for (const r of reasons) {
@@ -92,9 +111,10 @@ export type CheckedMaskIn = { ok: true; plateAssetId: string; options: Record<st
 
 /**
  * What the form holds, checked before the door is asked. `plateId` is typed; `frameMap` is "" (the plate is 24
- * frames a second), "index" or "nearest"; `finish` holds only the numbers that were changed, as typed.
+ * frames a second), "index" or "nearest"; `finish` holds only the numbers that were changed, as typed;
+ * `takeFrameMap` is "" (his take is 24 frames a second, or the job stops and says so) or "index".
  */
-export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<Record<string, string>>): CheckedMaskIn {
+export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<Record<string, string>>, takeFrameMap = ""): CheckedMaskIn {
   const errors: string[] = [];
   const id = plateId.trim().toLowerCase();
   if (!id) errors.push("Give the plate: the id of a video in this project.");
@@ -106,7 +126,7 @@ export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<
     if (!Number.isFinite(n)) errors.push(`${key} must be a number.`);
     else numbers[key] = n;
   }
-  const options: Record<string, unknown> = { ...(frameMap ? { frame_map: frameMap } : {}), ...(Object.keys(numbers).length ? { finish: numbers } : {}) };
+  const options: Record<string, unknown> = { ...(frameMap ? { frame_map: frameMap } : {}), ...(takeFrameMap ? { take_frame_map: takeFrameMap } : {}), ...(Object.keys(numbers).length ? { finish: numbers } : {}) };
   const checked = validateMaskInOptions(options) as { ok: boolean; errors: string[] };
   for (const line of checked.errors) errors.push(/[.!?]$/.test(line) ? line : `${line}.`);
   return errors.length ? { ok: false, errors } : { ok: true, plateAssetId: id, options };
@@ -129,9 +149,18 @@ export type MaskInRender = {
   headline: string;
   /** One sentence each. Every one is a thing to know that changed nothing. */
   warnings: string[];
-  /** The most the composite differs from his card inside the solid core of his matte, in levels of 255. 0 on every stored render. */
+  /**
+   * The most the written pre-grain frames, read back from disk, differ from the card pass's frames on the deep core
+   * of his matte (alpha 1, eroded past the outline finish's reach), in levels of 255. 0 on every stored render.
+   */
   proofLevels: number | null;
   proofPixels: number | null;
+  /** The proof in one sentence: exactly what was compared, and what it does not cover. */
+  proofLine: string;
+  /** What this job did to his pixels, as sentences: no model, resampled once, what the outline step changed, what follows. */
+  hisPixels: string[];
+  /** How many frame pixels one pixel of his take covers on the first and last frame and where his face is widest. Null when not reported. */
+  shown: string | null;
   /** How the plate was paired and resized, as sentences. */
   plate: string[];
   /** His face's width in pixels on the first and last frame and at its widest. */
@@ -141,6 +170,8 @@ export type MaskInRender = {
   clip: { bucket: string; path: string } | null;
   /** His head at the frame where his face is widest, cut from the frame and not resized: the outline check. */
   headStill: { bucket: string; path: string; frame: number | null } | null;
+  /** The same crop with every pixel the outline step touched marked: a check picture, not a frame of the clip. */
+  outlineStill: { bucket: string; path: string; frame: number | null; pixels: number | null; pixelsInside: number | null } | null;
   songCopyAssetId: string | null;
 };
 
@@ -157,8 +188,22 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
   const path = text(row?.clip_path) ?? text(rec(outputs?.clip)?.path);
   const proof = rec(report.proof);
   const face = rec(rec(report.person)?.face);
-  const head = (Array.isArray(outputs?.stills) ? outputs.stills : []).map(rec).find((s) => s?.label === "head_closest");
+  const stills = (Array.isArray(outputs?.stills) ? outputs.stills : []).map(rec);
+  const head = stills.find((s) => s?.label === "head_closest");
+  const marked = stills.find((s) => s?.label === "head_outline_touched");
+  const touched = rec(rec(report.head_still)?.outline_touched);
   const settings = rec(rec(report.finish)?.settings) ?? {};
+  const his = (rec(report.his_pixels) ?? (maskInHisPixels as (r: unknown) => Record<string, unknown>)(report)) as Record<string, unknown>;
+  const times = num(his.resampled_times) ?? 1;
+  const hisPixels = [
+    `${sentence(text(his.model) ?? "no model touches him and nothing of him is generated")} His take is resampled ${times === 1 ? "once" : `${times} times`} by this job (${text(his.resampled_by) ?? "the card pass"}).`,
+    ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),
+  ];
+  const scale = rec(rec(report.card_resample)?.shown_px_per_take_px);
+  const at = (v: unknown) => (num(v) === null ? "not measured" : `${(num(v) as number).toFixed(2)}`);
+  const shown = scale
+    ? `One pixel of his take covers ${at(scale.first)} frame pixels on the first frame, ${at(scale.last)} on the last${num(scale.at_widest_face) !== null ? `, and ${at(scale.at_widest_face)} where his face is widest${num(scale.widest_face_frame) !== null ? ` (frame ${num(scale.widest_face_frame)})` : ""}` : ""}. The picture is ${num(report.width) ?? "?"} by ${num(report.height) ?? "?"}, the guide's size, and no larger.`
+    : null;
   return {
     frames: num(report.frames),
     width: num(report.width),
@@ -167,11 +212,15 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
     warnings: verdict.lines.map(String),
     proofLevels: num(proof?.levels),
     proofPixels: num(proof?.pixels),
+    proofLine: (maskInProofLine as (r: unknown) => string)(report),
+    hisPixels,
+    shown,
     plate: (Array.isArray(rec(report.plate)?.said) ? (rec(report.plate)?.said as unknown[]) : []).map((s) => text(s)).filter((s): s is string => s !== null),
     face: { first: num(face?.first), last: num(face?.last), widest: num(face?.widest), widestFrame: num(face?.widest_frame) },
     finish: Object.fromEntries(Object.entries(settings).filter((e): e is [string, number] => num(e[1]) !== null)),
     clip: path ? { bucket, path } : null,
     headStill: text(head?.path) ? { bucket, path: text(head?.path) as string, frame: num(head?.frame) } : null,
+    outlineStill: text(marked?.path) ? { bucket, path: text(marked?.path) as string, frame: num(marked?.frame), pixels: num(touched?.pixels), pixelsInside: num(touched?.pixels_inside) } : null,
     songCopyAssetId: text(outputs?.song_copy_asset_id),
   };
 }

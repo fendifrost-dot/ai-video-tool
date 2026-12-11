@@ -1,12 +1,28 @@
-// A mask-in, from the MCP side. $0. The Mac Studio worker renders it; nothing is generated and nothing is redrawn.
+// A mask-in, from the MCP side. $0. The Mac Studio worker renders it; no model touches him and nothing of him is
+// generated.
 // A mask-in is his real take, on the one flat take card of a saved shot guide, laid over a plate (a video asset of
-// the project) frame by frame, through the guide's own camera. His pixels are laid, not redrawn. It is one flat
+// the project) frame by frame, through the guide's own camera. His take is sized and positioned to follow the
+// camera, which resamples it once. It is one flat
 // view of the take: it reads only while the camera stays near the card's front, and it is not a 3D figure.
 // queue_mask_in checks the options and calls the owner's door (SQL queue_mask_in): a guide id, a plate's asset id
 // and options; no path, no command. mask_in_get reads what is stored and what a render reported. No tool here
 // changes a take, a plate, a shot's selection, a cut or the song.
 import { GUIDE_LIMITS } from "../_shared/shotGuide.ts";
-import { MASK_IN_BOUNDS, MASK_IN_FINISH, MASK_IN_FPS, MASK_IN_LIMITS, PLATE_FILTER, PLATE_FRAME_MAPS, maskInCardOf, maskInVerdict, validateMaskInOptions } from "../_shared/maskIn.ts";
+import {
+  MASK_IN_BOUNDS,
+  MASK_IN_CARD_LINE,
+  MASK_IN_FINISH,
+  MASK_IN_FPS,
+  MASK_IN_HIS_PIXELS_LINE,
+  MASK_IN_LIMITS,
+  PLATE_FILTER,
+  PLATE_FRAME_MAPS,
+  UNTAGGED_BT709_HEIGHT,
+  maskInCardOf,
+  maskInProofLine,
+  maskInVerdict,
+  validateMaskInOptions,
+} from "../_shared/maskIn.ts";
 import { MASK_IN_LIMIT, PLATE_TYPES } from "../_shared/maskInJob.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -20,7 +36,7 @@ export const MASK_IN_TOOLS = [
   {
     name: "queue_mask_in",
     description:
-      `Queue a mask-in, as a job for the owner's Studio worker: his real take, on a saved shot guide's one flat take card, laid over a plate frame by frame through that guide's camera. $0, no generation, no paid call, no model. His pixels are laid, not redrawn. The guide (shot_guide_save) must have exactly one take_card person: that card's take and matte are what is laid, and the guide's keyed camera is the camera. The plate is a video asset of the guide's project, named by id (plate_asset_id): the clip that was generated from this guide's own move. The worker renders the card alone through the guide's camera on a transparent frame at the guide's size, brings the plate to the guide's size and count of frames, and lays the card over it with the matte as it came. The plate is paired to the guide BY FRAME NUMBER, never by clock: plate frame n on guide frame n. A plate of another size is resized once with ffmpeg's ${PLATE_FILTER} scaler (no model, no upscaler); a plate of another shape is refused; a plate shorter than the guide is refused in words (it is never held, looped or stretched); a plate longer than the guide gives its first frames and the report says how many are unused; a plate that is not ${MASK_IN_FPS} frames a second is refused unless options.frame_map says how to pair it (${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" or ")}: "index" is plate frame n on guide frame n, so the plate changes speed; "nearest" is the plate frame nearest each guide frame's time, so plate frames are dropped or repeated). What was done is in the report as numbers and as sentences. Then the outline finish: options.finish, every number optional, the Meditate chain's numbers when left out: ${FINISH_WORDS}; 0 switches a step off, and none is a rule. edge_colour is a length on him in pixels of his take; edge_tween is recorded and NOT applied (a card shows a new take frame on every guide frame, and nothing across time is done to the matte); the grain is laid once, last. No choke, median, hold, freeze or re-key of the matte. His take is not relit or graded to the plate by this job. THE PROOF: before the finish, inside the solid core of his matte, the composite must equal his card to the level (0 of 255 apart); a render that does not hold that is not filed. The job files a clip, a copy with the song under it at the shot's song time when the project has a song, four full-size stills (first, middle, last, and his head at the frame where his face is widest, cut from the frame and not resized: the outline check), and a report. All are filed on the guide's shot as reference: a draft, not selected, not judged, not the final picture. What it cannot do: ${MASK_IN_LIMIT}; it is not a 3D figure, and the report lists the frames seen from more than ${GUIDE_LIMITS.cardWarnDegrees} degrees off the card's front and gives his face's width in pixels on every frame. Nothing of the set is drawn in front of him. The guide's other people are not drawn. The mask-in is tied to the guide's revision as it is now: a guide saved again before the worker claims the job stops the job, in words. The same guide revision, plate and options already queued or rendering returns that job. Read the result with mask_in_get, the job with avt_job_status (job_id).`,
+      `Queue a mask-in, as a job for the owner's Studio worker: his real take, on a saved shot guide's one flat take card, laid over a plate frame by frame through that guide's camera. $0, no generation, no paid call. ${MASK_IN_HIS_PIXELS_LINE} ${MASK_IN_CARD_LINE} The guide (shot_guide_save) must have exactly one take_card person: that card's take and matte are what is laid, and the guide's keyed camera is the camera. The plate is a video asset of the guide's project, named by id (plate_asset_id): the clip that was generated from this guide's own move. The worker renders the card alone through the guide's camera on a transparent frame at the guide's size, brings the plate to the guide's size and count of frames, and lays the card over it with the matte as it came. The plate is paired to the guide BY FRAME NUMBER, never by clock: plate frame n on guide frame n. A plate of another size is resized once with ffmpeg's ${PLATE_FILTER} scaler (no model, no upscaler); a plate of another shape is refused; a plate shorter than the guide is refused in words (it is never held, looped or stretched); a plate longer than the guide gives its first frames and the report says how many are unused; a plate that is not ${MASK_IN_FPS} frames a second is refused unless options.frame_map says how to pair it (${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" or ")}: "index" is plate frame n on guide frame n, so the plate changes speed; "nearest" is the plate frame nearest each guide frame's time, so plate frames are dropped or repeated). His take is paired to the guide by frame number too (the card's take_frame): a take that is not ${MASK_IN_FPS} frames a second stops the job in words, unless options.take_frame_map is "index" (take frame n on guide frame n, so his take changes speed; the report says by how much). A take or a plate whose file names no colour matrix is decoded as BT.709 when it is ${UNTAGGED_BT709_HEIGHT} pixels high or more (the way a browser reads it), and the report and a warning say so. What was done is in the report as numbers and as sentences. Then the outline finish: options.finish, every number optional, the Meditate chain's numbers when left out: ${FINISH_WORDS}; 0 switches a step off, and none is a rule. edge_colour is a length on him in pixels of his take; edge_tween is recorded and NOT applied (a card shows a new take frame on every guide frame, and nothing across time is done to the matte); the grain is laid once, last. No choke, median, hold, freeze or re-key of the matte. His take is not relit or graded to the plate by this job. THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level (0 of 255 apart) on the deep core of his matte (alpha 1, eroded past the reach of the outline finish; the erosion used is in the report); a render that does not hold that is not filed. It does not cover the card pass itself (which resamples his take once), the band at his outline the finish changes (the report gives the levels, the count of pixels and the depth in pixels, and warns when it is not 0), or the grain and the one encode that follow. The job files a clip, a copy with the song under it at the shot's song time when the project has a song, five stills (first, middle, last; his head at the frame where his face is widest, cut from the frame and not resized: the outline check; and that same crop with every pixel the outline step touched marked, a check picture), and a report. All are filed on the guide's shot as reference: a draft, not selected, not judged, not the final picture. What it cannot do: ${MASK_IN_LIMIT}; it is not a 3D figure, and the report lists the frames seen from more than ${GUIDE_LIMITS.cardWarnDegrees} degrees off the card's front and gives his face's width in pixels on every frame. Nothing of the set is drawn in front of him. The guide's other people are not drawn. The mask-in is tied to the guide's revision as it is now: a guide saved again before the worker claims the job stops the job, in words. The same guide revision, plate and options already queued or rendering returns that job. Read the result with mask_in_get, the job with avt_job_status (job_id).`,
     inputSchema: {
       type: "object",
       properties: {
@@ -29,7 +45,7 @@ export const MASK_IN_TOOLS = [
         plate_asset_id: { type: "string", description: "The plate: a video asset of this project (avt_asset_list). It is read, never changed." },
         options: {
           type: "object",
-          description: `Optional. { frame_map: ${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" | ")} (only for a plate that is not ${MASK_IN_FPS} fps), finish: { ${Object.keys(MASK_IN_FINISH).join(", ")} }, note: text up to ${MASK_IN_LIMITS.noteChars} characters }. An unknown field is refused.`,
+          description: `Optional. { frame_map: ${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" | ")} (only for a plate that is not ${MASK_IN_FPS} fps), take_frame_map: "index" (only for a take that is not ${MASK_IN_FPS} fps), finish: { ${Object.keys(MASK_IN_FINISH).join(", ")} }, note: text up to ${MASK_IN_LIMITS.noteChars} characters }. An unknown field is refused.`,
         },
       },
       required: ["project_id", "guide_id", "plate_asset_id"],
@@ -38,7 +54,7 @@ export const MASK_IN_TOOLS = [
   {
     name: "mask_in_get",
     description:
-      `Read the project's mask-ins (his real take on a guide's flat take card, laid over a plate through the guide's camera), newest first (at most ${LIST_MAX}), one of them with mask_in_id, or a guide's with guide_id. For each: its guide and the guide revision it was queued for, its plate, the options as run, its status (queued, rendering, complete, failed), and what the render reported in plain words: THE PROOF (the most the composite differs from his card inside the solid core of his matte, which is 0 on every filed render, and on how many pixels), how the plate was paired and resized, the frames where the card is seen from the side, the frames where his matte is not fully solid, his face's width in pixels on the first and last frame and at its widest, and the head still that is the outline check. Each line is a thing to know that changed nothing; none is a judgement of the picture, which is the owner's. Also the clip, the song review copy and the four stills as asset ids, and the render job's status. with_frames: true (with mask_in_id) also returns the per-frame rows: the plate frame shown, the card's bounds in pixels, his head's box, his face's width and the angle. A complete mask-in is a rendered draft. It is not selected, not approved and not the final picture. Read only. $0.`,
+      `Read the project's mask-ins (his real take on a guide's flat take card, laid over a plate through the guide's camera), newest first (at most ${LIST_MAX}), one of them with mask_in_id, or a guide's with guide_id. For each: its guide and the guide revision it was queued for, its plate, the options as run, its status (queued, rendering, complete, failed), and what the render reported in plain words: THE PROOF (the most the written pre-grain frames, read back from disk, differ from the card pass's frames on the deep core of his matte, which is 0 on every filed render, on how many pixels and how far inside his matte), what the job did to his pixels (his_pixels: no model, resampled once by the card pass, what the outline step changed in levels and depth), how the card pass resampled his take and at what scale he is shown (card_resample), how the plate was paired and resized, the frames where the card is seen from the side, the frames where his matte is not fully solid, his face's width in pixels on the first and last frame and at its widest, the head still that is the outline check, and how many of its pixels the outline step touched. Each line is a thing to know that changed nothing; none is a judgement of the picture, which is the owner's. Also the clip, the song review copy and the five stills as asset ids, and the render job's status. with_frames: true (with mask_in_id) also returns the per-frame rows: the plate frame shown, the card's bounds in pixels, his head's box, his face's width and the angle. A complete mask-in is a rendered draft. It is not selected, not approved and not the final picture. Read only. $0.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -107,17 +123,20 @@ function maskInOut(row: Row, job: Row | null, guide: Row | null, withFrames: boo
         ? {
             words: verdict.headline,
             warnings: verdict.lines,
-            what_it_is: "his real take on one flat card over a plate, through the guide's camera. His pixels laid, not redrawn. A draft: not relit or graded to the plate, not selected, not judged, not the final picture.",
+            what_it_is: "his real take on one flat card over a plate, through the guide's camera. No model touches him and nothing of him is generated. A draft: not relit or graded to the plate, not selected, not judged, not the final picture.",
+            his_pixels: report.his_pixels ?? null,
+            proof_line: (maskInProofLine as (r: unknown) => string)(report),
             limits: report.limits ?? [],
             frames: report.frames,
             fps: report.fps,
             width: report.width,
             height: report.height,
-            proof: proof ? { levels: proof.levels, has_to_be: proof.has_to_be, pixels: proof.pixels, what: proof.what, measured_by: proof.measured_by, body: proof.body ?? null } : null,
+            proof: proof ? (withFrames ? proof : without(proof, ["erode_px", "finish_reach_px"])) : null,
+            card_resample: withFrames ? (report.card_resample ?? null) : without(recordOf(report.card_resample), ["filter_px"]),
             inputs: report.inputs ?? null,
             plate: withFrames ? plate : without(plate, ["frames"]),
             finish: report.finish ?? null,
-            matte: withFrames ? report.matte : without(recordOf(report.matte), ["solid_share", "core_px"]),
+            matte: withFrames ? report.matte : { ...without(recordOf(report.matte), ["solid_share", "core_px", "proof_core_px"]), cut_to_black: without(recordOf(recordOf(report.matte)?.cut_to_black), ["px"]) },
             person: person
               ? {
                   name: person.name,
@@ -196,7 +215,7 @@ export async function runMaskInTool(user: any, name: string, args: Record<string
       status: "queued",
       cost_usd: 0,
       what_it_is: `his real take on the guide's one flat take card, laid over the plate through the guide's camera. ${MASK_IN_LIMIT}. Not a 3D figure.`,
-      next: "The Studio worker renders it. Read the result with mask_in_get (mask_in_id), the job with avt_job_status (job_id). A plate that is shorter than the guide, of another shape, or not 24 frames a second with no frame_map stops the job in words. The result is a draft: not selected, not judged.",
+      next: "The Studio worker renders it. Read the result with mask_in_get (mask_in_id), the job with avt_job_status (job_id). A plate that is shorter than the guide, of another shape, or not 24 frames a second with no frame_map, or a take that is not 24 frames a second with no take_frame_map, stops the job in words. The result is a draft: not selected, not judged.",
     };
   }
   if (name === "mask_in_get") {

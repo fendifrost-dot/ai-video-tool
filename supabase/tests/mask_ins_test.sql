@@ -116,6 +116,7 @@ select pg_temp.refused('a frame_map nobody knows was stored', 'frame_map has to 
 select pg_temp.refused('a wrap past the approved limit was stored', 'finish.wrap has to be a number from 0 to 0.15', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"wrap": 0.5}}');
 select pg_temp.refused('a choke of the matte was stored', 'finish has no "choke"', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"choke": 0.15}}');
 select pg_temp.refused('a finish number that is text was stored', 'finish.grain has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"grain": "1.7"}}');
+select pg_temp.refused('a take_frame_map nobody knows was stored', 'take_frame_map has to be', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"take_frame_map": "nearest"}');
 select pg_temp.refused('a note that is not text was stored', 'the note has to be text', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"note": 5}');
 
 -- a client cannot write the row past the door

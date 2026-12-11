@@ -4,7 +4,7 @@
 //
 // A mask-in lays the performer's real take over a plate through a saved shot guide's camera: the guide gives
 // the camera move and where his take card stands, the plate is a video of the place made elsewhere from the same
-// move without him. His pixels are laid, not redrawn. It is his take on ONE FLAT CARD: it reads only while the
+// move without him. No model touches him and nothing of him is generated. It is his take on ONE FLAT CARD: it reads only while the
 // camera stays near the card's front, and nothing here calls it 3D.
 //
 // This module holds what is decided before a frame is touched: which options a mask-in takes and their bounds,
@@ -20,6 +20,18 @@
 // gives its first frames and the rest is said to be unused. What was done is written down as numbers and as
 // sentences, and the same sentences reach the job's log and the report.
 //
+// HIS TAKE is held the same way (maskInTakeRate): a card shows one take frame on each guide frame, so a take
+// that is not 24 frames a second would play at another speed and his mouth would leave the song. It stops the
+// job unless the job says to pair it by frame number as it is (take_frame_map "index").
+//
+// A FILE THAT DOES NOT SAY ITS COLOUR MATRIX (maskInColourRule) is read the way a browser plays it: as BT.709
+// when it is 720 pixels high or more, and with ffmpeg's own reading (BT.601) under that. The assumption is
+// written into the report and is a line to know.
+//
+// THE PROOF (maskInProofErode) is taken on the written pre-grain frames, on the part of his matte that is
+// solid PAST THE REACH of the outline finish. The reach is worked out here from the finish and his size on
+// screen, the same way mask_in_comp.py works it out, and AVT holds a report to it.
+//
 // The outline finish's numbers are the chain's own where they apply (docs/videos/meditate/build/01_THE_CHAIN.md
 // step 11; 08_FINISH.md). Every one can be set per render and none is a rule: 0 switches a step off.
 
@@ -31,6 +43,47 @@ export const PLATE_FPS_TOLERANCE = 0.05;
 export const PLATE_FRAME_MAPS = ["index", "nearest"];
 /** The one filter a plate of another size is resampled with, once, by ffmpeg's scaler in the decode. No model. */
 export const PLATE_FILTER = "bicubic";
+/** The one way a job may say a take at another rate is paired: by frame number, as it is. */
+export const TAKE_FRAME_MAPS = ["index"];
+/** From this height up, a file that names no colour matrix is read as BT.709, the way a browser plays it (worker.mjs REVIEW_COLOUR_FILTER). */
+export const UNTAGGED_BT709_HEIGHT = 720;
+/** The plain core of his matte: alpha exactly 1, eroded this many pixels (mask_in_comp.py CORE_ERODE_PX). */
+export const MASK_IN_CORE_ERODE_PX = 3;
+/** The deep core of the proof stands this far past the finish's reach (mask_in_comp.py PROOF_MARGIN_PX). */
+export const MASK_IN_PROOF_MARGIN_PX = 1;
+/** The last, fine blur of the edge band (mask_in_comp.py FINE_BLUR). */
+const FINE_BLUR = 0.6;
+/** The marked copy of the head still: every pixel the outline step touched, marked. */
+export const MASK_IN_TOUCHED_STILL = "still_head_closest_outline_touched.png";
+
+/**
+ * How the card pass resamples his take onto the frame (mask_in.py, which holds the same numbers; maskIn.test.ts
+ * reads that file and holds the two together). His take is sized and positioned to follow the camera, so its
+ * pixels are resampled once. The picture node reads "Linear"; Blender's "Cubic" was measured and is worse (a
+ * smoothing spline: it kept 30% of 1 px stripes at 1:1 where Linear kept 99%); "Closest" is never used. The
+ * render's reconstruction filter is `narrow` where one take pixel covers one frame pixel or more, and widens in a
+ * straight line to `wide` at `wideAt` and under, where a narrow filter lets moire through. `measured` is what a
+ * render kept of the RMS contrast of stripes of 80 and 180 on a synthetic take (mask_in_test.py).
+ */
+export const MASK_IN_CARD = Object.freeze({
+  interpolation: "Linear",
+  narrow: 0.01,
+  wide: 1.5,
+  wideAt: 0.75,
+  measured: Object.freeze({
+    how: "RMS contrast kept of stripes of 80 and 180, 1, 2 and 4 take pixels wide, on a synthetic take (mask_in_test.py); 1 is all of it",
+    "at_1_to_1": { on_the_grid: { "1px": 0.99, "2px": 0.99, "4px": 0.99 }, half_a_pixel_off: { "1px": 0.0, "2px": 0.71, "4px": 0.87 } },
+    "at_0.5": { on_the_grid: { "2px": 0.38, "4px": 0.66 }, half_a_pixel_off: { "2px": 0.0, "4px": 0.65 } },
+    means:
+      "at 1:1 his take's pixels come through as they are only where the card's pixels fall on the frame's. Half a pixel off, two neighbours are averaged: detail 1 pixel wide is lost, 2 pixels wide keeps 71%. Shown smaller than it is, his take is averaged down to the frame.",
+  }),
+});
+/** The card pass in one line, for a tool's description and the panel: what it does to his pixels, with the measured numbers. */
+export const MASK_IN_CARD_LINE =
+  "His take is sized and positioned to follow the camera, which resamples it once (linear, with the narrowest filter that does not alias). Measured on stripes at 1:1: on the pixel grid it keeps 99% of detail 1 pixel wide; half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4. The picture is the guide's size and no larger.";
+/** What this job does to his pixels, in one line: the panel's limit line and every description say this. */
+export const MASK_IN_HIS_PIXELS_LINE =
+  "No model touches him and nothing of him is generated. His take is resampled once by this job (the card pass). The outline step then changes only a band at his outline: edge pixels take the colour of his own neighbouring pixels, and a light wrap of the plate goes on the edge band; the report gives the levels and the depth measured. One grain and one encode follow.";
 
 /**
  * The outline finish as the Meditate chain ran it, where it applies to a card over a plate: edge colour from
@@ -72,7 +125,9 @@ export function plateAssetIdOk(id) {
 /**
  * Check a mask-in's options. Returns { ok, errors, options }. `options` is the whole of what a render is given:
  * { frame_map, finish, note } with every finish number filled in (the chain's where none was given), so a
- * stored row and a report say what was run and not what was left out. An unknown field is refused. Pure.
+ * stored row and a report say what was run and not what was left out; take_frame_map is there only when the job
+ * gave it. An unknown field is refused. The note is counted in characters as the SQL door counts them
+ * (char_length: code points), so a note the door stored is never refused here. Pure.
  */
 export function validateMaskInOptions(raw) {
   const errors = [];
@@ -80,7 +135,7 @@ export function validateMaskInOptions(raw) {
     if (errors.length < 30) errors.push(words);
   };
   const finish = { ...MASK_IN_FINISH };
-  const done = (frameMap = null, note = null) => ({ ok: errors.length === 0, errors, options: { frame_map: frameMap, finish, ...(note ? { note } : {}) } });
+  const done = (frameMap = null, note = null, takeMap = null) => ({ ok: errors.length === 0, errors, options: { frame_map: frameMap, ...(takeMap ? { take_frame_map: takeMap } : {}), finish, ...(note ? { note } : {}) } });
   if (raw === undefined || raw === null) return done();
   if (!isRecord(raw)) {
     fail("The options must be a record.");
@@ -97,7 +152,12 @@ export function validateMaskInOptions(raw) {
     fail(`The options are ${size} characters of JSON; ${MASK_IN_LIMITS.optionsChars} is the most.`);
     return done();
   }
-  for (const key of Object.keys(raw)) if (!["frame_map", "finish", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, finish, note`);
+  for (const key of Object.keys(raw)) if (!["frame_map", "take_frame_map", "finish", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, take_frame_map, finish, note`);
+  let takeMap = null;
+  if (raw.take_frame_map !== undefined && raw.take_frame_map !== null) {
+    if (!TAKE_FRAME_MAPS.includes(raw.take_frame_map)) fail(`options.take_frame_map must be "index" (his take paired by frame number as it is), or left out`);
+    else takeMap = raw.take_frame_map;
+  }
   let frameMap = null;
   if (raw.frame_map !== undefined && raw.frame_map !== null) {
     if (!PLATE_FRAME_MAPS.includes(raw.frame_map)) fail(`options.frame_map must be one of ${PLATE_FRAME_MAPS.join(", ")}, or left out`);
@@ -105,7 +165,7 @@ export function validateMaskInOptions(raw) {
   }
   let note = null;
   if (raw.note !== undefined && raw.note !== null) {
-    if (typeof raw.note !== "string" || raw.note.length > MASK_IN_LIMITS.noteChars) fail(`options.note must be text of ${MASK_IN_LIMITS.noteChars} characters or fewer`);
+    if (typeof raw.note !== "string" || [...raw.note].length > MASK_IN_LIMITS.noteChars) fail(`options.note must be text of ${MASK_IN_LIMITS.noteChars} characters or fewer`);
     else note = raw.note;
   }
   if (raw.finish !== undefined && raw.finish !== null) {
@@ -124,7 +184,7 @@ export function validateMaskInOptions(raw) {
       }
     }
   }
-  return done(frameMap, note);
+  return done(frameMap, note, takeMap);
 }
 
 /**
@@ -252,7 +312,96 @@ export function plateConform({ plate, frames, width, height, frameMap = null } =
   };
 }
 
-/** The four pictures a mask-in keeps beside its clip: first, middle, last, and his head at the closest frame. */
+/**
+ * Whether his take may be laid one frame on each guide frame. A card shows take frame n on guide frame n: a take
+ * that is not the guide's rate (24, within 0.05, so 23.976 counts) would play at another speed, and nothing says
+ * so in the picture. So it stops the job, with both numbers, unless the job said to pair it by frame number as it
+ * is (take_frame_map "index"). The matte is paired to its take by frame number in the decode, so its own rate
+ * moves nothing. Returns { ok: true, fps, same, speed } or { ok: false, error }. Pure.
+ */
+export function maskInTakeRate({ fps, takeFrameMap = null } = {}) {
+  const rate = strict(fps) !== null && fps >= 1 && fps <= 1000 ? fps : null;
+  const same = rate !== null && Math.abs(rate - MASK_IN_FPS) <= PLATE_FPS_TOLERANCE;
+  if (same) return { ok: true, fps: rate, same: true, speed: 1 };
+  if (takeFrameMap === "index") return { ok: true, fps: rate, same: false, speed: rate === null ? null : MASK_IN_FPS / rate };
+  const said = rate === null ? "gives no frame rate that reads" : `is ${trim(rate)} frames a second`;
+  const would = rate === null ? "" : ` (it would play at ${trim(MASK_IN_FPS / rate, 2)} of its own speed, and his mouth would leave the song)`;
+  return {
+    ok: false,
+    error: `his take ${said} and a guide is ${MASK_IN_FPS}. A card shows one take frame on each guide frame, and a take is not retimed in silence${would}. Export the take at ${MASK_IN_FPS} frames a second, make its matte from that very file, and save the guide with them; or queue the mask-in again with take_frame_map "index" to pair the take by frame number as it is.`,
+  };
+}
+
+/**
+ * How a file's colour is read when it is decoded to RGB. A file that names its colour matrix is read with it.
+ * One that names none is read as BT.709 when it is 720 pixels high or more, the way a browser plays such a file
+ * (measured, 9 Dec 2026: worker.mjs REVIEW_COLOUR_FILTER), and with ffmpeg's own reading of an untagged file
+ * (BT.601) under that. `height` is the file's own, as a player shows it. Returns { space, range, tagged, assumed,
+ * height }: `assumed` is "bt709" or null, and is the matrix the decode is told to use. Pure.
+ */
+export function maskInColourRule({ space = null, range = null, height = null } = {}) {
+  const tag = (v) => (typeof v === "string" && /^[a-z0-9_-]{1,24}$/i.test(v) ? v : null);
+  const tagged = tag(space) !== null;
+  const tall = whole(height, 2, 65_535) ? height : null;
+  return { space: tag(space), range: tag(range), tagged, assumed: !tagged && tall !== null && tall >= UNTAGGED_BT709_HEIGHT ? "bt709" : null, height: tall };
+}
+
+/**
+ * How far inside the last pixel that is not alpha 1 the outline finish can change a pixel, on a frame where one
+ * pixel of his take covers `scale` pixels of the frame. In pixels of the frame, never under the truth. Edge
+ * colour changes only pixels at or under alpha 0.98, so it reaches no pixel that is alpha 1. The wrap goes on the
+ * edge band: an erosion of max(1, round(4 x scale)) pixels, a blur of sigma max(0.6, 5 x scale) and a blur of
+ * sigma 0.6, each read 4 sigma to either side; each is taken upward. mask_in_comp.py finish_reach is the same
+ * sum, and maskIn.test.ts holds the two to the same numbers. Pure.
+ */
+export function maskInFinishReach(finish, scale) {
+  if (!isRecord(finish) || !(strict(finish.wrap) > 0) || strict(scale) === null) return 0;
+  return Math.max(1, Math.ceil(4 * scale)) + (Math.ceil(4 * Math.max(FINE_BLUR, 5 * scale)) + 1) + (Math.ceil(4 * FINE_BLUR) + 1);
+}
+
+/** How far the deep core of the proof is eroded on a frame: past the finish's reach, and never less than the plain core. Pure. */
+export function maskInProofErode(finish, scale) {
+  return Math.max(MASK_IN_CORE_ERODE_PX, maskInFinishReach(finish, scale) + MASK_IN_PROOF_MARGIN_PX);
+}
+
+/** The card pass's reconstruction filter, in pixels of the frame, where one take pixel covers `scale` frame pixels (mask_in.py filter_size_for). Pure. */
+export function maskInCardFilter(scale) {
+  if (strict(scale) === null || scale <= MASK_IN_CARD.wideAt) return MASK_IN_CARD.wide;
+  if (scale >= 1) return MASK_IN_CARD.narrow;
+  return trim(MASK_IN_CARD.narrow + ((MASK_IN_CARD.wide - MASK_IN_CARD.narrow) * (1 - scale)) / (1 - MASK_IN_CARD.wideAt), 4);
+}
+
+/**
+ * What this job does to his pixels, said once, from a report: no model, how many times his take is resampled (once,
+ * by the card pass), what the outline step then changed (a band at his outline, with the levels and the depth
+ * measured), and what follows. Pure; reads only the report.
+ */
+export function maskInHisPixels(report) {
+  const finish = isRecord(report?.finish) ? report.finish : {};
+  const settings = isRecord(finish.settings) ? finish.settings : {};
+  const change = isRecord(finish.core_change) ? finish.core_change : {};
+  const levels = Number(change.levels) || 0;
+  const outline = [];
+  if (Number(settings.edge_colour) > 0) outline.push("edge pixels take the colour of his own neighbouring pixels");
+  if (Number(settings.wrap) > 0) outline.push("a light wrap of the blurred plate goes on his edge band");
+  const grain = finish.grain?.applied === true;
+  return {
+    model: "no model touches him and nothing of him is generated",
+    resampled_times: 1,
+    resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
+    outline: outline.length ? outline.join("; ") : "the outline step is off",
+    changed_by_the_finish: levels
+      ? `the outline step changed his pixels by up to ${levels} of 255 levels in a band reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline (${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} pixels of the 3 px solid core on frame ${change.frame}); deeper than that the written frames hold the card pass's pixels to the level (the proof)`
+      : "the outline step changed no pixel inside the 3 px solid core of his matte; there the written frames hold the card pass's pixels to the level (the proof)",
+    then: `${grain ? "one film grain over the whole frame, then one encode" : "one encode, with no grain"}. The encode stores colour at half resolution (4:2:0), as a delivery file does.`,
+    before: "his take's file is decoded to RGB once, at its own size",
+  };
+}
+
+/**
+ * The five pictures a mask-in keeps beside its clip: first, middle, last, his head at the closest frame, and that
+ * head crop again with every pixel the outline step touched marked.
+ */
 export function maskInStills(frames) {
   return [
     { label: "first", frame: 1, file: "still_first.png" },
@@ -260,12 +409,16 @@ export function maskInStills(frames) {
     { label: "last", frame: frames, file: "still_last.png" },
     // his head cut out of the frame where his face is widest, as it is: the frame is the render's to say
     { label: "head_closest", frame: null, file: "still_head_closest.png" },
+    // the same crop, with the pixels the outline step touched marked: what the finish touched at his ear
+    { label: "head_outline_touched", frame: null, file: MASK_IN_TOUCHED_STILL },
   ];
 }
 
 /**
- * What a mask-in's report says, in sentences. The headline carries the proof. Each line is a thing to know:
- * none of them stopped the render and none changed a pixel. Pure; reads only the report.
+ * What a mask-in's report says, in sentences. The headline carries the proof, as exactly what was compared, and in
+ * the same sentence what the proof does not cover: the card pass resamples his take once, the outline finish
+ * changes a band inside his outline, and the grain and one encode follow. Each line is a thing to know: none of
+ * them stopped the render and none changed a pixel. Pure; reads only the report.
  */
 export function maskInVerdict(report) {
   if (!isRecord(report)) return { tone: "none", headline: "This mask-in has not been rendered.", lines: [] };
@@ -276,6 +429,25 @@ export function maskInVerdict(report) {
   if (typeof plate.speed === "number" && plate.speed !== 1) lines.push(`The plate was paired by frame number and plays at ${trim(plate.speed, 2)} of its own speed.`);
   if (Number(plate.tail_unused) > 0) lines.push(`The plate's last ${plate.tail_unused} frames are not used: it is longer than the guide.`);
   if (plate.resize?.resized) lines.push(`The plate was resized once from ${plate.resize.from?.[0]} by ${plate.resize.from?.[1]} to ${plate.resize.to?.[0]} by ${plate.resize.to?.[1]} (${plate.resize.filter}). No model.`);
+  const take = isRecord(report.inputs?.take) ? report.inputs.take : {};
+  for (const [what, tags] of [["take", take.colour], ["plate", plate.colour]]) {
+    if (!isRecord(tags) || tags.tagged !== false) continue;
+    lines.push(
+      `The ${what}'s file does not say which colour matrix it was written with. ${
+        tags.assumed === "bt709"
+          ? `It was decoded as BT.709 because it is ${tags.height} pixels high (${UNTAGGED_BT709_HEIGHT} or more), the way a browser reads such a file.`
+          : `It is under ${UNTAGGED_BT709_HEIGHT} pixels high, so ffmpeg's own reading of an untagged file (BT.601) was used, the way a browser reads such a file.`
+      } If its colour is off beside the asset as it plays, export it tagged.`,
+    );
+  }
+  if (isRecord(take.derived_from)) {
+    const method = typeof take.derived_from.method === "string" ? take.derived_from.method : "";
+    lines.push(
+      /plac/i.test(method)
+        ? "The take on this card is already a placed copy of the original; this job resamples it once more."
+        : `The take on this card is already a copy made from another asset${method ? ` (its row says: ${method})` : ""}; if that copy was resized or placed, his pixels were resampled then, and this job resamples it once more.`,
+    );
+  }
   const person = isRecord(report.person) ? report.person : {};
   const side = framesIn(person.angle?.warn_frames);
   const behind = framesIn(person.angle?.behind_frames);
@@ -290,16 +462,57 @@ export function maskInVerdict(report) {
     lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. The matte was used as it came.`);
   }
   const bare = framesIn(matte.no_core_frames);
-  if (bare) lines.push(`On ${bare} of ${frames} frames his matte has no solid core, so the proof had nothing to check there.`);
+  if (bare) lines.push(`On ${bare} of ${frames} frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check there.`);
+  const finish = isRecord(report.finish) ? report.finish : {};
+  const edgeOn = Number(finish.settings?.edge_colour) > 0;
+  const cut = isRecord(matte.cut_to_black) ? matte.cut_to_black : {};
+  if (Number(cut.worst_share) > Number(cut.warn_past)) {
+    lines.push(
+      `His take looks cut to black outside a hard outline while its matte is soft: on frame ${cut.worst_frame}, ${Number(cut.dark) || 0} of ${Number(cut.edge) || 0} pixels of his soft edge beside his body are near black where the body next to them is not. ${
+        edgeOn ? "With edge colour from inside on, those edge pixels take the colour of his own neighbouring pixels. With edge_colour at 0 they show as a dark rim round him." : "edge_colour is 0, so they show as a dark rim round him."
+      }`,
+    );
+  }
+  const change = isRecord(finish.core_change) ? finish.core_change : {};
+  const moved = Number(change.levels) || 0;
+  if (moved) {
+    lines.push(
+      `The outline finish changed his card's pixels inside the 3 px solid core of his matte by up to ${moved} of 255 levels: ${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} core pixels on frame ${change.frame}, reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline. That is the light wrap's band, and the proof is taken deeper than that. With the wrap at 0 nothing inside the core changes.`,
+    );
+  }
+  const touched = isRecord(report.head_still?.outline_touched) ? report.head_still.outline_touched : {};
+  if (Number(touched.pixels_inside) > 0) {
+    lines.push(
+      `The outline step touched ${touched.pixels_inside} pixels inside him in the head crop (of ${Number(touched.pixels) || 0} touched there): parts of his matte under alpha 0.98 that are not his outer edge, such as an ear, an earring or glasses, took the colour of his own neighbouring pixels. Look at the marked head still (${MASK_IN_TOUCHED_STILL}).`,
+    );
+  }
   const held = framesIn(person.take?.held_frames);
   if (held) lines.push(`The take's last frame is held for ${held} frames.`);
-  const rate = report.inputs?.take?.fps;
+  const rate = take.fps;
   if (typeof rate === "number" && Number.isFinite(rate) && rate > 0 && Math.abs(rate - MASK_IN_FPS) > PLATE_FPS_TOLERANCE) {
-    lines.push(`The take is ${trim(rate)} frames a second and a guide is ${MASK_IN_FPS}. The card shows one take frame on each guide frame, so the take plays at ${(MASK_IN_FPS / rate).toFixed(2)} of its own speed.`);
+    lines.push(`The take is ${trim(rate)} frames a second and a guide is ${MASK_IN_FPS}. This mask-in said to pair it by frame number (take_frame_map "index"): the card shows one take frame on each guide frame, so the take plays at ${(MASK_IN_FPS / rate).toFixed(2)} of its own speed.`);
   }
   if (Array.isArray(report.left_out) && report.left_out.length) lines.push(`The guide's other people are not drawn by a mask-in: ${report.left_out.slice(0, 6).join(", ")}.`);
-  const core = Number(report.proof?.levels);
-  const proof = `Inside the solid core of his matte the composite is his card to the level (${Number.isFinite(core) ? core : "?"} of 255 apart, ${Number(report.proof?.pixels) || 0} pixels checked).`;
-  if (!lines.length) return { tone: "ok", headline: `He is laid over the plate on ${frames} frames. ${proof}`, lines };
-  return { tone: "warn", headline: `He is laid over the plate on ${frames} frames. ${proof} ${lines.length} thing${lines.length === 1 ? "" : "s"} to know.`, lines };
+  const headline = `He is laid over the plate on ${frames} frames. ${maskInProofLine(report)}`;
+  if (!lines.length) return { tone: "ok", headline, lines };
+  return { tone: "warn", headline: `${headline} ${lines.length} thing${lines.length === 1 ? "" : "s"} to know.`, lines };
+}
+
+/**
+ * The proof in one sentence, as exactly what was compared, with what it does not cover in the same sentence: the
+ * card pass resamples his take once, the outline finish changes a band inside his outline (the levels and the
+ * depth measured), and the grain and one encode follow. Pure; reads only the report.
+ */
+export function maskInProofLine(report) {
+  const proof = isRecord(report?.proof) ? report.proof : {};
+  const levels = Number(proof.levels);
+  const least = Number(proof.erode_px_least);
+  const most = Number(proof.erode_px_most);
+  const eroded = Number.isFinite(least) && Number.isFinite(most) ? (least === most ? `${least}` : `${least} to ${most}`) : "?";
+  const finish = isRecord(report?.finish) ? report.finish : {};
+  const change = isRecord(finish.core_change) ? finish.core_change : {};
+  const moved = Number(change.levels) || 0;
+  const band = moved ? `the outline finish changed up to ${moved} of 255 levels in a band ${trim(Number(change.depth_px) || 0, 1)} px inside his outline` : "the outline finish changed nothing inside the 3 px solid core";
+  const after = finish.grain?.applied === true ? "one grain and one encode follow" : "one encode follows";
+  return `Proof: deep inside his matte (alpha 1, eroded ${eroded} px, past the outline finish's reach; ${Number(proof.pixels) || 0} pixels) the pre-grain frames read back from disk differ from the card pass's frames by ${Number.isFinite(levels) ? levels : "?"} of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, ${band}, and ${after}.`;
 }

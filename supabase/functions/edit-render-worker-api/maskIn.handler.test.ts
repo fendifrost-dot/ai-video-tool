@@ -193,6 +193,8 @@ function expectStopped(db: Fake, got: { status: number; body: Row }, why: string
 
 /** What Storage answers when a file's size is read back: a ranged read that names the whole size. */
 const sizes = new Map<string, number>();
+/** Run once, as the first file's size is read back: something that happens after the report is accepted and before anything is filed. */
+const hooks: { onSizeRead: null | (() => void) } = { onSizeRead: null };
 const paths = maskInPaths(OWNER, PROJECT, GUIDE, JOB, 6);
 const sentFiles = kept.maskIn.files as { clip: Row; report: Row; stills: Row[] };
 const uploadedSizes = () => {
@@ -216,16 +218,24 @@ beforeAll(async () => {
   vi.stubGlobal("Deno", { env: { get: (key: string) => env[key] } });
   vi.stubGlobal("fetch", async (url: string) => {
     const path = decodeURIComponent(new URL(String(url)).pathname.replace(/^\/storage\/v1\/object\/sign\/[^/]+\//, ""));
+    if (hooks.onSizeRead) {
+      const now = hooks.onSizeRead;
+      hooks.onSizeRead = null;
+      now();
+    }
     const size = sizes.get(path);
     if (size === undefined) return new Response("not found", { status: 404 });
     return new Response("x", { status: 206, headers: { "content-range": `bytes 0-0/${size}` } });
   });
   await import("./index.ts");
 });
-beforeEach(() => uploadedSizes());
+beforeEach(() => {
+  uploadedSizes();
+  hooks.onSizeRead = null;
+});
 
 describe("a mask-in is claimed", () => {
-  it("is handed the guide's spec, the row's plate and options, the card's take and matte and the plate signed, and six signed uploads", async () => {
+  it("is handed the guide's spec, the row's plate and options, the card's take and matte and the plate signed, and seven signed uploads", async () => {
     const db = fakeDb(world());
     const got = await claim(db);
     expect(got.status).toBe(200);
@@ -255,10 +265,28 @@ describe("a mask-in is claimed", () => {
       expect(first.filters.slice(1)).toEqual([["eq", "user_id", OWNER], ["eq", "project_id", PROJECT]]);
     }
     expect(db.signedUploads).toEqual([paths.clip, paths.report, ...paths.stills.map((s) => s.path)]);
+    expect(db.signedUploads).toHaveLength(7);
+    expect(paths.stills.map((s) => s.label)).toEqual(["first", "middle", "last", "head_closest", "head_outline_touched"]);
+    // this take's row names no parent and no source: nothing is said of where it came from
+    expect("derived" in got.body.takes[0].take).toBe(false);
     expect(mask(db)).toMatchObject({ status: "rendering", error: null });
     expect(job(db)).toMatchObject({ status: "rendering", worker_id: WORKER_ID });
     // a signed link is handed to the worker and written nowhere
     expect(stored(db)).not.toMatch(/token=|READTOKEN|UPTOKEN|\/object\/sign\//);
+  });
+
+  it("says when the card's take is itself a copy made from another asset, from the take's own row and no other read", async () => {
+    const source = "00000000-0000-4000-8000-0000000000f1";
+    const placed = fakeDb(world({ project_assets: [assetRow(TAKE_ID, { metadata_json: { bucket: "project-references", derived_from: { asset_id: source, method: "placed-take", note: "anything else is left behind" } } }), assetRow(MATTE_ID, { asset_type: "generated_clip" }), plateRow()] }));
+    const got = await claim(placed);
+    expect(got.body.takes[0].take.derived).toEqual({ method: "placed-take", asset_id: source, parent: false });
+    // the matte and the plate carry no such word, whatever their rows say
+    expect("derived" in got.body.takes[0].matte).toBe(false);
+    expect("derived" in got.body.plate).toBe(false);
+    // no read was added for it: the assets are read once, as before
+    expect(placed.log.filter((c) => c.table === "project_assets" && c.op === "select")).toHaveLength(1);
+    const versioned = fakeDb(world({ project_assets: [assetRow(TAKE_ID, { parent_asset_id: source }), assetRow(MATTE_ID, { asset_type: "generated_clip" }), plateRow()] }));
+    expect((await claim(versioned)).body.takes[0].take.derived).toEqual({ method: null, asset_id: source, parent: true });
   });
 
   it("reads what to do from the mask-in's row, never from the job row: another plate or other options on the job change nothing", async () => {
@@ -391,7 +419,7 @@ describe("a mask-in's render is completed", () => {
     const got = await complete(db);
     expect(got.status).toBe(200);
     expect(got.body).toMatchObject({ ok: true, maskInId: MASK, status: "complete", clipPath: paths.clip });
-    expect(got.body.words).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart/);
+    expect(got.body.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
     const made = assetsMade(db);
     expect(made.map((a) => [a.asset_type, a.file_url, a.footage_role, a.shot_id, a.user_id, a.project_id])).toEqual([
       ["edited_clip", paths.clip, "reference", SHOT_ID, OWNER, PROJECT],
@@ -401,23 +429,39 @@ describe("a mask-in's render is completed", () => {
     expect(made[0].notes).toMatch(/one flat card over a plate/);
     expect(made[4].notes).toMatch(/his head at the closest frame, frame \d+, cut from the frame and not resized/);
     expect(made[4].metadata_json).toMatchObject({ still: "head_closest" });
+    expect(made).toHaveLength(6);
+    expect(made[5].notes).toMatch(/his head at the closest frame, frame \d+, with every pixel the outline step touched marked magenta \(a check picture, not a frame of the clip\)/);
+    expect(made[5].metadata_json).toMatchObject({ still: "head_outline_touched" });
+    expect(made[5].file_url.endsWith("/still_head_closest_outline_touched.png")).toBe(true);
     expect(JSON.stringify(made)).not.toMatch(/3D/);
+    // nothing filed on the shot says his pixels were redrawn, repainted, rebuilt or re-created
+    expect(JSON.stringify([made, mask(db).report, job(db).log_text])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    expect(made[0].notes).toMatch(/no model touches him and nothing of him is generated; his take resampled once, by the card pass/);
+    // the mask-in's own row was written to before the first file was filed on the shot (M5)
+    const firstHold = db.log.findIndex((c) => c.table === "mask_ins" && c.op === "update");
+    const firstFiled = db.log.findIndex((c) => c.table === "project_assets" && c.op === "insert");
+    expect(firstHold).toBeGreaterThan(-1);
+    expect(firstHold).toBeLessThan(firstFiled);
+    expect(db.log[firstHold].filters).toEqual([["eq", "id", MASK], ["eq", "user_id", OWNER], ["eq", "job_id", JOB], ["in", "status", ["queued", "rendering"]]]);
     expect(got.body.assetIds).toEqual(made.map((a) => a.id));
     expect(mask(db)).toMatchObject({ status: "complete", clip_path: paths.clip, error: null });
     const report = mask(db).report;
     expect(report.proof).toMatchObject({ levels: 0, has_to_be: 0 });
+    expect(report.his_pixels).toMatchObject({ resampled_times: 1, model: "no model touches him and nothing of him is generated" });
     expect(report.inputs.plate).toMatchObject({ asset_id: PLATE });
     expect(report.outputs).toMatchObject({ bucket: "project-exports", clip: { path: paths.clip, asset_id: made[0].id }, asset_ids: made.map((a) => a.id), job_id: JOB });
     expect(job(db)).toMatchObject({ status: "complete", progress: 1, output_path: paths.clip, output_asset_id: made[0].id, error: null });
     expect(job(db).settings.result).toMatchObject({ mask_in_id: MASK, frames: 6, proof_levels: 0 });
-    expect(job(db).log_text).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: 0 of 255 levels apart/);
+    expect(job(db).log_text).toMatch(/^Mask-in on B1 push in: 6 frames at 720 by 1280\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px/);
     expect(stored(db)).not.toMatch(/token=|READTOKEN|UPTOKEN|\/object\/sign\//);
   });
 
   it("is refused, and nothing is filed, when the proof is not 0 or the report is not of this guide, this plate and these options", async () => {
     const cases: [string, Row, RegExp][] = [
-      ["the proof is 1", sent((b) => (b.report.proof.levels = 1)), /^the proof is not 0: inside the solid core of his matte the composite differs from his card by 1 of 255 levels/],
-      ["the proof checked nothing", sent((b) => (b.report.proof.pixels = 0)), /sum of the cores/],
+      ["the proof is 1", sent((b) => (b.report.proof.levels = 1)), /^the proof is not 0: on the deep core of his matte the written frames differ from the card pass's frames by 1 of 255 levels/],
+      ["the proof checked nothing", sent((b) => (b.report.proof.pixels = 0)), /sum of the proof's cores/],
+      ["the proof taken nearer his outline than the finish reaches", sent((b) => (b.report.proof.erode_px[5] = 3)), /^on frame 6 the proof was taken 3 px inside his matte/],
+      ["a take at another rate with no word on how to pair it", sent((b) => (b.take.fps = 30)), /his take is 30 frames a second and a guide is 24/],
       ["the camera off the guide's path", sent((b) => (b.report.camera.at[2] = [9, 9, 9])), /was not rendered through this guide's camera/],
       ["another plate frame", sent((b) => (b.report.plate.frames[0] = 2)), /plate frame/],
       ["another plate", sent((b) => (b.plate.asset_id = TAKE_ID)), /plate this mask-in names/],
@@ -483,10 +527,42 @@ describe("a mask-in's render is completed", () => {
     expect(mask(db).status).toBe("failed");
   });
 
-  it("does not write a render onto a mask-in that was deleted, or handed to another job, while its files were being filed", async () => {
+  it("files nothing on the shot for a mask-in that was deleted, or handed to another job, before its files are filed: the row is written to first (M5)", async () => {
+    // deleted after the report was accepted, while the files' sizes were being read back: nothing is filed
+    const deleted = claimed();
+    hooks.onSizeRead = () => void deleted.tables.mask_ins.splice(0, 1);
+    expect(await complete(deleted)).toEqual({ status: 400, body: { ok: false, error: "mask_in_not_accepted", message: "the mask-in was deleted, or handed to another job, while it was being rendered. Nothing was filed. Queue it again." } });
+    expect(assetsMade(deleted)).toEqual([]);
+    expect(deleted.log.some((c) => c.table === "project_assets" && c.op === "insert")).toBe(false);
+    expect(job(deleted)).toMatchObject({ status: "failed" });
+    // handed to another job in that same moment: nothing is filed, and the other job's row is not touched
+    const requeued = claimed();
+    hooks.onSizeRead = () => void Object.assign(mask(requeued), { job_id: OTHER_JOB, status: "queued" });
+    expect((await complete(requeued)).status).toBe(400);
+    expect(assetsMade(requeued)).toEqual([]);
+    expect(mask(requeued)).toMatchObject({ status: "queued", job_id: OTHER_JOB, clip_path: null, report: null });
+    // marked failed by something else in that moment: not written over, and nothing is filed
+    const failed = claimed();
+    hooks.onSizeRead = () => void Object.assign(mask(failed), { status: "failed", error: "cancelled" });
+    expect((await complete(failed)).status).toBe(400);
+    expect(assetsMade(failed)).toEqual([]);
+    // the write on the row fails: nothing is filed, and the worker may send `complete` again
+    const broken = claimed();
+    broken.opts.failNext.push({ table: "mask_ins", op: "update", message: "connection reset" });
+    expect(await complete(broken)).toMatchObject({ status: 500, body: { ok: false, error: "mask_in_write_failed" } });
+    expect(assetsMade(broken)).toEqual([]);
+    expect(mask(broken)).toMatchObject({ status: "rendering", clip_path: null, report: null });
+  });
+
+  it("does not write a render onto a mask-in that goes in the moment its files are being filed, and says what was left on the shot", async () => {
     const deleted = claimed();
     deleted.opts.onFirstAsset = () => void deleted.tables.mask_ins.splice(0, 1);
-    expect(await complete(deleted)).toEqual({ status: 400, body: { ok: false, error: "mask_in_not_accepted", message: "the mask-in was deleted while it was being rendered. Queue it again." } });
+    const got = await complete(deleted);
+    expect(got.status).toBe(400);
+    expect(got.body.message).toBe("the mask-in was deleted, or handed to another job, while its files were being filed. 6 files of this job were already filed on the shot as reference (a clip and its stills): remove them on the shot's board if they are not wanted. Queue it again.");
+    // this function deletes no asset: what it says was left is what is there
+    expect(assetsMade(deleted)).toHaveLength(6);
+    expect(deleted.log.some((c) => c.op === "delete")).toBe(false);
     const requeued = claimed();
     requeued.opts.onFirstAsset = () => Object.assign(mask(requeued), { job_id: OTHER_JOB, status: "queued" });
     expect((await complete(requeued)).status).toBe(400);
@@ -499,17 +575,17 @@ describe("a mask-in's render is completed", () => {
     const copyPath = songCopyPath(OWNER, PROJECT, JOB);
     sizes.set(copyPath, 4321);
     const songCopy = { sha256: "b".repeat(64), bytes: 4321, frames: 6, fps: 24, songAssetId: SONG, startSeconds: 24.9, durationSeconds: 0.25 };
-    // the first answer is lost: every file is filed, and the write on the mask-in fails
-    db.opts.failNext.push({ table: "mask_ins", op: "update", message: "connection reset" });
+    // the first answer is lost: every file is filed, and the last write on the mask-in fails
+    db.opts.onFirstAsset = () => void db.opts.failNext.push({ table: "mask_ins", op: "update", message: "connection reset" });
     const first = await complete(db, { songCopy });
     expect(first).toMatchObject({ status: 500, body: { ok: false, error: "mask_in_write_failed" } });
     const after = assetsMade(db).map((a) => [a.id, a.file_url]);
     expect(after.map((a) => a[1])).toEqual([paths.clip, ...paths.stills.map((s) => s.path), copyPath]);
-    expect(assetsMade(db)[5].notes).toMatch(/^Mask-in with the song \(review copy\)/);
+    expect(assetsMade(db)[6].notes).toMatch(/^Mask-in with the song \(review copy\)/);
     const second = await complete(db, { songCopy });
     expect(second.status).toBe(200);
     expect(assetsMade(db).map((a) => [a.id, a.file_url])).toEqual(after);
-    const copyId = after[5][0];
+    const copyId = after[6][0];
     expect(second.body).toMatchObject({ ok: true, status: "complete", songCopyAssetId: copyId });
     expect(mask(db).report.outputs.song_copy_asset_id).toBe(copyId);
     // and once the mask-in is filled in, a third `complete` only closes the job row

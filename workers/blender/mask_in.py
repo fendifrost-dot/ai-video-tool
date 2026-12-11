@@ -52,6 +52,44 @@ import shot_guide as SG  # noqa: E402
 REPORT_VERSION = 1
 FRAME_PATTERN = "f_%04d.png"
 LIMIT = "one flat view of the take: it reads only while the camera stays near the card's front"
+# HOW HIS TAKE IS RESAMPLED ONTO THE FRAME. A card pass draws his take through a camera, so his pixels are
+# resampled once here, before anything is laid. These settings are this job's own; a shot guide's card keeps
+# its look (shot_guide.py). They were chosen by measurement on synthetic stripes (80 and 180, 1, 2 and 4 take
+# pixels wide; RMS contrast kept; 10 Dec 2026, Blender 5.3, EEVEE, 16 samples), and mask_in_test.py holds
+# CARD_RESAMPLE_MEASURED to what a render gives:
+#
+#   - the picture node reads "Linear". "Cubic" was tried and is worse: Blender's cubic is a smoothing
+#     B-spline, and at 1:1 with the card's pixels on the frame's it kept 30% of 1 px stripes where Linear kept
+#     99.6%. "Closest" is never used;
+#   - the render's reconstruction filter (render.filter_size, in pixels of the frame) is FILTER_NARROW where
+#     one pixel of his take covers one pixel of the frame or more: nothing is being shrunk there, so nothing can
+#     alias, and the default 1.5 px filter kept only 30% of 1 px stripes and 62% of 2 px stripes at 1:1;
+#   - where his take is shown SMALLER than it is, a narrow filter lets through detail the frame cannot show, as
+#     moire (at 0.75 it kept 51% of stripes too fine to show; at 0.37, 59%). There the filter widens to the
+#     guide's own FILTER_WIDE (which let through 11%), by a straight ramp from 1:1 down to FILTER_WIDE_AT, so
+#     a move that crosses 1:1 has no step in sharpness.
+CARD_INTERPOLATION = "Linear"
+FILTER_NARROW = 0.01          # one sample at the pixel's middle
+FILTER_WIDE = 1.5             # Blender's own default, and what a shot guide renders with
+FILTER_WIDE_AT = 0.75         # shown px per take px at or under which the filter is FILTER_WIDE
+# What a render kept, as shares of the stripes' RMS contrast. "on" is the card's pixels falling on the frame's;
+# "half_off" is the card half a frame pixel to the side. mask_in_test.py renders these and holds them here.
+CARD_RESAMPLE_MEASURED = {
+    "how": "RMS contrast kept of stripes of 80 and 180, 1, 2 and 4 take pixels wide, on a synthetic take (mask_in_test.py); 1 is all of it",
+    "at_1_to_1": {"on_the_grid": {"1px": 0.99, "2px": 0.99, "4px": 0.99}, "half_a_pixel_off": {"1px": 0.0, "2px": 0.71, "4px": 0.87}},
+    "at_0.5": {"on_the_grid": {"2px": 0.38, "4px": 0.66}, "half_a_pixel_off": {"2px": 0.0, "4px": 0.65}},
+    "means": "at 1:1 his take's pixels come through as they are only where the card's pixels fall on the frame's. Half a pixel off, two neighbours are averaged: detail 1 pixel wide is lost, 2 pixels wide keeps 71%. Shown smaller than it is, his take is averaged down to the frame."
+}
+
+
+def filter_size_for(scale):
+    """The render's reconstruction filter, in pixels of the frame, for a frame where one pixel of his take
+    covers `scale` pixels of the frame. None (the card is not in front of the camera) is FILTER_WIDE."""
+    if scale is None or scale <= FILTER_WIDE_AT:
+        return FILTER_WIDE
+    if scale >= 1.0:
+        return FILTER_NARROW
+    return round(FILTER_NARROW + (FILTER_WIDE - FILTER_NARROW) * (1.0 - scale) / (1.0 - FILTER_WIDE_AT), 4)
 
 
 def the_card(guide):
@@ -93,6 +131,7 @@ def run(args):
     cards_collection = SG.new_collection("Mask-in card")
     card = SG.build_card(person, GG.person_track(person, frames), folders.get(person["name"]), frames, cards_collection)
     cards_collection.hide_render = True
+    card["node"].interpolation = CARD_INTERPOLATION
     # the far plane only has to reach the card: nothing else is in this scene
     camera = SG.make_camera({"ground": {"radius": 400.0}})
     scene.frame_start, scene.frame_end = 1, frames
@@ -113,7 +152,7 @@ def run(args):
     focal_px = [GG.focal_pixels(row["focal"], height) for row in track]
     geometry = card["card"]
     take_height = card["picture"][1]
-    held, quads, heads, scales, angles, faces = [], [], [], [], [], []
+    held, quads, heads, scales, angles, faces, filters = [], [], [], [], [], [], []
     source = None
     render_started = time.time()
     for n in range(1, frames + 1):
@@ -139,7 +178,9 @@ def run(args):
             face = GG.face_width_px(geometry, box, share, seen["at"], seen["rotation"], focal_px[n - 1], width, height)
         heads.append(head)
         faces.append(None if face is None else round(face, 2))
+        filters.append(filter_size_for(scales[-1]))
         if not args.no_render:
+            scene.render.filter_size = filters[-1]
             SG.card_pass(scene, [], cards_collection, os.path.join(args.out, FRAME_PATTERN % n), args.samples)
         S.say(0.02 + 0.97 * n / frames, f"his card, frame {n} of {frames}")
     render_seconds = time.time() - render_started
@@ -188,6 +229,18 @@ def run(args):
             "take_px_scale": scales,
             "angle": {"degrees": angles, "warn_past": GG.CARD_WARN_DEGREES},
             "face": {"px": faces, "from": source},
+        },
+        # how his take was resampled onto the frame: read back from the scene where the scene holds it
+        "card_resample": {
+            "what": "his take is sized and positioned to follow the camera, so its pixels are resampled once, here. The frame is the guide's size and no larger.",
+            "interpolation": card["node"].interpolation,
+            "mipmaps": "Blender's own, with anisotropic filtering at 16",
+            "filter_px": filters,
+            "filter_px_least": min(filters),
+            "filter_px_most": max(filters),
+            "filter_rule": f"{FILTER_NARROW:g} px where one pixel of his take covers one pixel of the frame or more; widening in a straight line to {FILTER_WIDE:g} px at {FILTER_WIDE_AT:g} and under, where a narrow filter would let moire through",
+            "output": f"the frame is {width} by {height}, the guide's size: his take is never shown with more pixels than that",
+            "measured": CARD_RESAMPLE_MEASURED,
         },
         # the other people of the guide: a mask-in draws none of them
         "left_out": others,

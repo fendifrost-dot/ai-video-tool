@@ -215,7 +215,18 @@ class RendersHisCardAlone(unittest.TestCase):
         self.assertEqual(report["matte"]["no_core_frames"], [])
         self.assertEqual(report["head_still"]["frame"], 4)          # the push-in ends closest
         self.assertEqual(report["head_still"]["resized"], False)
-        self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".png")), ["still_first.png", "still_head_closest.png", "still_last.png", "still_middle.png"])
+        self.assertEqual(sorted(n for n in os.listdir(out) if n.endswith(".png")), ["still_first.png", "still_head_closest.png", "still_head_closest_outline_touched.png", "still_last.png", "still_middle.png"])
+        # the proof stands past the wrap's reach at his size on screen on each frame, and says how far
+        scales = report["person"]["take_px_scale"]
+        self.assertEqual(report["proof"]["erode_px"], [max(1, math.ceil(4 * v)) + math.ceil(20 * v) + 1 + 4 + 1 for v in scales])
+        self.assertEqual(report["proof"]["pixels"], sum(report["matte"]["proof_core_px"]))
+        self.assertGreater(report["finish"]["core_change"]["pixels"], 1000)
+        change = report["finish"]["core_change"]
+        self.assertLess(change["depth_px"], report["proof"]["finish_reach_px"][change["depth_frame"] - 1])       # the reach is never under what was measured
+        self.assertTrue(any(w.startswith("the outline finish changed his card's pixels") for w in report["warnings"]))
+        self.assertEqual(report["card_resample"]["interpolation"], "Linear")
+        self.assertEqual(report["card_resample"]["shown_px_per_take_px"]["first"], scales[0])
+        self.assertEqual(report["card_resample"]["shown_px_per_take_px"]["at_widest_face"], scales[3])
         moved = 0
         for n in (1, 2, 3, 4):
             got = cv2.imread(os.path.join(out, "frames", "f_%04d.png" % n), cv2.IMREAD_COLOR)
@@ -235,6 +246,120 @@ class RendersHisCardAlone(unittest.TestCase):
             self.assertTrue(np.array_equal(got[deep][:, ::-1], np.round(card[..., :3][deep] / 257.0).astype(np.uint8)))
         # the report's own number for what the finish changed inside the core is the number measured here
         self.assertEqual(report["finish"]["core_change"]["levels"], moved)
+
+
+STRIPES = (1, 2, 4)            # widths in take pixels
+LOW, HIGH = 80, 180
+STRIPE_TAKE = (360, 640)
+
+
+def stripe_take(folder, count=2):
+    """A take of vertical stripes, solid everywhere: three bands, 1, 2 and 4 take pixels wide, of 80 and 180."""
+    import cv2
+    import numpy as np
+
+    width, height = STRIPE_TAKE
+    rgba = np.zeros((height, width, 4), np.uint8)
+    rgba[..., 3] = 255
+    cols = np.arange(width)
+    for k, wide in enumerate(STRIPES):
+        rgba[k * height // 3:(k + 1) * height // 3, :, :3] = np.where((cols // wide) % 2 == 0, LOW, HIGH)[None, :, None]
+    os.makedirs(folder, exist_ok=True)
+    for n in range(1, count + 1):
+        cv2.imwrite(os.path.join(folder, "f_%04d.png" % n), cv2.cvtColor(rgba, cv2.COLOR_RGBA2BGRA))
+
+
+def stripe_guide(scale):
+    """A camera square on to the card, so one take pixel covers `scale` frame pixels. Frame 1: the card's pixels
+    on the frame's. Frame 2: the camera half a frame pixel to the side."""
+    width, height = STRIPE_TAKE
+    depth = GG.focal_pixels(35, HEIGHT) * 1.6 / height / scale
+    half = 0.5 * 1.6 / height / scale
+    guide = base_guide(frames=2, camera={"keys": [{"frame": 1, "at": [0, -depth, 0.8], "look_at": [0, 0, 0.8], "focal": 35}, {"frame": 2, "at": [half, -depth, 0.8], "look_at": [half, 0, 0.8], "focal": 35}]})
+    guide["people"] = [dict(guide["people"][0], start_frame=1, count=2)]
+    return guide
+
+
+def kept(out, n, scale):
+    """The share of each band's RMS contrast frame n kept ({"1px": ..}), and the least alpha where it was read."""
+    import numpy as np
+
+    image = card_picture(out, n)
+    green = image[..., 1].astype(np.float64) / 257.0
+    cy, cx, span = HEIGHT // 2, WIDTH // 2, int(STRIPE_TAKE[0] * scale * 0.4)
+    shares, least = {}, 65535
+    for k, wide in enumerate(STRIPES):
+        row = cy + int((k - 1) * STRIPE_TAKE[1] * scale / 3)
+        shares[f"{wide}px"] = float(green[row - 3:row + 4, cx - span:cx + span].std() / ((HIGH - LOW) / 2.0))
+        least = min(least, int(image[row - 3:row + 4, cx - span:cx + span, 3].min()))
+    return shares, least
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class ResamplesHisTakeAsMeasured(unittest.TestCase):
+    """What the card pass keeps of fine detail, measured on stripes. The numbers mask_in.py reports
+    (CARD_RESAMPLE_MEASURED) are held here to what a render gives."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-stripes-")
+        cls.take = os.path.join(cls.folder, "take")
+        stripe_take(cls.take)
+        cls.runs = {scale: run_card(os.path.join(cls.folder, name), stripe_guide(scale), cls.take) for name, scale in (("one", 1.0), ("half", 0.5), ("between", 0.875))}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        for ran, _out, _report in self.runs.values():
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+
+    def test_at_one_to_one_on_the_grid_his_pixels_come_through_as_they_are(self):
+        import numpy as np
+
+        _ran, out, report = self.runs[1.0]
+        self.assertAlmostEqual(report["person"]["take_px_scale"][0], 1.0, places=3)
+        resample = report["card_resample"]
+        self.assertEqual((resample["interpolation"], resample["filter_px"], resample["filter_px_least"], resample["filter_px_most"]), ("Linear", [0.01, 0.01], 0.01, 0.01))
+        shares, least = kept(out, 1, 1.0)
+        self.assertEqual(least, 65535)
+        for band in ("1px", "2px", "4px"):
+            self.assertGreater(shares[band], 0.985, band)
+            self.assertAlmostEqual(shares[band], resample["measured"]["at_1_to_1"]["on_the_grid"][band], delta=0.02)
+        # and to the level: a row of the 1 px band is the take's own 80 and 180, within one level
+        image = card_picture(out, 1)
+        row = np.round(image[HEIGHT // 2 - STRIPE_TAKE[1] // 3, WIDTH // 2 - 100:WIDTH // 2 + 100, 1] / 257.0).astype(int)
+        self.assertLessEqual(int(np.minimum(np.abs(row - LOW), np.abs(row - HIGH)).max()), 1)
+        self.assertEqual(sorted(set(np.abs(np.diff(row)) > 90)), [True])
+
+    def test_half_a_pixel_off_the_grid_two_neighbours_are_averaged_and_the_report_says_so(self):
+        _ran, out, report = self.runs[1.0]
+        shares, _least = kept(out, 2, 1.0)
+        said = report["card_resample"]["measured"]["at_1_to_1"]["half_a_pixel_off"]
+        self.assertLess(shares["1px"], 0.03)                        # detail one pixel wide is lost there: no filter choice keeps it
+        for band in ("1px", "2px", "4px"):
+            self.assertAlmostEqual(shares[band], said[band], delta=0.03)
+        self.assertIn("Half a pixel off, two neighbours are averaged", report["card_resample"]["measured"]["means"])
+
+    def test_shown_smaller_than_it_is_the_filter_widens_and_no_moire_comes_through(self):
+        _ran, out, report = self.runs[0.5]
+        self.assertAlmostEqual(report["person"]["take_px_scale"][0], 0.5, places=3)
+        self.assertEqual(report["card_resample"]["filter_px"], [1.5, 1.5])
+        said = report["card_resample"]["measured"]["at_0.5"]
+        for n, where_ in ((1, "on_the_grid"), (2, "half_a_pixel_off")):
+            shares, _least = kept(out, n, 0.5)
+            self.assertLess(shares["1px"], 0.02)                    # stripes half a frame pixel wide: nothing of them may show
+            for band in ("2px", "4px"):
+                self.assertAlmostEqual(shares[band], said[where_][band], delta=0.03)
+
+    def test_between_the_two_the_filter_is_a_straight_ramp(self):
+        _ran, _out, report = self.runs[0.875]
+        self.assertAlmostEqual(report["person"]["take_px_scale"][0], 0.875, places=3)
+        for got in report["card_resample"]["filter_px"]:
+            self.assertAlmostEqual(got, 0.01 + 1.49 * 0.5, delta=0.01)
+        self.assertIn("0.01 px where one pixel of his take covers one pixel of the frame or more", report["card_resample"]["filter_rule"])
+        self.assertIn("720 by 1280, the guide's size", report["card_resample"]["output"])
 
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")

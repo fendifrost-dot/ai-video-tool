@@ -102,8 +102,15 @@ describe("mask-in mcp tools", () => {
     }
     const [queue, get] = MASK_IN_TOOLS;
     expect(queue.inputSchema.required).toEqual(["project_id", "guide_id", "plate_asset_id"]);
-    expect(queue.description).toMatch(/no generation, no paid call, no model/);
-    expect(queue.description).toMatch(/His pixels are laid, not redrawn/);
+    expect(queue.description).toMatch(/\$0, no generation, no paid call\. No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
+    // what the outline step and the card pass do, in the words a person reads; the measured numbers with them
+    expect(queue.description).toMatch(/edge pixels take the colour of his own neighbouring pixels/);
+    expect(queue.description).toMatch(/His take is sized and positioned to follow the camera, which resamples it once \(linear, with the narrowest filter that does not alias\)\. Measured on stripes at 1:1: on the pixel grid it keeps 99% of detail 1 pixel wide; half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. The picture is the guide's size and no larger\./);
+    for (const tool of MASK_IN_TOOLS) expect(tool.description).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|his own take/i);
+    // a take at another rate, and a file that names no colour matrix
+    expect(queue.description).toMatch(/a take that is not 24 frames a second stops the job in words, unless options\.take_frame_map is "index"/);
+    expect(queue.description).toMatch(/names no colour matrix is decoded as BT\.709 when it is 720 pixels high or more/);
+    expect(JSON.stringify(queue.inputSchema)).toMatch(/take_frame_map: \\"index\\" \(only for a take that is not 24 fps\)/);
     expect(queue.description).toMatch(/exactly one take_card person/);
     // the plate is paired by frame number, and what is refused is said
     expect(queue.description).toMatch(/paired to the guide BY FRAME NUMBER, never by clock/);
@@ -114,7 +121,11 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/edge_colour 3 \(0 to 12\), edge_tween 6 \(0 to 24\), wrap 0\.15 \(0 to 0\.15\), grain 1\.7 \(0 to 8\), grain_size 0\.9 \(0\.3 to 3\), vignette 0 \(0 to 0\.6\); 0 switches a step off, and none is a rule/);
     expect(queue.description).toMatch(/edge_tween is recorded and NOT applied/);
     expect(queue.description).toMatch(/No choke, median, hold, freeze or re-key of the matte/);
-    expect(queue.description).toMatch(/THE PROOF: before the finish, inside the solid core of his matte, the composite must equal his card to the level \(0 of 255 apart\); a render that does not hold that is not filed/);
+    expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
+    expect(queue.description).toMatch(/five stills/);
+    expect(queue.description).toMatch(/that same crop with every pixel the outline step touched marked, a check picture/);
+    expect(get.description).toMatch(/the most the written pre-grain frames, read back from disk, differ from the card pass's frames on the deep core of his matte/);
+    expect(get.description).toMatch(/his_pixels: no model, resampled once by the card pass/);
     expect(queue.description).toMatch(/his head at the frame where his face is widest, cut from the frame and not resized: the outline check/);
     // its limit is said where it is offered
     expect(queue.description).toMatch(/it reads only while the camera stays near the card's front; it is not a 3D figure/);
@@ -193,7 +204,18 @@ describe("mask-in mcp tools", () => {
     // deno-lint-ignore no-explicit-any
     const [first, older] = out.mask_ins as any[];
     expect(first).toMatchObject({ guide_id: GUIDE, guide_name: "B1 push in", spec_revision: 2, shot_id: SHOT_ID, plate_asset_id: PLATE, status: "complete", note: null, job: { job_id: JOB, status: "complete", progress: 1 } });
-    expect(first.render.words).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart, \d+ pixels checked\)/);
+    expect(first.render.words).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels;/);
+    expect(first.render.proof_line).toMatch(/^Proof: deep inside his matte/);
+    expect(first.render.his_pixels).toMatchObject({ model: "no model touches him and nothing of him is generated", resampled_times: 1 });
+    expect(first.render.card_resample).toMatchObject({ interpolation: "Linear", times: 1, shown_px_per_take_px: { first: expect.any(Number), last: expect.any(Number) } });
+    // the short read carries no row for every frame of the proof, the filter or the matte
+    expect(Object.keys(first.render.card_resample)).not.toContain("filter_px");
+    expect(Object.keys(first.render.proof)).not.toContain("erode_px");
+    expect(first.render.proof).toMatchObject({ erode_px_least: expect.any(Number), erode_px_most: expect.any(Number), compared: expect.stringMatching(/^the written frame/) });
+    expect(Object.keys(first.render.matte)).not.toContain("proof_core_px");
+    expect(Object.keys(first.render.matte.cut_to_black)).not.toContain("px");
+    expect(first.render.head_still.outline_touched).toMatchObject({ file: "still_head_closest_outline_touched.png" });
+    expect(JSON.stringify(first.render)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
     expect(first.render.warnings).toEqual(accepted.value.warnings);
     expect(first.render.what_it_is).toMatch(/one flat card over a plate.*not selected, not judged, not the final picture\.$/);
     expect(first.render.proof).toMatchObject({ levels: 0, has_to_be: 0, pixels: accepted.value.proofPixels });

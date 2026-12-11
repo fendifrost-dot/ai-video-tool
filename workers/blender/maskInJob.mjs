@@ -2,7 +2,8 @@
 // Blender, headless, for his card alone; then numpy for the composite. No generation, no model, no upscaler.
 //
 // A mask-in is his take on ONE FLAT CARD over a plate (README.md, "Mask him in over a plate"). It reads only while
-// the camera stays near the card's front; it is not a 3D figure. His pixels are laid, never redrawn.
+// the camera stays near the card's front; it is not a 3D figure. No model touches him and nothing of him is
+// generated: his take is sized and positioned to follow the camera, which resamples it once.
 //
 // The claim hands the guide's spec (read by AVT from its own row), the mask-in's options, a signed read link to the
 // plate and, for the guide's one take card, to its take and its matte, one signed upload link per file this job
@@ -13,21 +14,28 @@
 //      the asset row), reads what it is with one fixed command and decides how its frames pair to the guide's
 //      (maskIn.mjs plateConform). A plate that cannot be paired stops the job here, in words, before a frame of
 //      his take is decoded;
-//   3. fetches and decodes his take and its matte exactly as a shot guide does (shotGuideJob.mjs decodeTakeCard);
-//   4. decodes the plate's frames at the guide's size with one fixed command (allowlist.mjs plateDecodeCommand);
+//   3. fetches his take and its matte as a shot guide does (shotGuideJob.mjs decodeTakeCard) and reads what the
+//      take is. A take that is not 24 frames a second stops the job here, before a frame is decoded, unless the
+//      job said to pair it by frame number (maskIn.mjs maskInTakeRate). Then its frames are decoded;
+//   4. decodes the plate's frames at the guide's size with one fixed command (allowlist.mjs plateDecodeCommand).
+//      A take or a plate whose file names no colour matrix is read as BT.709 when it is 720 pixels high or more
+//      (maskIn.mjs maskInColourRule), and the report and the log say so;
 //   5. runs the two allowlisted commands: Blender on mask_in.py (his card alone, clear film), then the worker's
-//      Python on mask_in_comp.py (card over plate, the proof, the outline finish, one grain last);
-//   6. makes the silent clip the way every review file is made, and uploads the clip, the report and four stills.
+//      Python on mask_in_comp.py (card over plate, the outline finish, the proof on the written frames, one
+//      grain last);
+//   6. makes the silent clip the way every review file is made, and uploads the clip, the report and five stills.
 //
 // The job row cannot add an argument, a path, a size or a sample count. A signed link is never written to a log, a
-// report or a row. No folder on the Studio or the T7 is read: a mask-in cannot name one. What comes back for
-// `complete` is the report and each file's hash and size; AVT checks the report against the spec and the options.
+// report or a row, and every sentence this job logs or stops with goes through one scrubber (maskInPlain: no
+// link, no token, no absolute path). No folder on the Studio or the T7 is read: a mask-in cannot name one. What
+// comes back for `complete` is the report and each file's hash and size; AVT checks the report against the spec
+// and the options.
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { maskInCardCommand, maskInCompCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInStills, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -49,11 +57,41 @@ const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v)
 const plain = (text, max) => String(text ?? "").replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
 /** A reason with no link in it: a signed link is a key, and a reason is written to the job's log. */
 const noLinks = (text) => String(text ?? "").replace(/https?:\/\/\S+/gi, "[link]");
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The one scrubber for every sentence a mask-in logs or stops with (songCopy.mjs plainWhy, and paths as well): a
+ * link becomes [link], a token becomes token=[hidden], an absolute path on this machine becomes [path], and it
+ * is one line of a bounded length. A signed link is a key; a path says where the Studio keeps things. Pure.
+ */
+export function maskInPlain(text, max = REASON_MAX_CHARS) {
+  return String(text ?? "")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[link]")
+    .replace(/\btoken=\S+/gi, "token=[hidden]")
+    .replace(/(^|[\s"'`(\[=:,;])(?:~|[A-Za-z]:)?[\/\\](?:[^\s"'`()\[\]:,;\/\\]+[\/\\])+[^\s"'`()\[\]:,;\/\\]*/g, "$1[path]")
+    .replace(/\p{Cc}+/gu, " ")
+    .trim()
+    .slice(0, max);
+}
+
+/**
+ * What the claim said of where the card's take came from, held to plain values: AVT reads it off the take's own
+ * asset row when it hands the job over (maskInJob.ts takeDerivedOf). Null when the claim said nothing. Pure.
+ */
+export function takeDerivedOf(handed) {
+  const said = handed?.derived;
+  if (!isRecord(said)) return null;
+  const method = plain(said.method, 40).replace(/[^A-Za-z0-9 _.-]/g, "");
+  const from = typeof said.asset_id === "string" && UUID.test(said.asset_id) ? said.asset_id.toLowerCase() : null;
+  if (!method && !from && said.parent !== true) return null;
+  return { method: method || null, asset_id: from, parent: said.parent === true };
+}
 
 /**
  * What a claim hands a mask-in, checked. The spec passes a guide's check and has exactly one take card; the
  * options pass theirs; the plate is the asset the mask-in names, signed from this project's Storage; the card has
- * its take and its matte; and there is a signed place for the clip, the report and the four stills. Pure.
+ * its take and its matte; and there is a signed place for the clip, the report and the five stills. Pure.
  * Returns { ok, guide, person, name, options, plate, takes, uploads } or { ok: false, error }.
  */
 export function maskInInputs(claim, storageHost = null) {
@@ -83,7 +121,7 @@ export function maskInInputs(claim, storageHost = null) {
   const stills = [];
   for (let i = 0; i < wanted.length; i++) {
     const url = link(given[i]);
-    if (given.length !== wanted.length || !url || given[i].label !== wanted[i].label) return { ok: false, error: "the claim did not sign a place in this project's Storage for the four stills. Queue the mask-in again." };
+    if (given.length !== wanted.length || !url || given[i].label !== wanted[i].label) return { ok: false, error: "the claim did not sign a place in this project's Storage for the five stills. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
     stills.push({ ...wanted[i], signedUrl: url });
   }
   return {
@@ -107,14 +145,15 @@ export function maskInReason(stderr) {
   return own ? plain(own, REASON_MAX_CHARS) : lastReason(stderr);
 }
 
-/** The lines the composite printed for the job's log: the proof and the grain. Pure. */
+/** The lines the composite printed for the job's log: the proof, what the finish changed, and the grain. Pure. */
 export function maskInSaid(stdout) {
   return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 4);
 }
 
 /**
  * The report mask_in_comp.py wrote, read and held to a sane size, to the guide's own frame count and size, and to
- * the proof: inside the solid core of his matte the composite has to be his card to the level. Throws a plain sentence.
+ * the proof: on the deep core of his matte the written pre-grain frames, read back from disk, have to be the card
+ * pass's frames to the level. Throws a plain sentence.
  */
 export function readMaskInReport(file, guide, { read = readFileSync, stat = statSync } = {}) {
   if (stat(file).size > MASK_IN_REPORT_MAX_BYTES) throw new Error("the mask-in wrote a report far larger than a mask-in's report is. Nothing was saved. Queue the mask-in again.");
@@ -129,7 +168,7 @@ export function readMaskInReport(file, guide, { read = readFileSync, stat = stat
     throw new Error("the mask-in wrote a report that is not of this guide's frames at this guide's size. Nothing was saved. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
   }
   if (!isRecord(report.proof) || report.proof.levels !== 0 || !Number.isInteger(report.proof.pixels) || report.proof.pixels < 1) {
-    throw new Error("the mask-in's report does not carry the proof (0 levels apart inside the solid core of his matte, on at least one pixel). Nothing was saved. Queue the mask-in again; if it stops again, read the worker's log on the Studio.");
+    throw new Error("the mask-in's report does not carry the proof (the written frames 0 levels apart from the card pass's frames on the deep core of his matte, on at least one pixel). Nothing was saved. Queue the mask-in again; if it stops again, read the worker's log on the Studio.");
   }
   return report;
 }
@@ -141,14 +180,25 @@ function sha256Of(text) {
 /**
  * The whole job after the claim. `say` writes a progress line. Returns the body for the API's `complete`.
  * Throws with a plain sentence when the guide or the options do not pass, the plate cannot be fetched, read or
- * paired to the guide, a take or its matte cannot be fetched or read, Blender or the composite stops, the proof is
- * not 0, or a file is missing.
+ * paired to the guide, a take or its matte cannot be fetched or read, the take is not 24 frames a second and the
+ * job did not say to pair it by frame number, Blender or the composite stops, the proof is not 0, or a file is
+ * missing. Every sentence it logs or throws has been through maskInPlain: no link, no token, no absolute path.
  *
  * `python` is the worker's Python with numpy and OpenCV (AVT_BLENDER_PYTHON). `uploadFile`, `reviewArgv`,
  * `runCommand`, `songCopy` and `fetchOne` are what a shot guide is given (shotGuideJob.mjs runShotGuide).
  * `workDir` is this job's own scratch folder: the caller removes it afterwards, every decoded frame with it.
  */
-export async function runMaskIn(
+export async function runMaskIn(claim, given = {}) {
+  const say = typeof given.say === "function" ? given.say : async () => {};
+  const scrubbed = (kind, fields = {}) => say(kind, isRecord(fields) && typeof fields.detail === "string" ? { ...fields, detail: maskInPlain(fields.detail, 400) } : fields);
+  try {
+    return await layHim(claim, { ...given, say: scrubbed });
+  } catch (e) {
+    throw new Error(maskInPlain(e instanceof Error ? e.message : String(e)) || "the mask-in stopped and gave no reason. Queue it again.");
+  }
+}
+
+async function layHim(
   claim,
   {
     say = async () => {},
@@ -209,18 +259,67 @@ export async function runMaskIn(
   if (!paired.ok) throw new Error(`${paired.error} ${AGAIN}`);
   const conform = paired.conform;
   for (const line of conform.said) await say("plate", { detail: plain(line, 300) });
-  const untagged = !is.colour?.space;
-  if (untagged) await say("plate", { detail: "The plate's file does not say which colour matrix it was written with: ffmpeg's own reading was used. If the plate's colour is off beside the asset as it plays, export it tagged BT.709." });
+  // a file that names no colour matrix is read the way a browser plays it, and that is said
+  const untaggedLine = (what, colour) =>
+    `${what}'s file does not say which colour matrix it was written with. ${
+      colour.assumed === "bt709" ? `It is ${colour.height} pixels high (720 or more), so it is decoded as BT.709, the way a browser reads such a file.` : "It is under 720 pixels high, so ffmpeg's own reading of an untagged file (BT.601) is used, the way a browser reads such a file."
+    } If its colour is off beside the asset as it plays, export it tagged.`;
+  const plateColour = maskInColourRule({ space: is.colour?.space, range: is.colour?.range, height: is.height });
+  if (!plateColour.tagged) await say("plate", { detail: untaggedLine("The plate", plateColour) });
 
-  // his take and its matte, exactly as a shot guide fetches and decodes them
+  // his take and its matte, fetched and decoded as a shot guide fetches and decodes them, with two checks first
   await say("progress", { detail: `${person.name}: fetching the take and its matte from AVT, and decoding ${takeNeedOf(person, guide.frames).count} frames`, progress: 0.03 });
-  const made = await decodeTakeCard(handed.takes[0], { frames: guide.frames, folder: join(job, "takes", "01"), ffmpeg, ffprobe, dir: inputsDir, storageHost, fetchOne, runCommand, spawnImpl, exists });
+  let takeColour = maskInColourRule({});
+  let takeRate = { ok: true, fps: null, same: true, speed: 1 };
+  const made = await decodeTakeCard(handed.takes[0], {
+    frames: guide.frames,
+    folder: join(job, "takes", "01"),
+    ffmpeg,
+    ffprobe,
+    dir: inputsDir,
+    storageHost,
+    fetchOne,
+    runCommand,
+    spawnImpl,
+    exists,
+    readColour: true,
+    beforeDecode: (read) => {
+      // a card shows one take frame on each guide frame: a take at another rate is not retimed in silence
+      takeRate = maskInTakeRate({ fps: read.take.fps, takeFrameMap: options.take_frame_map ?? null });
+      if (!takeRate.ok) throw new Error(takeRate.error);
+      // the matte is read as its own file: it is held to the same rate, so a matte made from another export is not paired by luck
+      const matteRate = maskInTakeRate({ fps: read.matte.fps, takeFrameMap: options.take_frame_map ?? null });
+      if (!matteRate.ok) {
+        const is = typeof read.matte.fps === "number" && Number.isFinite(read.matte.fps) ? `is ${Number(read.matte.fps.toFixed(3))} frames a second` : "gives no frame rate that reads";
+        throw new Error(`the matte of his take ${is} and a guide is ${MASK_IN_FPS}. A matte is paired to its take frame by frame, so it has to be made from the very take file the card shows: make it from that file at ${MASK_IN_FPS} frames a second and save the guide with it; or queue the mask-in again with take_frame_map "index" to pair the take and its matte by frame number as they are.`);
+      }
+      takeColour = maskInColourRule({ space: read.take.colour?.space, range: read.take.colour?.range, height: read.take.height });
+      return { matrix: takeColour.assumed };
+    },
+  });
+  if (!takeRate.same) {
+    await say("take", {
+      detail:
+        takeRate.fps === null
+          ? `His take's file gives no frame rate that reads. It is paired by frame number because the job said so (take_frame_map "index").`
+          : `His take is ${takeRate.fps} frames a second and the guide is ${MASK_IN_FPS}. It is paired by frame number because the job said so (take_frame_map "index"): it plays at ${(MASK_IN_FPS / takeRate.fps).toFixed(2)} of its own speed.`,
+    });
+  }
+  if (!takeColour.tagged) await say("take", { detail: untaggedLine("His take", takeColour) });
+  const derived = takeDerivedOf(handed.takes[0].take);
+  if (derived) {
+    await say("take", {
+      detail: /plac/i.test(derived.method ?? "")
+        ? "The take on this card is already a placed copy of the original; this job resamples it once more."
+        : `The take on this card is already a copy made from another asset${derived.method ? ` (its row says: ${derived.method})` : ""}; this job resamples it once more.`,
+    });
+  }
 
   await say("progress", { detail: `decoding plate frames 1 to ${conform.last} at ${width} by ${height}`, progress: 0.06 });
   const plateDir = join(job, "plate");
   mkdirSync(plateDir, { recursive: true });
   try {
-    await runCommand(plateDecodeCommand({ ffmpeg, plateFile: plateFile.path, outDir: plateDir, count: conform.last, width, height }), { spawnImpl });
+    await runCommand(plateDecodeCommand({ ffmpeg, plateFile: plateFile.path, outDir: plateDir, count: conform.last, width, height, ...(plateColour.assumed ? { matrix: plateColour.assumed } : {}) }), { spawnImpl });
   } catch (e) {
     throw new Error(`the plate's frames could not be decoded (${plain(noLinks(e instanceof Error ? e.message : String(e)), 200)}). Check AVT_FFMPEG on the Studio worker, then queue the mask-in again.`);
   }
@@ -239,11 +338,11 @@ export async function runMaskIn(
   writeFileSync(guideFile, guideText);
   writeFileSync(cardsFile, `${JSON.stringify({ [person.name]: made.folder })}\n`);
   const plateSource = { asset_id: handed.plate.assetId, sha256: plateFile.sha256, verified: plateFile.verified === true, frames: is.frames, fps: is.fps, width: is.width, height: is.height, colour: is.colour };
-  writeFileSync(conformFile, `${JSON.stringify({ ...conform, colour: { ...is.colour, tagged: !untagged } })}\n`);
+  writeFileSync(conformFile, `${JSON.stringify({ ...conform, colour: plateColour })}\n`);
   // what went in, by hash: no link and no path. `verified` says the file matched the sha256 on its asset row.
   const inputs = {
     guide: { id: handed.guideId, spec_revision: handed.specRevision, sha256: sha256Of(guideText), of: "the guide's spec as this job read it (guide.json)" },
-    take: { ...made.source.take, frames: made.source.frames, fps: made.source.fps, width: made.source.width, height: made.source.height },
+    take: { ...made.source.take, frames: made.source.frames, fps: made.source.fps, width: made.source.width, height: made.source.height, colour: takeColour, ...(derived ? { derived_from: derived } : {}) },
     matte: { ...made.source.matte, frames: made.source.frames, width: made.source.matte_width, height: made.source.matte_height },
     plate: plateSource,
     options,
@@ -329,5 +428,5 @@ export async function runMaskIn(
   const copy = songCopy ? await songCopy({ review: clip, frames: guide.frames, fps: MASK_IN_FPS }) : null;
   const verdict = maskInVerdict(report);
   for (const line of verdict.lines.slice(0, 6)) await say("mask_in", { detail: plain(line, 300) });
-  return { maskIn: { report, files, take: made.source, plate: plateSource }, ...(copy ? { songCopy: copy } : {}) };
+  return { maskIn: { report, files, take: { ...made.source, ...(derived ? { derived_from: derived } : {}) }, plate: plateSource }, ...(copy ? { songCopy: copy } : {}) };
 }
