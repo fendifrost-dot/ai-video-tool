@@ -1660,7 +1660,11 @@ painted, and nothing is done across time.
   solid, became clear, or stayed part-clear; `matte.soft_edge` gives the width of his soft edge at his head in take
   pixels and in frame pixels at the most he is enlarged. A line under "things to know" says the same in words.
   `edit-render-worker-api` refuses a report that says anything else of the matte than the job asked.
-- *Its status.* `docs/PROBLEM_INDEX.md` says a matte fix is "only as a test shown to Fendi". Every result made with
+- *Bringing it live.* A worker from before these two numbers refuses a job whose options name them, and
+  `edit-render-worker-api` refuses a report whose finish has six settings. Neither order of the two deploys keeps
+  mask-ins working in between, so the Studio worker is pulled and restarted and the function is redeployed in one
+  window with no mask-in queued or running. Anything refused in that window cost $0 and is queued again.
+- *Its status.* `docs/PROBLEM_INDEX.md` still says "Never: median, choke or re-key" for a fading part, and a matte fix is "only as a test shown to Fendi". Every result made with
   these numbers on is that test, posted beside the same shot with them off, until he judges it.
 
 The report also warns when his take is shown larger than its own size with `edge_colour` over 0: at that
@@ -1681,7 +1685,7 @@ run).
 Everything is filed as reference: a draft, not selected, not judged, not the final picture.
 
 **Warnings change nothing.** The card seen from the side; frames where his matte is not fully solid inside him (the
-plate shows through his body there: the matte was used as it came); frames where no part of his matte is solid past
+plate shows through his body there: the matte was used as it came, or as firmed when the render asked); frames where no part of his matte is solid past
 the reach of the outline finish, so the proof had nothing to check there; frames where his card is out of the picture; a take shorter than the guide
 (the card holds its last take frame, as a guide's card does); a take paired by `take_frame_map`; the guide's
 other people not drawn; a plate paired by `frame_map`; a plate or a take whose file does not say its colour

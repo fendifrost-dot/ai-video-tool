@@ -394,13 +394,15 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   // ---- his matte, as the composite used it (as it came, or with its soft edge firmed when the job asked): what
   // was solid, the plain core, and the deep core the proof was taken on
   const matte = recordOf(report.matte);
-  // the report has to say of the matte what this job asked, no more and no less. A report that leaves it out is
-  // an older worker's, which firms nothing: that is taken as "as it came", and refused when firming was asked.
+  // the report has to say of the matte what this job asked, no more and no less, and it has to say it: a worker
+  // that knows the two matte numbers always writes matte.firmed. (A worker older than them never gets this far:
+  // its report's finish has six settings and the check above refuses it, and it refuses the job's options itself.
+  // So the worker and this function are brought up in one window with no mask-in in flight.)
   const firmAsked = (maskInMatteFirmed as (finish: Rec) => boolean)(asked);
   const firmedSaid = recordOf(matte?.firmed);
   const firmApplied = firmedSaid?.applied === true;
-  if (firmedSaid && typeof firmedSaid.applied !== "boolean") return no("the report does not say whether the soft edge of his matte was firmed");
-  if (firmAsked && !firmApplied) return no("this mask-in asked for the soft edge of his matte to be firmed, and the report does not say it was. The worker may be older than this option: pull and restart it. Nothing was filed.");
+  if (!firmedSaid || typeof firmedSaid.applied !== "boolean") return no("the report does not say whether the soft edge of his matte was firmed. Nothing was filed.");
+  if (firmAsked && !firmApplied) return no("this mask-in asked for the soft edge of his matte to be firmed, and the report does not say it was. Nothing was filed.");
   if (!firmAsked && firmApplied) return no("this mask-in asked for his matte as it came, and the report says its soft edge was firmed. Nothing was filed.");
   let firmHead: Rec | null = null;
   if (firmAsked) {

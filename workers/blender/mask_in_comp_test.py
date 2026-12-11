@@ -563,7 +563,7 @@ class TheSoftEdgeOfHisMatteFirmed(Folder):
         warned = [w for w in report["warnings"] if w.startswith("his take is shown larger than its own size")]
         self.assertEqual(len(warned), 1)
         self.assertIn("up to 1.82 frame pixels to one pixel of his take", warned[0])
-        self.assertIn("Edge colour 0 and wrap 0 removed that band on Meditate B1", warned[0])
+        self.assertIn("On Meditate B1 the band was gone with edge colour 0 and wrap 0 (seen on the draft, not judged by the owner", warned[0])
         self.assertEqual(report["matte"]["soft_edge"]["frame"], report["head_still"]["frame"])
         for settings, scale in ((dict(CHAIN, edge_colour=0, wrap=0), 1.82), (edge_on, 1.0)):
             folder = tempfile.mkdtemp(prefix="avt-maskin-comp-")

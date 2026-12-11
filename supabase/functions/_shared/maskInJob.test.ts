@@ -533,7 +533,7 @@ describe("a mask-in that firmed the soft edge of his matte (a real run kept as w
     (enlarged.matte as Rec).soft_edge = { take_px: 7, px_at_most: 13, frame: 6 };
     const said = (maskInVerdict(enlarged) as { lines: string[] }).lines.find((l) => line.test(l));
     expect(said).toMatch(/lays one flat colour over a band about 13 pixels wide round his outline \(his soft edge is about 7 take pixels wide at his head on frame 6\)/);
-    expect(said).toMatch(/Edge colour 0 and wrap 0 removed that band on Meditate B1/);
+    expect(said).toMatch(/On Meditate B1 the band was gone with edge colour 0 and wrap 0 \(seen on the draft, not judged by the owner/);
     // not said with edge colour off, nor with him at his take's own size or smaller
     ((enlarged.finish as Rec).settings as Rec).edge_colour = 0;
     expect((maskInVerdict(enlarged) as { lines: string[] }).lines.some((l) => line.test(l))).toBe(false);
@@ -548,7 +548,7 @@ describe("a mask-in that firmed the soft edge of his matte (a real run kept as w
     expect(errorOf(firmChanged(() => {}, { options: { ...firm.options, finish: { ...firm.options.finish, matte_ceiling: 0.7 } } }))).toMatch(/matte_ceiling/);
     // the settings agree and the report's own account of the matte does not
     expect(errorOf(firmChanged((b) => void (((b.report.matte as Rec).firmed as Rec).applied = false)))).toMatch(/asked for the soft edge of his matte to be firmed, and the report does not say it was/);
-    expect(errorOf(firmChanged((b) => void delete (b.report.matte as Rec).firmed))).toMatch(/The worker may be older than this option/);
+    expect(errorOf(firmChanged((b) => void delete (b.report.matte as Rec).firmed))).toMatch(/does not say whether the soft edge of his matte was firmed/);
     expect(errorOf(firmChanged((b) => void (((b.report.matte as Rec).firmed as Rec).ceiling = 0.7)))).toMatch(/matte floor and ceiling are not the two this mask-in asked for/);
     expect(errorOf(firmChanged((b) => void ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_solid = -1)))).toMatch(/what firming did to his matte at his head/);
     expect(errorOf(firmChanged((b) => void ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_clear = ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_clear as number) + 1)))).toMatch(/what firming did to his matte at his head/);
@@ -560,7 +560,22 @@ describe("a mask-in that firmed the soft edge of his matte (a real run kept as w
     expect((plainKept.matte as Rec).firmed).toEqual({ applied: false, floor: 0, ceiling: 1 });
     expect((plainKept.proof as Rec).core_alpha).toBe("as it came");
     expect((plainKept.warnings as string[]).some((w) => /firmed/.test(w))).toBe(false);
-    // a worker older than this option leaves the matte block's `firmed` out: for a plain job that is the matte as it came
-    expect(changed((b) => void delete (b.report.matte as Rec).firmed)).toMatchObject({ ok: true });
+    // a report has to say it either way: one that leaves `matte.firmed` out is refused, for a plain job too
+    expect(errorOf(changed((b) => void delete (b.report.matte as Rec).firmed))).toMatch(/does not say whether the soft edge of his matte was firmed/);
+    // a worker older than the two matte numbers reports six settings, and one newer than this function's asks would report more: both are refused before the matte is read
+    expect(errorOf(changed((b) => { delete ((b.report.finish as Rec).settings as Rec).matte_floor; delete ((b.report.finish as Rec).settings as Rec).matte_ceiling; }))).toMatch(/was not run with the matte_floor this mask-in asked for \(0\)/);
+    expect(errorOf(changed((b) => void (((b.report.finish as Rec).settings as Rec).matte_gamma = 1)))).toMatch(/has a setting this mask-in did not ask for/);
+  });
+
+  it("does not say 'as it came' of a firmed matte anywhere in its things to know, a thin matte included", () => {
+    const got = firmChanged((b) => void (((b.report.matte as Rec).solid_share as number[])[1] = 0.9));
+    expect(got).toMatchObject({ ok: true });
+    const lines = (got as { value: MaskInResult }).value.report.warnings as string[];
+    const thinLine = lines.find((l) => /not fully solid inside him on 1 of 6 frames/.test(l));
+    expect(thinLine).toMatch(/That is measured on the firmed matte: beyond that remap nothing was filled or re-keyed\.$/);
+    expect(lines.some((l) => /The matte was used as it came/.test(l))).toBe(false);
+    // and the plain run keeps its sentence
+    const plainThin = changed((b) => void (((b.report.matte as Rec).solid_share as number[])[1] = 0.9));
+    expect(((plainThin as { value: MaskInResult }).value.report.warnings as string[]).join(" ")).toMatch(/The matte was used as it came\./);
   });
 });

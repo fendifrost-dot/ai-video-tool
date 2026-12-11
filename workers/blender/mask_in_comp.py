@@ -720,7 +720,7 @@ def run(args):
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None
                 else "the whole soft edge of his matte")
         warnings.append(f"his take is shown larger than its own size (up to {most_scale:.2f} frame pixels to one pixel of his take). The chain's edge colour number was set with him smaller than that. "
-                        f"At this enlargement edge colour {short(settings['edge_colour'])} lays one flat colour over {band}. Edge colour 0 and wrap 0 removed that band on Meditate B1 ({FIRST_RUN}).")
+                        f"At this enlargement edge colour {short(settings['edge_colour'])} lays one flat colour over {band}. On Meditate B1 the band was gone with edge colour 0 and wrap 0 (seen on the draft, not judged by the owner: {FIRST_RUN}).")
     if no_core:
         warnings.append(f"on {len(no_core)} of {frames} frames no part of his matte is solid past the reach of the outline finish, so the proof had nothing to check on those frames.")
     if change["levels"]:

@@ -541,10 +541,11 @@ export function maskInVerdict(report) {
   if (absent) lines.push(`His card is not in the picture on ${absent} of ${frames} frames (${maskInRangeWords(person.absent_frames)}).`);
   const matte = isRecord(report.matte) ? report.matte : {};
   const thin = framesIn(matte.not_solid_frames);
+  const firmedHere = isRecord(matte.firmed) && matte.firmed.applied === true;
   if (thin) {
-    lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. The matte was used as it came.`);
+    lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. ${firmedHere ? "That is measured on the firmed matte: beyond that remap nothing was filled or re-keyed." : "The matte was used as it came."}`);
   }
-  const firmedSaid = isRecord(matte.firmed) && matte.firmed.applied === true ? matte.firmed : null;
+  const firmedSaid = firmedHere ? matte.firmed : null;
   if (firmedSaid) {
     const words = maskInMatteWords({ matte_floor: firmedSaid.floor, matte_ceiling: firmedSaid.ceiling });
     const at = isRecord(firmedSaid.head_still) ? firmedSaid.head_still : {};
@@ -563,7 +564,7 @@ export function maskInVerdict(report) {
       : "the whole soft edge of his matte";
     lines.push(
       `His take is shown larger than its own size (up to ${shownMost.toFixed(2)} frame pixels to one pixel of his take). The chain's edge colour number was set with him smaller than that. ` +
-        `At this enlargement edge colour ${trim(edgeColourAsked, 3)} lays one flat colour over ${band}. Edge colour 0 and wrap 0 removed that band on Meditate B1 (docs/recipes/GUIDE_TO_SEEDANCE.md, "The first run").`,
+        `At this enlargement edge colour ${trim(edgeColourAsked, 3)} lays one flat colour over ${band}. On Meditate B1 the band was gone with edge colour 0 and wrap 0 (seen on the draft, not judged by the owner: docs/recipes/GUIDE_TO_SEEDANCE.md, "The first run").`,
     );
   }
   const bare = framesIn(matte.no_core_frames);

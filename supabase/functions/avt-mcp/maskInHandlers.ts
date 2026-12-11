@@ -39,7 +39,7 @@ const MATTE_WORDS =
   `Two more numbers of the finish firm the soft edge of his matte, ONLY when asked: ${Object.entries(MASK_IN_FINISH).filter(([key]) => MATTE_KEYS.includes(key)).map(finishWord).join(" and ")}. ` +
   "Left at 0 and 1 the matte is used as it came. With either moved, the card pass's alpha is remapped, alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on his WHOLE outline and on every frame by itself, before he is laid over the plate: " +
   "matte values at or under the floor become clear and values at or over the ceiling become solid. It is a broad refine of the matte's soft edge, for a take shown larger than its own size, where a soft edge a few take pixels wide spreads over an ear or an earring. " +
-  "It is NOT a touch-up of one place, it does nothing across time, and it does not repair a matte that is wrong in shape. A floor over 0 clears the faintest part of his edge, which is what a choke does to that part. " +
+  "It is NOT a touch-up of one place, it does nothing across time, and it does not repair a matte that is wrong in shape. A floor over 0 clears the faintest part of his edge, which is what a choke does to that part, and when the two numbers' half-way point is over 0.5 his whole outline moves inward, which is what a choke does. The proof's core is then cut from the firmed matte (it holds the whole deep core of the matte as it came). " +
   "A firmed matte can bring out a fringe of the room he was filmed in along his outline (collar, shoulder): the head still at the closest frame is the check. The report says it was firmed, what it did at his head and which way his outline moved. A result made with it is a TEST until the owner judges it.";
 
 export const MASK_IN_TOOLS = [
