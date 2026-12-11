@@ -99,8 +99,8 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * soft edge and goes into the wrap band (MASK_IN_PLATE_EDGE). The chain's own numbers (0.701,
  * 0.724, 0.679) were read off the Blender terrace plate, not off a generated plate: none is a rule and the step
  * is off unless a render asks for it. So is his shadow (shadow, off at 0; shadow_soft, the sun's width in
- * degrees): a factor rendered on the guide's plain set (its surfaces receive and cast nothing of their own) and
- * the set plan's own sun, with his matte as the caster's shape, multiplies the plate in linear light by
+ * degrees): a factor rendered on one flat ground plane at the height of his contact (the guide's set is not in
+ * that pass) and the set plan's own sun, with his matte as the caster's shape, multiplies the plate in linear light by
  * 1 - shadow x (1 - factor), before he is laid over it. A result made with either is a test until the owner judges it.
  * There is no choke, and the matte is used as it came, unless a render asks for its soft edge to be firmed:
  * matte_floor and matte_ceiling, off at 0 and 1. With either off its resting number the card pass's alpha is
@@ -185,10 +185,10 @@ export const MASK_IN_SHADOW_IN = 0.5;
 export const MASK_IN_SHADOW_CASTER = "his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline";
 /** What his shadow on the plate is not (mask_in_shadow.py LIMITS). Said with every shadow, in the report, the log and the tool's description. */
 export const MASK_IN_SHADOW_LIMITS = Object.freeze([
-  "it falls where the guide's set is, not on the plate's own floor. The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not have.",
+  "it falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor.",
   `the caster is ${MASK_IN_SHADOW_CASTER}, turned at most 90 degrees so that his left stays his left.`,
   "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
-  "it is received by every surface of the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot there. The guide's stand-in people cast nothing and receive nothing.",
+  "the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or inside a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot there.",
   "nothing else of the plate casts onto him, and he takes no light from it.",
   "it is a draft step: a test until the owner judges it.",
 ]);
@@ -675,10 +675,14 @@ export function maskInVerdict(report) {
     const inShadow = isRecord(shadowSaid.in_shadow) ? shadowSaid.in_shadow : {};
     const px = isRecord(inShadow.px_at) ? inShadow.px_at : {};
     const caster = isRecord(shadowSaid.caster) ? shadowSaid.caster : null;
+    const ground = isRecord(shadowSaid.ground) ? shadowSaid.ground : null;
+    const low = ground && ground.low_sun === true && typeof ground.low_sun_words === "string" ? ground.low_sun_words : "";
     lines.push(
       `His shadow was laid on the plate (${words.numbers}), cast from the sun at elevation ${trim(Number(sun.elevation), 2)} degrees and azimuth ${trim(Number(sun.azimuth), 2)} degrees, read from ${typeof sun.from === "string" ? sun.from : "the guide's built set"}. ` +
         `It is in the picture on ${Number(inShadow.frames) || 0} of ${frames} frames (pixels where it takes more than half the sun's light: ${px.first ?? "?"} on the first frame, ${px.middle ?? "?"} on the middle, ${px.last ?? "?"} on the last). ` +
-        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees about the middle of the lowest band of his matte. ` : ""}${MASK_IN_PLATE_EDGE} ` +
+        `${ground && Number.isFinite(Number(ground.z)) && ground.z !== null ? `It falls on one flat ground plane at ${Number(ground.z).toFixed(3)} m, the height of his contact (the lowest solid row of his matte on his card). ` : ""}` +
+        `${low ? `${low.slice(0, 1).toUpperCase()}${low.slice(1)}. ` : ""}` +
+        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. ` : ""}${MASK_IN_PLATE_EDGE} ` +
         `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
   }

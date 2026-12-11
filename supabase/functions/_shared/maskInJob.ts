@@ -118,22 +118,25 @@ export const MASK_IN_SUN_FROM = "the guide's built set: its plan's sky.sun (elev
 export type MaskInSun = { elevation: number; azimuth: number };
 
 /**
- * Whether a mask-in's finish asks for his shadow, and if it does, the guide's built set as the worker is handed it
- * and the plan's own sun. `set` is the built_sets row the caller read with the job's own user and project, for the
- * set the guide names. The plan has to be at the revision the guide was written for (setForGuide), and it has to
- * give a sun: no direction is made up. With no shadow asked nothing is read and nothing is handed. Pure.
+ * Whether a mask-in's finish asks for his shadow, and if it does, what the worker is handed of the guide's built
+ * set: its id, name and plan revision, and the plan's own sun (sky.sun: elevation and azimuth). Nothing else of the
+ * plan goes to the worker: the shadow pass does not build the set, it casts on one flat ground plane at the height of
+ * his contact. `set` is the built_sets row the caller read with the job's own user and project, for the set the guide
+ * names. The plan has to be at the revision the guide was written for (setForGuide), and it has to give a sun: no
+ * direction is made up. With no shadow asked nothing is read and nothing is handed. Pure.
  */
 export function maskInShadowSet(
   set: { id?: unknown; name?: unknown; plan?: unknown; plan_revision?: unknown } | null | undefined,
   spec: Rec,
   options: MaskInOptions,
-): { ok: true; set: { id: string; name: string; plan: Rec; planRevision: number } | null; sun: MaskInSun | null } | Fail {
+): { ok: true; set: { id: string; name: string; planRevision: number; sun: MaskInSun } | null; sun: MaskInSun | null } | Fail {
   if (!(maskInShadowOn as (finish: Rec) => boolean)(options.finish)) return { ok: true, set: null, sun: null };
   const from = setForGuide(set, spec);
   if (!from.ok) return no(`this mask-in asks for his shadow, which is cast from the guide's set: ${from.error}`);
   const sun = recordOf(recordOf(from.plan.sky)?.sun);
   if (!sun || !finite(sun.elevation) || !finite(sun.azimuth)) return no("this mask-in asks for his shadow and the set's plan gives no sun (sky.sun with an elevation and an azimuth), so there is no direction to cast it from. Give the plan its sun, or queue the mask-in with shadow 0.");
-  return { ok: true, set: { id: lower(set?.id as string), name: from.name, plan: from.plan, planRevision: from.planRevision }, sun: { elevation: sun.elevation, azimuth: sun.azimuth } };
+  const theSun = { elevation: sun.elevation as number, azimuth: sun.azimuth as number };
+  return { ok: true, set: { id: lower(set?.id as string), name: from.name, planRevision: from.planRevision, sun: theSun }, sun: theSun };
 }
 
 export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; note?: string };
@@ -564,7 +567,12 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const pivot = recordOf(caster.pivot);
     const pivotAt = Array.isArray(pivot?.at) && pivot.at.length === 3 && pivot.at.every(finite) ? (pivot.at as number[]) : null;
     if (!pivot || !finite(pivot.share_across) || pivot.share_across < 0 || pivot.share_across > 1 || !pivotAt) return no("the report does not say where his caster was turned about (the middle of the lowest band of his matte). Nothing was filed.");
-    if (shadowSaid.set_casts !== false) return no("the report does not say the set's surfaces cast nothing of their own in the shadow pass. Nothing was filed.");
+    // it falls on one flat ground plane at the height of his contact, and the guide's set is not in the pass
+    const ground = recordOf(shadowSaid.ground);
+    if (!ground || !finite(ground.z) || Math.abs(ground.z) > 1000 || !finite(ground.contact_share_down) || ground.contact_share_down < 0 || ground.contact_share_down > 1 || !finite(ground.reach) || ground.reach <= 0 || typeof ground.low_sun !== "boolean") {
+      return no("the report does not say the height of the ground plane his shadow falls on (the height of his contact) and how it was found. Nothing was filed.");
+    }
+    if (shadowSaid.set_in_pass !== false) return no("the report does not say the guide's set was left out of the shadow pass. Nothing was filed.");
     const inShadow = recordOf(shadowSaid.in_shadow);
     const shadowPx = Array.isArray(inShadow?.px) && inShadow.px.length === frames && inShadow.px.every((v) => whole(v, 0, width * height)) ? (inShadow.px as number[]) : null;
     if (!shadowPx) return no("the report does not say, on every frame, how many pixels his shadow covers. Nothing was filed.");
@@ -587,8 +595,16 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         turn_degrees: caster.turn_degrees,
         pivot: { what: plain(pivot.what, 300), share_across: pivot.share_across, at: pivotAt },
       },
-      receiver: plain(shadowSaid.receiver, 600),
-      set_casts: false,
+      ground: {
+        what: plain(ground.what, 400),
+        z: ground.z,
+        how: plain(ground.how, 400),
+        contact_share_down: ground.contact_share_down,
+        reach: ground.reach,
+        low_sun: ground.low_sun,
+        ...(ground.low_sun === true ? { low_sun_words: plain(ground.low_sun_words, 300) } : {}),
+      },
+      set_in_pass: false,
       in_shadow: {
         what: `pixels of the frame where the factor is under ${MASK_IN_SHADOW_IN}: his outline takes more than half the sun's light there`,
         px: shadowPx,

@@ -128,6 +128,8 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-queue-help").textContent).toBe("$0. Rendered on your Studio through this guide at spec revision 2. Nothing is generated.");
     // the plate numbers are said for what they are beside their inputs
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toBe(PLATE_FINISH_WORDS);
+    expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toMatch(/It falls on one flat ground plane at the height of his contact/);
+    expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).not.toMatch(/3D|approved|verified|plain set/i);
     // named for what it is: nothing here is called 3D, and nothing is called approved
     expect(screen.getByTestId("setup-mask-in").textContent).not.toMatch(/3D|approved|verified/i);
     fireEvent.click(screen.getByTestId("setup-mask-in-close"));

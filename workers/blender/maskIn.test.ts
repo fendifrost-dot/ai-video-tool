@@ -142,10 +142,10 @@ describe("the outline finish's numbers", () => {
     expect(words.what).toMatch(/the plate keeps 0\.28 of its light/);
     expect(worker.MASK_IN_SHADOW_CASTER).toBe("his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline");
     expect(worker.MASK_IN_SHADOW_LIMITS).toHaveLength(6);
-    expect(worker.MASK_IN_SHADOW_LIMITS[0]).toMatch(/followed the guide's camera only approximately/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[0]).toBe("it falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor.");
     expect(worker.MASK_IN_SHADOW_LIMITS[1]).toMatch(/turned at most 90 degrees so that his left stays his left/);
     expect(worker.MASK_IN_SHADOW_LIMITS[2]).toMatch(/can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it/);
-    expect(worker.MASK_IN_SHADOW_LIMITS[3]).toMatch(/every surface of the guide's plain set, and those surfaces cast no shadows of their own.*stand-in people cast nothing and receive nothing/);
+    expect(worker.MASK_IN_SHADOW_LIMITS[3]).toMatch(/^the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one\. So under a roof or inside a hall.*leave the shadow off for a shot there\.$/);
     expect(worker.MASK_IN_SHADOW_LIMITS[4]).toMatch(/he takes no light from it/);
     expect(worker.MASK_IN_SHADOW_LIMITS[5]).toMatch(/a test until the owner judges it/);
     // the same six sentences in the shadow pass and the composite, and the same words of what the plate numbers do to him

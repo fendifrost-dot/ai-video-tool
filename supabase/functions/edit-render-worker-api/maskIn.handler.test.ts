@@ -616,11 +616,13 @@ describe("a mask-in that asks for his shadow", () => {
   const setRow = (over: Row = {}): Row => ({ id: SET_ID, user_id: OWNER, project_id: PROJECT, name: "Meditate terrace", plan: copy(plan), plan_revision: (spec.set as Row).plan_revision, ...over });
   const shadowWorld = (over: Partial<Record<string, Row[]>> = {}) => world({ mask_ins: [maskRow({ options: cast.options })], built_sets: [setRow()], ...over });
 
-  it("is handed the guide's set and its plan, read as the job's own user's in its project; a mask-in with no shadow reads no set", async () => {
+  it("is handed the sun of the guide's set plan and not the plan, read as the job's own user's in its project; a mask-in with no shadow reads no set", async () => {
     const db = fakeDb(shadowWorld());
     const got = await claim(db);
     expect(got.body).toMatchObject({ ok: true, maskIn: { options: cast.options }, set: { id: SET_ID, name: "Meditate terrace", planRevision: (spec.set as Row).plan_revision } });
-    expect(got.body.set.plan.sky.sun).toMatchObject({ elevation: 45, azimuth: 258 });
+    expect(got.body.set.sun).toEqual({ elevation: 45, azimuth: 258 });
+    expect("plan" in got.body.set).toBe(false);
+    expect(Object.keys(got.body.set).sort()).toEqual(["id", "name", "planRevision", "sun"]);
     const read = db.log.find((c) => c.table === "built_sets" && c.op === "select")!;
     expect(read.filters).toEqual([["eq", "id", SET_ID], ["eq", "user_id", OWNER], ["eq", "project_id", PROJECT]]);
     const plain = fakeDb(world({ built_sets: [setRow()] }));

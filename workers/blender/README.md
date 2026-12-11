@@ -1519,8 +1519,8 @@ nothing that is trusted.
    frames the pairing reads, at the guide's size.
 4. `mask_in.py` (Blender, Eevee, clear film) renders the card alone through the guide's keyed camera: his take
    unlit, the matte as alpha, 16-bit RGBA, one frame a guide frame. This is the one resample of his take (below).
-5. Only when the finish asks for his shadow: `mask_in_shadow.py` (Blender, EEVEE) renders the shadow factor in the
-   guide's own set, lit by its plan's sun (below).
+5. Only when the finish asks for his shadow: `mask_in_shadow.py` (Blender, EEVEE) renders the shadow factor on one
+   flat ground plane at the height of his contact, lit by the set plan's sun; the set is not built (below).
 6. `mask_in_comp.py` (no Blender) brings the plate to his white and lays his shadow on it when asked, lays the card
    over the plate, runs the outline finish, writes each pre-grain
    frame to disk, **reads the written frames back and takes the proof on them**, writes the five stills, and then
@@ -1631,7 +1631,7 @@ set per render, 0 switches a step off, and none is a rule:
 | `matte_floor` | 0 | 0 to 0.4 | **Off at 0.** With `matte_ceiling`: firms the soft edge of his whole matte (below). Matte values at or under it become clear. |
 | `matte_ceiling` | 1 | 0.5 to 1 | **Off at 1.** Matte values at or over it become solid. |
 | `scene_gain_r`, `scene_gain_g`, `scene_gain_b` | 1 | 0.2 to 2 each | **Off at 1.** On the PLATE only: each plate channel multiplied in linear light, before he is laid over it (below). |
-| `shadow` | 0 | 0 to 0.9 | **Off at 0.** On the PLATE only: his shadow, cast on the guide's plain set, the share of the sun's light it takes at its darkest (below). |
+| `shadow` | 0 | 0 to 0.9 | **Off at 0.** On the PLATE only: his shadow, cast on one flat ground plane at the height of his contact, the share of the sun's light it takes at its darkest (below). |
 | `shadow_soft` | 4 | 0 to 12 | The sun's width in degrees for the shadow: how soft its edge is. Read only when `shadow` is over 0. |
 
 There is no median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
@@ -1699,20 +1699,29 @@ card casts nothing by itself, so he reads as laid onto the paving. When `shadow`
 Blender pass, `mask_in_shadow.py`, after the card pass and before the composite. With `shadow` at 0 that pass does not
 run and the composite is handed no shadow.
 
-- *The scene.* The guide's own set, built from its plan the way a shot guide builds it (`set_build.build_set`,
-  every texture left out). Every surface is drawn one plain white diffuse; the sky is put out and the plan's lamps
-  taken away. The one light is a sun lamp standing where the **plan's own sun** stands (`sky.sun.elevation` and
-  `sky.sun.azimuth`, `set_build.sun_direction`), its angular width `shadow_soft`. The claim hands the worker the
-  guide's built set and its plan (read from `built_sets` as the job's own user's, at the revision the guide was
-  written for; only when a shadow is asked). A plan with no sun stops the job in words: no direction is made up.
-- *The receiver.* Every surface of the guide's plain set as its plan builds it: the ground and the floors among
-  them, and a step, a wall or a crate where the set has one. It is not the plate's own floor. **The set receives and
-  does not cast:** every object of the set has its shadow visibility off, so only his caster casts. A post or a
-  wall of the set therefore does not cut a hole or a straight edge in his shadow (a generated plate does not have
-  the set's own shadows to match it), and every surface that faces the sun is lit. A surface turned away from the
-  sun has no sun to take away and stays at 1. The guide's stand-in people are not built: they cast nothing and
-  receive nothing. (Until the review of this PR the set cast its own shadows and the factor was forced to 1 inside
-  them, which cut holes in his.)
+- *The scene.* Three things and nothing else: one sun lamp, one flat ground plane and his caster. **The guide's set
+  is not built in this pass and its stand-in people are not drawn.** The sun stands where the **plan's own sun**
+  stands (`sky.sun.elevation` and `sky.sun.azimuth`, `set_build.sun_direction`), its angular width `shadow_soft`.
+  The world is black. The claim hands the worker the set's id, name and plan revision and its sun, and nothing else
+  of the plan (read from `built_sets` as the job's own user's in the job's project, for the set the guide names, at
+  the revision the guide was written for; only when a shadow is asked). The worker passes the sun's elevation and
+  azimuth to Blender as two numbers held to a set plan's own bounds (`allowlist.mjs MASK_IN_SUN_ELEVATION`,
+  `MASK_IN_SUN_AZIMUTH`). A plan with no sun stops the job in words: no direction is made up.
+- *The ground.* One flat horizontal plane at **the height of his contact**: the bottom edge of the lowest solid row
+  of his matte (alpha 0.5 and up) on his card, the median over up to 24 take frames evenly through the shot, taken
+  once for the shot, turned into a height in the world through his card's own place, height and anchor. It is not
+  an assumed height of 0: a card's anchor can stand below the floor (on B1 the card's `at` was at z -0.3844 so that
+  his feet line was at the floor). The plane is a square centred under his pivot (below), plain white, and only
+  receives: it casts nothing, and nothing but his caster casts. Its half-width is his card's height and width cast
+  at the sun's elevation, and as much again (`ground.reach`); for that size the elevation is taken as at least 5
+  degrees. Under 5 degrees the record and the report say so (`ground.low_sun`), the pass still renders, and the far
+  end of a very long shadow can end where the plane ends. Off the plane (the sky above the horizon, past its edge)
+  there is no light to take away, so the factor is 1 there. The report gives the height (`ground.z`), how it was
+  found (`ground.how`) and the share down his picture of his contact (`ground.contact_share_down`).
+  Why not the set (11 Dec 2026, the first run on his footage, below): on the guide's set his shadow followed the
+  set's fine geometry, which the plate never matches. It lay on the tops of the paving slabs with lighter grout
+  gaps, thin bright lines ran through it where slab risers faced away from the sun, and it started beyond a cushion
+  block under his card (his take's own matte already holds his cushion), about 70 pixels from him.
 - *The caster.* A copy of his card, the same size, with his take's matte as its shape (alpha 0.5 and up is solid),
   the take frame the card pass shows on each guide frame. It is unseen by the camera. A card is one flat view, so a
   sun from the side would cast it as a sliver: the copy is turned square to the sun's direction across the ground.
@@ -1730,18 +1739,23 @@ run and the composite is handed no shadow.
     the pivot as a share across the picture and as a point in the set (`caster.pivot`). Tested with a figure 0.3
     of the picture to the left and a turn of 85 degrees: its shadow starts within 0.05 m of its base.
 - *The factor.* On every frame, through the guide's keyed camera, two EEVEE renders at **32 samples with 4 shadow
-  rays** in linear light: the white set lit WITH the caster and WITHOUT it. The factor is the first over the
-  second, clamped to 0..1, and 1 where the second has no light. It is not blurred. It is written as 16-bit grey
-  (`shadow/f_####.png`). Nothing of the set's picture reaches the clip. The sample count is fixed in
-  `allowlist.mjs` (`MASK_IN_SHADOW_SAMPLES`) and the ray count in `mask_in_shadow.py`; no job sets either.
+  rays** in linear light: the ground lit WITH the caster and WITHOUT it. The factor is the first over the second,
+  clamped to 0..1, and 1 where the second has no light. It is not blurred. It is written as 16-bit grey
+  (`shadow/f_####.png`). Nothing else of the pass reaches the clip. The sample count is fixed in `allowlist.mjs`
+  (`MASK_IN_SHADOW_SAMPLES`) and the ray count in `mask_in_shadow.py`; no job sets either.
+- *Attached, and whole.* Tested in Blender, seen straight down: an upright figure whose matte ends 0.15 of the card
+  above the card's anchor, with the sun behind it. The plane stands at 0.24 m, and the first shadow row touches the
+  figure's base row within 2 pixels across its width. With the plane at 0 instead the gap is 25 pixels (checked once
+  by hand). On every test run no pixel at factor 1 is enclosed by pixels under 0.5 (no line, no hole), and above
+  the horizon of a level camera the factor is 1.
 - *Why 32 and 4.* At 8 samples the soft edge of the factor was stippled, and it would shimmer as the camera moved
   (the noise stays put on screen while the shadow moves). Measured on one synthetic frame at a 4 degree sun
-  (OBSERVED, this machine), against a reference at 256 samples with 4 rays, on the soft edge only: pixel noise
-  (each pixel against the median of its 3 by 3 neighbours) 0.035 mean and 0.151 at the 99th percentile at 8
-  samples; 0.013 and 0.068 at 32; 0.0055 and 0.037 at 64; 0.0029 and 0.024 at 32 with 4 rays, the setting used
-  (difference from the reference, root mean square, 0.059 at 8, 0.011 at 32 with 4 rays). On a still camera the
-  factor is the same from frame to frame at every setting (0 apart): EEVEE's sampling does not change between
-  frames, so the noise shows only when the camera moves.
+  (OBSERVED, this machine, on the set before the ground plane), against a reference at 256 samples with 4 rays, on
+  the soft edge only: pixel noise (each pixel against the median of its 3 by 3 neighbours) 0.035 mean and 0.151 at
+  the 99th percentile at 8 samples; 0.013 and 0.068 at 32; 0.0055 and 0.037 at 64; 0.0029 and 0.024 at 32 with 4
+  rays, the setting used (difference from the reference, root mean square, 0.059 at 8, 0.011 at 32 with 4 rays). On
+  a still camera the factor is the same from frame to frame at every setting (0 apart): EEVEE's sampling does not
+  change between frames, so the noise shows only when the camera moves.
 - *The composite.* The plate (already brought to his white when asked) is multiplied in linear light by
   `1 - shadow x (1 - factor)`, before he is laid over it. The proof is taken as before and stays 0 with the shadow
   on (tested in `mask_in_comp_test.py`, in `mask_in_test.py` with Blender real, and in the worker's real run). At
@@ -1749,37 +1763,43 @@ run and the composite is handed no shadow.
 - *The number.* 0.72 was the look on the earlier c16 shot ("shadow at 0.28 of lit", with a sun 4 degrees wide,
   `docs/recipes/HIS_TAKE_IN_A_BUILT_PLATE.md`). It is that shot's number, not a rule, and not the default. That shot
   also had a thin contact line under him; this job does not draw one.
-- *What the report says.* `shadow` gives the two numbers, the sun used and where it was read
-  (`sun.from`), the caster in words with its turn and pivot, the receiver in words, `set_casts: false`, on every
-  frame how many pixels his shadow covers where it takes more than half the sun's light (`in_shadow.px`) and the
-  most of the plate's light it takes (`in_shadow.darkest`), on how many frames it is in the picture and its count on
-  the first, middle and last frame, and the pass's seconds. A line under "things to know" says the same with the six
-  limits below. `edit-render-worker-api` reads the set's plan again at `complete` and refuses a report whose shadow
-  account is not what the job asked: asked and not said, said and not asked, other numbers, another sun, a turn of
-  more than 90 degrees, no pivot, a set that casts, or a darkest share past the shadow asked.
-- *Its cost* (OBSERVED, this machine, 32 samples and 4 rays). The synthetic job (6 frames at 720x1280, the Meditate
-  terrace plan): 5.1 s for the pass. At the real size, 1080x1920 on the same terrace plan (the largest plan in the
-  tests; there is no palace plan in the repo), 12 frames: 15.4 s of rendering, 1.28 s a frame for the two renders,
-  0.5 s to build. For 131 frames that is about 168 s, about 2.8 minutes, on top of the mask-in's other steps (about 4
-  minutes on B1). The worker stops any one Blender step of a mask-in after 90 minutes (`maskInJob.mjs
-  MASK_IN_TIMEOUT_MS`), and the job's row is kept alive by the worker's heartbeat every 30 seconds, so the pass fits
-  with a wide margin. A set heavier than the terrace takes longer; it was not timed.
-- *Its limits, said wherever it is offered.* (1) It falls where the GUIDE's set is, not on the plate's own floor.
-  The plate is a generated picture that followed the guide's camera only approximately, so the shadow can sit
-  slightly off the plate's floor, and it does not bend over anything the plate drew that the guide's set does not
-  have. (2) The caster is his front outline turned to face the sun, turned at most 90 degrees so that his left stays
-  his left. (3) The plate's own light is whatever the generator drew and can disagree with the set plan's sun, so
-  his shadow can point another way than the plate's own shadows: look at it. (4) It is received by every surface of
-  the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall
-  of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or
-  inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot
-  there. The guide's stand-in people cast nothing and receive nothing. (5) Nothing else of the plate casts onto him, and he takes no light from
-  it. (6) It is a draft step: a test until the owner judges it.
+- *What the report says.* `shadow` gives the two numbers, the sun used and where it was read (`sun.from`), the
+  ground plane's height and how it was found (`ground`), `set_in_pass: false`, the caster in words with its turn
+  and pivot, on every frame how many pixels his shadow covers where it takes more than half the sun's light
+  (`in_shadow.px`) and the most of the plate's light it takes (`in_shadow.darkest`), on how many frames it is in the
+  picture and its count on the first, middle and last frame, and the pass's seconds. A line under "things to know"
+  says the same with the six limits below. `edit-render-worker-api` reads the set's plan again at `complete` and
+  refuses a report whose shadow account is not what the job asked: asked and not said, said and not asked, other
+  numbers, another sun, no ground height, the set said to be in the pass, a turn of more than 90 degrees, no pivot,
+  or a darkest share past the shadow asked.
+- *Its cost* (OBSERVED, this machine, 32 samples and 4 rays). The synthetic job (6 frames at 720x1280): 3.9 s for
+  the pass. At the real size, 1080x1920, a camera pushing in on a card 1.2 m high, sun at elevation 45 and azimuth
+  264, 12 frames: 11.2 s of rendering, 0.93 s a frame for the two renders, 0.4 s to build. For 131 frames that is
+  about 122 s, about 2 minutes. With the set built, the pass took 237.7 s for 131 frames on the palace set on B1
+  (1.8 s a frame) and 1.28 s a frame on the terrace set here. The worker stops any one Blender step of a mask-in
+  after 90 minutes (`maskInJob.mjs MASK_IN_TIMEOUT_MS`), and the job's row is kept alive by the worker's heartbeat
+  every 30 seconds.
+- *Its limits, said wherever it is offered.* (1) It falls on one flat ground plane at the height of his contact,
+  seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the
+  plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the
+  plate's floor. (2) The caster is his front outline turned to face the sun, turned at most 90 degrees so that his
+  left stays his left. (3) The plate's own light is whatever the generator drew and can disagree with the set
+  plan's sun, so his shadow can point another way than the plate's own shadows: look at it. (4) The guide's set and
+  its stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or
+  inside a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot
+  there. (5) Nothing else of the plate casts onto him, and he takes no light from it. (6) It is a draft step: a test
+  until the owner judges it.
 
 **Bringing the five plate numbers live.** As with the matte numbers: a worker from before them refuses a job whose
 options name them, and `edit-render-worker-api` refuses a report whose finish has eight settings. The Studio worker
 is pulled and restarted and the function is redeployed in one window with no mask-in queued or running; the
-migration `20261211180000_mask_in_shadow.sql` goes in through Lovable in that window.
+migration `20261211180000_mask_in_shadow.sql` goes in through Lovable in that window. (Done on 11 Dec 2026: see
+`RISK_REGISTER.md` WORKER-MASKIN-1.)
+
+**Bringing the ground plane live.** No migration: the SQL door and its five numbers do not change. The worker and
+`edit-render-worker-api` change together and go up in one window with no mask-in that asks for a shadow queued or
+running: an AVT from before hands the plan and no sun, and this worker refuses that claim in words; a worker from
+before asks for the plan and refuses this AVT's claim; and this AVT refuses a report with no ground height.
 
 The report also warns when his take is shown larger than its own size with `edge_colour` over 0: at that
 enlargement the chain's edge colour lays one flat colour over the whole soft edge (the pale band of the first B1
@@ -1828,13 +1848,17 @@ only.
   last, the head still cut and not resized, the marked still, the cut-to-black count, the report. Synthetic
   frames. **Not in CI.**
 - `mask_in_test.py`: Blender headless on a synthetic take and matte, and the stripe measurements of the card pass.
-  The shadow pass on a small set: one 16-bit factor a frame, the shadow falling away from the plan's sun, the set's
-  own shading not in the factor, the caster turned square to the sun by at most 90 degrees, a plan with no sun and a
-  sun wider than 12 degrees refused, and the composite over a flat plate with the shadow on (proof 0; the lit plate
-  only gained, the shadowed plate at 0.28 of its light in linear light). Seen straight down on open ground: a notch
-  in his upper right lands on the right side of his shadow with the sun behind him and in front of him; an
-  off-centre figure turned 85 degrees keeps its shadow at its base; a post of the set does not cut his shadow.
-  The sun-behind case, the off-centre figure and the post each fail with their fix undone (checked once by hand). Skips where Blender is not installed; **not in CI**.
+  The shadow pass: one 16-bit factor a frame, the shadow falling away from the plan's sun, nothing but his shadow in
+  the factor and 1 above the horizon of a level camera, the ground plane's height read off his matte, the caster
+  turned square to the sun by at most 90 degrees, no sun, a sun out of a plan's bounds and a sun wider than 12
+  degrees refused, and the composite over a flat plate with the shadow on (proof 0; the lit plate only gained, the
+  shadowed plate at 0.28 of its light in linear light). Seen straight down: a notch in his upper right lands on the
+  right side of his shadow with the sun behind him and in front of him; an off-centre figure turned 85 degrees keeps
+  its shadow at its base; a figure whose feet stand above the card's anchor has its shadow start at its base within
+  2 pixels; no pixel at factor 1 is enclosed in any of his shadows; a sun 2 degrees up is said and still rendered.
+  The sun-behind case and the off-centre figure failed with their fix undone (checked once by hand in the first
+  review); the attached base fails with the plane at 0 (25 pixels, checked once by hand). Skips where Blender is not
+  installed; **not in CI**.
 - `maskIn.test.ts`: the worker's and the edge's validator held to one text; the options; every case of the plate's
   pairing; the take's rate; the colour rule; the finish's reach held to the Python constants; the card filter and
   the measured numbers held to `mask_in.py`; the note counted the same way as the SQL door.
@@ -1842,8 +1866,8 @@ only.
   ffprobe and ffmpeg real, and one whole job with Blender, ffmpeg and Python real on a synthetic take, matte and
   plate (6 frames at 720x1280), whose result the edge's `acceptMaskIn` accepts and whose tampered copies it refuses.
   That run's `complete` body is kept as `__fixtures__/maskInBody.json` (numbers and hashes; no picture), the firmed
-  run's as `maskInBodyFirmed.json`, and a run with the three gains and the shadow on, over the Meditate terrace
-  plan, as `maskInBodyShadow.json`. Also: a
+  run's as `maskInBodyFirmed.json`, and a run with the three gains and the shadow on, with the Meditate terrace
+  plan's sun, as `maskInBodyShadow.json`. Also: a
   30 fps take stopping before any decode, 23.976 passing, `take_frame_map` going on; a synthetic untagged 720p
   clip read wrong without the rule and within 2 levels with it; a failure sentence carrying no link, token or path.
 - `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,
@@ -1854,22 +1878,27 @@ only.
 Not covered: `supabase/tests/mask_ins_test.sql` has not been run (it is for a throwaway Postgres; the migration
 itself was applied through Lovable on 11 Dec 2026). The first live jobs ran that day on Meditate B1 over a Seedance
 plate (`e1d91fe2`, `77942cf6`, `98d88340`): what they showed, the close-framing band from edge colour 3 included, is
-in [`../../docs/recipes/GUIDE_TO_SEEDANCE.md`](../../docs/recipes/GUIDE_TO_SEEDANCE.md#mask-in-first-run). No picture
-from this job has been judged by him.
+in [`../../docs/recipes/GUIDE_TO_SEEDANCE.md`](../../docs/recipes/GUIDE_TO_SEEDANCE.md#mask-in-first-run). The first
+shadow run on his footage (job `5936221c`, on the set, before the ground plane) is recorded there under
+[his shadow](../../docs/recipes/GUIDE_TO_SEEDANCE.md#mask-in-shadow). The ground plane has run on synthetic takes
+only. No picture from this job has been judged by him.
 
 ### Not yet
 
-- **Not live until someone makes it so.** The migration `supabase/migrations/20261211000000_mask_ins.sql` is NOT
-  applied. `edit-render-worker-api` and `avt-mcp` are NOT redeployed. The front end is not published. The Studio
-  worker has not been pulled and restarted on this code, and it needs `AVT_BLENDER_PYTHON` set (numpy, OpenCV).
-  Merging does none of these.
+- **What is live, and what is not.** The mask-in, its matte numbers and its five plate numbers went live on 11 Dec
+  2026 (migrations `20261211000000_mask_ins.sql`, `20261211120000_mask_in_matte_edge.sql` and
+  `20261211180000_mask_in_shadow.sql` applied through Lovable; the dates and read-backs are in `RISK_REGISTER.md`
+  WORKER-MASKIN-1). The ground plane for his shadow is not live until the Studio worker is pulled and restarted and
+  `edit-render-worker-api` and `avt-mcp` are redeployed, in one window (above). Merging does none of these. The
+  worker needs `AVT_BLENDER_PYTHON` set (numpy, OpenCV).
 - He is not relit or graded to the plate. The rule page reads "masked in" as the whole chain; this job is the
   placing and the outline. Relight and grade of his pixels to the plate are the next step, not in this job.
 - Nothing of the plate can stand in front of him. A railing, a guard or smoke the plate shows in front of where he
   sits is covered by him.
-- The card takes no light from the plate. His shadow is a test option (`shadow`, above): it falls where the guide's
-  plain set is, it is cast by his front outline turned to face the sun, the plate's own shadows can point another
-  way, and nothing of the plate casts onto him. No contact line is drawn under him.
+- The card takes no light from the plate. His shadow is a test option (`shadow`, above): it falls on one flat
+  ground plane at the height of his contact and climbs nothing, it is cast by his front outline turned to face the
+  sun, the plate's own shadows can point another way, and nothing of the plate casts onto him. No contact line is
+  drawn under him.
 - The scene-to-his-white gains are typed by hand. Nothing here reads them off the plate.
 - `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
   PROBLEM_INDEX row, measured first, and not for this job to guess at.

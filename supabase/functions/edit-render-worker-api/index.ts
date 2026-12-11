@@ -734,8 +734,9 @@ serve(async (req) => {
       const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);
       if (!shot) return await stop("the shot this mask-in is for was not found in this project: it may have been deleted");
-      // his shadow is cast from the guide's set and its plan's own sun: read only when the mask-in asks for it
-      let shadowSet: { id: string; name: string; plan: Record<string, unknown>; planRevision: number } | null = null;
+      // his shadow is cast by the sun of the guide's set plan: the set is read only when the mask-in asks for it,
+      // and the worker is handed its id, name, revision and sun alone, not the plan
+      let shadowSet: { id: string; name: string; planRevision: number; sun: { elevation: number; azimuth: number } } | null = null;
       if (Number(bound.options.finish.shadow) > 0) {
         const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
         const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
@@ -1380,7 +1381,7 @@ serve(async (req) => {
     if (shotErr) return json(500, { ok: false, error: "shot_read_failed", message: shotErr.message });
     if (!shot) return await refuse("the shot this mask-in is for was not found in this project: it may have been deleted");
     if (body.maskIn === undefined || body.maskIn === null) return await refuse("the worker sent no mask-in");
-    // a shadow is held to the sun of the set's plan as it is now, read again: the plan the job was handed
+    // a shadow is held to the sun of the set's plan as it is now, read again: the sun the job was handed
     let sun: { elevation: number; azimuth: number } | null = null;
     if (Number(bound.options.finish.shadow) > 0) {
       const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
