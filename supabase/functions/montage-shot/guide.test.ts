@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GUIDE_UNPROVEN,
-  GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER,
-  GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER,
-  GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER,
+  GUIDE_WITH_HIM_IS_MASKED_IN,
   guideClipOf,
   guideFromRow,
   guideIdOf,
@@ -145,47 +143,27 @@ describe("who a guide on montage-shot is for", () => {
     // a montage with him and no continuous is still told about continuous first
     expect(guideRefusal({ continuous: false, withHim: true, reference: true, mouthAtRest: true, performanceShot: true })?.error).toBe("guide_needs_continuous");
   });
-  it("a shot he raps in: sent to ALTER with performance: true, in words, never ignored", () => {
-    const r = guideRefusal({ continuous: true, withHim: true, reference: false, mouthAtRest: false, performanceShot: true });
-    expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_goes_to_alter", GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER]);
-    expect(GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER).toBe(
-      'a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: true, because this call has him rapping in the shot. (performance: true only when he raps in it; when his mouth is at rest it is performance: false.) The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.',
-    );
-  });
-  it("a shot he is in with his mouth at rest, or a silent reference clip of him: ALTER with performance: false", () => {
+  it("a shot he is in, whatever his mouth does: refused in words and pointed at the mask-in, never at a redraw", () => {
     for (const input of [
+      { continuous: true, withHim: true, reference: false, mouthAtRest: false, performanceShot: true },
       { continuous: true, withHim: true, reference: false, mouthAtRest: true, performanceShot: true },
       { continuous: true, withHim: false, reference: true, mouthAtRest: false, performanceShot: true },
-      { continuous: true, withHim: true, reference: true, mouthAtRest: false, performanceShot: true },
       { continuous: true, withHim: true, reference: true, mouthAtRest: true, performanceShot: true },
+      { continuous: true, withHim: true, reference: false, mouthAtRest: false, performanceShot: false },
+      { continuous: true, withHim: true, reference: false, mouthAtRest: true, performanceShot: false },
     ]) {
       const r = guideRefusal(input);
-      expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_goes_to_alter", GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER]);
+      expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_is_masked_in", GUIDE_WITH_HIM_IS_MASKED_IN]);
     }
-    expect(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER).toBe(
-      'a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and performance: false, because this call has him in the shot with his mouth at rest (mouth: "still", or a silent reference clip). performance: true is only for a shot he raps in: it would put the rapping mouth rule and the mouth gate on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.',
+    expect(GUIDE_WITH_HIM_IS_MASKED_IN).toBe(
+      'a shot he is in is not generated from a guide on montage-shot, and he is not redrawn. His filmed performance is masked in: send the plate guide (the same camera move with no take card) with continuous.withHim: false and no reference, so the place and its people are made without him; then lay his real take over that plate through the guide that has his take card (Setup, Shot guides, "Mask him in", or queue_mask_in). The rule is docs/rules/MASK_HIM_IN.md; the run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Mask him in over the plate". A shot of an action he never filmed is recipe F, without a guide. Nothing was sent.',
     );
-  });
-  it("him in a shot that is not a performance shot, nothing said of his mouth: BOTH values named, which is which, neither picked", () => {
-    const r = guideRefusal({ continuous: true, withHim: true, reference: false, mouthAtRest: false, performanceShot: false });
-    expect([r?.status, r?.error, r?.detail]).toEqual([422, "guide_with_him_goes_to_alter", GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER]);
-    expect(GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER).toBe(
-      'a shot he is in is not generated from a guide on montage-shot. He is kept by ALTER: the guide clip, with his real take on its card, is the clip that is edited. Plan it with avt_alter_plan (preset "new-location", video_url = the guide clip, the place as the target frame, his face pictures) and say performance for his mouth in the guide\'s take: performance: true if he raps in it, performance: false if his mouth is at rest in it. This call puts him in a shot that is not a performance shot and says nothing of his mouth, so neither is picked here. The wrong one costs: performance: false on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off; performance: true on a mouth at rest puts both on a mouth that does not move. The run sheet is docs/recipes/GUIDE_TO_SEEDANCE.md, "Guide to ALTER". For a shot of the place or its people without him, say continuous.withHim: false and give no reference. Nothing was sent.',
-    );
-    // it picks neither: no "and performance: true" and no "and performance: false"
-    expect(GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER).not.toMatch(/and performance: (true|false)/);
-    // what the call does say still decides: mouth at rest, or a silent reference, on any shot type
-    expect(guideRefusal({ continuous: true, withHim: true, reference: false, mouthAtRest: true, performanceShot: false })?.detail).toBe(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER);
-    expect(guideRefusal({ continuous: true, withHim: true, reference: true, mouthAtRest: false, performanceShot: false })?.detail).toBe(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER);
-    // and a shot he is not in is still allowed
+    // a shot he is not in is still allowed
     expect(guideRefusal({ continuous: true, withHim: false, reference: false, mouthAtRest: false, performanceShot: false })).toBe(null);
   });
-  it("neither wording tells a mouth at rest to plan performance: true, and each names the other value", () => {
-    expect(GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER).not.toMatch(/and performance: true/);
-    expect(GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER).not.toMatch(/and performance: false/);
-    for (const said of [GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER, GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER, GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER])
-      for (const word of ["avt_alter_plan", '"new-location"', "performance: true", "performance: false", "video_url = the guide clip", "continuous.withHim: false", "Nothing was sent"])
-        expect(said).toContain(word);
+  it("the answer names the mask-in and never sends him to a model", () => {
+    for (const word of ["masked in", "queue_mask_in", "continuous.withHim: false", "docs/rules/MASK_HIM_IN.md", "Nothing was sent"]) expect(GUIDE_WITH_HIM_IS_MASKED_IN).toContain(word);
+    for (const word of ["ALTER", "avt_alter_plan", "new-location", "performance:"]) expect(GUIDE_WITH_HIM_IS_MASKED_IN).not.toContain(word);
   });
 });
 

@@ -21,17 +21,11 @@ from that asset's id).
 | He is in it and has **filmed the performance** | The guide is rendered **without him** and goes to `montage-shot` with `guide` (the place and its people). His real take is then **masked in** over that plate with the same camera move. No model touches him and nothing of him is generated ([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md), 10 Dec 2026) | [Guide to Seedance](#guide-to-seedance), then [Mask him in over the plate](#mask-him-in) |
 | He is in it and **never filmed** the action | recipe F, or an ALTER pass he asks for. Not decided by this page | [`BROLL_WITH_HIM_STILL_MOUTH.md`](BROLL_WITH_HIM_STILL_MOUTH.md) |
 
-A shot he is in, given a `guide` on `montage-shot`, is refused in words and pointed at ALTER
-(`guide_with_him_goes_to_alter`). The answer names the `performance` value the call asked for: `true` when the call
-has him rapping (a performance shot, nothing said about his mouth), `false` when it has his mouth at rest
-(`mouth: "still"`, or a silent `reference` clip). When the call puts him in a shot that is not a performance shot and
-says nothing of his mouth (`withHim: true`), the answer names **both** values with which is which, and picks
-neither: the same call without a guide has him rap the lyric lines, and the mouth at rest of recipe F comes from a
-silent reference, not from the shot type.
-`performance` is about his mouth, not about his being in the shot. The wrong value costs either way:
-`performance: false` on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off;
-`performance: true` on a mouth at rest puts both on a mouth that does not move. That paragraph describes the tool. Whether to redraw him at all is
-[`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md): a filmed performance is masked in.
+A shot he is in, given a `guide` on `montage-shot`, is refused in words (`guide_with_him_is_masked_in`) and pointed
+at the mask-in: the plate guide goes to Seedance without him, and his real take is laid over that plate. The answer
+is the same whatever the call says of his mouth, because nothing of him is generated on this route
+([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md)). Until 11 Dec 2026 the answer pointed at an ALTER pass
+(`guide_with_him_goes_to_alter`); that wording is gone.
 
 <a id="guide-to-seedance"></a>
 
@@ -134,7 +128,7 @@ The `provider_jobs` row is written before the spend. `request_payload_json.setti
 | Answer | When |
 |---|---|
 | `guide_needs_continuous` (400) | a guide without `continuous` |
-| `guide_with_him_goes_to_alter` (422) | a guide on a shot he is in (a performance shot without `withHim: false`, or `withHim: true`), or with `reference`. The words name `performance: true` when the call has him rapping, `performance: false` when it has his mouth at rest, and both, picking neither, when he is put into a shot that is not a performance shot with nothing said of his mouth |
+| `guide_with_him_is_masked_in` (422) | a guide on a shot he is in (a performance shot without `withHim: false`, or `withHim: true`), or with `reference`. One answer whatever his mouth does: send the plate guide with `continuous.withHim: false` and no reference, then lay his real take over the plate with the mask-in |
 | `bad_guide` (400) | `guide` is not `{ assetId }` with an asset id (`false`, `""` and `{}` included) |
 | `guide_not_found` (404) | no asset of this project has that id. Someone else's asset answers the same |
 | `guide_not_video` (422) | a picture, or any file that is not a video |
@@ -151,8 +145,9 @@ The guide is read as the caller, by id and project, the way `reference.assetId` 
 
 ## Mask him in over the plate
 
-**Status: built, not run on his footage, not judged.** No result of this job has been posted to him. The first one is
-a test, and the post says so. It is a $0 AVT job on the Studio (`queue_mask_in`; the worker's method `mask-in`). The
+**Status: run once on his footage (Meditate B1, 11 Dec 2026), not judged by him.** OBSERVED, not a pass: the first
+result was posted to him as a draft and his verdict is not in. What that run showed is under
+[The first run](#mask-in-first-run). It is a $0 AVT job on the Studio (`queue_mask_in`; the worker's method `mask-in`). The
 rule it serves: [`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md). The job in full:
 [`../../workers/blender/README.md`](../../workers/blender/README.md), "Mask him in over a plate".
 
@@ -232,10 +227,37 @@ Tick each line in the chat with its evidence. A line that cannot be ticked: stop
    in the report's own sentence and what it does not cover; the scale he is shown at; the warnings; the head still; the steps run against the chain
    ([`../videos/meditate/build/01_THE_CHAIN.md`](../videos/meditate/build/01_THE_CHAIN.md)) and the steps not run.
 
+<a id="mask-in-first-run"></a>
+
+### The first run (Meditate B1, 11 Dec 2026). OBSERVED, not judged by him
+
+Guide `b48d6786` (revision 2, take 6547 frames 500 to 630 on its card) over the Seedance plate `a5b700b6` (720 by
+1280, 145 frames, made from the plate guide `b749ce01`). Three $0 jobs, each with the proof at 0.
+
+| Job | Outline finish | What the closest frame showed (his take shown at 1.82 of its own size) |
+|---|---|---|
+| `e1d91fe2` | the chain's numbers: edge colour 3, wrap 0.15 | a pale flat band about 13 frame pixels wide round his scalp, with a contour line inside it, and his left ear smudged. The edge colour step gave the whole soft edge of his matte (7 take pixels, so 13 on screen) one flat colour |
+| `77942cf6` | edge colour 0, wrap 0 | the band gone; the rim of his ear soft, because the matte's soft edge crosses it. This one was posted |
+| `98d88340` | edge colour 1.5, wrap 0 | a faint contour line back on the scalp; the ear as in the second |
+
+- **The chain's outline numbers do not carry to a close framing.** They were approved with him at 0.9 of his size on
+  a 4K frame, where the same band is about 6 pixels of 3840. Shown larger than his take's own size, look at
+  `still_head_closest.png` before anything else, and try edge colour 0 and wrap 0 first.
+- **The matte on this take is about 3 take pixels inside his real edge**, and the take's own picture holds his real
+  pixels out to the matte's outer limit. So the soft edge is him, not the room behind him, on most of his outline.
+  His ear rim and earring are the exception: thin parts the soft edge crosses. A cleaner ear at a close framing is
+  a matte question; this job does not make or repair a matte.
+- **He did not slide.** His cushion against the plate's flagstones, tracked on the finished frames: within 3.5 px
+  of 1920 through frame 37 and 4.4 px at frame 43, after which the floor leaves the frame. The plate's push-in
+  drifts from the guide's by about 2.5% at the end, where no floor is in frame.
+- **Not done on that draft:** no relight or grade to this plate (his light is the 5 Dec relight to the earlier
+  terrace still), no shadow of him on the floor, no lens match, no performance match, and it was judged from frame
+  sheets and measurements, not played. The plate is 720p shown at 1080 by 1920.
+
 ### What is not known
 
-- Whether a Seedance plate keeps the guide's camera closely enough for his card to sit still on its floor. If the
-  plate's move drifts from the guide's, he slides; nothing in this job measures or corrects that.
+- Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
+  drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.
 - How his light and colour sit on a generated plate with no relight and no grade.
 
@@ -244,8 +266,8 @@ Tick each line in the chat with its evidence. A line that cannot be ticked: stop
 **Withdrawn as the route for a shot he has performed (Fendi, 10 Dec 2026, evening CT): "I should be masked into the
 shot, not redrawn ... This is not the verified method."** [`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md). The
 section below is kept as a record of the tool. It is not run on his filmed performance; an ALTER pass on a guide is
-only for a redraw he asks for. The `guide_with_him_goes_to_alter` refusal in `montage-shot` still points here and is
-to be reworded.
+only for a redraw he asks for. The refusal in `montage-shot` no longer points here (11 Dec 2026: it is
+`guide_with_him_is_masked_in` and points at the mask-in).
 
 For a shot he is in. The guide clip already holds his real take on its card, the set's layout and the camera move.
 ALTER's `new-location` preset is a motion pass: it keeps his performance and the camera frame for frame and changes

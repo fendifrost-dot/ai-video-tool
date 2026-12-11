@@ -11,6 +11,7 @@ the side it is his real side performance takes. Only his back is drawn, and only
 | His words | "Why are we doing a redraw when all I'm doing, we have my performance shot. I should be masked into the shot, not redrawn. I'm already doing a performance shot. Why would you do this? This is not the verified method. I don't even understand what the logic is for this. We already have my performance shot. I just need to be masked into the shot." |
 | His words, on what a 3D figure of him means | "The only thing I asked you to do was to make me, instead of a 2D card, a 3D dimensional figure in the shot, which would mean you would be drawing my backside as I sit. If the camera pans to the back, there would be a 3D image or a depiction of me, and I may be using these terms loosely, so please just connect the dots. But my front side stays my exact performance shot, and if the camera moves to the back of me or the side of me, you have my side view and my back view already from other takes, and that needs to be placed into the shot to whereas it looks like a continuity of me as opposed to a 2D image that stretches. I'm not sure if that makes sense or not, but this is not you redrawing my performance shot. You're only redrawing the side of me if needed, or the back of me if needed. And that's only if the camera crane pushes to the side or around the back of me." |
 | His words, on the side and the back | "You also have performance takes of me from the side as well. So I don't know what the best approach is. If the camera crane flips to the side, you cut to that performance shot, the performance shots for me of the side. I don't know what the best conclusion is, but you have actual performance shots of me on the side from side view. ... That's the only thing that needed to be figured out. If the camera crane pushes to the side or around the back of me, the back would need to be redrawn if the camera crane moves to the back. That's it." |
+| His words, repeated later the same night | "I also said we don't need to redraw or create me in the performance shot multiple times" (10 Dec 2026, late evening CT, chat with Claude). So nothing of him is generated or made again anywhere in the route, and a status never describes a step on his pixels with a word for redrawing. |
 | When and where | 10 Dec 2026, evening CT (the clock was not recorded), chat with Claude, three messages a few minutes apart |
 | Stored in AVT as | standing rule `mask-him-in` in the project rules document (version 4 on Meditate, `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`). Check with `avt_project_rules_get`. |
 
@@ -47,7 +48,6 @@ the side it is his real side performance takes. Only his back is drawn, and only
   and the first result is his to judge.
 - The tool that lays his take over a plate with the guide's camera move is the AVT job `mask-in` (`queue_mask_in`,
   "Mask him in" on a guide's row on Setup; run sheet:
-  [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md#mask-him-in)). It is built and has not been run
-  on his footage or judged by him. It places him and finishes his outline; it does not relight or grade him to the
-  plate, and it is his take on one flat card, which reads only near the card's front. Until it is live, the lack of
-  it is a gap to close, not a reason to redraw him.
+  [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md#mask-him-in)). It is live (11 Dec 2026) and was run once on his footage, Meditate B1; that draft is not judged by him. It places
+  him and finishes his outline; it does not relight or grade him to the plate, and it is his take on one flat card,
+  which reads only near the card's front.

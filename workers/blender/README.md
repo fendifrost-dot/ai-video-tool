@@ -1685,9 +1685,11 @@ only.
   handler over tables in memory, the two MCP tools, and the screen. The SQL door is read as text and held to the
   same bounds.
 
-Not covered: the migration and `supabase/tests/mask_ins_test.sql` have not been run (no Postgres on the machine that
-wrote them). No run on his footage, on a generated plate, or through a live AVT job. No picture from this job has
-been looked at by him.
+Not covered: `supabase/tests/mask_ins_test.sql` has not been run (it is for a throwaway Postgres; the migration
+itself was applied through Lovable on 11 Dec 2026). The first live jobs ran that day on Meditate B1 over a Seedance
+plate (`e1d91fe2`, `77942cf6`, `98d88340`): what they showed, the close-framing band from edge colour 3 included, is
+in [`../../docs/recipes/GUIDE_TO_SEEDANCE.md`](../../docs/recipes/GUIDE_TO_SEEDANCE.md#mask-in-first-run). No picture
+from this job has been judged by him.
 
 ### Not yet
 

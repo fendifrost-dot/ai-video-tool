@@ -25,12 +25,7 @@ import {
   USER,
   seed,
 } from "./testWorld.ts";
-import {
-  GUIDE_UNPROVEN,
-  GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER,
-  GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER,
-  GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER,
-} from "./guide.ts";
+import { GUIDE_UNPROVEN, GUIDE_WITH_HIM_IS_MASKED_IN } from "./guide.ts";
 import { COLD_HOUR } from "../_shared/continuousPrompt.ts";
 
 let handler: Handler;
@@ -289,11 +284,11 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     // a guide on a mode that cannot carry it: a montage (no continuous), with him or without
     expect(await ask({ projectId: P, shotId: SHOT_PLACE, guide: { assetId: GUIDE }, lines: "guards run in" })).toEqual([400, "guide_needs_continuous"]);
     expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE } })).toEqual([400, "guide_needs_continuous"]);
-    // a shot he is in: told to use ALTER
-    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual([422, "guide_with_him_goes_to_alter"]);
-    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual([422, "guide_with_him_goes_to_alter"]);
-    expect(await ask(place({}, { withHim: true }))).toEqual([422, "guide_with_him_goes_to_alter"]);
-    expect(await ask(place({ reference: { assetId: SILENT } }))).toEqual([422, "guide_with_him_goes_to_alter"]);
+    // a shot he is in: told he is masked in
+    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual([422, "guide_with_him_is_masked_in"]);
+    expect(await ask({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual([422, "guide_with_him_is_masked_in"]);
+    expect(await ask(place({}, { withHim: true }))).toEqual([422, "guide_with_him_is_masked_in"]);
+    expect(await ask(place({ reference: { assetId: SILENT } }))).toEqual([422, "guide_with_him_is_masked_in"]);
     // the clip itself
     expect(await ask(place({ guide: { assetId: GUIDE_LONG } }))).toEqual([422, "guide_too_long"]);
     expect(await ask(place({ guide: { assetId: GUIDE_REJECTED } }))).toEqual([422, "guide_rejected"]);
@@ -310,31 +305,22 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     expect(told).toMatchSnapshot();
   });
 
-  it("a shot he is in goes to ALTER, and performance is named for his mouth: true only when he raps in it", async () => {
+  it("a shot he is in is masked in: one answer whatever his mouth does, and nothing is read, signed or sent", async () => {
     const w = world(seed(), USER);
     const said = async (body: Record<string, unknown>) => (await call(handler, { ...body, dryRun: true })).json;
-    const rapping = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_RAPPING_GOES_TO_ALTER };
-    const atRest = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_AT_REST_GOES_TO_ALTER };
-    // a performance shot, nothing said about the mouth: he raps in it
-    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual(rapping);
-    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, withHim: true } })).toEqual(rapping);
-    // a performance shot with his mouth asked at rest: he is in it and does not rap
-    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual(atRest);
-    // the same asked with the montage's own field, beside continuous
-    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "still", continuous: { action: ACTION } })).toEqual(atRest);
-    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "silent", continuous: { action: ACTION } })).toEqual(rapping);
-    // him put into a shot that is not a performance shot, nothing said of his mouth: the call does not settle it
-    // (without a guide this same call has him rap the lyric lines), so both values are named and neither is picked
-    const unsaid = { ok: false, error: "guide_with_him_goes_to_alter", detail: GUIDE_WITH_HIM_MOUTH_UNSAID_GOES_TO_ALTER };
-    expect(await said(place({}, { withHim: true }))).toEqual(unsaid);
-    expect(unsaid.detail).toContain("performance: true if he raps in it, performance: false if his mouth is at rest in it");
-    expect(unsaid.detail).toContain("neither is picked here");
-    // the same with his mouth asked at rest: the call says it
-    expect(await said(place({}, { withHim: true, mouth: "still" }))).toEqual(atRest);
-    // a silent reference clip of him
-    expect(await said(place({ reference: { assetId: SILENT } }))).toEqual(atRest);
-    expect(rapping.detail).toContain("and performance: true, because this call has him rapping in the shot");
-    expect(atRest.detail).toContain("and performance: false, because this call has him in the shot with his mouth at rest");
+    const maskedIn = { ok: false, error: "guide_with_him_is_masked_in", detail: GUIDE_WITH_HIM_IS_MASKED_IN };
+    // a performance shot, nothing said about the mouth, or him asked for by name
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION } })).toEqual(maskedIn);
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, withHim: true } })).toEqual(maskedIn);
+    // his mouth asked at rest, either way of asking
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, continuous: { action: ACTION, mouth: "still" } })).toEqual(maskedIn);
+    expect(await said({ projectId: P, shotId: SHOT_PERF, guide: { assetId: GUIDE }, mouth: "still", continuous: { action: ACTION } })).toEqual(maskedIn);
+    // him put into a shot that is not a performance shot, and a silent reference clip of him
+    expect(await said(place({}, { withHim: true }))).toEqual(maskedIn);
+    expect(await said(place({}, { withHim: true, mouth: "still" }))).toEqual(maskedIn);
+    expect(await said(place({ reference: { assetId: SILENT } }))).toEqual(maskedIn);
+    expect(maskedIn.detail).toContain("queue_mask_in");
+    expect(maskedIn.detail).not.toContain("ALTER");
     expect([w.signed, w.writes, w.sent]).toEqual([[], [], []]);
   });
 
