@@ -18,9 +18,8 @@ from that asset's id).
 | The shot | Route | Section |
 |---|---|---|
 | He is not in it: the place, a fight, people from stand-ins | `montage-shot` with `guide` (Seedance 2.5 reference-to-video; the guide is the one reference video) | [Guide to Seedance](#guide-to-seedance) |
-| He is in it and **raps** (his real take is on its card in the guide) | ALTER, preset `new-location`, **`performance: true`**, the guide clip as the clip that is edited (Seedance 2.5 video edit). The mouth rule goes in the prompt and the mouth gate judges the draft | [Guide to ALTER](#guide-to-alter-performance-shots) |
-| He is in it with his **mouth at rest** (a silent stretch of his footage is on the card) | ALTER, preset `new-location`, **`performance: false`**, the guide clip as the clip that is edited. No mouth rule, no mouth gate; his face is still judged | [Guide to ALTER](#guide-to-alter-performance-shots) |
-| He is in a shot that is **not a performance shot**, and nothing says what his mouth does | ALTER, preset `new-location`. **Look at the take on the guide's card**: `performance: true` if he raps in it, `performance: false` if his mouth is at rest. The shot type does not decide it | [Guide to ALTER](#guide-to-alter-performance-shots) |
+| He is in it and has **filmed the performance** | The guide is rendered **without him** and goes to `montage-shot` with `guide` (the place and its people). His real take is then **masked in** over that plate with the same camera move. He is not redrawn ([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md), 10 Dec 2026) | [Guide to Seedance](#guide-to-seedance) |
+| He is in it and **never filmed** the action | recipe F, or an ALTER pass he asks for. Not decided by this page | [`BROLL_WITH_HIM_STILL_MOUTH.md`](BROLL_WITH_HIM_STILL_MOUTH.md) |
 
 A shot he is in, given a `guide` on `montage-shot`, is refused in words and pointed at ALTER
 (`guide_with_him_goes_to_alter`). The answer names the `performance` value the call asked for: `true` when the call
@@ -31,8 +30,8 @@ neither: the same call without a guide has him rap the lyric lines, and the mout
 silent reference, not from the shot type.
 `performance` is about his mouth, not about his being in the shot. The wrong value costs either way:
 `performance: false` on a rapping take leaves the mouth rule out of the prompt and turns the mouth gate off;
-`performance: true` on a mouth at rest puts both on a mouth that does not move. How he appears in a generated shot
-already has a method in AVT, so no second one was built.
+`performance: true` on a mouth at rest puts both on a mouth that does not move. That paragraph describes the tool. Whether to redraw him at all is
+[`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md): a filmed performance is masked in.
 
 <a id="guide-to-seedance"></a>
 
@@ -149,6 +148,12 @@ The guide is read as the caller, by id and project, the way `reference.assetId` 
 <a id="guide-to-alter-performance-shots"></a>
 
 ## Guide to ALTER (performance shots)
+
+**Withdrawn as the route for a shot he has performed (Fendi, 10 Dec 2026, evening CT): "I should be masked into the
+shot, not redrawn ... This is not the verified method."** [`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md). The
+section below is kept as a record of the tool. It is not run on his filmed performance; an ALTER pass on a guide is
+only for a redraw he asks for. The `guide_with_him_goes_to_alter` refusal in `montage-shot` still points here and is
+to be reworded.
 
 For a shot he is in. The guide clip already holds his real take on its card, the set's layout and the camera move.
 ALTER's `new-location` preset is a motion pass: it keeps his performance and the camera frame for frame and changes

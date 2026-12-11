@@ -38,37 +38,31 @@ not polished toward a photograph.
   the mouth on a draft.
 - Build through AVT: the guide render is an AVT job on the registered worker, and the send goes through AVT.
 
-## How he appears: the proven method, not a new one
+## How he appears: masked in, not redrawn
 
-Fendi, 10 Dec 2026, about 2:00 PM CT (approximate), chat with Claude, after the agent offered its own reading of how
-he would appear: "We have a proven method that should be inside AVT for how I appear". It is, and it is used
-unchanged:
+**Corrected 10 Dec 2026, evening CT.** This section used to say the proven method was the ALTER pass with the guide
+clip as its source. That was the agent's reading of "We have a proven method that should be inside AVT for how I
+appear" and it was wrong. His words the same evening: "I should be masked into the shot, not redrawn ... This is not
+the verified method." One page: [`MASK_HIM_IN.md`](MASK_HIM_IN.md).
 
-- **The method.** A Seedance 2.5 video edit of a clip that has his real take in it: the ALTER pass
-  ([`../alter/METHOD.md`](../alter/METHOD.md); run sheet
-  [`../recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md`](../recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md)). In AVT:
-  `avt_alter_presets`, `avt_alter_plan`, `avt_alter_check`, sent with `avt_call` on the Higgsfield route. A 480p
-  draft, conformed to the take's length, the mouth timing checked, his eye on the face, then a full-resolution
-  render. Registry: [`scenario-alter-swap`](../_shared/VERIFIED_METHODS.md#scenario-alter-swap) (26 Nov 2026, "Yes"
-  and "100%") and [`alter-action`](../_shared/VERIFIED_METHODS.md#alter-action) (26 and 27 Nov 2026, "the face redraw
-  as generated looked clean. That's definitely a pass").
-- **With a guide.** For a performance shot the guide carries his real take on a card in the 3D set with the camera
-  move. That guide clip is the source of the ALTER pass (preset `new-location`: his performance and the camera are
-  kept, the place is redrawn). A shot he does not perform in sends the guide to Seedance through `montage-shot`.
-- **What is not proven yet.** The `new-location` preset has not been run on his footage, and no guide has been
-  through an ALTER pass. The first one is a draft he judges, as any redraw of him is. The mouth score is valid only
-  when his face is about 96 pixels wide or more in the draft. His face laid back onto the 27 Nov action redraw
-  failed on that draft; his words of 10 Dec say the face put-back on a generated performance shot is in use
-  ([`LIP_SYNC.md`](LIP_SYNC.md)), so it is tried and shown, never assumed.
-- **Not built:** his face from photographs plus a second reference clip on a performance shot, and a 3D stand-in
-  for him. Those were the agent's ideas and are withdrawn. A stand-in figure is for other people in the scene.
+- **The method.** His real take in a moving plate
+  ([`VERIFIED_METHODS.md`](../_shared/VERIFIED_METHODS.md#him-in-a-scene), shot 1 c16;
+  [`../PERFORMANCE_SHOT_ORDER.md`](../PERFORMANCE_SHOT_ORDER.md) steps 3 and 5). His pixels are relit and graded, never
+  redrawn.
+- **With a guide.** The guide for a shot he performs in is rendered **without him**: the place, the camera move and
+  the other people. Seedance makes that picture (`montage-shot` with `guide`). His take is then masked in with the
+  same camera move.
+- **His side and back.** His front stays his exact take. When the camera goes to his side or behind him, his other
+  takes supply those views, redrawn only where needed. No joined result is approved yet.
+- **Not built yet:** the AVT step that lays his take over a Seedance plate with the guide's camera move.
 
 ## The agent's reading (not his words)
 
 - "Precise movements, character and scene continuity" is read as: the camera path and the blocking come from the
   guide, and every shot is rendered from the same set so the place matches shot to shot.
-- A flat card of his take reads only while the camera stays near the card's front. A move that goes round him has
-  no proven method yet; it is said to him before he plans on it.
+- A flat card of his take reads only while the camera stays near the card's front. A move that goes round him uses
+  his side and back takes ([`MASK_HIM_IN.md`](MASK_HIM_IN.md)); no joined result is approved yet, and that is said to
+  him before he plans on it.
 
 ## Earlier wording this replaces
 
