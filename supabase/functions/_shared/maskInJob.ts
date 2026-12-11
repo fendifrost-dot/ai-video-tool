@@ -568,7 +568,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const inShadow = recordOf(shadowSaid.in_shadow);
     const shadowPx = Array.isArray(inShadow?.px) && inShadow.px.length === frames && inShadow.px.every((v) => whole(v, 0, width * height)) ? (inShadow.px as number[]) : null;
     if (!shadowPx) return no("the report does not say, on every frame, how many pixels his shadow covers. Nothing was filed.");
-    const darkest = Array.isArray(inShadow?.darkest) && inShadow.darkest.length === frames && inShadow.darkest.every((v) => finite(v) && v >= 0 && v <= (asked.shadow as number) + 1e-9) ? (inShadow.darkest as number[]) : null;
+    const darkest = Array.isArray(inShadow?.darkest) && inShadow.darkest.length === frames && inShadow.darkest.every((v) => finite(v) && v >= 0 && v <= (asked.shadow as number) + 5e-5) ? (inShadow.darkest as number[]) : null;
     if (!darkest) return no("the report does not say, on every frame, how much of the plate's light his shadow takes at its darkest (at most the shadow asked). Nothing was filed.");
     const present = shadowPx.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
     const middle = Math.floor((frames + 1) / 2);

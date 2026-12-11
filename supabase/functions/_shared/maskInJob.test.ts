@@ -666,6 +666,9 @@ describe("a mask-in with the plate brought to his white and his shadow on its fl
     expect(errorOf(castChanged((b) => void delete ((b.report.shadow as Rec).caster as Rec).pivot))).toMatch(/where his caster was turned about/);
     expect(errorOf(castChanged((b) => void ((b.report.shadow as Rec).set_casts = true)))).toMatch(/cast nothing of their own/);
     expect(errorOf(castChanged((b) => void (((b.report.shadow as Rec).in_shadow as Rec).darkest = [0.95, 0, 0, 0, 0, 0])))).toMatch(/at its darkest/);
+    // the worker rounds the darkest share to 4 decimals, so it can read up to 0.00005 over a shadow asked with more decimals: that is not a refusal
+    expect(castChanged((b) => void ((((b.report.shadow as Rec).in_shadow as Rec).darkest as number[])[0] = 0.72004))).toMatchObject({ ok: true });
+    expect(errorOf(castChanged((b) => void ((((b.report.shadow as Rec).in_shadow as Rec).darkest as number[])[0] = 0.7202)))).toMatch(/at its darkest/);
     expect(errorOf(castChanged((b) => void ((b.report.scene_gain as Rec).applied = false)))).toMatch(/asked for the plate to be brought to his white, and the report does not say it was/);
     expect(errorOf(castChanged((b) => void ((b.report.scene_gain as Rec).rgb = [0.7, 0.724, 0.679])))).toMatch(/gains on the plate are not the three/);
     // and the plain run, for a plain job, says neither; said to have either, it is refused

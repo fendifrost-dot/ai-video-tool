@@ -839,13 +839,13 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
         self.assertIn("frame 2 is missing", stopped_with(self, job, self.SHADOW))
 
     def test_left_off_the_frames_are_byte_for_byte_those_of_main_before_these_numbers(self):
-        """origin/main's mask_in_comp.py (before the five plate numbers), run on the same job: the same bytes."""
+        """mask_in_comp.py as it was at 93247b71 (before the five plate numbers), run on the same job: the same bytes."""
         import importlib.util
 
         try:
-            text = subprocess.run(["git", "show", "origin/main:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+            text = subprocess.run(["git", "show", "93247b71:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
         except (OSError, subprocess.CalledProcessError):
-            self.skipTest("git or origin/main is not here")
+            self.skipTest("git or commit 93247b71 is not here (a shallow clone)")
         if "shadow" in text:
             self.skipTest("origin/main already has the plate numbers")
         path = os.path.join(self.folder, "main_mask_in_comp.py")

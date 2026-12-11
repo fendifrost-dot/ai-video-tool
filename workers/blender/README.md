@@ -1771,8 +1771,9 @@ run and the composite is handed no shadow.
   his left. (3) The plate's own light is whatever the generator drew and can disagree with the set plan's sun, so
   his shadow can point another way than the plate's own shadows: look at it. (4) It is received by every surface of
   the guide's plain set, and those surfaces cast no shadows of their own: his shadow is whole where a post or a wall
-  of the set would have shaded the ground, and a surface turned away from the sun takes none. The guide's stand-in
-  people cast nothing and receive nothing. (5) Nothing else of the plate casts onto him, and he takes no light from
+  of the set would have shaded the ground, and a surface turned away from the sun takes none. So under a roof or
+  inside a hall, where the plan's sun does not reach, his shadow is still drawn: leave the shadow off for a shot
+  there. The guide's stand-in people cast nothing and receive nothing. (5) Nothing else of the plate casts onto him, and he takes no light from
   it. (6) It is a draft step: a test until the owner judges it.
 
 **Bringing the five plate numbers live.** As with the matte numbers: a worker from before them refuses a job whose
