@@ -1517,6 +1517,8 @@ nothing that is trusted.
    plate to the guide (`maskIn.mjs plateConform`, below). A take or a matte that is not 24 frames a second stops
    the job here, before anything is decoded (below). It decodes the take frames the card shows, and the plate
    frames the pairing reads, at the guide's size.
+   Only when the options give `matte_shapes`: `mask_in_shapes.py` (Python, no Blender) lays the hand-given shapes on
+   the alpha of those decoded take frames, before any pass reads them (below).
 4. `mask_in.py` (Blender, Eevee, clear film) renders the card alone through the guide's keyed camera: his take
    unlit, the matte as alpha, 16-bit RGBA, one frame a guide frame. This is the one resample of his take (below).
 5. Only when the finish asks for his shadow: `mask_in_shadow.py` (Blender, EEVEE) renders the shadow factor on one
@@ -1636,7 +1638,48 @@ set per render, 0 switches a step off, and none is a rule:
 
 There is no median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
 (`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came, unless a render moves `matte_floor` or
-`matte_ceiling`.
+`matte_ceiling` or gives `matte_shapes`.
+
+**Hand-given shapes on his matte** (`options.matte_shapes`; built 11 Dec 2026; a test, not judged by him). The
+matte numbers above act on his whole outline. A shape acts on one place: a polygon the caller types, in pixels of
+his take's own picture (x right, y down), that changes the take's MATTE there and never its colour pixels.
+
+| Field | Range | What |
+|---|---|---|
+| `op` | `"cut"` or `"add"` | A cut multiplies the matte by (1 - shape): the matte is taken away inside it. An add takes the larger of the matte and the shape: the matte is made solid inside it. |
+| `polygon` | 3 to 64 points `[x, y]` | In take pixels. Points may lie outside the picture, by at most one picture's size (the door holds a static -3840 to 7680; the worker, the script and the edge function hold the take's own size). |
+| `feather` | 0 to 8 px, 1 when left out | The polygon is filled by the share of each take pixel it covers (4 x 4 samples a pixel, by their centres), then blurred by a Gaussian of sigma feather/2 cut at 2 x feather px. 0 is the polygon's own edge, antialiased. |
+| `frames` | `[first, last]` in guide frames from 1 | The whole shot when left out. Past the guide's frames is refused at the door, the claim and the script. |
+
+At most 8 shapes, in the order given: a cut after an add takes the add away again, an add after a cut puts it back.
+They are laid on the matte as it came, on the take frames the card shows on each guide frame of their range, by
+`mask_in_shapes.py` at unpack, after the take frames are decoded and before the card pass. Only the alpha byte of a
+pixel the shape reaches is written back; every colour byte of his take, and the PNG's colour tags (`cICP`, `cHRM`,
+`gAMA`), stay as decoded (the script splices in a new image chunk and refuses a frame whose header would change).
+So every step after it reads **one matte**: the card pass, the matte numbers, the outline finish, the proof's core,
+the stills and the shadow pass (its caster's shape and his contact row). The proof is unchanged and is taken on
+the matte the shapes leave. A take frame shown on several guide frames (the take's held last frame, when the take
+is shorter than the guide) is one picture: a shape on any of those guide frames is on all of them, and the report
+says where else it shows (`held_beyond`).
+
+**The shapes are not tracked.** Each is the same polygon on every frame it names. It suits a thing that does not
+move in the take, such as a cushion or a floor line under him; a thing that moves, such as his ear, needs tracking,
+which this does not have. A cut can take away part of him as well as part of the room, and an add can bring part of
+the room in: look at the stills.
+
+The report (`matte.shapes`) gives, for each shape, its op, points, feather and frames, how many matte pixels were
+over alpha 0.5 before and after it on the first, middle and last frame it covers (and which take frame each is),
+the most pixels it changed on any frame, on how many frames it changed any, and the seconds the step took.
+`matte.used` begins "CHANGED, not as it came". A warning says the shapes, their counts and that they are not
+tracked and a test; a shape that changed no pixel on any frame it names gets its own warning (check its points are
+in take pixels), not a refusal. `edit-render-worker-api` refuses a report whose shapes are not the ones the job gave
+(given and not said, said and not given, another op, point, feather or range, counts of the wrong take frame).
+With no shapes nothing runs and the written frames are byte for byte those of `main` at 5ac423a0
+(`mask_in_comp_test.py`, `NoShapesIsMainAt5ac423a0`).
+
+Shapes are typed as numbers through `queue_mask_in`. Drawing them on the take in the app is the follow-up; the Setup
+panel only says what they are and shows a row's shapes in one line. `options` may be up to 16,000 characters with
+shapes (it was 2,000).
 
 **Firming the soft edge of his matte** (`matte_floor`, `matte_ceiling`; built 11 Dec 2026; a test, not judged by
 him). When either is off its resting number the card pass's alpha is remapped,
@@ -1847,7 +1890,15 @@ only.
   each finish step, the edge tween changing no pixel, a frame depending on no other frame, the grain once and
   last, the head still cut and not resized, the marked still, the cut-to-black count, the report. Synthetic
   frames. **Not in CI.**
+- `mask_in_shapes_test.py` (numpy and OpenCV, ffmpeg when present, no Blender): a square on the pixel grid fills
+  exactly its pixels, an edge half way through a pixel covers half of it, the feather reaches 2 x feather px and no
+  further, a cut takes exactly the shape out and leaves every colour byte, an add never lowers the matte, the order
+  matters, the frames range and the card's start frame are kept, a held last frame is said, a shape that changes
+  nothing is said and not refused, out-of-bounds points and frames stop it in words, and a frame decoded by ffmpeg
+  keeps every colour tag and colour byte. **Not in CI.**
 - `mask_in_test.py`: Blender headless on a synthetic take and matte, and the stripe measurements of the card pass.
+  With a band cut through his body by `mask_in_shapes.py` before the card pass: the card pass shows the cut, and
+  the proof is 0 on the core it left; with his base cut, his shadow's contact row is the bottom of the cut.
   The shadow pass: one 16-bit factor a frame, the shadow falling away from the plan's sun, nothing but his shadow in
   the factor and 1 above the horizon of a level camera, the ground plane's height read off his matte, the caster
   turned square to the sun by at most 90 degrees, no sun, a sun out of a plan's bounds and a sun wider than 12
@@ -1866,8 +1917,10 @@ only.
   ffprobe and ffmpeg real, and one whole job with Blender, ffmpeg and Python real on a synthetic take, matte and
   plate (6 frames at 720x1280), whose result the edge's `acceptMaskIn` accepts and whose tampered copies it refuses.
   That run's `complete` body is kept as `__fixtures__/maskInBody.json` (numbers and hashes; no picture), the firmed
-  run's as `maskInBodyFirmed.json`, and a run with the three gains and the shadow on, with the Meditate terrace
-  plan's sun, as `maskInBodyShadow.json`. Also: a
+  run's as `maskInBodyFirmed.json`, a run with the three gains and the shadow on, with the Meditate terrace
+  plan's sun, as `maskInBodyShadow.json`, and a run with four hand-given shapes and the shadow on as
+  `maskInBodyShapes.json` (an add of a 30 px square giving exactly 900 more pixels over alpha 0.5, a cut at his base
+  moving the shadow's contact row to it, a shape that changes nothing warned). Also: a
   30 fps take stopping before any decode, 23.976 passing, `take_frame_map` going on; a synthetic untagged 720p
   clip read wrong without the rule and within 2 levels with it; a failure sentence carrying no link, token or path.
 - `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,
@@ -1902,10 +1955,12 @@ only. No picture from this job has been judged by him.
 - The scene-to-his-white gains are typed by hand. Nothing here reads them off the plate.
 - `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
   PROBLEM_INDEX row, measured first, and not for this job to guess at.
-- The matte is not made or repaired here. A matte that carries background round his ear (take 6547: the grey
+- The matte is not made here. A matte that carries background round his ear (take 6547: the grey
   panel) shows it at a close framing; the head still is there to catch it before a post. `matte_floor` and
-  `matte_ceiling` firm the soft edge of the whole matte when asked; they do not fix one place, and a touch-up of
-  one place is not built.
+  `matte_ceiling` firm the soft edge of the whole matte when asked; they do not fix one place. `matte_shapes`
+  change one place, but they are not tracked: a fixed polygon cannot follow his ear as he moves.
+- Matte shapes are typed as numbers. Drawing them on a frame of his take in the app is not built yet, and nothing
+  shows the polygon over the take before the job runs: the stills are the check.
 - Nothing ties the mask-in's guide to the guide the plate was generated from, or the plate to the guide at all,
   beyond its shape and length: a plate from another move is laid without complaint.
 - A mask-in whose job was cancelled or reaped keeps saying `queued` on its row; the screen and `mask_in_get` read

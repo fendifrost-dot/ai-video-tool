@@ -13,6 +13,8 @@ import {
   FINISH_DEFAULTS,
   MATTE_EDGE_WORDS,
   PLATE_FINISH_WORDS,
+  MATTE_SHAPES_WORDS,
+  matteShapesLine,
   MASK_IN_JOB_GONE,
   MASK_IN_LIMIT_LINE,
   MASK_IN_WORDS,
@@ -314,6 +316,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             <p className="mt-1 text-[10px] text-foreground/45">The edge tween is written down and not applied: nothing across time is done to his matte. The grain is laid once, last.</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-edge-help">{MATTE_EDGE_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-plate-finish-help">{PLATE_FINISH_WORDS}</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-shapes-help">{MATTE_SHAPES_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" className="h-8 text-[11px]" disabled={sending} onClick={() => void queue()} data-testid="setup-mask-in-queue">
@@ -365,6 +368,11 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
                       </>
                     )}
                   </span>
+                  {matteShapesLine(row.options) && (
+                    <span className="w-full text-[10px] text-foreground/55" data-testid="setup-mask-in-row-shapes">
+                      {matteShapesLine(row.options)}
+                    </span>
+                  )}
                   <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", tone)} data-testid="setup-mask-in-badge">
                     {maskInBadge(state.phase)}
                   </span>

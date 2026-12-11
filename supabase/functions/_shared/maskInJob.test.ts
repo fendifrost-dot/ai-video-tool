@@ -20,7 +20,7 @@ import {
   maskInSummary,
   takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInVerdict } from "./maskIn.ts";
+import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, MASK_IN_SHAPES, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInVerdict } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -417,13 +417,68 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 });
 
-describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211180000_mask_in_shadow.sql), read as text and held to the same numbers", () => {
+describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211200000_mask_in_matte_shapes.sql), read as text and held to the same numbers", () => {
   const first = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
   const edge = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
-  const sql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
+  const shadowSql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
   const door = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
   const firstDoor = first.slice(first.indexOf("create or replace function public.queue_mask_in"));
   const edgeDoor = edge.slice(edge.indexOf("create or replace function public.queue_mask_in"));
+  const shadowDoor = shadowSql.slice(shadowSql.indexOf("create or replace function public.queue_mask_in"));
+  // the matte_shapes door less what it adds: its two marked blocks, its five variables, and the three lines it changes
+  // (the options' size, the list of option keys and its sentence); the description is compared by its own test
+  const lessShapes = (text: string) => {
+    const out: string[] = [];
+    let inBlock = false;
+    let after = false;
+    for (const line of text.split("\n")) {
+      if (/^\s*-- ---- matte_shapes/.test(line)) inBlock = true;
+      // each block stands with one blank line of its own after it
+      if (!inBlock && !(after && line === "")) out.push(line);
+      after = false;
+      if (/^\s*-- ---- end of matte_shapes/.test(line)) {
+        inBlock = false;
+        after = true;
+      }
+    }
+    return out.filter((line) => !/^\s+v_(shapes|shape|point|i|shape_last) (jsonb|integer);$/.test(line) && !/octet_length\(v_options::text\) >/.test(line) && !/if v_key not in \('frame_map'/.test(line) && !/raise exception 'the options have no/.test(line)).join("\n");
+  };
+
+  it("is the shadow door with matte_shapes and its checks, a larger options size, and nothing else changed", () => {
+    const strip = (text: string) =>
+      lessShapes(text)
+        .split("\n")
+        .filter((line) => !/^\s*--/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .join("\n");
+    expect(strip(door)).toBe(strip(shadowDoor));
+    expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
+    expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
+    expect(sql).toContain("notify pgrst, 'reload schema';");
+    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    // the description a client reads says what the shapes are and are not
+    expect(door).toMatch(/matte_shapes \(at most 8 hand-given polygons in pixels of his take''s picture that cut from his matte or add to it, before the card pass, on the guide frames each names; not tracked, his take''s colour pixels not changed, a test until the owner judges it\)/);
+    expect(door).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified/i);
+  });
+
+  it("holds the shapes to the worker's bounds: the keys, the ops, the count, the points, the feather and the frames", () => {
+    expect(door).toContain(`if v_key not in ('op', 'polygon', 'feather', 'frames') then`);
+    expect(["op", "polygon", "feather", "frames"]).toEqual(MASK_IN_SHAPES.keys);
+    expect(door).toContain(`(v_shape ->> 'op') not in (${MASK_IN_SHAPES.ops.map((o: string) => `'${o}'`).join(", ")})`);
+    expect(door).toContain(`if jsonb_array_length(v_shapes) > ${MASK_IN_SHAPES.most} then`);
+    expect(door).toContain(`jsonb_array_length(v_shape -> 'polygon') < ${MASK_IN_SHAPES.pointsLeast} or jsonb_array_length(v_shape -> 'polygon') > ${MASK_IN_SHAPES.pointsMost} then`);
+    const lo = -MASK_IN_SHAPES.sideMost;
+    const hi = 2 * MASK_IN_SHAPES.sideMost;
+    expect(door).toContain(`(v_point ->> 0)::numeric < ${lo} or (v_point ->> 0)::numeric > ${hi} or (v_point ->> 1)::numeric < ${lo} or (v_point ->> 1)::numeric > ${hi} then`);
+    expect(door).toContain(`(v_shape ->> 'feather')::numeric < 0 or (v_shape ->> 'feather')::numeric > ${MASK_IN_SHAPES.featherMost} then`);
+    expect(door).toContain(`or (v_shape -> 'frames' ->> 0)::numeric < 1 or (v_shape -> 'frames' ->> 1)::numeric > ${MASK_IN_SHAPES.framesMost} then`);
+    expect(door).toContain("raise exception 'matte_shapes[%].frames runs backwards: the first frame is after the last', v_i;");
+    // a shape's last frame is held to the guide's own frames, read from this user's guide
+    expect(door).toMatch(/if v_shape_last > coalesce\(\(select case when jsonb_typeof\(g\.spec -> 'frames'\) = 'number' then \(g\.spec ->> 'frames'\)::numeric end from public\.shot_guides g where g\.id = p_guide_id and g\.user_id = v_uid\), 0\) then/);
+    // no "or" of a type test with a read that would fail on another type: each of those is its own statement
+    expect(door).not.toMatch(/jsonb_typeof\(v_shape -> 'polygon'\) is distinct from 'array' or jsonb_array_length/);
+  });
 
   it("is the matte-edge door with five more finish numbers, all on the plate, and nothing else changed", () => {
     const strip = (text: string) =>
@@ -431,7 +486,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121118
         .split("\n")
         .filter((line) => !/^\s*--/.test(line) && !/when '(scene_gain_[rgb]|shadow|shadow_soft)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
         .join("\n");
-    expect(strip(door)).toBe(strip(edgeDoor));
+    expect(strip(lessShapes(door))).toBe(strip(lessShapes(edgeDoor)));
     expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
@@ -449,7 +504,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121118
         .split("\n")
         .filter((line) => !/^\s*--/.test(line) && !/when '(matte_(floor|ceiling)|scene_gain_[rgb]|shadow|shadow_soft)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
         .join("\n");
-    expect(strip(door)).toBe(strip(firstDoor));
+    expect(strip(lessShapes(door))).toBe(strip(lessShapes(firstDoor)));
     expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
@@ -468,7 +523,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121118
   it("holds the options, the note, the frame map and the plate's types to the same limits", () => {
     expect(door).toContain(`octet_length(v_options::text) > ${MASK_IN_LIMITS.optionsChars} then`);
     expect(door).toContain(`char_length(v_options ->> 'note') > ${MASK_IN_LIMITS.noteChars} then`);
-    expect(door).toContain(`v_key not in ('frame_map', 'take_frame_map', 'finish', 'note')`);
+    expect(door).toContain(`v_key not in ('frame_map', 'take_frame_map', 'finish', 'matte_shapes', 'note')`);
     expect(door).toContain(`(v_options ->> 'take_frame_map') <> '${TAKE_FRAME_MAPS[0]}'`);
     expect(door).toContain(`(v_options ->> 'frame_map') not in (${PLATE_FRAME_MAPS.map((m) => `'${m}'`).join(", ")})`);
     expect(door).toContain(`v_plate_type not in (${PLATE_TYPES.map((t) => `'${t}'`).join(", ")})`);
@@ -696,5 +751,75 @@ describe("a mask-in with the plate brought to his white and his shadow on its fl
     expect((plainKept.warnings as string[]).some((w) => /shadow|his white/.test(w))).toBe(false);
     // a worker older than these numbers reports eight settings: refused before the plate is read
     expect(errorOf(changed((b) => { for (const k of ["scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"]) delete ((b.report.finish as Rec).settings as Rec)[k]; }))).toMatch(/was not run with the scene_gain_r this mask-in asked for \(1\)/);
+  });
+});
+
+describe("a mask-in with hand-given shapes on his matte (a real run kept as workers/blender/__fixtures__/maskInBodyShapes.json)", () => {
+  const shaped = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShapes.json", "utf8")) as { spec: Rec; plateAssetId: string; options: MaskInOptions; sun: { elevation: number; azimuth: number }; maskIn: Rec };
+  const bound = { plateAssetId: shaped.plateAssetId, options: shaped.options, sun: shaped.sun };
+  const changed = (edit: (b: { report: Rec }) => void, over: Partial<typeof bound> = {}) => {
+    const copy = JSON.parse(JSON.stringify(shaped.maskIn));
+    edit(copy);
+    return acceptMaskIn(copy, shaped.spec, { ...bound, ...over });
+  };
+  const errorOf = (got: unknown) => (got as { error?: string }).error ?? "";
+  const shapesOf = (b: { report: Rec }) => ((b.report.matte as Rec).shapes as Rec).shapes as Rec[];
+  const withShapes = (shapes: unknown) => ({ ...shaped.options, matte_shapes: shapes as MaskInOptions["matte_shapes"] });
+
+  it("is accepted for the job that gave the shapes, and the kept report says each shape, its counts, that they are not tracked, and that it is a test", () => {
+    const got = acceptMaskIn(shaped.maskIn, shaped.spec, bound);
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    const record = (report.matte as Rec).shapes as Rec;
+    expect(record).toMatchObject({ applied: true, take_size: [270, 480] });
+    expect(String(record.not_tracked)).toMatch(/^the shapes are not tracked/);
+    expect(String(record.line)).toMatch(/they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it$/);
+    const list = record.shapes as Rec[];
+    expect(list).toHaveLength(4);
+    expect(list[1]).toMatchObject({ op: "cut", feather: 2, frames: [2, 4], whole_shot: false, at: { first: { frame: 2, take_frame: 2 }, middle: { frame: 3 }, last: { frame: 4 } } });
+    expect(list[3]).toMatchObject({ none_changed: true, changed_frames: 0 });
+    expect((report.matte as Rec).used).toMatch(/^CHANGED, not as it came: 4 hand-given shapes were \(3 cuts and 1 add\) laid on his take's matte before the card pass; they are not tracked\./);
+    expect(((report.finish as Rec).order as string[])[0]).toBe("his matte changed by 4 hand-given shapes (3 cuts and 1 add), on his take's frames before the card pass");
+    expect((report.his_pixels as Rec).matte).toMatch(/^his matte was changed by 4 hand-given shapes \(3 cuts and 1 add\) before he was laid over the plate: .*; his matte is otherwise used as the shapes leave it$/);
+    expect((report.proof as Rec).levels).toBe(0);
+    const lines = (report.warnings as string[]).join(" ");
+    expect(lines).toMatch(/His matte was changed by 4 hand-given shapes \(3 cuts and 1 add\), in the order given, before the card pass: every step after it reads the matte as the shapes leave it\. Shape 1: a cut of 4 points, feather 1 px, on the whole shot: pixels over alpha 0\.5, \d+ before and \d+ after on guide frame 1/);
+    expect(lines).toMatch(/The shapes are not tracked: each is the same polygon/);
+    expect(lines).toMatch(/His take's colour pixels are not changed, only its matte\. It is a test until the owner judges it\./);
+    expect(lines).toMatch(/Shape 4 changed no pixel of his matte on any frame it names\./);
+    expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is refused when the report's account of the shapes is not what the job gave: given and not said, said and not given, other shapes, other frames, other counts", () => {
+    const none = { ...shaped.options };
+    delete none.matte_shapes;
+    expect(errorOf(acceptMaskIn(shaped.maskIn, shaped.spec, { ...bound, options: none }))).toMatch(/gave no shapes for his matte, and the report says shapes were laid on it/);
+    expect(errorOf(changed((b) => void ((b.report.matte as Rec).shapes = { applied: false })))).toMatch(/gave shapes for his matte, and the report does not say they were laid/);
+    expect(errorOf(changed((b) => void delete (b.report.matte as Rec).shapes))).toMatch(/does not say whether hand-given shapes changed his matte/);
+    expect(errorOf(changed((b) => void shapesOf(b).pop()))).toMatch(/gave 4 shapes for his matte and the report says 3 were laid/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[0].op = "add")))).toMatch(/shape 1 on his matte is not the one this mask-in gave/);
+    expect(errorOf(changed((b) => void ((shapesOf(b)[2].polygon as number[][])[0][0] = 11)))).toMatch(/shape 3 on his matte is not the one this mask-in gave/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[1].feather = 1)))).toMatch(/shape 2 on his matte is not the one this mask-in gave/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[1].frames = [2, 5])))).toMatch(/shape 2 on his matte is not laid on the frames this mask-in gave \(2 to 4\)/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[0].whole_shot = false)))).toMatch(/shape 1 on his matte is not laid on the frames/);
+    expect(errorOf(changed((b) => void delete (shapesOf(b)[0].at as Rec).middle))).toMatch(/how many matte pixels were over alpha 0\.5 before and after it/);
+    expect(errorOf(changed((b) => void (((shapesOf(b)[1].at as Rec).first as Rec).frame = 1)))).toMatch(/how many matte pixels were over alpha 0\.5/);
+    expect(errorOf(changed((b) => void (((shapesOf(b)[1].at as Rec).first as Rec).take_frame = 5)))).toMatch(/not of the take frame the guide shows on guide frame 2/);
+    expect(errorOf(changed((b) => void (((shapesOf(b)[0].at as Rec).first as Rec).changed = 1e9)))).toMatch(/how many matte pixels were over alpha 0\.5/);
+    expect(errorOf(changed((b) => void ((shapesOf(b)[0].changed_most as Rec).px = 0)))).toMatch(/the most matte pixels shape 1 changed/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[3].none_changed = false)))).toMatch(/on how many frames shape 4 changed his matte/);
+    expect(errorOf(changed((b) => void (shapesOf(b)[0].held_beyond = [[2, 3]])))).toMatch(/reaches through the take's held last frame/);
+    // the same report, held to a job whose shape reaches further outside his take's picture than one picture's size
+    const far = (shaped.options.matte_shapes ?? []).map((s, i) => (i === 0 ? { ...s, polygon: [[-271, 420], [290, 420], [290, 600], [-20, 600]] } : s));
+    expect(errorOf(acceptMaskIn(shaped.maskIn, shaped.spec, { ...bound, options: withShapes(far) }))).toMatch(/do not fit this guide and his take: options\.matte_shapes\[0\]\.polygon\[0\] is more than one picture's size outside his take's picture \(270 by 480\)/);
+  });
+
+  it("is refused for a report with no account of shapes on a job that gave none (an older worker's report), and accepted with { applied: false }", () => {
+    const plain = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBody.json", "utf8")) as { spec: Rec; plateAssetId: string; options: MaskInOptions; maskIn: Rec };
+    expect(((plain.maskIn.report as Rec).matte as Rec).shapes).toEqual({ applied: false });
+    expect(acceptMaskIn(plain.maskIn, plain.spec, { plateAssetId: plain.plateAssetId, options: plain.options })).toMatchObject({ ok: true });
+    const older = JSON.parse(JSON.stringify(plain.maskIn));
+    delete ((older.report as Rec).matte as Rec).shapes;
+    expect(errorOf(acceptMaskIn(older, plain.spec, { plateAssetId: plain.plateAssetId, options: plain.options }))).toMatch(/does not say whether hand-given shapes changed his matte/);
   });
 });

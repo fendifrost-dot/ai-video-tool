@@ -760,5 +760,83 @@ class TheShadowPassRefusesWhatItCannotCast(unittest.TestCase):
         self.refused("wide", (40, 60), "--soft must be a number of degrees from 0 to 12", soft=13.0)
 
 
+SHAPES_SCRIPT = os.path.join(HERE, "mask_in_shapes.py")
+
+
+def lay_shapes(folder, guide, take_folder, shapes):
+    """mask_in_shapes.py as the worker runs it, on `take_folder`, before any pass reads it. Returns the record."""
+    files = {}
+    for name, value in (("guide", guide), ("shapes", {"shapes": shapes})):
+        files[name] = os.path.join(folder, f"shapes_{name}.json")
+        with open(files[name], "w") as fh:
+            json.dump(value, fh)
+    out = os.path.join(folder, "shapes_done.json")
+    ran = subprocess.run([sys.executable, "-I", SHAPES_SCRIPT, "--guide", files["guide"], "--take-dir", take_folder, "--shapes", files["shapes"], "--out", out], capture_output=True, text=True, timeout=300)
+    if ran.returncode != 0:
+        raise AssertionError(ran.stderr[-2000:])
+    with open(out) as fh:
+        return json.load(fh)
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class EveryPassReadsTheMatteTheShapesLeave(unittest.TestCase):
+    """Shapes laid on the take frames before the passes: the card pass's alpha, the proof's core and the shadow
+    pass's contact all follow them, and the proof stays 0 with a cut through the old core."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-shapes-")
+        # a band cut across his body (take rows 280 to 300 of 480), through the deep core, on every frame
+        cls.take = os.path.join(cls.folder, "take")
+        F.make_take(cls.take, 6, *TAKE)
+        cls.guide = the_guide()
+        cls.record = lay_shapes(cls.folder, cls.guide, cls.take, [{"op": "cut", "polygon": [[0, 280], [270, 280], [270, 300], [0, 300]], "feather": 0, "frames": None}])
+        cls.ran, cls.out, cls.report = run_card(cls.folder, cls.guide, cls.take)
+        # a block figure standing on the take's bottom row, its lowest 15% cut (the strip under a cushion), then cast
+        cls.cushion = os.path.join(cls.folder, "cushion")
+        make_shape_take(cls.cushion, 6, (0.3, 0.7), (0.1, 1.0))
+        cls.cut_record = lay_shapes(os.path.join(cls.folder), top_down_guide(), cls.cushion, [{"op": "cut", "polygon": [[-10, 408], [280, 408], [280, 500], [-10, 500]], "feather": 1, "frames": None}])
+        cls.cast = run_shadow(os.path.join(cls.folder, "cast"), (40, 90.0), top_down_guide(), cls.cushion)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def test_the_card_pass_shows_the_cut_and_the_proof_is_zero_on_the_core_it_left(self):
+        import cv2
+        import numpy as np
+
+        self.assertEqual(self.ran.returncode, 0, self.ran.stderr[-2000:])
+        self.assertGreater(self.record["shapes"][0]["changed_most"]["px"], 20 * 100)
+        # on the card pass, the band is clear through his body: no alpha-1 row joins the top of his body to the bottom
+        card = card_picture(self.out, 4)
+        solid = (card[..., 3] == 65535).astype(np.uint8)
+        count, labels = cv2.connectedComponents(solid, connectivity=8)
+        self.assertGreaterEqual(count - 1, 2)
+        # laid over a plate with the chain's outline finish: the proof is 0, and its core is the matte the cut left
+        plate, out = os.path.join(self.folder, "plate"), os.path.join(self.folder, "out")
+        os.makedirs(plate)
+        for n in (1, 2, 3, 4):
+            cv2.imwrite(os.path.join(plate, "f_%04d.png" % n), np.full((HEIGHT, WIDTH, 3), 90, np.uint8))
+        conform = os.path.join(self.folder, "conform.json")
+        with open(conform, "w") as fh:
+            json.dump({"map": "index", "frames": [1, 2, 3, 4], "width": WIDTH, "height": HEIGHT, "speed": 1, "said": []}, fh)
+        ran = subprocess.run([sys.executable, "-I", COMP, "--card", self.out, "--plate", plate, "--conform", conform, "--settings", json.dumps(CHAIN), "--out", out], capture_output=True, text=True, timeout=600)
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        with open(os.path.join(out, "report.json")) as fh:
+            report = json.load(fh)
+        self.assertEqual(report["proof"]["levels"], 0)
+        self.assertGreater(report["proof"]["pixels"], 1000)
+        core = cv2.erode((card[..., 3] == 65535).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)), borderType=cv2.BORDER_CONSTANT, borderValue=0) > 0
+        self.assertEqual(int(core.sum()), report["matte"]["core_px"][3])
+
+    def test_his_shadow_starts_at_the_bottom_of_the_cut_not_at_the_takes_last_row(self):
+        ran, _out, report = self.cast
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        # 408 of 480 rows are left: his contact is 0.85 of the picture down, and the plane stands there (0.15 of a 1.6 m card)
+        self.assertAlmostEqual(report["ground"]["contact_share_down"], 408 / 480, delta=0.003)
+        self.assertAlmostEqual(report["ground"]["z"], 1.6 * (1 - 408 / 480), delta=0.005)
+
+
 if __name__ == "__main__":
     unittest.main()

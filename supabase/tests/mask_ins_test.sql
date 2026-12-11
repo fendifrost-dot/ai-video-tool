@@ -1,5 +1,5 @@
--- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql and then
--- 20261211180000_mask_in_shadow.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
+-- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql,
+-- 20261211180000_mask_in_shadow.sql and then 20261211200000_mask_in_matte_shapes.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -40,7 +40,7 @@ create function pg_temp.people(p_cards int) returns jsonb language sql as $$
   from generate_series(1, p_cards) n;
 $$;
 insert into public.shot_guides (id, user_id, project_id, shot_id, set_id, name, spec, spec_revision)
-values ('40000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1', 'B1 push in', jsonb_build_object('version', 1, 'people', pg_temp.people(1)), 4),
+values ('40000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1', 'B1 push in', jsonb_build_object('version', 1, 'frames', 6, 'people', pg_temp.people(1)), 4),
        ('40000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1', 'no card', jsonb_build_object('version', 1, 'people', pg_temp.people(0)), 1),
        ('40000000-0000-0000-0000-0000000000a3', '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1', 'two cards', jsonb_build_object('version', 1, 'people', pg_temp.people(2)), 1),
        ('40000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-0000000000a1', '10000000-0000-0000-0000-0000000000a1', '30000000-0000-0000-0000-0000000000a1', '20000000-0000-0000-0000-0000000000a1', 'no people', jsonb_build_object('version', 1), 1),
@@ -135,6 +135,32 @@ select pg_temp.refused('a scene gain past its bound was stored', 'finish.scene_g
 select pg_temp.refused('a shadow past its bound was stored', 'finish.shadow has to be a number from 0 to 0.9', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.95}}');
 select pg_temp.refused('a sun wider than its bound was stored', 'finish.shadow_soft has to be a number from 0 to 12', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow_soft": 13}}');
 select pg_temp.refused('a shadow that is text was stored', 'finish.shadow has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": "0.72"}}');
+-- hand-given shapes on his matte (20261211200000_mask_in_matte_shapes.sql): every field held, in words
+select pg_temp.refused('shapes that are not a list were stored', 'matte_shapes has to be a list of shapes', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": {"op": "cut"}}');
+select pg_temp.refused('nine shapes were stored', 'matte_shapes holds 9 shapes; 8 is the most', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
+  ('{"matte_shapes": [' || array_to_string(array_fill('{"op": "cut", "polygon": [[0, 0], [10, 0], [10, 10]]}'::text, array[9]), ', ') || ']}')::jsonb);
+select pg_temp.refused('a shape with an unknown field was stored', 'matte_shapes[0] has no "track"', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [10, 0], [10, 10]], "track": true}]}');
+select pg_temp.refused('a shape with an unknown op was stored', 'matte_shapes[0].op has to be "cut" or "add"', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "erase", "polygon": [[0, 0], [10, 0], [10, 10]]}]}');
+select pg_temp.refused('a shape of two points was stored', 'matte_shapes[0].polygon has to be a list of 3 to 64 points', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [10, 0]]}]}');
+select pg_temp.refused('a shape with a point that is text was stored', 'matte_shapes[0].polygon has a point that is not two numbers', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], ["10", 0], [10, 10]]}]}');
+select pg_temp.refused('a shape with a point far outside the picture was stored', 'matte_shapes[0].polygon has a point further outside the picture', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [8000, 0], [10, 10]]}]}');
+select pg_temp.refused('a feather past its bound was stored', 'matte_shapes[0].feather has to be a number from 0 to 8', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [10, 0], [10, 10]], "feather": 9}]}');
+select pg_temp.refused('frames that run backwards were stored', 'matte_shapes[0].frames runs backwards', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [10, 0], [10, 10]], "frames": [4, 2]}]}');
+select pg_temp.refused('frames from 0 were stored', 'matte_shapes[0].frames has to be [first, last]', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "cut", "polygon": [[0, 0], [10, 0], [10, 10]], "frames": [0, 2]}]}');
+select pg_temp.refused('frames past the guide were stored', 'a matte shape ends at guide frame 7 and the guide has fewer frames', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": [{"op": "add", "polygon": [[0, 0], [10, 0], [10, 10]], "frames": [2, 7]}]}');
+do $$
+declare
+  v_one uuid;
+  v_two uuid;
+begin
+  -- shapes inside their bounds are taken, and the same shapes asked twice are one job
+  v_one := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
+    '{"matte_shapes": [{"op": "cut", "polygon": [[-40, 900], [1120, 900], [1120, 1960]], "feather": 2}, {"op": "add", "polygon": [[10, 10], [40, 10], [40, 40], [10, 40]], "feather": 0, "frames": [2, 6]}]}'::jsonb);
+  v_two := public.queue_mask_in('40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
+    '{"matte_shapes": [{"op": "cut", "polygon": [[-40, 900], [1120, 900], [1120, 1960]], "feather": 2}, {"op": "add", "polygon": [[10, 10], [40, 10], [40, 40], [10, 40]], "feather": 0, "frames": [2, 6]}]}'::jsonb);
+  if v_one <> v_two then raise exception 'the same shapes asked for twice made two jobs'; end if;
+  if v_one = (select v from seen where k = 'job') then raise exception 'a mask-in with shapes was answered with the plain one''s job'; end if;
+end $$;
 select pg_temp.refused('a take_frame_map nobody knows was stored', 'take_frame_map has to be', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"take_frame_map": "nearest"}');
 select pg_temp.refused('a note that is not text was stored', 'the note has to be text', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"note": 5}');
 
@@ -203,8 +229,8 @@ begin
     raise exception 'the job does not carry the mask-in, the guide, its revision, the shot and the plate: %', r.settings;
   end if;
   if r.settings ? 'spec' or r.settings ? 'options' or r.settings ? 'command' then raise exception 'the job carries a spec, options or a command of its own'; end if;
-  if (select count(*) from public.edit_renders where settings ->> 'method_id' = 'mask-in') <> 3 then raise exception 'expected three mask-in jobs in all'; end if;
-  if (select count(*) from public.mask_ins) <> 2 then raise exception 'expected two mask-ins left'; end if;
+  if (select count(*) from public.edit_renders where settings ->> 'method_id' = 'mask-in') <> 6 then raise exception 'expected six mask-in jobs in all'; end if;
+  if (select count(*) from public.mask_ins) <> 5 then raise exception 'expected five mask-ins left'; end if;
   -- a plate that is deleted leaves the record of what was made from it
   delete from public.project_assets where id = '50000000-0000-0000-0000-0000000000a4';
   if (select count(*) from public.mask_ins where plate_asset_id is null) <> 1 then raise exception 'deleting a plate did not leave its mask-in with no plate'; end if;

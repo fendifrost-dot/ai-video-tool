@@ -14,6 +14,9 @@ Run by the worker and by nothing else, with the worker's Python (numpy, OpenCV),
              scene_gain_r/g/b, shadow and shadow_soft among them
   --shadow   only when the finish asks for a shadow (shadow over 0): mask_in_shadow.py's folder, f_####.png (the
              shadow factor, 16-bit grey, one a guide frame) and shadow.json
+  --shapes   only when the job gave matte shapes (options.matte_shapes): mask_in_shapes.py's record. The shapes
+             were laid on his take's matte before the card pass, so the card pass's alpha already is that
+             matte; this script reads nothing else of them and puts the record in the report (matte.shapes)
 
 What it is: his real take, on one flat card, over a plate. No model touches him and nothing of him is
 generated. It reads only
@@ -165,6 +168,9 @@ SHADOW_LIMITS = [
 PLATE_EDGE = ("It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band "
               "the picture is a mix of him and the plate as finished, as it always is.")
 MATTE_AS_IT_CAME = "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key"
+# what the matte shapes are not (maskIn.mjs MASK_IN_SHAPES_NOT_TRACKED; mask_in_shapes.py NOT_TRACKED)
+SHAPES_NOT_TRACKED = ("the shapes are not tracked: each is the same polygon, in pixels of his take's own picture, on every frame it names. It suits a thing that does not move in the take, "
+                      "such as a cushion or a floor line; a thing that moves, such as his ear, needs tracking, which this does not have")
 FIRM_RULE = ("alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on the card pass's alpha, on every frame by itself, "
              "before the composite, the edge colour, the wrap and the proof's core. Nothing across time.")
 FIRM_RISK = "a firmed matte can bring out a fringe of the room he was filmed in along his outline: the head still is the check"
@@ -565,7 +571,55 @@ def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0
     return proof, deep_px, core_px, change
 
 
-def his_pixels(settings, change, grain_on):
+def shapes_line(shapes):
+    """His matte's hand-given shapes in one phrase (maskIn.mjs maskInShapesWords line)."""
+    cuts = sum(1 for s in shapes if s["op"] == "cut")
+    adds = len(shapes) - cuts
+    counted = " and ".join(w for w in (f"{cuts} cut{'' if cuts == 1 else 's'}" if cuts else "", f"{adds} add{'' if adds == 1 else 's'}" if adds else "") if w)
+    return counted, (f"his matte was changed by {len(shapes)} hand-given shape{'' if len(shapes) == 1 else 's'} ({counted}) before he was laid over the plate: they are not tracked, "
+                     "his take's colour pixels are not changed, and it is a test until the owner judges it")
+
+
+def shape_frames_words(shape):
+    """A shape's frames as words (maskIn.mjs shapeFramesWords)."""
+    a, b = shape["frames"]
+    if shape.get("whole_shot"):
+        return "the whole shot"
+    return f"guide frame {a}" if a == b else f"guide frames {a} to {b}"
+
+
+def matte_used(firm_on, firm_words, shapes):
+    """Which matte the composite used, in one sentence (maskIn.mjs maskInMatteUsed)."""
+    firm = (f"FIRMED, not as it came: the soft edge of his matte was remapped on every frame by itself ({firm_words}) before he was laid over the plate. No temporal step, no median, hold, freeze or re-key. A test until the owner judges it"
+            if firm_on else MATTE_AS_IT_CAME)
+    if not shapes:
+        return firm
+    counted = shapes_line(shapes)[0]
+    return (f"CHANGED, not as it came: {len(shapes)} hand-given shape{' was' if len(shapes) == 1 else 's were'} ({counted}) laid on his take's matte before the card pass; they are not tracked. "
+            + (f"Then {firm}" if firm_on else "No temporal step, no choke, median, hold, freeze or re-key. A test until the owner judges it."))
+
+
+def read_shapes(path, inputs):
+    """mask_in_shapes.py's record, held to the shapes the job gave (inputs.json options.matte_shapes)."""
+    asked = ((inputs or {}).get("options") or {}).get("matte_shapes") if inputs else None
+    if not path:
+        if asked:
+            raise ValueError("the job gave matte shapes and no record of laying them was handed to the composite")
+        return None
+    record = read_json(path, "the record of his matte's shapes")
+    said = record.get("shapes") if isinstance(record, dict) else None
+    if record.get("applied") is not True or not isinstance(said, list) or not said:
+        raise ValueError("the record of his matte's shapes does not say they were laid")
+    if inputs is not None:
+        if not asked or len(asked) != len(said):
+            raise ValueError("the record of his matte's shapes is not of the shapes the job gave")
+        for want, got in zip(asked, said):
+            if want["op"] != got["op"] or want["polygon"] != got["polygon"] or abs(float(want["feather"]) - float(got["feather"])) > 1e-9:
+                raise ValueError("the record of his matte's shapes is not of the shapes the job gave")
+    return record
+
+
+def his_pixels(settings, change, grain_on, shapes=None):
     """What this job does to his pixels, said once. maskIn.mjs maskInHisPixels says the same from the report."""
     if change["levels"]:
         band = (f"the outline step changed his pixels by up to {change['levels']} of 255 levels in a band reaching {change['depth_px']:g} px inside his outline "
@@ -581,8 +635,9 @@ def his_pixels(settings, change, grain_on):
         "model": "no model touches him and nothing of him is generated",
         "resampled_times": 1,
         "resampled_by": "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
-        "matte": (f"the soft edge of his matte was firmed (matte floor {short(settings['matte_floor'])}, ceiling {short(settings['matte_ceiling'])}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it"
-                  if matte_firmed(settings) else "his matte is used as it came"),
+        "matte": "; ".join(([shapes_line(shapes)[1]] if shapes else []) + [
+            (f"the soft edge of his matte was firmed (matte floor {short(settings['matte_floor'])}, ceiling {short(settings['matte_ceiling'])}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it"
+             if matte_firmed(settings) else ("his matte is otherwise used as the shapes leave it" if shapes else "his matte is used as it came"))]),
         "plate": "; ".join([
             (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light)" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
             (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
@@ -623,6 +678,8 @@ def run(args):
     card_report = read_json(os.path.join(args.card, "card.json"), "the card pass's record")
     conform = read_json(args.conform, "the plate's conform")
     inputs = read_json(args.inputs, "the record of the inputs") if args.inputs else None
+    shapes_record = read_shapes(args.shapes, inputs)
+    shape_list = shapes_record["shapes"] if shapes_record else []
     if card_report.get("rendered") is not True or card_report.get("pass") != "card":
         raise ValueError("the card pass was not rendered")
     frames, width, height = int(card_report["frames"]), int(card_report["width"]), int(card_report["height"])
@@ -855,6 +912,16 @@ def run(args):
         warnings.append(f"the soft edge of his matte was firmed ({firm_words}): matte values at or under {short(floor)} are clear and values at or over {short(ceiling)} are solid. This is not the matte as it came. "
                         f"In the head crop on frame {near}, {at_head['to_solid']} pixels went from part-clear to solid and {at_head['to_clear']} from part-clear to clear, of {at_head['part_clear']} part-clear pixels ({at_head['still_part_clear']} are still part-clear). "
                         f"{firmed['edge_moves_words'][0].upper()}{firmed['edge_moves_words'][1:]}. A firmed matte can bring out a fringe of the room he was filmed in along his outline: look at {HEAD_STILL}. It is a test until the owner judges it.")
+    if shape_list:
+        warnings.append(f"his matte was changed by {len(shape_list)} hand-given shape{'' if len(shape_list) == 1 else 's'} ({shapes_line(shape_list)[0]}), in the order given, before the card pass: every step after it reads the matte as the shapes leave it. "
+                        + " ".join(f"Shape {i}: {'a cut' if sh['op'] == 'cut' else 'an add'} of {len(sh['polygon'])} points, feather {short(sh['feather'])} px, on {shape_frames_words(sh)}; pixels over alpha 0.5, "
+                                   f"{sh['at']['first']['over_half_before']} before and {sh['at']['first']['over_half_after']} after on the first, {sh['at']['middle']['over_half_before']} and {sh['at']['middle']['over_half_after']} on the middle, "
+                                   f"{sh['at']['last']['over_half_before']} and {sh['at']['last']['over_half_after']} on the last; at most {sh['changed_most']['px']} matte pixels changed (guide frame {sh['changed_most']['frame']})."
+                                   for i, sh in enumerate(shape_list, start=1))
+                        + f" {SHAPES_NOT_TRACKED[:1].upper()}{SHAPES_NOT_TRACKED[1:]}. His take's colour pixels are not changed, only its matte. It is a test until the owner judges it.")
+        for i, sh in enumerate(shape_list, start=1):
+            if sh.get("none_changed"):
+                warnings.append(f"shape {i} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).")
     if gain is not None:
         warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {PLATE_EDGE} "
                         f"That is {scene_gain['chain']} It is a test until the owner judges it.")
@@ -910,7 +977,7 @@ def run(args):
         "version": REPORT_VERSION,
         "kind": "mask-in",
         "what_it_is": "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
-        "his_pixels": his_pixels(settings, change, bool(grain)),
+        "his_pixels": his_pixels(settings, change, bool(grain), shape_list),
         "limits": LIMITS,
         "rendered": True,
         "guide_name": card_report.get("guide_name", ""),
@@ -940,9 +1007,10 @@ def run(args):
         "shadow": shadow,
         "matte": {
             # which matte the composite used: as it came, or with its soft edge firmed. Every count below is of the matte as it was used
-            "used": (f"FIRMED, not as it came: the soft edge of his matte was remapped on every frame by itself ({firm_words}) before he was laid over the plate. No temporal step, no median, hold, freeze or re-key. A test until the owner judges it"
-                     if firm_on else MATTE_AS_IT_CAME),
+            "used": matte_used(firm_on, firm_words, shape_list),
             "firmed": firmed,
+            # hand-given shapes laid on his take's matte before the card pass (mask_in_shapes.py), or none
+            "shapes": {**shapes_record, "line": shapes_line(shape_list)[1]} if shapes_record else {"applied": False},
             "soft_edge": soft_edge,
             "solid_share": solid_share,
             "least_solid_share": None if not measured else min(measured),
@@ -980,7 +1048,8 @@ def run(args):
         },
         "finish": {
             "settings": settings,
-            "order": ([f"the plate brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}), in linear light"] if gain is not None else [])
+            "order": ([f"his matte changed by {len(shape_list)} hand-given shape{'' if len(shape_list) == 1 else 's'} ({shapes_line(shape_list)[0]}), on his take's frames before the card pass"] if shape_list else [])
+                     + ([f"the plate brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}), in linear light"] if gain is not None else [])
                      + ([f"his shadow laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), in linear light"] if shadow_report else [])
                      + ([f"the soft edge of his matte firmed ({firm_words}), on every frame by itself"] if firm_on else []) + ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
             "scale_rule": {"on_him": "a length on him is in pixels of his take, multiplied on each frame by how many pixels of this frame one pixel of his take covers (take_px_scale)",
@@ -1022,6 +1091,7 @@ def main():
     parser.add_argument("--inputs", default="")
     parser.add_argument("--ffmpeg", default="ffmpeg")
     parser.add_argument("--shadow", default="")
+    parser.add_argument("--shapes", default="")
     args = parser.parse_args()
     try:
         run(args)

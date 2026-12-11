@@ -16,6 +16,7 @@ import {
   MASK_IN_FINISH,
   MASK_IN_FPS,
   MASK_IN_HIS_PIXELS_LINE,
+  MASK_IN_SHAPES_NOT_TRACKED,
   maskInCardOf,
   maskInHisPixels,
   maskInProofLine,
@@ -50,6 +51,25 @@ export const PLATE_FINISH_WORDS =
   "It falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor. The guide's set and its stand-in people are not in that pass: under a roof or inside a hall his shadow is still drawn, so leave it off there. " +
   "The plate's own light is whatever the generator drew: his shadow can point another way than the plate's own shadows, so look at it. Nothing of the plate casts onto him and he takes no light from it. " +
   "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+
+/**
+ * What hand-given shapes on his matte are, said beside the finish: they change the matte only, they are not
+ * tracked, they are given through queue_mask_in (no drawing here yet), and a test until he judges it.
+ */
+export const MATTE_SHAPES_WORDS =
+  "Matte shapes change his take's matte, never its colour pixels: up to 8 polygons in pixels of his take's own picture, each a cut (the matte is taken away inside it) or an add (the matte is made solid inside it), with a feather of 0 to 8 px, on the whole shot or on a range of guide frames, laid before the card pass so every later step reads the same matte. " +
+  `${MASK_IN_SHAPES_NOT_TRACKED.charAt(0).toUpperCase()}${MASK_IN_SHAPES_NOT_TRACKED.slice(1)}. ` +
+  "A cut can take away part of him as well as part of the room, so look at the stills. They are given as numbers through the queue_mask_in tool: drawing them on this page is not built yet. A result made with them is a test until it is judged.";
+
+/** The shapes a mask-in's options gave his matte, in a sentence; null when it gave none. */
+export function matteShapesLine(options: unknown): string | null {
+  const shapes = rec(options)?.matte_shapes;
+  if (!Array.isArray(shapes) || shapes.length === 0) return null;
+  const cuts = shapes.filter((shape) => rec(shape)?.op === "cut").length;
+  const adds = shapes.length - cuts;
+  const parts = [cuts ? `${cuts} cut${cuts === 1 ? "" : "s"}` : null, adds ? `${adds} add${adds === 1 ? "" : "s"}` : null].filter(Boolean).join(" and ");
+  return `${shapes.length} hand-given shape${shapes.length === 1 ? "" : "s"} on his matte (${parts}), not tracked; his take's colour pixels are not changed.`;
+}
 
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =
@@ -217,8 +237,8 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
   const times = num(his.resampled_times) ?? 1;
   const hisPixels = [
     `${sentence(text(his.model) ?? "no model touches him and nothing of him is generated")} His take is resampled ${times === 1 ? "once" : `${times} times`} by this job (${text(his.resampled_by) ?? "the card pass"}).`,
-    // which matte, said only when this render firmed its soft edge: left alone, the matte is as it came
-    ...(rec(rec(report.matte)?.firmed)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
+    // which matte, said only when this render firmed its soft edge or laid shapes on it: left alone, the matte is as it came
+    ...(rec(rec(report.matte)?.firmed)?.applied === true || rec(rec(report.matte)?.shapes)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
     // what was done to the plate, said only when this render changed it: left alone, the plate is as it was decoded
     ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
     ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),

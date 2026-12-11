@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInShadowCommand, maskInShadowScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
+import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInShadowCommand, maskInShadowScriptPath, maskInShapesCommand, maskInShapesScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
 import { MASK_IN_FINISH, maskInColourRule, maskInProofErode, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInPlain, maskInReason, maskInSaid, readMaskInReport, runMaskIn, takeDerivedOf } from "./maskInJob.mjs";
 import { WORKER_CAN, pollOnce, resolveBlenderBin, silentReviewArgv, spawnCommand } from "./worker.mjs";
@@ -196,6 +196,15 @@ describe("the commands a mask-in runs", () => {
       expect(() => maskInShadowCommand({ ...at, azimuth })).toThrow(/sun's azimuth/);
     }
     expect(() => maskInShadowCommand({ ...at, guideFile: "guide.json" })).toThrow(/absolute/);
+    // matte shapes: the repo's own script, with paths only. The shapes reach it in a file the worker wrote, never on the command line
+    expect(existsSync(maskInShapesScriptPath())).toBe(true);
+    const shaped = maskInShapesCommand({ python: "/v/bin/python", guideFile: "/w/guide.json", takeDir: "/w/takes/01", shapesFile: "/w/shapes.json", outFile: "/w/shapes_done.json" });
+    expect(shaped).toEqual(["/v/bin/python", "-I", maskInShapesScriptPath(), "--guide", "/w/guide.json", "--take-dir", "/w/takes/01", "--shapes", "/w/shapes.json", "--out", "/w/shapes_done.json"]);
+    expect(() => maskInShapesCommand({ python: "/v/bin/python", guideFile: "/w/guide.json", takeDir: "takes/01", shapesFile: "/w/shapes.json", outFile: "/w/out.json" })).toThrow(/absolute/);
+    expect(comp).not.toContain("--shapes");
+    const withShapes = maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shapesFile: "/w/shapes_done.json" });
+    expect(withShapes.slice(-2)).toEqual(["--shapes", "/w/shapes_done.json"]);
+    expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shapesFile: "shapes_done.json" })).toThrow(/absolute/);
     // a finish that is not thirteen plain numbers never reaches a command line
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, wrap: "0.15; rm -rf /" } })).toThrow();
   });
@@ -954,5 +963,114 @@ describe.skipIf(!hasAll)("a mask-in with the plate brought to his white and his 
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: without({ scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1 }) })).toMatchObject({ ok: false });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, sun: { elevation: 45, azimuth: 250 } })).toMatchObject({ ok: false, error: expect.stringMatching(/sun is not the set plan's/) });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, sun: null })).toMatchObject({ ok: false, error: expect.stringMatching(/no sun from the set's plan/) });
+  });
+});
+
+describe("what a claim hands a mask-in with matte shapes", () => {
+  it("is refused in words when a shape names a frame past the guide's, before anything is fetched", () => {
+    const claim = claimOf();
+    const late = maskInInputs({ ...claim, maskIn: { ...claim.maskIn, options: { matte_shapes: [{ op: "cut", polygon: [[0, 0], [10, 0], [10, 10]], frames: [2, 7] }] } } }, HOST);
+    expect(late).toMatchObject({ ok: false, error: expect.stringMatching(/matte shapes do not fit this guide: options\.matte_shapes\[0\]\.frames ends at guide frame 7 and the shot has 6 frames/) });
+    const fits = maskInInputs({ ...claim, maskIn: { ...claim.maskIn, options: { matte_shapes: [{ op: "cut", polygon: [[0, 0], [10, 0], [10, 10]], frames: [2, 6] }] } } }, HOST);
+    expect(fits).toMatchObject({ ok: true, options: { matte_shapes: [{ op: "cut", polygon: [[0, 0], [10, 0], [10, 10]], feather: 1, frames: [2, 6] }] } });
+  });
+});
+
+describe.skipIf(!hasAll)("a mask-in with hand-given shapes on his matte, for real: the same synthetic take and plate, with his shadow on to show his contact follows a cut at his base", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  const spec = spec6();
+  // the take is 270 by 480 and his body runs to its bottom row. Shape 1 cuts his lowest 60 rows (the strip of a
+  // room's floor under a cushion, on camera 6550), its points partly outside the picture. Shape 2 cuts a band
+  // across his body on frames 2 to 4, through the deep core the proof is taken on. Shape 3 adds a square beside him
+  // with no feather. Shape 4 lies on a clear part of the picture and changes nothing.
+  const shapes = [
+    { op: "cut", polygon: [[-20, 420], [290, 420], [290, 600], [-20, 600]] },
+    { op: "cut", polygon: [[40, 300], [230, 300], [230, 320], [40, 320]], feather: 2, frames: [2, 4] },
+    { op: "add", polygon: [[10, 250], [40, 250], [40, 280], [10, 280]], feather: 0 },
+    { op: "cut", polygon: [[0, 0], [20, 0], [20, 20]] },
+  ];
+  const asked = { finish: { shadow: 0.72, shadow_soft: 4, edge_colour: 0, wrap: 0, grain: 0 }, matte_shapes: shapes };
+  const options = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+  const sun = { elevation: 45, azimuth: 258 };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-shapes-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=24", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate]);
+    const files: Record<string, string> = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4") };
+    const claim = claimOf(spec);
+    body = (await runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: asked }, set: shadowSet() }, {
+      workDir: join(dir, "job"),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void said.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => ({ sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null })) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    })) as typeof body;
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodyShapes.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, options, sun, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("says each shape as given, with the matte pixels over alpha 0.5 before and after it on its first, middle and last frame", () => {
+    const record = (body.maskIn.report.matte as Rec).shapes as Rec;
+    expect(record.applied).toBe(true);
+    expect(String(record.not_tracked)).toMatch(/^the shapes are not tracked/);
+    const list = record.shapes as Rec[];
+    expect(list.map((s) => [s.op, s.feather, s.frames, s.whole_shot])).toEqual([["cut", 1, [1, 6], true], ["cut", 2, [2, 4], false], ["add", 0, [1, 6], true], ["cut", 1, [1, 6], true]]);
+    const at = (i: number, k: string) => (list[i].at as Rec)[k] as Rec;
+    // the base cut takes 60 rows of a body about 152 px wide out of the solid part of his matte
+    expect((at(0, "first").over_half_before as number) - (at(0, "first").over_half_after as number)).toBeGreaterThan(8000);
+    expect(at(1, "middle")).toMatchObject({ frame: 3, take_frame: 3 });
+    expect(at(1, "middle").over_half_after as number).toBeLessThan(at(1, "middle").over_half_before as number);
+    // a feather of 0 on a square on the grid: exactly its 30 by 30 pixels go solid
+    expect((at(2, "first").over_half_after as number) - (at(2, "first").over_half_before as number)).toBe(900);
+    expect(list[3]).toMatchObject({ none_changed: true, changed_frames: 0, changed_most: { px: 0 } });
+    expect((body.maskIn.report.warnings as string[]).join(" ")).toMatch(/shape 4 changed no pixel of his matte on any frame it names/);
+    expect(((body.maskIn.report.finish as Rec).order as string[])[0]).toMatch(/^his matte changed by 4 hand-given shapes \(3 cuts and 1 add\), on his take's frames before the card pass/);
+    expect((body.maskIn.report.matte as Rec).used).toMatch(/^CHANGED, not as it came: 4 hand-given shapes were/);
+    expect(said.some((l) => l.event === "progress" && /laying 4 hand-given shapes on his matte \(not tracked; his colour pixels are not changed\)/.test(l.detail))).toBe(true);
+  });
+
+  it("still proves the deep core of his matte at 0, with a cut through that core, the core being the matte the shapes left", () => {
+    const proof = body.maskIn.report.proof as Rec;
+    expect(proof.levels).toBe(0);
+    expect(proof.pixels as number).toBeGreaterThan(1000);
+    // beside the same take and finish with no shapes (the shadow run kept beside it), the core is smaller on every
+    // frame (the base cut) and smaller by more on frames 2 to 4, where the band cut through his body
+    const core = (body.maskIn.report.matte as Rec).proof_core_px as number[];
+    const plain = (JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadow.json", "utf8")).maskIn.report.matte as Rec).proof_core_px as number[];
+    const lost = core.map((v, n) => plain[n] - v);
+    expect(lost.every((v) => v > 0)).toBe(true);
+    for (const n of [1, 2, 3]) for (const m of [0, 4, 5]) expect(lost[n] / plain[n]).toBeGreaterThan(lost[m] / plain[m]);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("casts his shadow from the matte the shapes left: his contact is the bottom of the cut, not the take's last row", () => {
+    const ground = (body.maskIn.report.shadow as Rec).ground as Rec;
+    // the take's body runs to its bottom row (contact 1.0 of the picture down); 420 of 480 rows are left
+    expect(ground.contact_share_down as number).toBeCloseTo(420 / 480, 2);
+  });
+
+  it("is a report AVT accepts for the job that gave these shapes, and refuses any other account of them", () => {
+    const bound = { plateAssetId: PLATE_ID, options, sun };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    expect(value.warnings.join(" ")).toMatch(/His matte was changed by 4 hand-given shapes \(3 cuts and 1 add\), in the order given, before the card pass/);
+    expect(value.warnings.join(" ")).toMatch(/Shape 4 changed no pixel of his matte on any frame it names/);
+    const other = (over: Rec) => (validateMaskInOptions({ ...asked, ...over }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ matte_shapes: undefined }) })).toMatchObject({ ok: false, error: expect.stringMatching(/gave no shapes for his matte, and the report says shapes were laid/) });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ matte_shapes: shapes.slice(0, 3) }) })).toMatchObject({ ok: false, error: expect.stringMatching(/gave 3 shapes for his matte and the report says 4 were laid/) });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ matte_shapes: [shapes[0], { ...shapes[1], frames: [2, 5] }, shapes[2], shapes[3]] }) })).toMatchObject({ ok: false, error: expect.stringMatching(/shape 2 on his matte is not laid on the frames this mask-in gave/) });
   });
 });

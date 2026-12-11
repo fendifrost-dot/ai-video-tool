@@ -243,6 +243,27 @@ export function maskInCompScriptPath() {
 }
 
 /** The script that renders his shadow as a factor through a guide's camera (method "mask-in", the shadow pass, only when asked). */
+/** The step that lays hand-given shapes on his take's matte before the card pass (method "mask-in", step 0). It ships with AVT. */
+export function maskInShapesScriptPath() {
+  try {
+    return fileURLToPath(new URL("./mask_in_shapes.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/mask_in_shapes.py");
+  }
+}
+
+/**
+ * Lay a mask-in's matte shapes on his decoded take frames, with the worker's Python. The shapes reach the script in
+ * a file the worker wrote from the checked options (shapesFile), never on the command line: only paths do.
+ */
+export function maskInShapesCommand({ python, guideFile, takeDir, shapesFile, outFile } = {}) {
+  if (typeof python !== "string" || python === "") throw new Error("the mask-in's shapes need the worker's Python");
+  for (const [what, value] of [["guideFile", guideFile], ["takeDir", takeDir], ["shapesFile", shapesFile], ["outFile", outFile]]) {
+    if (!absolute(value)) throw new Error(`the mask-in's shapes need an absolute ${what} path`);
+  }
+  return [python, "-I", maskInShapesScriptPath(), "--guide", guideFile, "--take-dir", takeDir, "--shapes", shapesFile, "--out", outFile];
+}
+
 export function maskInShadowScriptPath() {
   try {
     return fileURLToPath(new URL("./mask_in_shadow.py", import.meta.url));
@@ -404,7 +425,7 @@ export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, sof
  * being built, so no text from a job row reaches the command line. `shadowDir` is the shadow pass's own folder in
  * this job, given only when the finish asks for a shadow.
  */
-export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null } = {}) {
+export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null, shapesFile = null } = {}) {
   if (typeof python !== "string" || python === "") throw new Error("the mask-in needs the worker's Python");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the mask-in needs ffmpeg");
   for (const [what, value] of [["cardDir", cardDir], ["plateDir", plateDir], ["conformFile", conformFile], ["inputsFile", inputsFile], ["outDir", outDir]]) {
@@ -419,6 +440,7 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
   const shadowAsked = numbers.shadow > 0;
   if (shadowAsked !== (shadowDir !== null)) throw new Error(shadowAsked ? "the mask-in asks for a shadow and the composite was given no shadow pass" : "the composite was given a shadow pass the mask-in did not ask for");
   if (shadowDir !== null && !absolute(shadowDir)) throw new Error("the mask-in needs an absolute shadowDir path");
+  if (shapesFile !== null && !absolute(shapesFile)) throw new Error("the mask-in needs an absolute shapesFile path");
   return [
     python, "-I", maskInCompScriptPath(),
     "--card", cardDir,
@@ -429,6 +451,7 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
     "--out", outDir,
     "--ffmpeg", ffmpeg,
     ...(shadowDir !== null ? ["--shadow", shadowDir] : []),
+    ...(shapesFile !== null ? ["--shapes", shapesFile] : []),
   ];
 }
 

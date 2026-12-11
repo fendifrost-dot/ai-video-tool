@@ -163,7 +163,8 @@ figure. A move that goes to his side is a cut to his side take, or a question fo
 
 **What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
 him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
-[Firming the soft edge](#mask-in-matte-edge)). When a render asks, it brings the PLATE to his white and lays his
+[Firming the soft edge](#mask-in-matte-edge)), and it can change his matte in fixed places a caller types
+([Hand-given shapes](#mask-in-matte-shapes)). When a render asks, it brings the PLATE to his white and lays his
 shadow on the plate ([The plate to his white, and his shadow](#mask-in-shadow)); both change the plate, and so what
 shows through his soft edge.
 A result is a draft of the placing and the outline.
@@ -305,6 +306,34 @@ published; the Studio worker pulled and restarted with no mask-in in flight.
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Firming the soft edge of his
 matte".
 
+<a id="mask-in-matte-shapes"></a>
+
+### Hand-given shapes on his matte (built 11 Dec 2026; a test, not judged by him)
+
+- **What it is.** Up to 8 polygons in `options.matte_shapes`, typed in pixels of his take's own picture. Each is a
+  cut (his matte is taken away inside it) or an add (his matte is made solid inside it), with a feather of 0 to 8
+  px, on the whole shot or on a range of guide frames. They change his take's MATTE only. Every colour pixel of his
+  take stays as decoded, and no model touches him.
+- **Where it acts.** On the decoded take frames, before the card pass, in the order given. Every later step reads
+  the one matte the shapes leave: the card pass, the matte numbers above, the outline finish, the proof's core, the
+  stills and his shadow's caster and contact row.
+- **What it is not.** The shapes are not tracked. Each is the same polygon on every frame it names. It suits a thing
+  that does not move in the take, such as a cushion or a floor line under him. It is not the touch-up of his ear
+  described above: an ear moves, and a fixed polygon does not follow it. A cut can take away part of him as well as
+  part of the room.
+- **How to run it.** `queue_mask_in` with `matte_shapes: [{ op, polygon, feather, frames }]`. Read the points off a
+  frame of his take at its own size (x right, y down). Look at the first, middle and last stills and the head still.
+  Post it beside the same shot with no shapes, as a test. Drawing the shapes on the take in the app is the
+  follow-up; today they are typed.
+- **What the report says.** For each shape: the op, points, feather and frames, the matte pixels over alpha 0.5
+  before and after it on the first, middle and last frame it covers, and the most it changed on any frame. A shape
+  that changes nothing is a warning, not a refusal.
+- **Run on his footage:** none yet. It has run on synthetic takes only (`maskInBodyShapes.json`, and the Blender
+  tests in `mask_in_test.py`).
+
+The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Hand-given shapes on his
+matte".
+
 <a id="mask-in-shadow"></a>
 
 ### The plate to his white, and his shadow (built 11 Dec 2026; a test, not judged by him)
@@ -382,6 +411,7 @@ The job in full: [`../../workers/blender/README.md`](../../workers/blender/READM
 
 - Whether firming the matte's soft edge gives him a clean ear on B1 in motion. One render was made (above) and has
   not been watched in motion or judged by him.
+- Whether a hand-given shape helps on his footage at all. It has run on synthetic takes only, and it is not tracked.
 - Whether his shadow, on one flat plane at his contact, sits on a generated plate's floor closely enough to read.
   The one render on his footage was cast on the guide's set and showed the fault above; the ground plane has not
   been run on his footage.

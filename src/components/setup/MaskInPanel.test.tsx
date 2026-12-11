@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
+import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
 import { MaskInPanel } from "./MaskInPanel";
 
 type Row = Record<string, unknown>;
@@ -130,6 +130,8 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toBe(PLATE_FINISH_WORDS);
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toMatch(/It falls on one flat ground plane at the height of his contact/);
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).not.toMatch(/3D|approved|verified|plain set/i);
+    // the matte shapes are said for what they are: not tracked, typed through the tool, no drawing here yet
+    expect(screen.getByTestId("setup-mask-in-matte-shapes-help").textContent).toBe(MATTE_SHAPES_WORDS);
     // named for what it is: nothing here is called 3D, and nothing is called approved
     expect(screen.getByTestId("setup-mask-in").textContent).not.toMatch(/3D|approved|verified/i);
     fireEvent.click(screen.getByTestId("setup-mask-in-close"));
@@ -200,7 +202,7 @@ describe("Mask him in, on a guide's row", () => {
 
   it("for a rendered one plays its clip, shows his head at the closest frame, the proof, and what there is to know", async () => {
     db.tables.mask_ins = [
-      maskIn({ id: "m3", status: "failed", error: "the plate has 4 frames and the guide needs plate frames 1 to 6 (6 guide frames, one each). A mask-in does not hold, loop or stretch a plate.", job_id: "j3", created_at: "2026-12-10T23:00:00Z" }),
+      maskIn({ id: "m3", status: "failed", options: { matte_shapes: [{ op: "cut", polygon: [[0, 0], [10, 0], [10, 10]], feather: 1 }] }, error: "the plate has 4 frames and the guide needs plate frames 1 to 6 (6 guide frames, one each). A mask-in does not hold, loop or stretch a plate.", job_id: "j3", created_at: "2026-12-10T23:00:00Z" }),
       maskIn({ id: "m2", status: "complete", job_id: "j2", clip_path: `${FOLDER}/mask_in.mp4`, report: stored("a9"), created_at: "2026-12-10T22:30:00Z" }),
       maskIn({ id: "m1", status: "complete", spec_revision: 1, plate_asset_id: null, clip_path: `${FOLDER}/mask_in.mp4`, report: stored(null) }),
     ];
@@ -208,6 +210,9 @@ describe("Mask him in, on a guide's row", () => {
     show();
     open();
     const rows = await screen.findAllByTestId("setup-mask-in-row");
+    // a row whose options gave his matte shapes says so in one line; a row with none says nothing of shapes
+    expect(within(rows[0]).getByTestId("setup-mask-in-row-shapes").textContent).toBe("1 hand-given shape on his matte (1 cut), not tracked; his take's colour pixels are not changed.");
+    expect(within(rows[1]).queryByTestId("setup-mask-in-row-shapes")).toBeNull();
     expect(rows.map((r) => [r.getAttribute("data-mask-in-id"), r.getAttribute("data-state")])).toEqual([
       ["m3", "failed"],
       ["m2", "complete"],

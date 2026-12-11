@@ -37,8 +37,8 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInShadowCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInShadowOn, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInShadowCommand, maskInShapesCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -108,6 +108,9 @@ export function maskInInputs(claim, storageHost = null) {
   if (!card.ok) return { ok: false, error: card.error };
   const options = validateMaskInOptions(job.options);
   if (!options.ok) return { ok: false, error: `the mask-in's options do not pass their check: ${options.errors.slice(0, 3).join("; ")}. Queue the mask-in again with options that do.` };
+  // matte shapes name guide frames: they have to be inside this guide's (their points are held to the take's picture once it is read)
+  const shapesFit = maskInShapesFit(options.options.matte_shapes, { frames: checked.counts.frames });
+  if (!shapesFit.ok) return { ok: false, error: `the mask-in's matte shapes do not fit this guide: ${shapesFit.errors.slice(0, 3).join("; ")}. Queue the mask-in again with shapes that do.` };
   const plate = claim?.plate;
   if (!isRecord(plate) || typeof plate.assetId !== "string" || plate.assetId.toLowerCase() !== job.plateAssetId.toLowerCase() || !signedUrlOk(plate.signedUrl, storageHost)) {
     return { ok: false, error: "the claim did not hand the plate the mask-in names, signed from this project's Storage. Queue the mask-in again." };
@@ -313,6 +316,9 @@ async function layHim(
         const is = typeof read.matte.fps === "number" && Number.isFinite(read.matte.fps) ? `is ${Number(read.matte.fps.toFixed(3))} frames a second` : "gives no frame rate that reads";
         throw new Error(`the matte of his take ${is} and a guide is ${MASK_IN_FPS}. A matte is paired to its take frame by frame, so it has to be made from the very take file the card shows: make it from that file at ${MASK_IN_FPS} frames a second and save the guide with it; or queue the mask-in again with take_frame_map "index" to pair the take and its matte by frame number as they are.`);
       }
+      // matte shapes are in pixels of his take's own picture: a point more than one picture's size outside it stops the job here
+      const fit = maskInShapesFit(options.matte_shapes, { frames: guide.frames, width: read.take.width, height: read.take.height });
+      if (!fit.ok) throw new Error(`the mask-in's matte shapes do not fit his take: ${fit.errors.slice(0, 3).join("; ")}. Queue the mask-in again with shapes in pixels of the take's own picture.`);
       takeColour = maskInColourRule({ space: read.take.colour?.space, range: read.take.colour?.range, height: read.take.height });
       return { matrix: takeColour.assumed };
     },
@@ -369,6 +375,30 @@ async function layHim(
   };
   writeFileSync(inputsFile, `${JSON.stringify(inputs)}\n`);
 
+  // only when the job gave matte shapes: they are laid on his decoded take frames' matte, once, before anything
+  // reads them, so the card pass, the outline finish, the proof's core, the stills and the shadow pass all see one matte
+  const shapes = Array.isArray(options.matte_shapes) && options.matte_shapes.length ? options.matte_shapes : null;
+  let shapesFile = null;
+  if (shapes) {
+    await say("progress", { detail: `laying ${shapes.length} hand-given shape${shapes.length === 1 ? "" : "s"} on his matte (not tracked; his colour pixels are not changed)`, progress: 0.07 });
+    const handedShapes = join(job, "shapes.json");
+    writeFileSync(handedShapes, `${JSON.stringify({ shapes })}\n`);
+    const laid = await runBlender(maskInShapesCommand({ python, guideFile, takeDir: made.folder, shapesFile: handedShapes, outFile: join(job, "shapes_done.json") }), {
+      spawnImpl,
+      env: buildEnv(env, { ffmpeg, tmp }),
+      timeoutMs,
+      late: `the shapes on his matte were not laid in ${Math.round(timeoutMs / 60000)} minutes and the job was stopped. Queue it again.`,
+      noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",
+    }).catch((e) => {
+      throw new Error(String(e instanceof Error ? e.message : e).replace(/^Blender could not start/, "The worker's Python could not start"));
+    });
+    if (laid.code !== 0 || readBuildResult(laid.stdout)?.ok !== true) {
+      throw new Error(maskInReason(laid.stderr) || `the shapes on his matte were not laid${laid.code ? ` (exit ${laid.code})` : ""} and no reason was given. Queue the mask-in again.`);
+    }
+    shapesFile = written(job, "shapes_done.json", OUTSIDE);
+    if (!shapesFile) throw new Error("the shapes on his matte were laid and no record was written. Nothing was saved. Queue the mask-in again.");
+  }
+
   await say("progress", { detail: `rendering ${person.name}'s card alone through ${handed.name || "the guide"}'s camera: ${guide.frames} frames at ${width} by ${height}`, progress: 0.08 });
   // The scripts make the middle of the job: the card pass is 0.08 to 0.55 of it (to 0.4 when the shadow pass
   // follows it, which is 0.4 to 0.55), the composite 0.55 to 0.84.
@@ -407,7 +437,7 @@ async function layHim(
   }
 
   await say("progress", { detail: "laying him over the plate, frame by frame", progress: 0.55 });
-  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir }), {
+  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir, shapesFile }), {
     ...runs,
     onProgress: progressIn(0.55, 0.29),
     noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",
