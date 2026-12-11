@@ -201,7 +201,7 @@ begin
         if (v_shape -> 'frames' ->> 0)::numeric > (v_shape -> 'frames' ->> 1)::numeric then
           raise exception 'matte_shapes[%].frames runs backwards: the first frame is after the last', v_i;
         end if;
-        v_shape_last := greatest(coalesce(v_shape_last, 0), (v_shape -> 'frames' ->> 1)::integer);
+        v_shape_last := greatest(coalesce(v_shape_last, 0), (v_shape -> 'frames' ->> 1)::numeric::integer);
       end if;
     end loop;
   end if;

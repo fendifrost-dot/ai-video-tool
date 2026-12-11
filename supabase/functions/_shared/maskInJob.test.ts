@@ -785,7 +785,7 @@ describe("a mask-in with hand-given shapes on his matte (a real run kept as work
     const lines = (report.warnings as string[]).join(" ");
     expect(lines).toMatch(/His matte was changed by 4 hand-given shapes \(3 cuts and 1 add\), in the order given, before the card pass: every step after it reads the matte as the shapes leave it\. Shape 1: a cut of 4 points, feather 1 px, on the whole shot: pixels over alpha 0\.5, \d+ before and \d+ after on guide frame 1/);
     expect(lines).toMatch(/The shapes are not tracked: each is the same polygon/);
-    expect(lines).toMatch(/His take's colour pixels are not changed, only its matte\. It is a test until the owner judges it\./);
+    expect(lines).toMatch(/His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it\. It is a test until the owner judges it\./);
     expect(lines).toMatch(/Shape 4 changed no pixel of his matte on any frame it names\./);
     expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat/i);
   });

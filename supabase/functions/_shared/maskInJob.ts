@@ -505,7 +505,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const shapeWords = (maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked);
     shapesKept = {
       applied: true,
-      what: "hand-given shapes laid on his matte, in the order given, before the card pass: every step after it reads the matte as the shapes leave it. His take's colour pixels are not changed, only its matte.",
+      what: "hand-given shapes laid on his matte, in the order given, before the card pass: every step after it reads the matte as the shapes leave it. His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it.",
       line: shapeWords.line,
       not_tracked: MASK_IN_SHAPES_NOT_TRACKED,
       rule: MASK_IN_SHAPES_RULE,

@@ -264,7 +264,7 @@ def run(args):
     record = {
         "applied": True,
         "version": VERSION,
-        "what": "hand-given shapes laid on his matte, in the order given, before the card pass: every step after it reads the matte as the shapes leave it. His take's colour pixels are not changed, only its matte.",
+        "what": "hand-given shapes laid on his matte, in the order given, before the card pass: every step after it reads the matte as the shapes leave it. His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it.",
         "not_tracked": NOT_TRACKED,
         "rule": RULE,
         "counted_over": "pixels whose matte is over alpha 0.5 (128 of 255 and up), before and after that one shape; changed: pixels whose matte byte that shape changed",

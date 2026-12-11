@@ -918,7 +918,7 @@ def run(args):
                                    f"{sh['at']['first']['over_half_before']} before and {sh['at']['first']['over_half_after']} after on the first, {sh['at']['middle']['over_half_before']} and {sh['at']['middle']['over_half_after']} on the middle, "
                                    f"{sh['at']['last']['over_half_before']} and {sh['at']['last']['over_half_after']} on the last; at most {sh['changed_most']['px']} matte pixels changed (guide frame {sh['changed_most']['frame']})."
                                    for i, sh in enumerate(shape_list, start=1))
-                        + f" {SHAPES_NOT_TRACKED[:1].upper()}{SHAPES_NOT_TRACKED[1:]}. His take's colour pixels are not changed, only its matte. It is a test until the owner judges it.")
+                        + f" {SHAPES_NOT_TRACKED[:1].upper()}{SHAPES_NOT_TRACKED[1:]}. His take's colour pixels are not changed, only its matte; an add shows what the take has there, which can be his room, and where this report says the matte as it came it means the matte as the shapes left it. It is a test until the owner judges it.")
         for i, sh in enumerate(shape_list, start=1):
             if sh.get("none_changed"):
                 warnings.append(f"shape {i} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).")
