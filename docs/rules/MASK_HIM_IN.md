@@ -13,7 +13,7 @@ the side it is his real side performance takes. Only his back is drawn, and only
 | His words, on the side and the back | "You also have performance takes of me from the side as well. So I don't know what the best approach is. If the camera crane flips to the side, you cut to that performance shot, the performance shots for me of the side. I don't know what the best conclusion is, but you have actual performance shots of me on the side from side view. ... That's the only thing that needed to be figured out. If the camera crane pushes to the side or around the back of me, the back would need to be redrawn if the camera crane moves to the back. That's it." |
 | His words, repeated later the same night | "I also said we don't need to redraw or create me in the performance shot multiple times" (10 Dec 2026, late evening CT, chat with Claude). |
 | When and where | 10 Dec 2026, evening CT (the clock was not recorded), chat with Claude, three messages a few minutes apart, and a fourth later the same night |
-| Stored in AVT as | standing rule `mask-him-in` in the project rules document (version 4 on Meditate, `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`). Check with `avt_project_rules_get`. |
+| Stored in AVT as | standing rule `mask-him-in` in the project rules document (version 5 on Meditate, `295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`). Check with `avt_project_rules_get`. |
 
 ## Evidence
 
