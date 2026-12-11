@@ -531,6 +531,18 @@ describe("the shot guides card on Setup", () => {
     }
   });
 
+  it("offers Mask him in on a guide with his take on a card, and on no other; it reads nothing until it is opened", async () => {
+    db.tables.shot_guides = [guide({ id: "g2", name: "Hall walk", spec: standInsOnly }), guide({ id: "g1" })];
+    show();
+    const rows = await screen.findAllByTestId("setup-shot-guide-row");
+    expect(rows.map((r) => within(r).queryByTestId("setup-mask-in-open")?.textContent ?? null)).toEqual([null, "Mask him in"]);
+    expect(db.reads.map((r) => r.table)).not.toContain("mask_ins");
+    fireEvent.click(within(rows[1]).getByTestId("setup-mask-in-open"));
+    expect((await within(rows[1]).findByTestId("setup-mask-in-empty")).textContent).toBe("No mask-in of this guide yet.");
+    expect(within(rows[1]).getByTestId("setup-mask-in").getAttribute("data-guide-id")).toBe("g1");
+    expect(screen.getByTestId("setup-shot-guides").textContent).not.toMatch(/3D|approved|verified/i);
+  });
+
   it("never writes a signed link to the console", async () => {
     const spies = (["log", "info", "warn", "error", "debug", "trace"] as const).map((method) => vi.spyOn(console, method).mockImplementation(() => undefined));
     try {

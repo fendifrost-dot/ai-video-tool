@@ -38,6 +38,13 @@
 // claim, with its shot's start on the song, and a second upload URL. The worker lays the song under a copy of the same
 // pictures. The silent file stays the job's output. `complete` files the copy as a second asset when the worker sends
 // { songCopy }. A song copy that cannot be handed over, made or filed never fails the job: the log says why.
+// A MASK-IN (method "mask-in", SQL queue_mask_in, _shared/maskInJob.ts): his real take, on its one flat card, laid
+// over a plate through a saved shot guide's camera. The claim reads the mask-in's own row (the guide, the spec
+// revision, the plate, the options), the guide's spec from the guide's own row, and signs the card's take, its
+// matte and the plate, each read as the job's own user's in the job's own project, plus one upload URL per file.
+// `complete` takes { maskIn } (the report, held to the guide's spec and the row's options, with the proof: inside
+// the solid core of his matte the composite differs from his card by 0), files the clip and four stills on the
+// guide's shot as reference, and fills in the mask_ins row. A failed job marks that row failed too.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -70,6 +77,21 @@ import {
   shotGuideSummary,
 } from "../_shared/shotGuideJob.ts";
 import { GUIDE_FPS } from "../_shared/shotGuide.ts";
+import {
+  MASK_IN_CAN,
+  MASK_IN_METHOD,
+  type MaskInFile,
+  acceptMaskIn,
+  guideForMaskIn,
+  isMaskIn,
+  maskInAlreadyFiled,
+  maskInFiles,
+  maskInJob,
+  maskInMatchesJob,
+  maskInNote,
+  maskInPaths,
+  maskInSummary,
+} from "../_shared/maskInJob.ts";
 import {
   SUBJECT_3D_METHOD,
   SUBJECT_3D_TAKE_TYPES,
@@ -208,6 +230,20 @@ serve(async (req) => {
       .in("status", ["queued", "rendering"]);
   };
 
+  // A mask-in has a second row too, the mask-in. The same rule: only the row that names this job back, and only
+  // while it is waiting or rendering.
+  const failMaskIn = async (jobRow: { id: string; user_id?: unknown; settings?: unknown }, why: string) => {
+    const named = maskInJob(jobRow.settings);
+    if (!named.ok || typeof jobRow.user_id !== "string") return;
+    await db
+      .from("mask_ins")
+      .update({ status: "failed", error: why.slice(0, 2000), updated_at: new Date().toISOString() })
+      .eq("id", named.maskInId)
+      .eq("user_id", jobRow.user_id)
+      .eq("job_id", jobRow.id)
+      .in("status", ["queued", "rendering"]);
+  };
+
   // WHOSE jobs this worker runs. A job is work done on the worker's own machine — an edit job's plan can carry a
   // command line — so a worker runs only the jobs of the account it belongs to, never a visitor's (found 19 Nov
   // 2026: the claim handed any signed-in visitor's row to the always-on worker; RISK_REGISTER SEC-6). The owner is
@@ -252,6 +288,7 @@ serve(async (req) => {
       if (isSubject3dBuild(row)) await failSubject(row, "this worker does not run jobs for this account");
       if (isSetBuild(row)) await failSet(row, "this worker does not run jobs for this account");
       if (isShotGuide(row)) await failGuide(row, "this worker does not run jobs for this account");
+      if (isMaskIn(row)) await failMaskIn(row, "this worker does not run jobs for this account");
       return json(200, { ok: true, render: null, skipped: row.id });
     }
 
@@ -649,6 +686,124 @@ serve(async (req) => {
       });
     }
 
+    // A MASK-IN's work is read from the mask-in's own row, which only the SQL door writes: the guide, the spec
+    // revision it was queued at, the plate and the options. The job row supplies the mask-in's id and nothing else
+    // that is trusted, and the mask-in has to name the job back. The guide's spec is read from the guide's own
+    // row, has to be at that revision still, and is checked again. Its input files from Storage are the song and
+    // three assets: the card's take and its matte, which the guide names, and the plate, which the mask-in names.
+    // Each is read with the job's own user and project, checked the way every worker job's take is (maskInFiles:
+    // syncInputOf, and a video asset), and signed for this one claim. Another account's asset, another project's,
+    // or one that is not a video stops the job. A signed link is handed to the worker and written nowhere.
+    if (isMaskIn(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        await failMaskIn(row, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(Array.isArray(body.can) && body.can.includes(MASK_IN_CAN))) {
+        return await stop("This job masks him in over a plate and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = maskInJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: mask, error: maskErr } = await db
+        .from("mask_ins")
+        .select("id,status,job_id,guide_id,shot_id,spec_revision,plate_asset_id,options,clip_path")
+        .eq("id", named.maskInId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      // a read that failed is not "the mask-in was not found"
+      if (maskErr) return await stop(`the mask-in could not be read (${maskErr.message}). Queue it again.`);
+      const bound = maskInMatchesJob(mask, row.id);
+      if (!bound.ok) return await stop(bound.error);
+      const { data: guide, error: guideErr } = await db
+        .from("shot_guides")
+        .select("id,name,spec,spec_revision,shot_id")
+        .eq("id", bound.guideId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      if (guideErr) return await stop(`the mask-in's guide could not be read (${guideErr.message}). Queue the mask-in again.`);
+      const from = guideForMaskIn(guide, bound);
+      if (!from.ok) return await stop(from.error);
+      const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+      if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);
+      if (!shot) return await stop("the shot this mask-in is for was not found in this project: it may have been deleted");
+      const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId].map((id) => id.toLowerCase()))];
+      const { data: fileAssets, error: fileAssetsErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .in("id", fileIds)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject);
+      if (fileAssetsErr) return await stop(`the mask-in's take, matte and plate could not be read (${fileAssetsErr.message}). Queue the mask-in again.`);
+      const located = maskInFiles(from.person, bound.plateAssetId, fileAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+      if (!located.ok) return await stop(located.error);
+      const signedFor = async (file: MaskInFile) => {
+        const { data: one } = await db.storage.from(file.bucket).createSignedUrl(file.path, SIGN_TTL_SECONDS);
+        return one?.signedUrl ? { ...file, signedUrl: one.signedUrl as string } : null;
+      };
+      const take = await signedFor(located.take);
+      const matte = await signedFor(located.matte);
+      const plate = await signedFor(located.plate);
+      if (!take || !matte || !plate) {
+        const missing = !take ? located.take : !matte ? located.matte : located.plate;
+        return await stop(`the ${missing.role} (asset ${missing.assetId}) could not be signed: the file may not be in Storage`);
+      }
+      const paths = maskInPaths(row.user_id, jobProject, bound.guideId, row.id, from.spec.frames as number);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const clipUp = await sign(paths.clip);
+      const reportUp = await sign(paths.report);
+      if (!clipUp || !reportUp) return await stop("the mask-in's uploads could not be signed. Queue it again.");
+      const stillUps = [];
+      for (const still of paths.stills) {
+        const up = await sign(still.path);
+        if (!up) return await stop(`the upload for the ${still.label} still could not be signed. Queue the mask-in again.`);
+        stillUps.push({ label: still.label, frame: still.frame, ...up });
+      }
+      const { data: rendering, error: renderingErr } = await db
+        .from("mask_ins")
+        .update({ status: "rendering", error: null, updated_at: new Date().toISOString() })
+        .eq("id", named.maskInId)
+        .eq("user_id", row.user_id)
+        .eq("job_id", row.id)
+        .in("status", ["queued", "rendering"])
+        .select("id");
+      if (renderingErr) return await stop(`the mask-in could not be marked as rendering (${renderingErr.message}). Queue it again.`);
+      if (!Array.isArray(rendering) || rendering.length !== 1) return await stop("the mask-in was deleted as this render started. Queue it again.");
+      // The song for the review copy, or one line saying why not. The shot is the mask-in row's, never the job
+      // row's own word for it. This step cannot fail the claim.
+      const maskRow = { ...row, settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), shot_id: bound.shotId } };
+      const song = await songForClaim(db, maskRow, jobProject, body.can, {
+        bucketOf: (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }),
+        allowedBuckets: EDIT_MEDIA_BUCKETS,
+        signRead: async (bucket, path) => {
+          const { data } = await db.storage.from(bucket).createSignedUrl(path, SIGN_TTL_SECONDS);
+          return data?.signedUrl ?? null;
+        },
+        signUpload: async (path) => {
+          const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+          return !error && data ? { signedUrl: data.signedUrl, token: data.token } : null;
+        },
+      });
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        guide: { id: bound.guideId, name: from.name, spec: from.spec, specRevision: bound.specRevision, shotId: bound.shotId },
+        maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options },
+        plate,
+        takes: [{ card: from.person.name as string, take, matte }],
+        uploads: { clip: clipUp, report: reportUp, stills: stillUps },
+        ...song,
+      });
+    }
+
     const plan = (row.plan ?? {}) as {
       inputs?: { items?: Item[] };
       sequence?: { projectId?: string };
@@ -785,6 +940,8 @@ serve(async (req) => {
     if (!error && isSetBuild(row)) await failSet(row, why);
     // and the guide this job was rendering
     if (!error && isShotGuide(row)) await failGuide(row, why);
+    // and the mask-in this job was rendering
+    if (!error && isMaskIn(row)) await failMaskIn(row, why);
     return json(error ? 500 : 200, { ok: !error });
   }
 
@@ -1147,6 +1304,215 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, setId: named.setId, status, complete: result.complete, words: result.words, blendPath: paths.blend, assetIds });
+  }
+
+  // A MASK-IN's result is a clip, a report and four stills under the job's own folder. The report is held to the
+  // guide's own spec and the mask-in's own row, both read again (acceptMaskIn), and it has to carry the proof at
+  // 0. Each file is read back from Storage for its size, and the clip and stills are filed on the guide's shot
+  // as reference: not a take, not selected, not judged.
+  if (body.action === "complete" && isMaskIn(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      await failMaskIn(row, why);
+      return json(400, { ok: false, error: "mask_in_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      await failMaskIn(row, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = maskInJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    // the mask-in could have been deleted since the claim: read again before anything is filed
+    const { data: mask, error: maskErr } = await db
+      .from("mask_ins")
+      .select("id,status,job_id,guide_id,shot_id,spec_revision,plate_asset_id,options,clip_path,report")
+      .eq("id", named.maskInId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (maskErr) return json(500, { ok: false, error: "mask_in_read_failed", message: maskErr.message });
+    // `complete` sent again after the mask-in was filled in but before the job row was closed: only the job row
+    // is closed. Nothing is counted, filed or overwritten a second time.
+    if (maskInAlreadyFiled(mask, row.id)) {
+      const ids = ((mask?.report as { outputs?: { asset_ids?: unknown } } | null)?.outputs?.asset_ids ?? []) as unknown;
+      const assetIds = Array.isArray(ids) ? ids.filter((v): v is string => typeof v === "string" && UUID.test(v)) : [];
+      const { error } = await db
+        .from("edit_renders")
+        .update({ status: "complete", progress: 1, output_bucket: OUTPUT_BUCKET, output_path: mask?.clip_path as string, output_asset_id: assetIds[0] ?? null, output_asset_ids: assetIds, finished_at: new Date().toISOString(), error: null })
+        .eq("id", renderId);
+      return json(error ? 500 : 200, { ok: !error, maskInId: named.maskInId, status: "complete", already: true });
+    }
+    const bound = maskInMatchesJob(mask, row.id);
+    if (!bound.ok) return await refuse(bound.error);
+    // the guide could have been saved again, or deleted, while the job ran: it has to be the spec the job was handed
+    const { data: guide, error: guideErr } = await db
+      .from("shot_guides")
+      .select("id,name,spec,spec_revision,shot_id")
+      .eq("id", bound.guideId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (guideErr) return json(500, { ok: false, error: "guide_read_failed", message: guideErr.message });
+    const from = guideForMaskIn(guide, bound);
+    if (!from.ok) return await refuse(from.error);
+    const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+    if (shotErr) return json(500, { ok: false, error: "shot_read_failed", message: shotErr.message });
+    if (!shot) return await refuse("the shot this mask-in is for was not found in this project: it may have been deleted");
+    if (body.maskIn === undefined || body.maskIn === null) return await refuse("the worker sent no mask-in");
+    const accepted = acceptMaskIn(body.maskIn, from.spec, bound);
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = maskInPaths(row.user_id, jobProject, bound.guideId, row.id, result.frames);
+
+    const storedBytes = async (path: string): Promise<number | null> => {
+      const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+      if (checkErr || !check) return null;
+      const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+      const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+      await head.body?.cancel().catch(() => {});
+      return total;
+    };
+    const uploaded: { what: string; path: string; bytes: number }[] = [
+      { what: "the mask-in's clip", path: paths.clip, bytes: result.files.clip.bytes },
+      { what: "the report file", path: paths.report, bytes: result.files.report.bytes },
+      ...paths.stills.map((s, i) => ({ what: `the ${s.label} still`, path: s.path, bytes: result.files.stills[i].bytes })),
+    ];
+    for (const file of uploaded) {
+      let stored: number | null = null;
+      try {
+        stored = await storedBytes(file.path);
+      } catch {
+        stored = null;
+      }
+      if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
+    }
+
+    const guideName = from.name.slice(0, 80);
+    const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
+      // `complete` can be sent twice (an answer lost on the way back): the asset filed the first time is used again
+      const { data: filed, error: filedErr } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+      if (filedErr) return { error: filedErr.message };
+      if (Array.isArray(filed) && typeof filed[0]?.id === "string") return { id: filed[0].id };
+      // on the shot, as reference: it shows on the shot's board and is never the shot's selected take
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({ project_id: jobProject, user_id: row.user_id, footage_role: "reference", shot_id: bound.shotId, file_url: path, ...insert }).select("id").single();
+      if (assetErr || !asset) return { error: assetErr?.message ?? "no asset row came back" };
+      return { id: asset.id as string };
+    };
+    const metaOf = (file: { sha256: string; bytes: number }, extra: Record<string, unknown>) => ({
+      bucket: OUTPUT_BUCKET,
+      sha256: file.sha256,
+      bytes: file.bytes,
+      mask_in_id: named.maskInId,
+      guide_id: bound.guideId,
+      spec_revision: bound.specRevision,
+      shot_id: bound.shotId,
+      plate_asset_id: bound.plateAssetId,
+      take_asset_id: from.person.take_asset_id,
+      matte_asset_id: from.person.matte_asset_id,
+      method_id: MASK_IN_METHOD,
+      edit_render_id: row.id,
+      review_draft: true,
+      mask_in: true,
+      proof_levels: 0,
+      cost_usd: 0,
+      ...extra,
+    });
+    const seconds = result.frames / GUIDE_FPS;
+    const clipAsset = await fileAsset(paths.clip, {
+      asset_type: "edited_clip",
+      sha256: result.files.clip.sha256,
+      size_bytes: result.files.clip.bytes,
+      duration_seconds: seconds,
+      notes: maskInNote(guideName, "clip, silent", result),
+      metadata_json: metaOf(result.files.clip, { duration_seconds: seconds, frames: result.frames, width: result.width, height: result.height }),
+    });
+    if ("error" in clipAsset) return json(500, { ok: false, error: "asset_failed", message: clipAsset.error });
+    const stillOutputs: { label: string; frame: number; path: string; asset_id: string }[] = [];
+    for (let i = 0; i < paths.stills.length; i++) {
+      const file = result.files.stills[i];
+      const made = await fileAsset(paths.stills[i].path, {
+        asset_type: "reference_image",
+        sha256: file.sha256,
+        size_bytes: file.bytes,
+        notes: maskInNote(guideName, file.label === "head_closest" ? `his head at the closest frame, frame ${file.frame}, cut from the frame and not resized` : `still, frame ${file.frame}`, result),
+        metadata_json: metaOf(file, { still: file.label, frame: file.frame }),
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      stillOutputs.push({ label: file.label, frame: file.frame, path: paths.stills[i].path, asset_id: made.id });
+    }
+    // The song review copy, when the worker made one: a second clip beside the silent one. Whatever happens here,
+    // the job completes. The shot is the mask-in row's.
+    const songCopy =
+      body.songCopy !== undefined && body.songCopy !== null
+        ? await fileSongCopy(db, { id: row.id, userId: row.user_id, projectId: jobProject, settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), shot_id: bound.shotId } }, body.songCopy, clipAsset.id, {
+            bucket: OUTPUT_BUCKET,
+            storedBytes: async (songPath) => {
+              try {
+                return await storedBytes(songPath);
+              } catch {
+                return null;
+              }
+            },
+          })
+        : { assetId: null, line: null };
+    const assetIds = [clipAsset.id, ...(songCopy.assetId ? [songCopy.assetId] : []), ...stillOutputs.map((s) => s.asset_id)];
+
+    const now = new Date().toISOString();
+    const report = {
+      ...result.report,
+      outputs: {
+        bucket: OUTPUT_BUCKET,
+        clip: { path: paths.clip, asset_id: clipAsset.id, ...result.files.clip },
+        report: { path: paths.report, ...result.files.report },
+        stills: stillOutputs,
+        song_copy_asset_id: songCopy.assetId,
+        asset_ids: assetIds,
+        job_id: row.id,
+      },
+    };
+    const { data: done, error: doneErr } = await db
+      .from("mask_ins")
+      .update({ status: "complete", clip_path: paths.clip, report, error: null, updated_at: now })
+      .eq("id", named.maskInId)
+      .eq("user_id", row.user_id)
+      .eq("job_id", row.id)
+      .in("status", ["queued", "rendering"])
+      .select("id");
+    if (doneErr) return json(500, { ok: false, error: "mask_in_write_failed", message: doneErr.message });
+    if (!Array.isArray(done) || done.length !== 1) return await refuse("the mask-in was deleted while it was being rendered. Queue it again.");
+
+    const summary = maskInSummary(guideName, result);
+    const previous = String(row.log_text ?? "");
+    const lines = [summary, ...(songCopy.line ? [songCopy.line] : [])].join("\n");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: paths.clip,
+        output_asset_id: clipAsset.id,
+        output_asset_ids: assetIds,
+        duration_seconds: seconds,
+        log_text: `${previous}${previous ? "\n" : ""}${lines}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { mask_in_id: named.maskInId, frames: result.frames, width: result.width, height: result.height, warnings: result.warnings.length, proof_levels: 0, proof_pixels: result.proofPixels, clip_sha256: result.files.clip.sha256 } },
+        finished_at: now,
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, {
+      ok: !error,
+      maskInId: named.maskInId,
+      status: "complete",
+      words: result.headline,
+      warnings: result.warnings,
+      clipPath: paths.clip,
+      assetIds,
+      ...(songCopy.assetId ? { songCopyAssetId: songCopy.assetId } : {}),
+      ...(songCopy.line ? { songCopyNote: songCopy.line } : {}),
+    });
   }
 
   // A SHOT GUIDE's result is a clip, a report and three stills under the job's own folder. The report is held to

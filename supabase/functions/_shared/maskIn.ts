@@ -1,0 +1,305 @@
+// Same rules as workers/blender/maskIn.mjs. maskIn.test.ts holds the two together.
+// @ts-nocheck
+// A mask-in's options and its plate, checked. Version 1 (workers/blender/README.md, "Mask him in over a plate").
+//
+// A mask-in lays the performer's real take over a plate through a saved shot guide's camera: the guide gives
+// the camera move and where his take card stands, the plate is a video of the place made elsewhere from the same
+// move without him. His pixels are laid, not redrawn. It is his take on ONE FLAT CARD: it reads only while the
+// camera stays near the card's front, and nothing here calls it 3D.
+//
+// This module holds what is decided before a frame is touched: which options a mask-in takes and their bounds,
+// that the guide has exactly one take card, and how the plate's frames are paired to the guide's (plateConform).
+// It runs in three places and gives the same answer in each: avt-mcp (queue_mask_in), edit-render-worker-api
+// (before a job is handed over, and again on the worker's result) and the Studio worker (before a frame is
+// decoded). The edge copy is supabase/functions/_shared/maskIn.ts, and maskIn.test.ts holds the two together.
+// No network, no file, no Blender, and no import: the two copies are one text.
+//
+// The plate is paired to the guide BY FRAME NUMBER, never by the clock, and it is never retimed in silence. A
+// plate at another frame rate stops the job with the two numbers unless the job says how to pair them
+// (frame_map). A plate shorter than the guide stops the job: nothing is held, looped or stretched. A longer one
+// gives its first frames and the rest is said to be unused. What was done is written down as numbers and as
+// sentences, and the same sentences reach the job's log and the report.
+//
+// The outline finish's numbers are the chain's own where they apply (docs/videos/meditate/build/01_THE_CHAIN.md
+// step 11; 08_FINISH.md). Every one can be set per render and none is a rule: 0 switches a step off.
+
+export const MASK_IN_VERSION = 1;
+export const MASK_IN_FPS = 24;
+/** How far from the guide's rate a plate's own rate may be and still be paired frame for frame (23.976 is inside it). */
+export const PLATE_FPS_TOLERANCE = 0.05;
+/** The two ways a job may say a plate at another rate is paired: by frame number, or by the nearest frame in time. */
+export const PLATE_FRAME_MAPS = ["index", "nearest"];
+/** The one filter a plate of another size is resampled with, once, by ffmpeg's scaler in the decode. No model. */
+export const PLATE_FILTER = "bicubic";
+
+/**
+ * The outline finish as the Meditate chain ran it, where it applies to a card over a plate: edge colour from
+ * inside 3.0, edge tween 6, wrap 0.15, one grain of 1.7 (clump size 0.9), last. edge_colour is a length on him, in
+ * pixels of his take (the chain ran at 4K with his take near its own size): the render multiplies it by his size
+ * on screen on each frame. grain_size is a length on the frame, in pixels of a frame 3840 high: the render scales
+ * it to its own frame. The report gives the number used beside the number given (mask_in_comp.py). The
+ * vignette is 0: step 11 does not list one, and the plate is a picture with its own lens. The chain's scene
+ * steps (the scene to his white, the lens blur by distance) have no place here: there is no scene pass.
+ * There is no choke: the matte is used as it came.
+ */
+export const MASK_IN_FINISH = Object.freeze({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0 });
+/** The same bounds the crane's finish holds (craneMove.mjs BOUNDS.finish_*): the wrap stops at 0.15, the PROBLEM_INDEX limit. */
+export const MASK_IN_BOUNDS = Object.freeze({ edge_colour: [0, 12], edge_tween: [0, 24], wrap: [0, 0.15], grain: [0, 8], grain_size: [0.3, 3], vignette: [0, 0.6] });
+
+export const MASK_IN_LIMITS = Object.freeze({
+  optionsChars: 2000,
+  noteChars: 400,
+  // a plate's own size and length, as its file says them
+  plateSide: 8192,
+  plateFrames: 10_000_000,
+  // the most plate frames one job decodes: "nearest" on a fast plate reads more frames than the guide has
+  decodeFrames: 1200,
+  // how far the plate's shape may be from the guide's (width over height) before the job stops
+  shape: 0.01,
+});
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isRecord = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const strict = (v) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const whole = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const trim = (n, places = 3) => Number(Number(n).toFixed(places));
+
+/** An asset's id, as a mask-in names its plate: a uuid and nothing else. Pure. */
+export function plateAssetIdOk(id) {
+  return typeof id === "string" && UUID.test(id);
+}
+
+/**
+ * Check a mask-in's options. Returns { ok, errors, options }. `options` is the whole of what a render is given:
+ * { frame_map, finish, note } with every finish number filled in (the chain's where none was given), so a
+ * stored row and a report say what was run and not what was left out. An unknown field is refused. Pure.
+ */
+export function validateMaskInOptions(raw) {
+  const errors = [];
+  const fail = (words) => {
+    if (errors.length < 30) errors.push(words);
+  };
+  const finish = { ...MASK_IN_FINISH };
+  const done = (frameMap = null, note = null) => ({ ok: errors.length === 0, errors, options: { frame_map: frameMap, finish, ...(note ? { note } : {}) } });
+  if (raw === undefined || raw === null) return done();
+  if (!isRecord(raw)) {
+    fail("The options must be a record.");
+    return done();
+  }
+  let size = 0;
+  try {
+    size = JSON.stringify(raw).length;
+  } catch {
+    fail("The options cannot be written as JSON.");
+    return done();
+  }
+  if (size > MASK_IN_LIMITS.optionsChars) {
+    fail(`The options are ${size} characters of JSON; ${MASK_IN_LIMITS.optionsChars} is the most.`);
+    return done();
+  }
+  for (const key of Object.keys(raw)) if (!["frame_map", "finish", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, finish, note`);
+  let frameMap = null;
+  if (raw.frame_map !== undefined && raw.frame_map !== null) {
+    if (!PLATE_FRAME_MAPS.includes(raw.frame_map)) fail(`options.frame_map must be one of ${PLATE_FRAME_MAPS.join(", ")}, or left out`);
+    else frameMap = raw.frame_map;
+  }
+  let note = null;
+  if (raw.note !== undefined && raw.note !== null) {
+    if (typeof raw.note !== "string" || raw.note.length > MASK_IN_LIMITS.noteChars) fail(`options.note must be text of ${MASK_IN_LIMITS.noteChars} characters or fewer`);
+    else note = raw.note;
+  }
+  if (raw.finish !== undefined && raw.finish !== null) {
+    if (!isRecord(raw.finish)) fail("options.finish must be a record of numbers");
+    else {
+      for (const [key, value] of Object.entries(raw.finish)) {
+        if (!Object.hasOwn(MASK_IN_BOUNDS, key)) {
+          fail(`options.finish.${key} is not a number of the outline finish. They are: ${Object.keys(MASK_IN_BOUNDS).join(", ")}`);
+          continue;
+        }
+        const [min, max] = MASK_IN_BOUNDS[key];
+        const n = strict(value);
+        if (n === null) fail(`options.finish.${key} must be a number`);
+        else if (n < min || n > max) fail(`options.finish.${key} must be between ${min} and ${max}`);
+        else finish[key] = n;
+      }
+    }
+  }
+  return done(frameMap, note);
+}
+
+/**
+ * The one take card a mask-in lays over the plate, from a checked guide. A guide with none has nobody to lay;
+ * one with more than one does not say whom. Returns { ok, person } or { ok: false, error }. Pure.
+ */
+export function maskInCardOf(guide) {
+  const cards = (Array.isArray(guide?.people) ? guide.people : []).filter((p) => isRecord(p) && p.kind === "take_card");
+  if (cards.length !== 1) {
+    return { ok: false, error: `a mask-in lays one take card over a plate, and this guide has ${cards.length === 0 ? "none" : cards.length}. Save a guide with his take on one take_card (the same camera keys as the guide the plate was made from), then queue the mask-in on it.` };
+  }
+  return { ok: true, person: cards[0] };
+}
+
+/** Frame numbers as the stretches they make: [3, 4, 5, 9] is [[3, 5], [9, 9]]. */
+export function maskInRanges(frames) {
+  const out = [];
+  for (const f of frames) {
+    const last = out[out.length - 1];
+    if (last && f === last[1] + 1) last[1] = f;
+    else out.push([f, f]);
+  }
+  return out;
+}
+
+/** Stretches of frames as words: [[3, 5], [9, 9]] is "3 to 5, 9". */
+export function maskInRangeWords(ranges, most = 4) {
+  const list = Array.isArray(ranges) ? ranges : [];
+  const words = list.slice(0, most).map(([a, b]) => (a === b ? `${a}` : `${a} to ${b}`));
+  return words.join(", ") + (list.length > most ? `, and ${list.length - most} more` : "");
+}
+
+const framesIn = (ranges) => (Array.isArray(ranges) ? ranges : []).reduce((sum, r) => sum + (Array.isArray(r) ? r[1] - r[0] + 1 : 0), 0);
+
+/**
+ * How a plate's frames are paired to a guide's, and what is done to the plate to get there. Pure.
+ *
+ * `plate` is what the worker's probe read of the file: { frames, fps, width, height } (fps null when the file
+ * gives no rate that reads). `frames`, `width` and `height` are the guide's. `frameMap` is the job's own word,
+ * or null.
+ *
+ * The rule, in order:
+ *   - the shape: a plate whose width over height is more than 1% from the guide's stops the job. Nothing is
+ *     cropped, padded or stretched to fit. Inside that, a plate of another size is resampled once to the guide's;
+ *   - the clock: with no frame_map, a plate whose rate is not the guide's (24, within 0.05) stops the job with
+ *     both numbers. "index" pairs plate frame n to guide frame n whatever the file's rate says. "nearest" shows,
+ *     on each guide frame, the plate frame nearest that frame's time, which drops or repeats plate frames;
+ *   - the length: the plate has to hold every frame the pairing asks for. A shorter one stops the job.
+ *
+ * Returns { ok: true, conform } or { ok: false, error }. `conform.frames` is the plate frame (counted from 1)
+ * shown on each guide frame; `conform.said` is the same facts as sentences.
+ */
+export function plateConform({ plate, frames, width, height, frameMap = null } = {}) {
+  const no = (error) => ({ ok: false, error });
+  if (!whole(frames, 1, 100_000) || !whole(width, 2, MASK_IN_LIMITS.plateSide) || !whole(height, 2, MASK_IN_LIMITS.plateSide)) return no("the guide gives no count of frames or no frame size");
+  if (frameMap !== null && !PLATE_FRAME_MAPS.includes(frameMap)) return no(`frame_map must be one of ${PLATE_FRAME_MAPS.join(", ")}, or left out`);
+  if (!isRecord(plate) || !whole(plate.frames, 1, MASK_IN_LIMITS.plateFrames) || !whole(plate.width, 2, MASK_IN_LIMITS.plateSide) || !whole(plate.height, 2, MASK_IN_LIMITS.plateSide)) {
+    return no("the plate is not a video whose frames and size could be read. A plate is a video asset of this project.");
+  }
+  const fps = strict(plate.fps) !== null && plate.fps >= 1 && plate.fps <= 1000 ? plate.fps : null;
+  const stretch = plate.width / plate.height / (width / height);
+  if (Math.abs(stretch - 1) > MASK_IN_LIMITS.shape) {
+    return no(`the plate is ${plate.width} by ${plate.height} and the guide is ${width} by ${height}: not the same shape. Nothing was cropped, padded or stretched. A plate is generated from this guide's own camera move, in the guide's shape.`);
+  }
+  const same = fps !== null && Math.abs(fps - MASK_IN_FPS) <= PLATE_FPS_TOLERANCE;
+  if (!same && frameMap === null) {
+    const rate = fps === null ? "gives no frame rate that reads" : `is ${trim(fps)} frames a second`;
+    const choices =
+      fps === null
+        ? `queue the mask-in again with frame_map "index" (plate frame n on guide frame n)`
+        : `queue the mask-in again with frame_map "index" (plate frame n on guide frame n: the plate then plays at ${trim(MASK_IN_FPS / fps, 2)} of its own speed) or "nearest" (on each guide frame the plate frame nearest its time: plate frames are ${fps > MASK_IN_FPS ? "dropped" : "repeated"})`;
+    return no(`the plate ${rate} and the guide is ${MASK_IN_FPS}. A plate is paired to the guide frame by frame and is not retimed in silence. Export the plate at ${MASK_IN_FPS} frames a second, or ${choices}.`);
+  }
+  if (frameMap === "nearest" && fps === null) return no(`the plate gives no frame rate that reads, so "nearest" has no clock to go by. Use frame_map "index" (plate frame n on guide frame n).`);
+  const map = frameMap === "nearest" && !same ? "nearest" : "index";
+  const shown = [];
+  for (let n = 0; n < frames; n += 1) shown.push(map === "index" ? n + 1 : Math.round((n * fps) / MASK_IN_FPS) + 1);
+  const last = shown[frames - 1];
+  if (last > plate.frames) {
+    return no(`the plate has ${plate.frames} frames and the guide needs plate frames 1 to ${last} (${frames} guide frames${map === "nearest" ? `, the nearest in time at ${trim(fps)} frames a second` : ", one each"}). A mask-in does not hold, loop or stretch a plate. Generate a plate at least as long as the guide, or save the guide with fewer frames.`);
+  }
+  if (last > MASK_IN_LIMITS.decodeFrames) return no(`pairing this plate reads ${last} of its frames, and ${MASK_IN_LIMITS.decodeFrames} is the most one mask-in decodes. Export the plate at ${MASK_IN_FPS} frames a second, or save the guide with fewer frames.`);
+  const used = new Set(shown);
+  const dropped = [];
+  for (let n = 1; n <= last; n += 1) if (!used.has(n)) dropped.push(n);
+  const repeated = [];
+  for (let n = 1; n < frames; n += 1) if (shown[n] === shown[n - 1]) repeated.push(n + 1);
+  const resized = plate.width !== width || plate.height !== height;
+  const speed = map === "index" && fps !== null && !same ? MASK_IN_FPS / fps : 1;
+  const tail = plate.frames - last;
+  const said = [];
+  if (map === "index") said.push(`Plate frames 1 to ${last} are shown on guide frames 1 to ${frames}, one each, by frame number.`);
+  else said.push(`Each guide frame shows the plate frame nearest its time (frame_map "nearest"): plate frames 1 to ${last} are read for ${frames} guide frames, ${dropped.length} of them dropped and ${repeated.length} guide frames repeating the frame before.`);
+  said.push(fps === null ? "The plate's file gives no frame rate that reads." : `The plate's file says ${trim(fps)} frames a second; the guide is ${MASK_IN_FPS}.`);
+  if (speed !== 1) said.push(`Paired by frame number (frame_map "index"), the plate plays at ${trim(speed, 2)} of its own speed. No frame was dropped, repeated or blended.`);
+  if (fps === null && map === "index") said.push(`It was paired by frame number because the job said so (frame_map "index").`);
+  said.push(tail > 0 ? `The plate has ${plate.frames} frames: the last ${tail} (from frame ${last + 1}) are not used.` : `The plate has ${plate.frames} frames: all of them are ${map === "index" ? "used" : "inside the stretch that was read"}.`);
+  said.push(
+    resized
+      ? `The plate was resized once from ${plate.width} by ${plate.height} to the guide's ${width} by ${height} with ffmpeg's ${PLATE_FILTER} scaler${Math.abs(stretch - 1) > 1e-9 ? `, which changes its shape by ${trim(Math.abs(stretch - 1) * 100, 2)}%` : ""}. No model.`
+      : `The plate is the guide's own size, ${width} by ${height}: it was not resized.`,
+  );
+  return {
+    ok: true,
+    conform: {
+      version: MASK_IN_VERSION,
+      map,
+      map_from: frameMap === null ? "the plate's own rate is the guide's" : `frame_map "${frameMap}", given with the job`,
+      frames: shown,
+      first: 1,
+      last,
+      width,
+      height,
+      fps: MASK_IN_FPS,
+      plate: { frames: plate.frames, fps, width: plate.width, height: plate.height },
+      tail_unused: tail,
+      dropped: maskInRanges(dropped),
+      dropped_count: dropped.length,
+      repeated: maskInRanges(repeated),
+      repeated_count: repeated.length,
+      speed,
+      resize: { resized, from: [plate.width, plate.height], to: [width, height], scale: [width / plate.width, height / plate.height], shape_change: stretch - 1, filter: resized ? PLATE_FILTER : null, by: resized ? "ffmpeg's scaler, once, in the decode" : null },
+      said,
+    },
+  };
+}
+
+/** The four pictures a mask-in keeps beside its clip: first, middle, last, and his head at the closest frame. */
+export function maskInStills(frames) {
+  return [
+    { label: "first", frame: 1, file: "still_first.png" },
+    { label: "middle", frame: Math.floor((frames + 1) / 2), file: "still_middle.png" },
+    { label: "last", frame: frames, file: "still_last.png" },
+    // his head cut out of the frame where his face is widest, as it is: the frame is the render's to say
+    { label: "head_closest", frame: null, file: "still_head_closest.png" },
+  ];
+}
+
+/**
+ * What a mask-in's report says, in sentences. The headline carries the proof. Each line is a thing to know:
+ * none of them stopped the render and none changed a pixel. Pure; reads only the report.
+ */
+export function maskInVerdict(report) {
+  if (!isRecord(report)) return { tone: "none", headline: "This mask-in has not been rendered.", lines: [] };
+  const frames = Number(report.frames) || 0;
+  const lines = [];
+  const plate = isRecord(report.plate) ? report.plate : {};
+  if (plate.map === "nearest") lines.push(`The plate was paired by the nearest frame in time: ${Number(plate.dropped_count) || 0} plate frames dropped, ${Number(plate.repeated_count) || 0} guide frames repeat the frame before.`);
+  if (typeof plate.speed === "number" && plate.speed !== 1) lines.push(`The plate was paired by frame number and plays at ${trim(plate.speed, 2)} of its own speed.`);
+  if (Number(plate.tail_unused) > 0) lines.push(`The plate's last ${plate.tail_unused} frames are not used: it is longer than the guide.`);
+  if (plate.resize?.resized) lines.push(`The plate was resized once from ${plate.resize.from?.[0]} by ${plate.resize.from?.[1]} to ${plate.resize.to?.[0]} by ${plate.resize.to?.[1]} (${plate.resize.filter}). No model.`);
+  const person = isRecord(report.person) ? report.person : {};
+  const side = framesIn(person.angle?.warn_frames);
+  const behind = framesIn(person.angle?.behind_frames);
+  if (side || behind) {
+    lines.push(`The card is seen from more than ${person.angle.warn_past} degrees off its front on ${side + behind} of ${frames} frames${behind ? `, and from behind on ${behind}` : ""} (most ${Number(person.angle.most).toFixed(1)} degrees). A card is one flat view of the take: it reads only near its front.`);
+  }
+  const absent = framesIn(person.absent_frames);
+  if (absent) lines.push(`His card is not in the picture on ${absent} of ${frames} frames (${maskInRangeWords(person.absent_frames)}).`);
+  const matte = isRecord(report.matte) ? report.matte : {};
+  const thin = framesIn(matte.not_solid_frames);
+  if (thin) {
+    lines.push(`His matte is not fully solid inside him on ${thin} of ${frames} frames (at the least ${(Number(matte.least_solid_share) * 100).toFixed(1)}% of his body is alpha 1): the plate shows through his body there by up to ${Number(report.proof?.body?.levels) || 0} of 255 levels. The matte was used as it came.`);
+  }
+  const bare = framesIn(matte.no_core_frames);
+  if (bare) lines.push(`On ${bare} of ${frames} frames his matte has no solid core, so the proof had nothing to check there.`);
+  const held = framesIn(person.take?.held_frames);
+  if (held) lines.push(`The take's last frame is held for ${held} frames.`);
+  const rate = report.inputs?.take?.fps;
+  if (typeof rate === "number" && Number.isFinite(rate) && rate > 0 && Math.abs(rate - MASK_IN_FPS) > PLATE_FPS_TOLERANCE) {
+    lines.push(`The take is ${trim(rate)} frames a second and a guide is ${MASK_IN_FPS}. The card shows one take frame on each guide frame, so the take plays at ${(MASK_IN_FPS / rate).toFixed(2)} of its own speed.`);
+  }
+  if (Array.isArray(report.left_out) && report.left_out.length) lines.push(`The guide's other people are not drawn by a mask-in: ${report.left_out.slice(0, 6).join(", ")}.`);
+  const core = Number(report.proof?.levels);
+  const proof = `Inside the solid core of his matte the composite is his card to the level (${Number.isFinite(core) ? core : "?"} of 255 apart, ${Number(report.proof?.pixels) || 0} pixels checked).`;
+  if (!lines.length) return { tone: "ok", headline: `He is laid over the plate on ${frames} frames. ${proof}`, lines };
+  return { tone: "warn", headline: `He is laid over the plate on ${frames} frames. ${proof} ${lines.length} thing${lines.length === 1 ? "" : "s"} to know.`, lines };
+}

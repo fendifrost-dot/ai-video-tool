@@ -18,7 +18,7 @@ from that asset's id).
 | The shot | Route | Section |
 |---|---|---|
 | He is not in it: the place, a fight, people from stand-ins | `montage-shot` with `guide` (Seedance 2.5 reference-to-video; the guide is the one reference video) | [Guide to Seedance](#guide-to-seedance) |
-| He is in it and has **filmed the performance** | The guide is rendered **without him** and goes to `montage-shot` with `guide` (the place and its people). His real take is then **masked in** over that plate with the same camera move. He is not redrawn ([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md), 10 Dec 2026) | [Guide to Seedance](#guide-to-seedance) |
+| He is in it and has **filmed the performance** | The guide is rendered **without him** and goes to `montage-shot` with `guide` (the place and its people). His real take is then **masked in** over that plate with the same camera move. He is not redrawn ([`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md), 10 Dec 2026) | [Guide to Seedance](#guide-to-seedance), then [Mask him in over the plate](#mask-him-in) |
 | He is in it and **never filmed** the action | recipe F, or an ALTER pass he asks for. Not decided by this page | [`BROLL_WITH_HIM_STILL_MOUTH.md`](BROLL_WITH_HIM_STILL_MOUTH.md) |
 
 A shot he is in, given a `guide` on `montage-shot`, is refused in words and pointed at ALTER
@@ -146,6 +146,73 @@ The `provider_jobs` row is written before the spend. `request_payload_json.setti
 The guide is read as the caller, by id and project, the way `reference.assetId` is.
 
 <a id="guide-to-alter-performance-shots"></a>
+
+<a id="mask-him-in"></a>
+
+## Mask him in over the plate
+
+**Status: built, not run on his footage, not judged.** No result of this job has been posted to him. The first one is
+a test, and the post says so. It is a $0 AVT job on the Studio (`queue_mask_in`; the worker's method `mask-in`). The
+rule it serves: [`../rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md). The job in full:
+[`../../workers/blender/README.md`](../../workers/blender/README.md), "Mask him in over a plate".
+
+For a shot he has **filmed the performance** of. His real take is laid over the generated plate, frame by frame,
+through the guide's camera. His pixels are laid, not redrawn.
+
+**What it is.** His take on one flat card. It reads only while the camera stays near the card's front. It is not a 3D
+figure. A move that goes to his side is a cut to his side take, or a question for him; it is not this job stretched.
+
+**What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
+him. It does not make or repair his matte. A result is a draft of the placing and the outline.
+
+### The order
+
+Tick each line in the chat with its evidence. A line that cannot be ticked: stop and tell him.
+
+1. **Two guides, one camera.** The plate's guide has **no take card** (the place and its stand-ins); it is what goes
+   to Seedance ([Guide to Seedance](#guide-to-seedance)). The mask-in's guide has **his take on one take card** and
+   the **same** `frames`, `size` and `camera` (keys, interpolation, shake). Save the second from the first's spec with
+   the card added; read both back with `shot_guide_get` and compare the camera blocks. Nothing in AVT ties the two.
+2. **His take and its matte are in the project** as two video assets with the same count of frames
+   (`avt_upload_asset` / `avt_file_asset`; the matte from `matte-video-proxy`, as delivered). The card's
+   `start_frame` and `count` put the right take frames on the guide's frames: his mouth on the song is the take's own
+   sync, so the card's first take frame is the take frame at the shot's song time (`performance_syncs`).
+3. **The plate is in the project** as a video asset: the clip Seedance made from the plate's guide. Note its id, its
+   frame count, its rate and its size (`avt_asset_describe`).
+4. **Read the plate against the guide before queueing.**
+
+   | The plate | What the job will do |
+   |---|---|
+   | 24 fps, the guide's shape, at least `frames` long | Run. Another size is resized once (bicubic, no model). |
+   | Shorter than the guide | Stop, in words. Save both guides with fewer frames, or generate a longer plate. It is never held or looped. |
+   | Another shape | Stop, in words. |
+   | Not 24 fps | Stop, in words, unless `options.frame_map` is given. `"index"` changes the plate's speed; `"nearest"` drops or repeats plate frames. Say which was used in the post, with the report's sentence. |
+
+5. **Queue.** `queue_mask_in` with `project_id`, `guide_id` (the guide with his card), `plate_asset_id`. Leave
+   `options.finish` out for the chain's numbers (edge colour 3, wrap 0.15, grain 1.7 once, last; the edge tween is
+   written down and not applied). Change one number per pass, and say which.
+6. **Read the result** with `mask_in_get` (`mask_in_id`).
+   - **The proof is 0** (`render.proof.levels`): inside the solid core of his matte the picture is his own take to
+     the level. A job whose proof is not 0 is not filed.
+   - **The plate's sentences** (`render.plate.said`): what was paired to what, what was resized, what was unused.
+   - **The warnings**, each in his words if it matters: the card seen from the side; the matte not solid inside him
+     (the plate shows through his body); his card out of frame.
+   - **His face's width** in pixels, first, last and widest.
+7. **Look at `still_head_closest.png` at full size before anything is posted.** His ear, his earring, his cap edge,
+   his beard line, against the plate. A halo, a strip of the take's wall, or a hole is the matte's, and the fix is the
+   matte's row in [`../PROBLEM_INDEX.md`](../PROBLEM_INDEX.md), measured first; never a hold, a choke or a re-key.
+8. **Watch the clip in motion, with the song** (the song review copy), start to end, before posting: does he slide
+   against the floor, does the plate's move match the card's, do stationary things stay put.
+9. **Post it as what it is:** a draft of his take laid over the plate, not relit, not graded, not judged; the proof;
+   the warnings; the head still; the steps run against the chain
+   ([`../videos/meditate/build/01_THE_CHAIN.md`](../videos/meditate/build/01_THE_CHAIN.md)) and the steps not run.
+
+### What is not known
+
+- Whether a Seedance plate keeps the guide's camera closely enough for his card to sit still on its floor. If the
+  plate's move drifts from the guide's, he slides; nothing in this job measures or corrects that.
+- Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.
+- How his light and colour sit on a generated plate with no relight and no grade.
 
 ## Guide to ALTER (performance shots)
 

@@ -45,5 +45,9 @@ the side it is his real side performance takes. Only his back is drawn, and only
 - A move that stays in front of him needs no redraw of him at all. A move to his side or back uses takes 6548 to 6550
   and the walk-in footage of his back; no method for joining those views into one continuous figure is approved yet,
   and the first result is his to judge.
-- No tool in AVT yet lays his take over a Seedance plate with the guide's camera move. That is a gap to build, not a
-  reason to redraw him.
+- The tool that lays his take over a plate with the guide's camera move is the AVT job `mask-in` (`queue_mask_in`,
+  "Mask him in" on a guide's row on Setup; run sheet:
+  [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md#mask-him-in)). It is built and has not been run
+  on his footage or judged by him. It places him and finishes his outline; it does not relight or grade him to the
+  plate, and it is his take on one flat card, which reads only near the card's front. Until it is live, the lack of
+  it is a gap to close, not a reason to redraw him.

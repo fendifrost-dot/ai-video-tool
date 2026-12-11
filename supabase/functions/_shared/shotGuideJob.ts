@@ -143,7 +143,8 @@ export function setForGuide(set: { id?: unknown; name?: unknown; plan?: unknown;
   return { ok: true, name: typeof set.name === "string" ? set.name : "", plan, planRevision: set.plan_revision };
 }
 
-export type GuideTakeFile = SyncInput & { role: "take" | "matte" };
+// the role is the card's own, not the take sync's "take" | "song": intersected, the two leave no "matte"
+export type GuideTakeFile = Omit<SyncInput, "role"> & { role: "take" | "matte" };
 export type GuideTake = { card: string; take: GuideTakeFile; matte: GuideTakeFile };
 
 /** The asset ids a guide's take cards name, each once, lower case: what the claim reads from project_assets. */
@@ -355,37 +356,16 @@ export function rangesOf(frames: number[]): [number, number][] {
   return out;
 }
 
-/**
- * The worker's result, checked against the guide's own spec. Anything it does not check is not kept.
- *
- * The report has to be of this guide: its frame count and size; a camera row for every frame, standing where the
- * guide's keys and their interpolation put it on that frame (guideCameraTrack), with that lens, looking that way
- * (within the shake the guide asks for); every person the guide names, by name and kind and in the guide's order,
- * where the guide puts them; for a card, the take frame the spec gives for every guide frame and the two files the
- * worker decoded, which have to be the two assets the guide names. The angle a card is seen from is worked out
- * here and kept; the worker's own is only compared with it. The lists of frames that warn (void, the camera
- * inside an object, a card seen from the side, a small face) are worked out here from the report's numbers. The
- * report that is kept is built here from checked values: none of the worker's sentences is in it.
- *
- * A face's width is any number that is not negative: a camera a hair in front of a card measures a face a million
- * pixels wide, and a number that only ever warns must not lose a render.
- */
-export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: ShotGuideResult } | Fail {
-  const rec = recordOf(raw);
-  if (!rec) return no("the worker sent no guide");
-  const report = recordOf(rec.report);
-  if (!report) return no("the render has no report");
-  if (!isJsonValue(report)) return no("the report holds something that is not plain data");
-  const reportText = JSON.stringify(report);
-  if (reportText.length > GUIDE_REPORT_MAX_CHARS) return no(`the report is ${reportText.length} characters; it may be ${GUIDE_REPORT_MAX_CHARS}`);
-  if (report.rendered !== true) return no("the guide was not rendered");
-  const frames = spec.frames as number;
-  const [width, height] = guideSize(spec) as [number, number];
-  if (report.frames !== frames) return no(`the report counts ${String(report.frames)} frames; the guide asks for ${frames}`);
-  if (report.width !== width || report.height !== height) return no(`the report is of a ${String(report.width)} by ${String(report.height)} frame; the guide asks for ${width} by ${height}`);
-  const pixels = width * height;
+export type HeldCamera = { ats: number[][]; aims: number[][]; focals: number[]; keyRows: Rec[]; shake: Rec | null };
 
-  // ---- the camera, held to the keys
+/**
+ * A report's camera, held to a checked guide's keys: a row for every frame, standing where the keys and their
+ * interpolation put it on that frame (guideCameraTrack), with that lens, looking that way (within the shake the
+ * guide asks for). Used for a guide's own render and for anything rendered through a guide's camera (a mask-in,
+ * maskInJob.ts). Returns the rows as numbers, or the sentence that says which frame is not this guide's.
+ */
+export function heldCamera(report: Rec, spec: Rec): ({ ok: true } & HeldCamera) | Fail {
+  const frames = spec.frames as number;
   const camera = recordOf(report.camera);
   const ats = Array.isArray(camera?.at) ? camera.at.map(triple) : [];
   const aims = Array.isArray(camera?.aim) ? camera.aim.map(triple) : [];
@@ -425,6 +405,44 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
       if (turned > reach) return no(`the rendered camera on frame ${n} looks ${turned.toFixed(3)} degrees away from where the guide's keys point it: this is not a render of this guide`);
     }
   }
+  return { ok: true, ats: ats as number[][], aims: aims as number[][], focals: focals as number[], keyRows, shake };
+}
+
+/**
+ * The worker's result, checked against the guide's own spec. Anything it does not check is not kept.
+ *
+ * The report has to be of this guide: its frame count and size; a camera row for every frame, standing where the
+ * guide's keys and their interpolation put it on that frame (guideCameraTrack), with that lens, looking that way
+ * (within the shake the guide asks for); every person the guide names, by name and kind and in the guide's order,
+ * where the guide puts them; for a card, the take frame the spec gives for every guide frame and the two files the
+ * worker decoded, which have to be the two assets the guide names. The angle a card is seen from is worked out
+ * here and kept; the worker's own is only compared with it. The lists of frames that warn (void, the camera
+ * inside an object, a card seen from the side, a small face) are worked out here from the report's numbers. The
+ * report that is kept is built here from checked values: none of the worker's sentences is in it.
+ *
+ * A face's width is any number that is not negative: a camera a hair in front of a card measures a face a million
+ * pixels wide, and a number that only ever warns must not lose a render.
+ */
+export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: ShotGuideResult } | Fail {
+  const rec = recordOf(raw);
+  if (!rec) return no("the worker sent no guide");
+  const report = recordOf(rec.report);
+  if (!report) return no("the render has no report");
+  if (!isJsonValue(report)) return no("the report holds something that is not plain data");
+  const reportText = JSON.stringify(report);
+  if (reportText.length > GUIDE_REPORT_MAX_CHARS) return no(`the report is ${reportText.length} characters; it may be ${GUIDE_REPORT_MAX_CHARS}`);
+  if (report.rendered !== true) return no("the guide was not rendered");
+  const frames = spec.frames as number;
+  const [width, height] = guideSize(spec) as [number, number];
+  if (report.frames !== frames) return no(`the report counts ${String(report.frames)} frames; the guide asks for ${frames}`);
+  if (report.width !== width || report.height !== height) return no(`the report is of a ${String(report.width)} by ${String(report.height)} frame; the guide asks for ${width} by ${height}`);
+  const pixels = width * height;
+
+  // ---- the camera, held to the keys
+  const held = heldCamera(report, spec);
+  if (!held.ok) return held;
+  const { ats, aims, focals, keyRows, shake } = held;
+  const specCamera = spec.camera as Rec;
 
   // ---- the people, held to the spec
   const wantedPeople = (Array.isArray(spec.people) ? spec.people : []) as Rec[];

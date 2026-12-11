@@ -1463,3 +1463,165 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
   worker), a guide cannot be saved or rendered on the live project: the three guide tools are not on the live
   `avt-mcp`, and once it is redeployed they fail until the migration is applied. Merging does none of the three.
 - Not run live: no `shot-guide` job has been queued through AVT (`RISK_REGISTER.md` WORKER-GUIDE-1).
+
+## Mask him in over a plate (method `mask-in`)
+
+His real take, on a shot guide's one flat take card, laid over a plate frame by frame through the guide's camera.
+$0. Blender on the Studio for the card, then the worker's Python (numpy, OpenCV) for the composite. Nothing is
+generated, no model runs, and nothing of him is redrawn.
+
+**Why.** Fendi, 10 Dec 2026: "I should be masked into the shot, not redrawn ... We already have my performance
+shot. I just need to be masked into the shot." The rule: [`docs/rules/MASK_HIM_IN.md`](../../docs/rules/MASK_HIM_IN.md).
+The place and its people are generated from a guide rendered without him; this job lays his take over that clip
+with the same camera move.
+
+**What it is, and its limit.** One flat view of his take. It reads only while the camera stays near the card's
+front. It is not a 3D figure and is never called one. The report lists the frames seen from more than 20 degrees off
+the card's front. Nothing of the set is drawn in front of him: where the plate has something in front of where his
+card stands, he is laid over it. His take is laid as its asset holds it: this job does not relight or grade him to
+the plate (the relight and grade steps of `docs/videos/meditate/build/01_THE_CHAIN.md` are not in it).
+
+**What goes in.**
+
+| | |
+|---|---|
+| A guide | A saved shot guide with **exactly one** `take_card` person (`shot_guide_save`). Its camera keys are the camera; its card's take and matte are what is laid. It need not have been rendered. Its other people are not drawn. |
+| A plate | A video asset of the guide's project, named by id: `reference_video`, `edited_clip` or `generated_clip`. Never a path, a folder or a link. |
+| Options | `frame_map` (only for a plate that is not 24 fps), `finish` (the outline finish's numbers), `note`. All optional. |
+
+The plate is meant to be the clip generated from the same camera move, from a guide **without** him. Nothing ties
+the two guides together: the mask-in's guide carries the same camera keys because whoever saved it copied them.
+
+**Queue it** (`queue_mask_in`, or "Mask him in" on a guide's row on Setup). The job row names the mask-in, and
+nothing that is trusted.
+
+1. `queue_mask_in` (SQL) checks the guide is the caller's, has exactly one take card, the plate is a video asset of
+   the guide's project, and the options are inside their bounds. It writes a `mask_ins` row bound to the guide's
+   `spec_revision` and queues the job. The same guide revision, plate and options already waiting return that job.
+2. At the claim `edit-render-worker-api` reads the mask-in's row (it has to name this job back), the guide's own row
+   (it has to be at the revision the mask-in was queued for: a guide saved since stops the job, in words), the shot,
+   and the three assets, each as the job's own user's in the job's own project. It signs three reads (take, matte,
+   plate) and six uploads. A worker that does not say `mask_in` is not handed the job.
+3. The worker (`maskInJob.mjs`) downloads the three files, counts the take's and the matte's frames (they have to
+   be equal), reads the plate's frames, rate and size with ffprobe, and pairs the plate to the guide
+   (`maskIn.mjs plateConform`, below). It decodes the take frames the card shows, and the plate frames the pairing
+   reads, at the guide's size.
+4. `mask_in.py` (Blender, Eevee, clear film) renders the card alone through the guide's keyed camera: the take's
+   own pixels unlit, the matte as alpha, 16-bit RGBA, one frame a guide frame.
+5. `mask_in_comp.py` (no Blender) lays the card over the plate, prints the proof, runs the outline finish, writes
+   the four stills, and then one film grain, last.
+6. The worker encodes the clip (silent, 24 fps, libx264), makes the song review copy when the project has a song,
+   uploads, and sends the report. `edit-render-worker-api` holds the report to the guide's spec and the row's
+   options, reads the six files' sizes back from Storage, files the clip and the four stills on the guide's shot as
+   **reference**, and fills in the `mask_ins` row.
+
+**The plate is paired by frame number, never by clock** (`plateConform`, one function, run by the worker and worked
+out again by the API from the worker's plate facts and the row's own `frame_map`):
+
+| The plate | What happens |
+|---|---|
+| The guide's size, 24 fps (23.976 counts), at least as long | Plate frame n on guide frame n. Not resized. |
+| Another size, the same shape (within 1%) | Resized **once**, by ffmpeg's bicubic scaler in the decode. No model, no upscaler. The report says from what to what. |
+| Another shape | Stopped, in words. Nothing is cropped, padded or stretched. |
+| Shorter than the guide needs | Stopped, in words, with both counts. A plate is never held, looped or stretched. |
+| Longer | Its first frames are used. The report says how many are unused. |
+| Not 24 fps, no `frame_map` | Stopped, in words, naming the two choices. |
+| Not 24 fps, `frame_map: "index"` | Plate frame n on guide frame n: the plate changes speed, and the report says by how much. No frame dropped, repeated or blended. |
+| Not 24 fps, `frame_map: "nearest"` | On each guide frame the plate frame nearest its time. The report counts the plate frames dropped and the guide frames that repeat. |
+
+Each of these is in the report as numbers (`plate.frames`, the plate frame shown on each guide frame;
+`plate.resize`, `plate.tail_unused`, `plate.speed`, `plate.dropped_count`, `plate.repeated_count`) and as sentences
+(`plate.said`), and the sentences are in the job's log.
+
+**The proof.** Before the outline finish, inside the solid core of his matte (alpha exactly 1, eroded 3 pixels), the
+composite must equal his card to the last 8-bit level. The most it differs is printed, is carried to the job's log
+(`proof: inside the solid core of his matte (alpha 1, eroded 3 px) the composite differs from his card by at most
+0 of 255 levels: N pixels checked over F frames, before the outline finish`) and is written as `proof.levels`.
+Any number but 0 stops the job and nothing is filed; the API refuses a report whose proof is not 0, or was taken on
+no pixel, or on another count of pixels than the cores the report gives. The proof is the worker's measurement on
+the frames it wrote: AVT reads no pixel.
+
+**The outline finish** reuses the chain's own math (`scripts/edit/blender/comp_scene.py`; `film_grain.py`
+unchanged). The numbers are the chain's approved ones when none is given (`maskIn.mjs MASK_IN_FINISH`), each can be
+set per render, 0 switches a step off, and none is a rule:
+
+| Number | When left out | Bounds | What it does |
+|---|---|---|---|
+| `edge_colour` | 3 | 0 to 12 | His outline takes the colour of his body just inside it. A length on him, in pixels of his take: multiplied on each frame by his size on screen. The report gives the number used beside the number given. |
+| `edge_tween` | 6 | 0 to 24 | **Written down and not applied.** The chain's outline blend works across a held picture; a card shows a new take frame on every guide frame. Nothing across time is done to the matte. |
+| `wrap` | 0.15 | 0 to 0.15 | A light wrap of the blurred plate on his edge band. 0.15 is the PROBLEM_INDEX limit and the most the job takes. |
+| `grain` | 1.7 | 0 to 8 | One film grain over the whole frame, once, last. |
+| `grain_size` | 0.9 | 0.3 to 3 | The grain's clump size, in pixels of a frame 3840 high, scaled to this frame. |
+| `vignette` | 0 | 0 to 0.6 | Off: the plate is a picture with its own lens. |
+
+There is no choke, median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
+(`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came. The most the finish changes inside the solid core
+is measured and reported (`finish.core_change`).
+
+**What comes out**, in `project-exports` under `<user>/<project>/guides/<guide>/mask-ins/<job>/`:
+
+| File | What |
+|---|---|
+| `mask_in.mp4` | The clip, silent, at the guide's size and frame count. |
+| the song review copy | The same pictures with the song under them at the shot's song time, when the project has a song. |
+| `still_first.png`, `still_middle.png`, `still_last.png` | Full size, after the outline finish, before the grain and before any encode. |
+| `still_head_closest.png` | His head at the frame where his face is widest, cut from that frame and **not resized**: the outline check. Look at his ear and his cap edge here. |
+| `report.json` | The inputs by asset id and sha256, the plate's pairing, the camera on every frame, the card's four corners and his matte's box in pixels on every frame, his face's width in pixels on every frame (first, last and widest named), the matte's solid share, the proof, the finish as run, and the warnings. |
+
+Everything is filed as reference: a draft, not selected, not judged, not the final picture.
+
+**Warnings change nothing.** The card seen from the side; frames where his matte is not fully solid inside him (the
+plate shows through his body there: the matte was used as it came); frames where his matte has no solid core, so
+the proof had nothing to check there; frames where his card is out of the picture; a take shorter than the guide
+(the card holds its last take frame, as a guide's card does); a take that is not 24 fps; the guide's other people
+not drawn; a plate paired by `frame_map`; a plate whose file does not say its colour matrix.
+
+**The screen** is "Mask him in" on a guide's row of the "Shot guides" card on Setup
+(`src/components/setup/MaskInPanel.tsx`), on a guide that has his take on a card. Closed until pressed. It takes the
+plate's asset id, the pairing for a plate that is not 24 fps and the finish numbers, queues through
+`queue_mask_in`, follows the job, plays the clip (the song copy when there is one), shows the head still, the
+proof and what there is to know. It has been tested against a stand-in for the database only.
+
+### Tests, and what they do not cover
+
+- `mask_in_comp_test.py` (plain `unittest`, numpy and OpenCV, no Blender): the composite, the proof at 0 and a
+  composite that alters his core stopping the run with no report, the core, each finish step, the edge tween
+  changing no pixel, a frame depending on no other frame, the grain once and last, the head still cut and not
+  resized, the report. Synthetic frames.
+- `mask_in_test.py`: Blender headless on a synthetic take and matte. Skips where Blender is not installed; not in CI.
+- `maskIn.test.ts`: the worker's and the edge's validator held to one text; the options; every case of the plate's
+  pairing.
+- `maskInJob.test.ts` (worker): the claim's inputs, the commands argument for argument, the plate refusals with
+  ffprobe and ffmpeg real, and one whole job with Blender, ffmpeg and Python real on a synthetic take, matte and
+  plate (6 frames at 720x1280), whose result the edge's `acceptMaskIn` accepts and whose tampered copies it refuses.
+  That run's `complete` body is kept as `__fixtures__/maskInBody.json` (numbers and hashes; no picture).
+- `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,
+  `src/lib/storyboard/maskInJob.test.ts`, `src/components/setup/MaskInPanel.test.tsx`: the API's checks, the
+  handler over tables in memory, the two MCP tools, and the screen. The SQL door is read as text and held to the
+  same bounds.
+
+Not covered: the migration and `supabase/tests/mask_ins_test.sql` have not been run (no Postgres on the machine that
+wrote them). No run on his footage, on a generated plate, or through a live AVT job. No picture from this job has
+been looked at by him.
+
+### Not yet
+
+- **Not live until someone makes it so.** The migration `supabase/migrations/20261211000000_mask_ins.sql` is NOT
+  applied. `edit-render-worker-api` and `avt-mcp` are NOT redeployed. The front end is not published. The Studio
+  worker has not been pulled and restarted on this code, and it needs `AVT_BLENDER_PYTHON` set (numpy, OpenCV).
+  Merging does none of these.
+- He is not relit or graded to the plate. The rule page reads "masked in" as the whole chain; this job is the
+  placing and the outline. Relight and grade of his pixels to the plate are the next step, not in this job.
+- Nothing of the plate can stand in front of him. A railing, a guard or smoke the plate shows in front of where he
+  sits is covered by him.
+- The card casts no shadow on the plate and takes no light from it.
+- `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
+  PROBLEM_INDEX row, measured first, and not for this job to guess at.
+- The matte is not made or repaired here. A matte that carries background round his ear (take 6547: the grey
+  panel) shows it at a close framing; the head still is there to catch it before a post.
+- Nothing ties the mask-in's guide to the guide the plate was generated from, or the plate to the guide at all,
+  beyond its shape and length: a plate from another move is laid without complaint.
+- A mask-in whose job was cancelled or reaped keeps saying `queued` on its row; the screen and `mask_in_get` read
+  the job's own status and say so.
+- The plate's colour is ffmpeg's reading of the file. An untagged plate is said in the log, not corrected.
+- The stills are before the grain; the clip is after it and after one encode.

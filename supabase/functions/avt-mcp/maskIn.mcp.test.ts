@@ -1,0 +1,267 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { TABLE_NOTES, TOOLS } from "./contract.ts";
+import { KNOWN_TABLES } from "./catalog.generated.ts";
+import { MASK_IN_TOOLS, MASK_IN_TOOL_NAMES, runMaskInTool } from "./maskInHandlers.ts";
+import { acceptMaskIn, maskInMatchesJob } from "../_shared/maskInJob.ts";
+import { MASK_IN_FINISH } from "../_shared/maskIn.ts";
+import { SHOT_ID } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+
+// one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
+const kept = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBody.json", "utf8")) as { spec: Row; plateAssetId: string; options: Row; maskIn: Row };
+
+const PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
+const OTHER_PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc4";
+const GUIDE = "7d1b3f0e-52a4-4a0e-9a53-0f6f5c1f6a21";
+const MASK = "7d1b3f0e-52a4-4a0e-9a53-0f6f5c1f6a31";
+const OLDER = "7d1b3f0e-52a4-4a0e-9a53-0f6f5c1f6a32";
+const JOB = "19da2f19-52db-40c0-9a71-68acea0580e5";
+const PLATE = kept.plateAssetId;
+
+type Row = Record<string, unknown>;
+
+/** A user client over fixed tables. It records what was selected and which doors were called, in order. */
+function fakeUser(tables: Record<string, Row[]>, rpcResult: { data: unknown; error: { message: string } | null } = { data: JOB, error: null }) {
+  const calls: { fn: string; args: Row }[] = [];
+  const selects: { table: string; columns: string; limit: number | null; eq: [string, unknown][] }[] = [];
+  const user = {
+    calls,
+    selects,
+    from(table: string) {
+      let rows = [...(tables[table] ?? [])];
+      const seen = { table, columns: "", limit: null as number | null, eq: [] as [string, unknown][] };
+      selects.push(seen);
+      const q = {
+        select: (columns: string) => ((seen.columns = columns), q),
+        eq: (key: string, value: unknown) => {
+          seen.eq.push([key, value]);
+          rows = rows.filter((r) => r[key] === value);
+          return q;
+        },
+        in: (key: string, values: unknown[]) => {
+          rows = rows.filter((r) => values.includes(r[key]));
+          return q;
+        },
+        order: (key: string, opts: { ascending: boolean }) => {
+          rows = [...rows].sort((a, b) => String(a[key]).localeCompare(String(b[key])) * (opts.ascending ? 1 : -1));
+          return q;
+        },
+        limit: (n: number) => {
+          seen.limit = n;
+          rows = rows.slice(0, n);
+          return q;
+        },
+        maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+        then: (resolve: (v: { data: Row[]; error: null }) => unknown) => Promise.resolve({ data: rows, error: null }).then(resolve),
+      };
+      return q;
+    },
+    async rpc(fn: string, args: Row) {
+      calls.push({ fn, args });
+      return rpcResult;
+    },
+  };
+  return user;
+}
+
+const spec = kept.spec;
+const bound = maskInMatchesJob({ id: MASK, guide_id: GUIDE, shot_id: SHOT_ID, spec_revision: 2, plate_asset_id: PLATE, options: {}, status: "rendering", job_id: JOB }, JOB);
+if (!bound.ok) throw new Error(bound.error);
+const accepted = acceptMaskIn(kept.maskIn, spec, bound);
+if (!accepted.ok) throw new Error(accepted.error);
+// the report as the worker API keeps it, with where its files were filed
+const report = {
+  ...accepted.value.report,
+  outputs: {
+    bucket: "project-exports",
+    clip: { path: "u/p/guides/g/mask-ins/j/mask_in.mp4", asset_id: "00000000-0000-4000-8000-0000000000a1" },
+    report: { path: "u/p/guides/g/mask-ins/j/report.json" },
+    stills: [{ label: "head_closest", frame: 6, path: "u/p/guides/g/mask-ins/j/still_head_closest.png", asset_id: "00000000-0000-4000-8000-0000000000a2" }],
+    song_copy_asset_id: "00000000-0000-4000-8000-0000000000a3",
+  },
+};
+const guideRow = { id: GUIDE, project_id: PID, name: "B1 push in", spec, spec_revision: 2, shot_id: SHOT_ID };
+const plateRow = { id: PLATE, project_id: PID, asset_type: "generated_clip" };
+const maskRow = { id: MASK, project_id: PID, guide_id: GUIDE, spec_revision: 2, shot_id: SHOT_ID, plate_asset_id: PLATE, options: {}, status: "complete", error: null, job_id: JOB, clip_path: "u/p/guides/g/mask-ins/j/mask_in.mp4", report, created_at: "2026-12-10T12:00:00Z", updated_at: "2026-12-10T12:09:00Z" };
+const olderRow = { ...maskRow, id: OLDER, status: "rendering", clip_path: null, report: null, job_id: "00000000-0000-4000-8000-0000000000bb", guide_id: "7d1b3f0e-52a4-4a0e-9a53-0f6f5c1f6a99", created_at: "2026-12-10T09:00:00Z" };
+const jobRow = { id: JOB, status: "complete", progress: 1, error: null };
+const tables = () => ({ shot_guides: [guideRow], project_assets: [plateRow], mask_ins: [maskRow, olderRow], edit_renders: [jobRow] });
+
+describe("mask-in mcp tools", () => {
+  it("are on the server's list, say what a mask-in is, what it costs and what it cannot do, and their table is known", () => {
+    expect(MASK_IN_TOOL_NAMES).toEqual(["queue_mask_in", "mask_in_get"]);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(MASK_IN_TOOL_NAMES));
+    for (const tool of MASK_IN_TOOLS) {
+      expect(tool.description).toMatch(/\$0/);
+      expect(tool.description).toMatch(/not the final picture/);
+      // named for what it is: a flat card over a plate, never a 3D figure, never an approval
+      expect(tool.description).toMatch(/flat take card/);
+      expect(tool.description).not.toMatch(/is approved|verified|photoreal/i);
+      expect(tool.description.replace(/not a 3D figure/g, "")).not.toMatch(/3D/);
+      expect(tool.description).not.toMatch(/frames_dir|\/Volumes|on the Studio already|a folder of/);
+    }
+    const [queue, get] = MASK_IN_TOOLS;
+    expect(queue.inputSchema.required).toEqual(["project_id", "guide_id", "plate_asset_id"]);
+    expect(queue.description).toMatch(/no generation, no paid call, no model/);
+    expect(queue.description).toMatch(/His pixels are laid, not redrawn/);
+    expect(queue.description).toMatch(/exactly one take_card person/);
+    // the plate is paired by frame number, and what is refused is said
+    expect(queue.description).toMatch(/paired to the guide BY FRAME NUMBER, never by clock/);
+    expect(queue.description).toMatch(/resized once with ffmpeg's bicubic scaler \(no model, no upscaler\)/);
+    expect(queue.description).toMatch(/a plate shorter than the guide is refused in words \(it is never held, looped or stretched\)/);
+    expect(queue.description).toMatch(/a plate that is not 24 frames a second is refused unless options\.frame_map says how to pair it \("index" or "nearest"/);
+    // the finish's numbers are the chain's, each can be set, none is a rule
+    expect(queue.description).toMatch(/edge_colour 3 \(0 to 12\), edge_tween 6 \(0 to 24\), wrap 0\.15 \(0 to 0\.15\), grain 1\.7 \(0 to 8\), grain_size 0\.9 \(0\.3 to 3\), vignette 0 \(0 to 0\.6\); 0 switches a step off, and none is a rule/);
+    expect(queue.description).toMatch(/edge_tween is recorded and NOT applied/);
+    expect(queue.description).toMatch(/No choke, median, hold, freeze or re-key of the matte/);
+    expect(queue.description).toMatch(/THE PROOF: before the finish, inside the solid core of his matte, the composite must equal his card to the level \(0 of 255 apart\); a render that does not hold that is not filed/);
+    expect(queue.description).toMatch(/his head at the frame where his face is widest, cut from the frame and not resized: the outline check/);
+    // its limit is said where it is offered
+    expect(queue.description).toMatch(/it reads only while the camera stays near the card's front; it is not a 3D figure/);
+    expect(queue.description).toMatch(/more than 20 degrees off the card's front/);
+    expect(queue.description).toMatch(/Nothing of the set is drawn in front of him/);
+    expect(queue.description).toMatch(/His take is not relit or graded to the plate by this job/);
+    expect(get.inputSchema.required).toEqual(["project_id"]);
+    expect(get.description).toMatch(/Read only/);
+    expect(get.description).toMatch(/not selected, not approved and not the final picture/);
+    expect(KNOWN_TABLES).toContain("mask_ins");
+    expect(TABLE_NOTES.mask_ins).toMatch(/not a 3D figure/);
+    expect(TABLE_NOTES.mask_ins).toMatch(/written only by queue_mask_in and the worker/);
+  });
+
+  it("queues a mask-in through the owner's door with a guide, a plate and the options, and nothing else", async () => {
+    const user = fakeUser(tables());
+    const options = { frame_map: "index", finish: { grain: 0 }, note: "first try" };
+    const out = await runMaskInTool(user, "queue_mask_in", { project_id: PID, guide_id: ` ${GUIDE} `, plate_asset_id: PLATE, options, blender: "/bin/sh", path: "/Volumes/T7/x.mp4", status: "complete" });
+    expect(user.calls).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: GUIDE, p_plate_asset_id: PLATE, p_options: options } }]);
+    expect(out).toMatchObject({ mask_in_id: MASK, job_id: JOB, guide_id: GUIDE, guide_name: "B1 push in", spec_revision: 2, shot_id: SHOT_ID, plate_asset_id: PLATE, card: "him", status: "queued", cost_usd: 0 });
+    // the options as the render will run them: every finish number filled in
+    expect((out as { options: Row }).options).toEqual({ frame_map: "index", finish: { ...MASK_IN_FINISH, grain: 0 }, note: "first try" });
+    expect((out as { what_it_is: string }).what_it_is).toMatch(/one flat take card.*Not a 3D figure\.$/);
+    expect((out as { next: string }).next).toMatch(/The result is a draft: not selected, not judged\.$/);
+    // the guide and the plate are looked for in this project before the door is asked
+    expect(user.selects.slice(0, 2).map((s) => [s.table, s.eq])).toEqual([
+      ["shot_guides", [["id", GUIDE], ["project_id", PID]]],
+      ["project_assets", [["id", PLATE], ["project_id", PID]]],
+    ]);
+    // no options is an empty record at the door
+    const plain = fakeUser(tables());
+    await runMaskInTool(plain, "queue_mask_in", { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE });
+    expect(plain.calls[0].args.p_options).toEqual({});
+  });
+
+  it("refuses options that do not pass, naming each, before the database is asked", async () => {
+    const user = fakeUser(tables());
+    const base = { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE };
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, options: { finish: { wrap: 0.5, choke: 1 }, hold: true } })).rejects.toThrow(/^The mask-in was not queued\. options\.hold is not an option of a mask-in.*options\.finish\.wrap must be between 0 and 0\.15\. options\.finish\.choke is not a number of the outline finish/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, options: { frame_map: "blend" } })).rejects.toThrow(/options\.frame_map must be one of index, nearest, or left out/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, options: JSON.stringify({ finish: {} }) })).rejects.toThrow(/options must be an object/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, plate_asset_id: "../plate.mp4" })).rejects.toThrow(/plate_asset_id must be a uuid/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, plate_asset_id: undefined })).rejects.toThrow(/plate_asset_id is required/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, guide_id: undefined })).rejects.toThrow(/guide_id is required/);
+    await expect(runMaskInTool(user, "queue_mask_in", { ...base, project_id: "nope" })).rejects.toThrow(/project_id must be a uuid/);
+    expect(user.calls).toEqual([]);
+    expect(user.selects).toEqual([]);
+  });
+
+  it("refuses a guide or a plate that is not in this project, a guide without exactly one take card, and a plate that is not a video", async () => {
+    const base = { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE };
+    const other = fakeUser(tables());
+    await expect(runMaskInTool(other, "queue_mask_in", { ...base, project_id: OTHER_PID })).rejects.toThrow("The mask-in was not queued. The shot guide was not found in this project.");
+    const people = spec.people as Row[];
+    const none = fakeUser({ ...tables(), shot_guides: [{ ...guideRow, spec: { ...spec, people: people.filter((p) => p.kind !== "take_card") } }] });
+    await expect(runMaskInTool(none, "queue_mask_in", base)).rejects.toThrow(/^The mask-in was not queued\. A mask-in lays one take card over a plate, and this guide has none\./);
+    const two = fakeUser({ ...tables(), shot_guides: [{ ...guideRow, spec: { ...spec, people: [...people, { ...people.find((p) => p.kind === "take_card"), name: "him2" }] } }] });
+    await expect(runMaskInTool(two, "queue_mask_in", base)).rejects.toThrow(/this guide has 2\./);
+    const elsewhere = fakeUser({ ...tables(), project_assets: [{ ...plateRow, project_id: OTHER_PID }] });
+    await expect(runMaskInTool(elsewhere, "queue_mask_in", base)).rejects.toThrow(`The mask-in was not queued. The plate (plate_asset_id ${PLATE}) was not found in this project. A plate is a video asset of this project`);
+    const still = fakeUser({ ...tables(), project_assets: [{ ...plateRow, asset_type: "reference_image" }] });
+    await expect(runMaskInTool(still, "queue_mask_in", base)).rejects.toThrow(`The plate (plate_asset_id ${PLATE}) is not a video asset (it is reference_image).`);
+    for (const user of [other, none, two, elsewhere, still]) expect(user.calls).toEqual([]);
+    // what the door itself refuses is passed on in its own words
+    const door = fakeUser(tables(), { data: null, error: { message: "this guide already has 40 mask-ins. Delete one you no longer need, then queue this one." } });
+    await expect(runMaskInTool(door, "queue_mask_in", base)).rejects.toThrow(/already has 40 mask-ins/);
+    await expect(runMaskInTool(fakeUser(tables(), { data: null, error: null }), "queue_mask_in", base)).rejects.toThrow(/no job id came back/);
+  });
+
+  it("reads the project's mask-ins newest first, with the proof and the warnings and without the per-frame rows", async () => {
+    const user = fakeUser(tables());
+    const out = (await runMaskInTool(user, "mask_in_get", { project_id: PID })) as { mask_ins: Row[]; note: string | null };
+    expect(out.mask_ins.map((m) => m.id)).toEqual([MASK, OLDER]);
+    expect(out.note).toBeNull();
+    expect(user.selects[0]).toMatchObject({ table: "mask_ins", limit: 20, eq: [["project_id", PID]] });
+    // deno-lint-ignore no-explicit-any
+    const [first, older] = out.mask_ins as any[];
+    expect(first).toMatchObject({ guide_id: GUIDE, guide_name: "B1 push in", spec_revision: 2, shot_id: SHOT_ID, plate_asset_id: PLATE, status: "complete", note: null, job: { job_id: JOB, status: "complete", progress: 1 } });
+    expect(first.render.words).toMatch(/^He is laid over the plate on 6 frames\. Inside the solid core of his matte the composite is his card to the level \(0 of 255 apart, \d+ pixels checked\)/);
+    expect(first.render.warnings).toEqual(accepted.value.warnings);
+    expect(first.render.what_it_is).toMatch(/one flat card over a plate.*not selected, not judged, not the final picture\.$/);
+    expect(first.render.proof).toMatchObject({ levels: 0, has_to_be: 0, pixels: accepted.value.proofPixels });
+    expect(first.render).toMatchObject({ frames: 6, fps: 24, width: 720, height: 1280, song_copy_asset_id: "00000000-0000-4000-8000-0000000000a3", bucket: "project-exports" });
+    expect(first.render.clip).toEqual({ path: "u/p/guides/g/mask-ins/j/mask_in.mp4", asset_id: "00000000-0000-4000-8000-0000000000a1" });
+    // how the plate was paired and resized, and no row for every frame
+    expect(first.render.plate).toMatchObject({ map: "index", tail_unused: 14, resize: { resized: true, from: [540, 960], to: [720, 1280], filter: "bicubic" } });
+    expect(Object.keys(first.render.plate)).not.toContain("frames");
+    expect(Object.keys(first.render.person)).not.toContain("quad_px");
+    expect(Object.keys(first.render.person.take)).not.toContain("frames");
+    expect(Object.keys(first.render.person.angle)).not.toContain("degrees");
+    expect(Object.keys(first.render.person.face)).not.toContain("px");
+    expect(first.render.person.face.first).toBeGreaterThan(0);
+    expect(first.render.person.face.last).toBeGreaterThan(0);
+    expect(first.render.head_still).toMatchObject({ resized: false });
+    expect(first.render.camera).toBeUndefined();
+    expect(JSON.stringify(first.render).replace(/not a 3D figure/gi, "")).not.toMatch(/3D/);
+    // a mask-in that has not rendered says so by having no render
+    expect(older).toMatchObject({ status: "rendering", render: null, guide_name: null });
+    expect(older.job).toEqual({ job_id: "00000000-0000-4000-8000-0000000000bb", status: null, progress: null, error: null });
+  });
+
+  it("reads one mask-in, its per-frame rows only when asked, and a guide's own", async () => {
+    // deno-lint-ignore no-explicit-any
+    const one = (await runMaskInTool(fakeUser(tables()), "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };
+    expect(one.mask_in.render.person.quad_px).toBeUndefined();
+    // deno-lint-ignore no-explicit-any
+    const full = (await runMaskInTool(fakeUser(tables()), "mask_in_get", { project_id: PID, mask_in_id: MASK, with_frames: true })) as { mask_in: any };
+    expect(full.mask_in.render.plate.frames).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(full.mask_in.render.person.quad_px).toHaveLength(6);
+    expect(full.mask_in.render.person.matte_box_px).toHaveLength(6);
+    expect(full.mask_in.render.person.face.px).toHaveLength(6);
+    expect(full.mask_in.render.person.angle.degrees).toHaveLength(6);
+    expect(full.mask_in.render.camera.at).toHaveLength(6);
+    // with_frames without a mask-in id is the short list
+    // deno-lint-ignore no-explicit-any
+    const listed = (await runMaskInTool(fakeUser(tables()), "mask_in_get", { project_id: PID, with_frames: true })) as { mask_ins: any[] };
+    expect(listed.mask_ins[0].render.person.quad_px).toBeUndefined();
+    await expect(runMaskInTool(fakeUser(tables()), "mask_in_get", { project_id: OTHER_PID, mask_in_id: MASK })).rejects.toThrow("mask-in not found in this project");
+    const byGuide = (await runMaskInTool(fakeUser(tables()), "mask_in_get", { project_id: PID, guide_id: GUIDE })) as { mask_ins: Row[] };
+    expect(byGuide.mask_ins.map((m) => m.id)).toEqual([MASK]);
+    const none = (await runMaskInTool(fakeUser({}), "mask_in_get", { project_id: PID })) as { mask_ins: Row[]; note: string };
+    expect(none).toMatchObject({ mask_ins: [], note: "no mask-in yet: queue_mask_in (guide_id, plate_asset_id) lays his take over a plate through a guide's camera" });
+  });
+
+  it("says when its job ended without finishing it, when the guide was saved again since, and when the plate is gone", async () => {
+    const stranded = fakeUser({ ...tables(), mask_ins: [{ ...maskRow, status: "queued", report: null, clip_path: null }], edit_renders: [{ ...jobRow, status: "cancelled" }] });
+    // deno-lint-ignore no-explicit-any
+    const a = (await runMaskInTool(stranded, "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };
+    expect(a.mask_in.note).toBe("the render job is cancelled and the mask-in was not finished: queue it again with queue_mask_in");
+    expect(a.mask_in.render).toBeNull();
+    const stale = fakeUser({ ...tables(), shot_guides: [{ ...guideRow, spec_revision: 3 }] });
+    // deno-lint-ignore no-explicit-any
+    const b = (await runMaskInTool(stale, "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };
+    expect(b.mask_in.note).toBe("the guide has been saved again since (it is at revision 3; this mask-in is of revision 2): queue_mask_in lays him through the guide as it is now");
+    expect(b.mask_in.render.frames).toBe(6);
+    const gone = fakeUser({ ...tables(), mask_ins: [{ ...maskRow, plate_asset_id: null }] });
+    // deno-lint-ignore no-explicit-any
+    const c = (await runMaskInTool(gone, "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };
+    expect(c.mask_in.note).toBe("the plate's asset has since been deleted; this record keeps what was rendered from it");
+    // a failed mask-in shows no render, even if a report were left on the row
+    const failed = fakeUser({ ...tables(), mask_ins: [{ ...maskRow, status: "failed", error: "the plate has 4 frames" }] });
+    // deno-lint-ignore no-explicit-any
+    const d = (await runMaskInTool(failed, "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };
+    expect(d.mask_in).toMatchObject({ status: "failed", error: "the plate has 4 frames", render: null });
+  });
+
+  it("knows no other tool", async () => {
+    await expect(runMaskInTool(fakeUser({}), "mask_in_delete", { project_id: PID })).rejects.toThrow("unknown tool mask_in_delete");
+  });
+});

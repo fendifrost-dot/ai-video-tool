@@ -218,6 +218,153 @@ export function takeDecodeCommand({ ffmpeg, takeFile, matteFile, outDir, first, 
   ];
 }
 
+/** The script that renders his take card alone through a guide's camera (method "mask-in", first half). It ships with AVT. */
+export function maskInCardScriptPath() {
+  try {
+    return fileURLToPath(new URL("./mask_in.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/mask_in.py");
+  }
+}
+
+/** The script that lays his card over the plate, prints the proof and finishes his outline (method "mask-in", second half). */
+export function maskInCompScriptPath() {
+  try {
+    return fileURLToPath(new URL("./mask_in_comp.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/mask_in_comp.py");
+  }
+}
+
+/** The most plate frames one mask-in decodes (maskIn.mjs MASK_IN_LIMITS.decodeFrames). */
+const PLATE_DECODE_MAX = 1200;
+/** A guide's two frame sizes, which a plate is brought to: each side from 2 to 1920. */
+const PLATE_OUT_MAX = 1920;
+
+/**
+ * The one command that reads what a plate's video is: the take probe's own (packets counted, size, average frame
+ * rate, any turn) with the file's colour tags added, so a plate with none is said to have none. The file is one
+ * the worker fetched from AVT itself. Nothing from a job row is in it.
+ */
+export function plateProbeCommand({ ffprobe, file } = {}) {
+  if (typeof ffprobe !== "string" || ffprobe === "") throw new Error("the plate probe needs ffprobe");
+  if (!absolute(file)) throw new Error("the plate probe needs an absolute file path");
+  return [ffprobe, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=codec_type,width,height,avg_frame_rate,nb_read_packets,color_space,color_range:stream_side_data=rotation", "-of", "json", file];
+}
+
+/**
+ * What plateProbeCommand printed, read: readTakeProbe's { frames, width, height, fps } with `colour`, the file's
+ * own colour tags as text ({ space, range }, each null when the file does not say). Null when it is not one
+ * picture stream that could be counted.
+ */
+export function readPlateProbe(stdout) {
+  const base = readTakeProbe(stdout);
+  if (!base) return null;
+  let stream = {};
+  try {
+    stream = JSON.parse(String(stdout)).streams[0] ?? {};
+  } catch {
+    // readTakeProbe read it, so this does not happen
+  }
+  const tag = (value) => (typeof value === "string" && /^[a-z0-9_-]{1,24}$/i.test(value) && value !== "unknown" && value !== "unspecified" ? value : null);
+  return { ...base, colour: { space: tag(stream.color_space), range: tag(stream.color_range) } };
+}
+
+/**
+ * The one command that decodes a plate's frames for a mask-in: ffmpeg, the plate in, RGB PNGs out at the guide's
+ * size. Plate frames 1 to `count` are written, each file named for its plate frame (f_0040.png is plate frame 40),
+ * picked by frame number and never by the clock. A plate of another size is resampled once, here, with the bicubic
+ * scaler and the flags a recut uses (docs/recipes/RECUT_FROM_RAW_RENDERS.md); a plate of the guide's own size goes
+ * through the same filter untouched in size, for its one conversion to RGB. No model, no second pass. `width` and
+ * `height` are the guide's.
+ *
+ * Every argument is built here. The input is a file the worker fetched from AVT, the output folder is the job's
+ * own, and the numbers are whole and in range. A job row supplies nothing.
+ */
+export function plateDecodeCommand({ ffmpeg, plateFile, outDir, count, width, height } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the plate decode needs ffmpeg");
+  for (const [what, value] of [["plate file", plateFile], ["output folder", outDir]]) {
+    if (!absolute(value)) throw new Error(`the plate decode needs an absolute ${what} path`);
+  }
+  if (outDir.includes("%")) throw new Error("the plate decode's output folder has a % in its path");
+  if (!wholeIn(count, 1, PLATE_DECODE_MAX)) throw new Error(`the plate decode needs a count of frames from 1 to ${PLATE_DECODE_MAX}`);
+  if (!wholeIn(width, 2, PLATE_OUT_MAX) || !wholeIn(height, 2, PLATE_OUT_MAX)) throw new Error(`the plate decode needs the guide's frame size, each side from 2 to ${PLATE_OUT_MAX}`);
+  const graph = [
+    "sws_flags=accurate_rnd+full_chroma_int+bicubic",
+    `[0:v:0]select='between(n,0,${count - 1})',settb=1/1000,setpts=N*40,scale=${width}:${height}:in_range=auto:out_range=full,format=rgb24[plate]`,
+  ].join(";");
+  return [
+    ffmpeg,
+    "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", plateFile,
+    "-filter_complex", graph,
+    "-map", "[plate]",
+    "-an", "-sn", "-dn",
+    "-fps_mode", "passthrough",
+    "-frames:v", String(count),
+    "-start_number", "1",
+    "-pix_fmt", "rgb24",
+    join(outDir, "f_%04d.png"),
+  ];
+}
+
+/**
+ * A mask-in's first command: Blender, headless, on mask_in.py, which renders his take card alone through the
+ * guide's camera. Built from local paths the worker made itself (the guide it wrote from the claim, the record of
+ * which folder of this job the card's frames were decoded into, this job's own folder). The job row supplies no
+ * argument: no sample count, no engine, no size.
+ */
+export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}) {
+  for (const [what, value] of [["blender", blender], ["guideFile", guideFile], ["cardsFile", cardsFile], ["outDir", outDir]]) {
+    if (!absolute(value)) throw new Error(`the mask-in needs an absolute ${what} path`);
+  }
+  return [
+    blender,
+    "--python-exit-code", "1",
+    "-b",
+    "--factory-startup",
+    "-P", maskInCardScriptPath(),
+    "--",
+    "--guide", guideFile,
+    "--cards", cardsFile,
+    "--out", outDir,
+    "--samples", String(SHOT_GUIDE_SAMPLES),
+  ];
+}
+
+/** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette"];
+
+/**
+ * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
+ * own. The finish is written here as JSON from six plain numbers, which the caller has already held to their
+ * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number stops the command being built,
+ * so no text from a job row reaches the command line.
+ */
+export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish } = {}) {
+  if (typeof python !== "string" || python === "") throw new Error("the mask-in needs the worker's Python");
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the mask-in needs ffmpeg");
+  for (const [what, value] of [["cardDir", cardDir], ["plateDir", plateDir], ["conformFile", conformFile], ["inputsFile", inputsFile], ["outDir", outDir]]) {
+    if (!absolute(value)) throw new Error(`the mask-in needs an absolute ${what} path`);
+  }
+  const numbers = {};
+  for (const key of MASK_IN_FINISH_KEYS) {
+    const n = finish?.[key];
+    if (typeof n !== "number" || !Number.isFinite(n) || n < 0 || n > 100) throw new Error(`the mask-in needs the finish's ${key} as a number`);
+    numbers[key] = n;
+  }
+  return [
+    python, "-I", maskInCompScriptPath(),
+    "--card", cardDir,
+    "--plate", plateDir,
+    "--conform", conformFile,
+    "--inputs", inputsFile,
+    "--settings", JSON.stringify(numbers),
+    "--out", outDir,
+    "--ffmpeg", ffmpeg,
+  ];
+}
+
 /** The plate point his pass follows so it writes track.json: his distance and the lens zoom on every frame. */
 export const FINISH_TRACK_POINT = "540,1300";
 

@@ -1,0 +1,271 @@
+import { readFileSync } from "node:fs";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
+import { MASK_IN_WORDS } from "@/lib/storyboard/maskInJob";
+import { MaskInPanel } from "./MaskInPanel";
+
+type Row = Record<string, unknown>;
+const db = vi.hoisted(() => ({
+  tables: {} as Record<string, Record<string, unknown>[]>,
+  rpc: [] as { fn: string; args: unknown }[],
+  rpcAnswer: { data: "j-new" as unknown, error: null as { message: string } | null },
+  /** What the database does when a door is called, so the next read shows it. */
+  onRpc: null as null | ((fn: string, args: Record<string, unknown>) => void),
+  deleted: [] as unknown[],
+  reads: [] as { table: string; columns: string }[],
+}));
+
+// A small stand-in for the database: each table is a list of rows, and a read is held to its eq and in filters.
+vi.mock("@/lib/supabase", () => {
+  const from = (table: string) => {
+    const filters: { kind: "eq" | "in"; column: string; value: unknown }[] = [];
+    let columns = "";
+    let deleting = false;
+    const matching = () => (db.tables[table] ?? []).filter((row) => filters.every((f) => (f.kind === "eq" ? row[f.column] === f.value : (f.value as unknown[]).includes(row[f.column]))));
+    const run = () => {
+      const rows = matching();
+      if (deleting) {
+        db.tables[table] = (db.tables[table] ?? []).filter((row) => !rows.includes(row));
+        db.deleted.push(...rows.map((row) => row.id));
+        return { data: null, error: null };
+      }
+      db.reads.push({ table, columns });
+      return { data: rows, error: null };
+    };
+    const query = {
+      select(asked: string) {
+        columns = asked;
+        return query;
+      },
+      delete() {
+        deleting = true;
+        return query;
+      },
+      eq(column: string, value: unknown) {
+        filters.push({ kind: "eq", column, value });
+        return query;
+      },
+      in(column: string, value: unknown[]) {
+        filters.push({ kind: "in", column, value });
+        return query;
+      },
+      order: () => query,
+      maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
+      then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve().then(run).then(resolve, reject),
+    };
+    return query;
+  };
+  return {
+    supabase: {
+      from,
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        db.rpc.push({ fn, args });
+        if (!db.rpcAnswer.error) db.onRpc?.(fn, args);
+        return db.rpcAnswer;
+      },
+      storage: { from: () => ({ createSignedUrls: async (paths: string[]) => ({ data: paths.map((p) => ({ path: p, signedUrl: `https://signed.test/${p}` })), error: null }) }) },
+    },
+  };
+});
+
+// one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
+const kept = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBody.json", "utf8")) as { spec: Row; plateAssetId: string; maskIn: Row };
+const PLATE = kept.plateAssetId;
+const people = kept.spec.people as Row[];
+const JOB = "00000000-0000-4000-8000-00000000000b";
+const bound = maskInMatchesJob({ id: "m1", guide_id: "00000000-0000-4000-8000-00000000000a", shot_id: String(kept.spec.shot_id), spec_revision: 2, plate_asset_id: PLATE, options: {}, status: "rendering", job_id: JOB }, JOB);
+if (!bound.ok) throw new Error(bound.error);
+const accepted = acceptMaskIn(kept.maskIn, kept.spec, bound);
+if (!accepted.ok) throw new Error(accepted.error);
+const FOLDER = "u/p/guides/g1/mask-ins/j1";
+/** The report as AVT stores it: its own numbers, and where the files were filed. */
+const stored = (songCopy: string | null) => ({
+  ...accepted.value.report,
+  outputs: { bucket: "project-exports", clip: { path: `${FOLDER}/mask_in.mp4`, asset_id: "a1" }, stills: [{ label: "head_closest", frame: 6, path: `${FOLDER}/still_head_closest.png`, asset_id: "a5" }], song_copy_asset_id: songCopy },
+});
+const maskIn = (over: Row = {}): Row => ({ id: "m1", project_id: "p1", guide_id: "g1", spec_revision: 2, plate_asset_id: PLATE, options: {}, status: "queued", error: null, job_id: "j1", created_at: "2026-12-10T22:00:00Z", updated_at: "2026-12-10T22:00:00Z", ...over });
+
+function show(over: { people?: unknown; specRevision?: number } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <MaskInPanel projectId="p1" guideId="g1" people={over.people ?? people} specRevision={over.specRevision ?? 2} />
+    </QueryClientProvider>,
+  );
+}
+const open = () => fireEvent.click(screen.getByTestId("setup-mask-in-open"));
+const typePlate = (value: string) => fireEvent.change(screen.getByTestId("setup-mask-in-plate"), { target: { value } });
+
+beforeEach(() => {
+  db.tables = { mask_ins: [], edit_renders: [], project_assets: [{ id: PLATE, project_id: "p1", asset_type: "generated_clip", file_url: "u/p/generated/plate.mp4" }] };
+  db.rpc = [];
+  db.rpcAnswer = { data: "j-new", error: null };
+  db.onRpc = null;
+  db.deleted = [];
+  db.reads = [];
+});
+
+describe("Mask him in, on a guide's row", () => {
+  it("is one button until it is asked for, and reads nothing before that", async () => {
+    show();
+    expect(screen.getByTestId("setup-mask-in-open").textContent).toBe("Mask him in");
+    expect(screen.queryByTestId("setup-mask-in")).toBeNull();
+    await Promise.resolve();
+    expect(db.reads).toEqual([]);
+    open();
+    expect(screen.getByTestId("setup-mask-in-words").textContent).toBe(MASK_IN_WORDS);
+    expect((await screen.findByTestId("setup-mask-in-empty")).textContent).toBe("No mask-in of this guide yet.");
+    // the list is read without any report
+    expect(db.reads.find((r) => r.table === "mask_ins")!.columns).not.toMatch(/report/);
+    expect(screen.getByTestId("setup-mask-in-queue-help").textContent).toBe("$0. Rendered on your Studio through this guide at spec revision 2. Nothing is generated.");
+    // named for what it is: nothing here is called 3D, and nothing is called approved
+    expect(screen.getByTestId("setup-mask-in").textContent).not.toMatch(/3D|approved|verified/i);
+    fireEvent.click(screen.getByTestId("setup-mask-in-close"));
+    expect(screen.queryByTestId("setup-mask-in")).toBeNull();
+  });
+
+  it("queues through the owner's door with the guide, the plate and only the options that were changed, then follows the job", async () => {
+    db.onRpc = (_fn, args) => {
+      db.tables.mask_ins = [maskIn({ plate_asset_id: args.p_plate_asset_id, options: args.p_options, job_id: "j-new" })];
+      db.tables.edit_renders = [{ id: "j-new", status: "rendering", progress: 0.5, error: null }];
+    };
+    show();
+    open();
+    await screen.findByTestId("setup-mask-in-empty");
+    typePlate(` ${PLATE.toUpperCase()} `);
+    fireEvent.change(screen.getByTestId("setup-mask-in-frame-map"), { target: { value: "index" } });
+    fireEvent.change(screen.getByTestId("setup-mask-in-finish-grain"), { target: { value: "0" } });
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: "g1", p_plate_asset_id: PLATE, p_options: { frame_map: "index", finish: { grain: 0 } } } }]));
+    const row = await screen.findByTestId("setup-mask-in-row");
+    expect(row.getAttribute("data-state")).toBe("rendering");
+    expect(within(row).getByTestId("setup-mask-in-state").textContent).toBe("The Studio is laying him over the plate (50%)…");
+    expect(within(row).getByTestId("setup-mask-in-badge").textContent).toBe("rendering");
+    expect(screen.queryByTestId("setup-mask-in-error")).toBeNull();
+  });
+
+  it("says before the door when the plate is not an id, is not in this project, or is not a video, and when a number is out of bounds", async () => {
+    show();
+    open();
+    await screen.findByTestId("setup-mask-in-empty");
+    const said = async () => [...(await screen.findByTestId("setup-mask-in-error")).querySelectorAll("li")].map((li) => li.textContent);
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    expect(await said()).toEqual(["Give the plate: the id of a video in this project."]);
+    typePlate("/Volumes/T7/plate.mp4");
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    expect(await said()).toEqual(["The plate is named by its asset id (a uuid), not by a file name, a path or a link."]);
+    typePlate(PLATE);
+    fireEvent.change(screen.getByTestId("setup-mask-in-finish-wrap"), { target: { value: "0.5" } });
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    expect(await said()).toEqual(["options.finish.wrap must be between 0 and 0.15."]);
+    fireEvent.change(screen.getByTestId("setup-mask-in-finish-wrap"), { target: { value: "" } });
+    db.tables.project_assets = [{ id: PLATE, project_id: "p2", asset_type: "generated_clip" }];
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    await waitFor(async () => expect((await said())[0]).toMatch(/was not found in this project\. A plate is a video in this project/));
+    db.tables.project_assets = [{ id: PLATE, project_id: "p1", asset_type: "reference_image" }];
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    await waitFor(async () => expect((await said())[0]).toMatch(/is not a video \(it is reference image\)/));
+    expect(db.rpc).toEqual([]);
+  });
+
+  it("shows the database's refusal word for word", async () => {
+    db.rpcAnswer = { data: null, error: { message: "this guide already has 40 mask-ins. Delete one first." } };
+    show();
+    open();
+    await screen.findByTestId("setup-mask-in-empty");
+    typePlate(PLATE);
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    expect((await screen.findByTestId("setup-mask-in-error")).textContent).toBe("this guide already has 40 mask-ins. Delete one first.");
+  });
+
+  it("offers no form on a guide that does not have exactly one take card, and says why", async () => {
+    show({ people: [...people, { ...people.find((p) => p.kind === "take_card"), name: "him2" }] });
+    open();
+    expect(screen.getByTestId("setup-mask-in-guide-refusal").textContent).toMatch(/^A mask-in lays one take card over a plate, and this guide has 2\./);
+    expect(screen.queryByTestId("setup-mask-in-form")).toBeNull();
+  });
+
+  it("for a rendered one plays its clip, shows his head at the closest frame, the proof, and what there is to know", async () => {
+    db.tables.mask_ins = [
+      maskIn({ id: "m3", status: "failed", error: "the plate has 4 frames and the guide needs plate frames 1 to 6 (6 guide frames, one each). A mask-in does not hold, loop or stretch a plate.", job_id: "j3", created_at: "2026-12-10T23:00:00Z" }),
+      maskIn({ id: "m2", status: "complete", job_id: "j2", clip_path: `${FOLDER}/mask_in.mp4`, report: stored("a9"), created_at: "2026-12-10T22:30:00Z" }),
+      maskIn({ id: "m1", status: "complete", spec_revision: 1, plate_asset_id: null, clip_path: `${FOLDER}/mask_in.mp4`, report: stored(null) }),
+    ];
+    db.tables.project_assets.push({ id: "a9", project_id: "p1", asset_type: "edited_clip", file_url: `${FOLDER}/mask_in_song.mp4`, metadata_json: { bucket: "project-exports", song_review_copy: true } });
+    show();
+    open();
+    const rows = await screen.findAllByTestId("setup-mask-in-row");
+    expect(rows.map((r) => [r.getAttribute("data-mask-in-id"), r.getAttribute("data-state")])).toEqual([
+      ["m3", "failed"],
+      ["m2", "complete"],
+      ["m1", "complete"],
+    ]);
+    expect(within(rows[0]).getByTestId("setup-mask-in-state").textContent).toBe("Failed. the plate has 4 frames and the guide needs plate frames 1 to 6 (6 guide frames, one each). A mask-in does not hold, loop or stretch a plate.");
+    expect(within(rows[0]).queryByTestId("setup-mask-in-render")).toBeNull();
+    expect(within(rows[1]).getByTestId("setup-mask-in-state").textContent).toBe("Rendered. The clip below is a draft: not selected, not judged, not the final picture.");
+
+    // the copy with the song under it plays with its sound; the silent clip plays muted
+    const song = (await within(rows[1]).findByTestId("setup-mask-in-clip")) as HTMLVideoElement;
+    await waitFor(() => expect(song.getAttribute("src")).toBe(`https://signed.test/${FOLDER}/mask_in_song.mp4`));
+    expect(song.getAttribute("data-sound")).toBe("song");
+    expect(song.muted).toBe(false);
+    const silent = (await within(rows[2]).findByTestId("setup-mask-in-clip")) as HTMLVideoElement;
+    expect(silent.getAttribute("src")).toBe(`https://signed.test/${FOLDER}/mask_in.mp4`);
+    expect(silent.muted).toBe(true);
+    // the outline check: his head where his face is widest
+    const head = (await within(rows[1]).findByTestId("setup-mask-in-head")) as HTMLImageElement;
+    expect(head.getAttribute("src")).toBe(`https://signed.test/${FOLDER}/still_head_closest.png`);
+    expect(rows[1].textContent).toMatch(/His head where his face is widest \(frame 6\), cut from the frame and not resized\. Look at his outline here\./);
+    // the proof, in the report's own number
+    const proof = within(rows[1]).getByTestId("setup-mask-in-proof");
+    expect(proof.getAttribute("data-levels")).toBe("0");
+    expect(proof.textContent).toMatch(/^Proof: inside the solid core of his matte the picture is his own take, 0 of 255 levels apart on [\d,]+ pixels\.$/);
+    const warned = within(rows[1]).getByTestId("setup-mask-in-warnings");
+    expect(warned.querySelector("p")?.textContent).toBe(accepted.value.headline);
+    expect([...warned.querySelectorAll("li")].map((li) => li.textContent)).toEqual(accepted.value.warnings);
+    const facts = [...within(rows[1]).getByTestId("setup-mask-in-facts").querySelectorAll("li")].map((li) => li.textContent);
+    expect(facts[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
+    expect(facts.join(" ")).toMatch(/resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
+    expect(facts.join(" ")).toMatch(/His face is \d+ px wide on the first frame/);
+    expect(facts.at(-1)).toBe("Outline finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0.");
+    // a mask-in of an older revision of the guide, and one whose plate has since been deleted, say so
+    expect(within(rows[2]).getByTestId("setup-mask-in-older").textContent).toBe("The guide has been saved since (it is at spec revision 2). This is the move as it was at revision 1.");
+    expect(rows[2].textContent).toMatch(/Plate deleted since, guide at spec revision 1/);
+    expect(within(rows[1]).queryByTestId("setup-mask-in-older")).toBeNull();
+    expect(screen.getByTestId("setup-mask-in").textContent).not.toMatch(/3D|approved|verified/i);
+  });
+
+  it("deletes a mask-in only after a yes in the app's own dialog", async () => {
+    db.tables.mask_ins = [maskIn({ status: "failed", error: "x" })];
+    show();
+    open();
+    fireEvent.click(await screen.findByTestId("setup-mask-in-delete"));
+    expect(db.deleted).toEqual([]);
+    fireEvent.click(await screen.findByTestId("setup-mask-in-delete-yes"));
+    await waitFor(() => expect(db.deleted).toEqual(["m1"]));
+    expect((await screen.findByTestId("setup-mask-in-empty")).textContent).toBe("No mask-in of this guide yet.");
+  });
+
+  it("stops waiting on a mask-in whose job is gone, and says so", async () => {
+    db.tables.mask_ins = [maskIn({ status: "rendering" })];
+    show();
+    open();
+    const row = await screen.findByTestId("setup-mask-in-row");
+    expect(row.getAttribute("data-state")).toBe("failed");
+    expect(within(row).getByTestId("setup-mask-in-state").textContent).toBe("Its render is gone: the job is not in the queue any more. Nothing was rendered. Queue it again.");
+  });
+
+  it("never writes a signed link to the console", async () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((k) => vi.spyOn(console, k).mockImplementation(() => {}));
+    db.tables.mask_ins = [maskIn({ status: "complete", clip_path: `${FOLDER}/mask_in.mp4`, report: stored(null) })];
+    show();
+    open();
+    await screen.findByTestId("setup-mask-in-clip");
+    for (const spy of spies) {
+      expect(JSON.stringify(spy.mock.calls)).not.toMatch(/signed\.test|token=/);
+      spy.mockRestore();
+    }
+  });
+});
