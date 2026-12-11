@@ -472,7 +472,8 @@ describe("what an outside caller is shown of montage-shot (the avt-mcp catalog)"
     expect(doc?.request).toContain("continuous?: {");
     expect(doc?.request).toContain("guide?: { assetId: string };");
     expect(doc?.request).toContain('resolution?: "720p" | "1080p" | "480p";');
-    expect(doc?.request).toContain("`performance: true` when he raps in it, `false` when his mouth is at rest");
+    expect(doc?.request).toContain("he is masked in, never redrawn");
+    expect(doc?.request).not.toContain("goes through ALTER");
     expect(doc?.request.endsWith("…")).toBe(false);
     expect(doc?.request.trimEnd().endsWith("}")).toBe(true);
   });
