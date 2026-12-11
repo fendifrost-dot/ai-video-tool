@@ -213,6 +213,8 @@ export async function advanceJob(input: ProgressJob, deps: ProgressDeps): Promis
     return { jobId: job.id, did, state: "finished", ...(note ? { note } : {}) };
   };
   const age = deps.now().getTime() - Date.parse(job.created_at);
+  /** True while a download that was counted before it began has not returned: its failure is not counted twice. */
+  let counted = false;
 
   try {
     if (job.finalized_at) return { jobId: job.id, did, state: "finished" };
@@ -263,19 +265,32 @@ export async function advanceJob(input: ProgressJob, deps: ProgressDeps): Promis
           did.push("refused: ownership");
           return await finish();
         }
-        // the attempt is counted BEFORE the download, so a worker killed mid-download (memory, time) still counts
-        // and a poisoned row cannot be claimed for ever; a download that returns takes the count back
-        const attempts = (job.progress_failures ?? 0) + 1;
-        if (attempts >= MAX_FAILURES) {
-          await set({ status: "failed", error_text: `the dressed clip could not be downloaded in ${attempts} attempts`.slice(0, 500), progress_note: "given up: download attempts" });
-          did.push("given up: download attempts");
-          return await finish();
-        }
-        await set({ progress_failures: attempts, progress_note: `download attempt ${attempts}` });
       }
+      // The attempt is counted BEFORE the download, for EVERY job, so a worker killed mid-download (memory, time)
+      // still counts and a poisoned row cannot be claimed for ever. A download that returns takes the count back.
+      // (Until 11 Dec 2026 only a dressed job was counted here: a plain job whose save killed the function was
+      // claimed again every minute and held up every job behind it, a paid plate among them.)
+      const attempts = (job.progress_failures ?? 0) + 1;
+      if (attempts >= MAX_FAILURES) {
+        if (dressedEarly) {
+          await set({ status: "failed", progress_failures: attempts, error_text: `the dressed clip could not be downloaded in ${attempts} attempts`.slice(0, 500), progress_note: "given up: download attempts" });
+        } else {
+          // the provider finished it and it is paid for: the status stays as it is, and the row says where the clip is
+          await set({
+            progress_failures: attempts,
+            error_text: job.error_text ?? `the clip was rendered but could not be saved in ${attempts} attempts; it is still with the provider under request ${job.external_job_id}`.slice(0, 500),
+            progress_note: "given up: download attempts",
+          });
+        }
+        did.push("given up: download attempts");
+        return await finish();
+      }
+      await set({ progress_failures: attempts, progress_note: `download attempt ${attempts}` });
+      counted = true;
       const assetId = await deps.saveClip(job);
+      counted = false;
       job = { ...job, result_asset_id: assetId };
-      if (dressedEarly) await set({ progress_failures: Math.max(0, (job.progress_failures ?? 1) - 1), progress_note: null });
+      await set({ progress_failures: attempts - 1, progress_note: null });
       did.push("saved");
     }
 
@@ -335,7 +350,8 @@ export async function advanceJob(input: ProgressJob, deps: ProgressDeps): Promis
     await set({ request_payload_json: { ...payloadOf(job), settings: { ...settings, attachedAt: deps.now().toISOString(), attachedBy: "server" } } });
     return await finish();
   } catch (e) {
-    const failures = (job.progress_failures ?? 0) + 1;
+    // a download counted before it began is already on the row: a thrown download is that same attempt, not a second
+    const failures = (job.progress_failures ?? 0) + (counted ? 0 : 1);
     const note = words(e);
     if (failures >= MAX_FAILURES) {
       // given up on, said plainly: what is paid for stays on record (the job, the provider's reply, a saved clip)

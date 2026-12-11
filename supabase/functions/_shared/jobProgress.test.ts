@@ -184,6 +184,71 @@ describe("a finished moving plate", () => {
   });
 });
 
+describe("every job's download is counted before it begins (a save that kills the function cannot jam the runner)", () => {
+  it("the attempt is on the row BEFORE the download starts, and a download that returns takes it back", async () => {
+    const seen: unknown[] = [];
+    const { d, patches } = deps();
+    const save = d.saveClip;
+    d.saveClip = async (j) => {
+      seen.push(patches.at(-1));
+      return save(j);
+    };
+    const r = await advanceJob(job(), d);
+    expect(seen).toEqual([{ progress_failures: 1, progress_note: "download attempt 1" }]);
+    expect(patches[1]).toEqual({ progress_failures: 0, progress_note: null });
+    expect(r.did[0]).toBe("saved");
+    expect(r.state).toBe("finished");
+  });
+
+  it("a row whose earlier downloads never returned is closed without another download, its paid status kept and the request named", async () => {
+    const { d, calls, patches } = deps();
+    const r = await advanceJob(job({ progress_failures: 5, progress_note: "download attempt 5" }), d);
+    expect(calls).toEqual([]);
+    expect(r).toMatchObject({ state: "finished", did: ["given up: download attempts", "finished"] });
+    expect(patches[0]).toEqual({
+      progress_failures: 6,
+      error_text: "the clip was rendered but could not be saved in 6 attempts; it is still with the provider under request ext-1",
+      progress_note: "given up: download attempts",
+    });
+    expect(patches.some((p) => "status" in p)).toBe(false);
+    expect(patches.at(-1)?.finalized_at).toBe("2026-10-16T01:00:00.000Z");
+  });
+
+  it("one killed download is one attempt: the fifth still downloads, the sixth does not", async () => {
+    const fifth = deps();
+    expect((await advanceJob(job({ progress_failures: 4 }), fifth.d)).did[0]).toBe("saved");
+    expect(fifth.patches[0]).toEqual({ progress_failures: 5, progress_note: "download attempt 5" });
+    const sixth = deps();
+    expect((await advanceJob(job({ progress_failures: 5 }), sixth.d)).did[0]).toBe("given up: download attempts");
+    expect(sixth.calls).toEqual([]);
+  });
+
+  it("a download that throws is the same attempt, counted once, and the job is tried again", async () => {
+    const { d, patches } = deps({
+      saveClip: async () => {
+        throw new Error("the provider's file could not be read");
+      },
+    });
+    const r = await advanceJob(job(), d);
+    expect(r).toMatchObject({ state: "retry", note: "the provider's file could not be read" });
+    expect(patches).toEqual([
+      { progress_failures: 1, progress_note: "download attempt 1" },
+      { progress_failures: 1, progress_note: "the provider's file could not be read" },
+    ]);
+  });
+
+  it("a failure after the clip is saved is still counted on its own", async () => {
+    const { d, patches } = deps({
+      assetMeta: async () => {
+        throw new Error("could not read the clip's record");
+      },
+    });
+    const r = await advanceJob(job(), d);
+    expect(r.state).toBe("retry");
+    expect(patches.at(-1)).toEqual({ progress_failures: 1, progress_note: "could not read the clip's record" });
+  });
+});
+
 describe("a restaged clip is filed at the length it was asked for", () => {
   const job = (payload: Record<string, unknown>) =>
     ({ id: "j", user_id: "u", project_id: "p", provider: "higgsfield", status: "completed", external_job_id: null, error_text: null, result_asset_id: "a", response_payload_json: null, created_at: "", finalized_at: null, request_payload_json: payload }) as unknown as Parameters<typeof restagedFrom>[0];
