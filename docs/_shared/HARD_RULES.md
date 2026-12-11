@@ -39,6 +39,10 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   movements, character and scene continuity"; a "full virtual reality cgi set" with him placed in it "was never the
   workflow"). The build is judged on layout, position and motion. It is not polished toward a photograph, and its
   render is not the final picture. One page: [`docs/rules/BLENDER_SCENE_THEN_SEEDANCE.md`](../rules/BLENDER_SCENE_THEN_SEEDANCE.md).
+- **His filmed performance is masked in, never redrawn** (Fendi, 10 Dec 2026, evening CT: "I should be masked into the
+  shot, not redrawn ... This is not the verified method"; "my front side stays my exact performance shot"). The guide
+  and Seedance make the place and its people without him; his take goes in over it. His side and back come from his
+  other takes, redrawn only if the camera goes there. One page: [`docs/rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md).
 - **What the full build needs from him is said up front**, before he plans on it: a scan, a shoot, a paid generation.
 - **Until a full 3D result is approved** the workflow is an approved direction in
   [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md#full-3d-set-and-performer) (`full-3d-set-and-performer`) and a gap in
