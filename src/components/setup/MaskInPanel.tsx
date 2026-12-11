@@ -11,6 +11,7 @@ import { bucketOfAsset } from "@/lib/queries/storyboard";
 import {
   FINISH_BOUNDS,
   FINISH_DEFAULTS,
+  MATTE_EDGE_WORDS,
   MASK_IN_JOB_GONE,
   MASK_IN_LIMIT_LINE,
   MASK_IN_WORDS,
@@ -300,7 +301,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             </select>
           </label>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">
-            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off)</summary>
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, and the matte ceiling is off at 1)</summary>
             <div className="mt-1 flex flex-wrap gap-2">
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
@@ -310,6 +311,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
               ))}
             </div>
             <p className="mt-1 text-[10px] text-foreground/45">The edge tween is written down and not applied: nothing across time is done to his matte. The grain is laid once, last.</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-edge-help">{MATTE_EDGE_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" className="h-8 text-[11px]" disabled={sending} onClick={() => void queue()} data-testid="setup-mask-in-queue">

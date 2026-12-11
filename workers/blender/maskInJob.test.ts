@@ -728,3 +728,76 @@ describe.skipIf(!hasAll)("a mask-in on the worker, for real: Blender, ffmpeg and
     expect(changed(() => {}, { plateAssetId: TAKE_ID })).toMatchObject({ ok: false });
   });
 });
+
+describe.skipIf(!hasAll)("a mask-in that firms the soft edge of his matte, for real: the same synthetic take and plate, matte floor 0.15 and ceiling 0.6", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  const spec = spec6();
+  // edge colour, wrap and grain off, as on the Meditate B1 draft this option was made for
+  const asked = { finish: { matte_floor: 0.15, matte_ceiling: 0.6, edge_colour: 0, wrap: 0, grain: 0 } };
+  const options = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-firm-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=24", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate]);
+    const files: Record<string, string> = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4") };
+    const claim = claimOf(spec);
+    body = (await runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: asked } }, {
+      workDir: join(dir, "job"),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void said.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => ({ sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null })) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    })) as typeof body;
+    // AVT_WRITE_MASK_IN_FIXTURE=1 keeps this run's body beside the plain one, for the edge function's own tests
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodyFirmed.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, options, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("says the matte was firmed, with the two numbers, what it did at his head and which way his outline moved", () => {
+    const matte = body.maskIn.report.matte as Rec;
+    expect(matte.used).toMatch(/^FIRMED, not as it came/);
+    const firmed = matte.firmed as Rec;
+    expect(firmed).toMatchObject({ applied: true, floor: 0.15, ceiling: 0.6, edge_line_at: 0.375, edge_moves: "outward" });
+    const at = firmed.head_still as Rec;
+    expect(at.part_clear as number).toBeGreaterThan(0);
+    expect((at.to_solid as number) + (at.to_clear as number) + (at.still_part_clear as number)).toBe(at.part_clear);
+    expect(at.to_solid as number).toBeGreaterThan(0);
+    expect(said.some((l) => l.event === "mask_in" && /^matte: the soft edge of his matte was firmed \(matte floor 0\.15, ceiling 0\.6\)\. This is not the matte as it came/.test(l.detail))).toBe(true);
+    expect((body.maskIn.report.warnings as string[]).join(" ")).toMatch(/the soft edge of his matte was firmed \(matte floor 0\.15, ceiling 0\.6\)/);
+    expect((body.maskIn.report.his_pixels as Rec).matte).toMatch(/this is not the matte as it came, and it is a test until the owner judges it/);
+    expect(((body.maskIn.report.finish as Rec).order as string[])[0]).toMatch(/^the soft edge of his matte firmed/);
+  });
+
+  it("still proves his pixels at 0, on a core that holds the whole deep core of the matte as it came", () => {
+    const proof = body.maskIn.report.proof as Rec;
+    expect(proof.levels).toBe(0);
+    expect(proof.core_alpha).toBe("firmed");
+    expect(proof.pixels_as_it_came as number).toBeGreaterThan(1000);
+    expect(proof.pixels as number).toBeGreaterThanOrEqual(proof.pixels_as_it_came as number);
+  });
+
+  it("is a report AVT accepts for the job that asked for it, and refuses for a job that did not, or asked other numbers", () => {
+    const bound = { plateAssetId: PLATE_ID, options };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    expect((value.report.matte as Rec).used).toMatch(/^FIRMED, not as it came/);
+    expect(value.warnings.join(" ")).toMatch(/The soft edge of his matte was firmed \(matte floor 0\.15, ceiling 0\.6\), on his whole outline and on every frame/);
+    const plain = (validateMaskInOptions({ finish: { edge_colour: 0, wrap: 0, grain: 0 } }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: plain })).toMatchObject({ ok: false });
+    const other = (validateMaskInOptions({ finish: { ...asked.finish, matte_ceiling: 0.7 } }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: other })).toMatchObject({ ok: false });
+  });
+});

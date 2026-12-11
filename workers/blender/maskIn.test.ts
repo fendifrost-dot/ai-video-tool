@@ -33,7 +33,9 @@ describe("a mask-in's rules are one text in the worker and the edge function", (
 describe("the outline finish's numbers", () => {
   it("are the chain's own by default: edge colour 3, edge tween 6, wrap 0.15, one grain 1.7", () => {
     // docs/videos/meditate/build/01_THE_CHAIN.md step 11
-    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0 });
+    // the two matte numbers rest at 0 and 1: the matte is used as it came unless a render asks otherwise
+    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1 });
+    expect(worker.maskInMatteFirmed(worker.MASK_IN_FINISH)).toBe(false);
     const got = worker.validateMaskInOptions(undefined);
     expect(got).toEqual({ ok: true, errors: [], options: { frame_map: null, finish: { ...worker.MASK_IN_FINISH } } });
     expect(worker.validateMaskInOptions(null).ok).toBe(true);
@@ -41,15 +43,59 @@ describe("the outline finish's numbers", () => {
   });
 
   it("has no choke of the matte to ask for, and the wrap stops at 0.15", () => {
-    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette"]);
+    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling"]);
     expect(worker.validateMaskInOptions({ finish: { edge_choke: 0.15 } }).errors[0]).toContain("options.finish.edge_choke is not a number of the outline finish");
     expect(worker.validateMaskInOptions({ finish: { wrap: 0.5 } }).errors).toEqual(["options.finish.wrap must be between 0 and 0.15"]);
+  });
+
+  it("firms the soft edge of his matte only when a render asks, inside bounds that keep the two numbers apart", () => {
+    expect(worker.MASK_IN_BOUNDS.matte_floor).toEqual([0, 0.4]);
+    expect(worker.MASK_IN_BOUNDS.matte_ceiling).toEqual([0.5, 1]);
+    const asked = worker.validateMaskInOptions({ finish: { matte_floor: 0.15, matte_ceiling: 0.6 } });
+    expect(asked.ok).toBe(true);
+    expect(asked.options.finish).toEqual({ ...worker.MASK_IN_FINISH, matte_floor: 0.15, matte_ceiling: 0.6 });
+    expect(worker.maskInMatteFirmed(asked.options.finish)).toBe(true);
+    expect(worker.maskInMatteFirmed({ matte_floor: 0, matte_ceiling: 0.9 })).toBe(true);
+    expect(worker.maskInMatteFirmed({ matte_floor: 0.1, matte_ceiling: 1 })).toBe(true);
+    expect(worker.maskInMatteFirmed({})).toBe(false);
+    expect(worker.validateMaskInOptions({ finish: { matte_floor: 0.41 } }).errors).toEqual(["options.finish.matte_floor must be between 0 and 0.4"]);
+    expect(worker.validateMaskInOptions({ finish: { matte_ceiling: 0.49 } }).errors).toEqual(["options.finish.matte_ceiling must be between 0.5 and 1"]);
+    expect(worker.validateMaskInOptions({ finish: { matte_floor: "0.2" } }).errors).toEqual(["options.finish.matte_floor must be a number"]);
+    // the least the two can stand apart is the gap the bounds leave, and it is allowed
+    expect(worker.validateMaskInOptions({ finish: { matte_floor: 0.4, matte_ceiling: 0.5 } }).ok).toBe(true);
+    expect(worker.MASK_IN_BOUNDS.matte_ceiling[0] - worker.MASK_IN_BOUNDS.matte_floor[1]).toBeCloseTo(worker.MASK_IN_MATTE_SPAN_MIN, 9);
+  });
+
+  it("says in words what firming is: the whole outline, every frame, never a touch-up, and which way his outline moves", () => {
+    expect(worker.maskInMatteWords(worker.MASK_IN_FINISH)).toEqual({ firmed: false, floor: 0, ceiling: 1, used: worker.MASK_IN_MATTE_AS_IT_CAME, line: "his matte is used as it came" });
+    expect(worker.maskInMatteWords({})).toMatchObject({ firmed: false });
+    const out = worker.maskInMatteWords({ matte_floor: 0.15, matte_ceiling: 0.6 });
+    expect(out).toMatchObject({ firmed: true, floor: 0.15, ceiling: 0.6, numbers: "matte floor 0.15, ceiling 0.6", edge_line_at: 0.375, edge_moves: "outward" });
+    expect(out.used).toMatch(/^FIRMED, not as it came/);
+    expect(out.used).toMatch(/on his whole outline/);
+    expect(out.line).toMatch(/a test until the owner judges it/);
+    expect(out.floor_cuts).toMatch(/what a choke does to that part/);
+    expect(worker.maskInMatteWords({ matte_floor: 0.3, matte_ceiling: 0.9 })).toMatchObject({ edge_line_at: 0.6, edge_moves: "inward" });
+    expect(worker.maskInMatteWords({ matte_floor: 0.3, matte_ceiling: 0.9 }).edge_moves_words).toMatch(/what a choke does/);
+    expect(worker.maskInMatteWords({ matte_floor: 0.2, matte_ceiling: 0.8 })).toMatchObject({ edge_line_at: 0.5, edge_moves: "nowhere" });
+    expect(worker.maskInMatteWords({ matte_floor: 0, matte_ceiling: 0.7 }).floor_cuts).toMatch(/^the floor is 0/);
+    // nothing in these words speaks of him being made again
+    expect(JSON.stringify(out)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+  });
+
+  it("holds the Python to the same two bounds and the same least gap", () => {
+    const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+    expect(comp).toMatch(/"matte_floor": \(0\.0, 0\.4\),/);
+    expect(comp).toMatch(/"matte_ceiling": \(0\.5, 1\.0\),/);
+    expect(Number((comp.match(/^MATTE_SPAN_MIN = ([0-9.]+)/m) ?? [])[1])).toBe(worker.MASK_IN_MATTE_SPAN_MIN);
+    expect(Number((comp.match(/^LARGER_THAN_TAKE = ([0-9.]+)/m) ?? [])[1])).toBe(worker.MASK_IN_LARGER_THAN_TAKE);
+    expect(comp).toContain(`MATTE_AS_IT_CAME = "${worker.MASK_IN_MATTE_AS_IT_CAME}"`);
   });
 
   it("can each be set per render, and 0 switches a step off", () => {
     const got = worker.validateMaskInOptions({ finish: { edge_colour: 0, wrap: 0, grain: 0, vignette: 0.1 }, frame_map: "index", note: "draft 2" });
     expect(got.ok).toBe(true);
-    expect(got.options).toEqual({ frame_map: "index", finish: { edge_colour: 0, edge_tween: 6, wrap: 0, grain: 0, grain_size: 0.9, vignette: 0.1 }, note: "draft 2" });
+    expect(got.options).toEqual({ frame_map: "index", finish: { edge_colour: 0, edge_tween: 6, wrap: 0, grain: 0, grain_size: 0.9, vignette: 0.1, matte_floor: 0, matte_ceiling: 1 }, note: "draft 2" });
   });
 
   it("refuses what is not a plain number in bounds, an unknown option, and options that are not a small record", () => {
@@ -399,7 +445,8 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: `${wide}x` }).errors).toEqual(["options.note must be text of 400 characters or fewer"]);
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
-    const sql = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
+    // the door as the newest migration leaves it
+    const sql = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });

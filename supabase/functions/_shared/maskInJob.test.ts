@@ -417,9 +417,25 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 });
 
-describe("the SQL door (supabase/migrations/20261211000000_mask_ins.sql), read as text and held to the same numbers", () => {
-  const sql = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
+describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211120000_mask_in_matte_edge.sql), read as text and held to the same numbers", () => {
+  const first = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
   const door = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
+  const firstDoor = first.slice(first.indexOf("create or replace function public.queue_mask_in"));
+
+  it("is the first door with two more finish numbers and nothing else changed: the same signature, rights and body", () => {
+    const strip = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => !/^\s*--/.test(line) && !/when 'matte_(floor|ceiling)'/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .join("\n");
+    expect(strip(door)).toBe(strip(firstDoor));
+    expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
+    expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
+    // nothing but the function: no table, policy or column
+    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+  });
 
   it("holds every finish number to the bounds the worker and the edge function hold it to, and knows no other", () => {
     const rows = [...door.matchAll(/when '([a-z_]+)' then v_low := ([0-9.]+); v_high := ([0-9.]+);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]);
@@ -448,11 +464,12 @@ describe("the SQL door (supabase/migrations/20261211000000_mask_ins.sql), read a
     expect(door).toMatch(/security definer\s+set search_path = public, pg_temp/);
     expect(sql).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(sql).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
-    expect(sql).toContain("alter table public.mask_ins enable row level security;");
-    expect(sql).toContain("revoke all on table public.mask_ins from anon, authenticated;");
-    expect(sql).toContain("grant select, delete on table public.mask_ins to authenticated;");
+    // the table and its rights are the first migration's; the newer one replaces the function and touches neither
+    expect(first).toContain("alter table public.mask_ins enable row level security;");
+    expect(first).toContain("revoke all on table public.mask_ins from anon, authenticated;");
+    expect(first).toContain("grant select, delete on table public.mask_ins to authenticated;");
     // no policy lets a client insert or update a row: the door and the worker API are the only writers
-    const policies = [...sql.matchAll(/create policy [^;]+;/g)].map((m) => m[0]);
+    const policies = [...first.matchAll(/create policy [^;]+;/g)].map((m) => m[0]);
     expect(policies.length).toBeGreaterThan(0);
     for (const policy of policies) {
       expect(policy).toMatch(/for (select|delete)/);
@@ -472,5 +489,78 @@ describe("the camera check a guide and a mask-in share", () => {
     expect(acceptShotGuide(body(), spec)).toMatchObject({ ok: true });
     expect(acceptShotGuide(body((r) => void (((r.camera as Rec).at as number[][])[0][0] += 0.5)), spec)).toMatchObject({ ok: false, error: expect.stringMatching(/m from the guide's key at frame 1: this is not a render of this guide$/) });
     expect(acceptShotGuide(body((r) => void (((r.camera as Rec).at as number[][])[5][0] += 0.5)), spec)).toMatchObject({ ok: false, error: expect.stringMatching(/where the guide's keys put it on frame 6: this is not a render of this guide$/) });
+  });
+});
+
+describe("a mask-in that firmed the soft edge of his matte (a real run kept as workers/blender/__fixtures__/maskInBodyFirmed.json)", () => {
+  const firm = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyFirmed.json", "utf8")) as { spec: Rec; plateAssetId: string; options: MaskInOptions; maskIn: Rec };
+  const firmBound = { plateAssetId: firm.plateAssetId, options: firm.options };
+  const firmChanged = (edit: (b: { report: Rec }) => void, over: Partial<typeof firmBound> = {}) => {
+    const copy = JSON.parse(JSON.stringify(firm.maskIn));
+    edit(copy);
+    return acceptMaskIn(copy, firm.spec, { ...firmBound, ...over });
+  };
+
+  it("is accepted for the job that asked for it, and the kept report says the matte was firmed, how, and that it is a test", () => {
+    expect(firm.options.finish).toMatchObject({ matte_floor: 0.15, matte_ceiling: 0.6 });
+    const got = acceptMaskIn(firm.maskIn, firm.spec, firmBound);
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    const matte = report.matte as Rec;
+    expect(matte.used).toMatch(/^FIRMED, not as it came: the soft edge of his matte was remapped on every frame by itself \(matte floor 0\.15, ceiling 0\.6\), on his whole outline/);
+    const firmed = matte.firmed as Rec;
+    expect(firmed).toMatchObject({ applied: true, floor: 0.15, ceiling: 0.6, edge_line_at: 0.375, edge_moves: "outward" });
+    const at = firmed.head_still as Rec;
+    expect((at.to_solid as number) + (at.to_clear as number) + (at.still_part_clear as number)).toBe(at.part_clear);
+    expect(report.his_pixels).toMatchObject({ resampled_times: 1, matte: expect.stringMatching(/this is not the matte as it came, and it is a test until the owner judges it/) });
+    expect(((report.finish as Rec).order as string[])[0]).toMatch(/^the soft edge of his matte firmed \(matte floor 0\.15, ceiling 0\.6\)/);
+    expect(((report.finish as Rec).not_done as string[]).join(" ")).not.toMatch(/a choke of the matte/);
+    const proof = report.proof as Rec;
+    expect(proof).toMatchObject({ levels: 0, core_alpha: "firmed" });
+    expect(proof.pixels as number).toBeGreaterThanOrEqual(proof.pixels_as_it_came as number);
+    const line = (report.warnings as string[]).find((w) => w.startsWith("The soft edge of his matte was firmed"));
+    expect(line).toMatch(/on his whole outline and on every frame/);
+    expect(line).toMatch(/This is not the matte as it came/);
+    expect(line).toMatch(/It is a test until the owner judges it\.$/);
+    expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+  });
+
+  it("says, as a thing to know, when edge colour is on and his take is shown larger than its own size", () => {
+    const plain = (acceptMaskIn(kept.maskIn, kept.spec, bound) as { value: MaskInResult }).value.report;
+    const line = /^His take is shown larger than its own size \(up to 1\.82 frame pixels to one pixel of his take\)/;
+    const enlarged = JSON.parse(JSON.stringify(plain)) as Rec;
+    ((enlarged.card_resample as Rec).shown_px_per_take_px as Rec).most = 1.82;
+    (enlarged.matte as Rec).soft_edge = { take_px: 7, px_at_most: 13, frame: 6 };
+    const said = (maskInVerdict(enlarged) as { lines: string[] }).lines.find((l) => line.test(l));
+    expect(said).toMatch(/lays one flat colour over a band about 13 pixels wide round his outline \(his soft edge is about 7 take pixels wide at his head on frame 6\)/);
+    expect(said).toMatch(/Edge colour 0 and wrap 0 removed that band on Meditate B1/);
+    // not said with edge colour off, nor with him at his take's own size or smaller
+    ((enlarged.finish as Rec).settings as Rec).edge_colour = 0;
+    expect((maskInVerdict(enlarged) as { lines: string[] }).lines.some((l) => line.test(l))).toBe(false);
+    ((enlarged.finish as Rec).settings as Rec).edge_colour = 3;
+    ((enlarged.card_resample as Rec).shown_px_per_take_px as Rec).most = 1;
+    expect((maskInVerdict(enlarged) as { lines: string[] }).lines.some((l) => /shown larger than its own size/.test(l))).toBe(false);
+  });
+
+  it("is refused for a job that asked for the matte as it came, or for other numbers, and a plain report is refused for a job that asked for firming", () => {
+    const plain = { ...firm.options, finish: { ...firm.options.finish, matte_floor: 0, matte_ceiling: 1 } };
+    expect(errorOf(firmChanged(() => {}, { options: plain }))).toMatch(/matte_floor|matte as it came/);
+    expect(errorOf(firmChanged(() => {}, { options: { ...firm.options, finish: { ...firm.options.finish, matte_ceiling: 0.7 } } }))).toMatch(/matte_ceiling/);
+    // the settings agree and the report's own account of the matte does not
+    expect(errorOf(firmChanged((b) => void (((b.report.matte as Rec).firmed as Rec).applied = false)))).toMatch(/asked for the soft edge of his matte to be firmed, and the report does not say it was/);
+    expect(errorOf(firmChanged((b) => void delete (b.report.matte as Rec).firmed))).toMatch(/The worker may be older than this option/);
+    expect(errorOf(firmChanged((b) => void (((b.report.matte as Rec).firmed as Rec).ceiling = 0.7)))).toMatch(/matte floor and ceiling are not the two this mask-in asked for/);
+    expect(errorOf(firmChanged((b) => void ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_solid = -1)))).toMatch(/what firming did to his matte at his head/);
+    expect(errorOf(firmChanged((b) => void ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_clear = ((((b.report.matte as Rec).firmed as Rec).head_still as Rec).to_clear as number) + 1)))).toMatch(/what firming did to his matte at his head/);
+    expect(errorOf(firmChanged((b) => void ((b.report.proof as Rec).pixels_as_it_came = 0)))).toMatch(/deep core of his matte as it came/);
+    // the plain run's report, for a plain job, says firmed nowhere; said to be firmed, it is refused
+    expect(errorOf(changed((b) => void (((b.report.matte as Rec).firmed as Rec).applied = true)))).toMatch(/asked for his matte as it came, and the report says its soft edge was firmed/);
+    const plainKept = (acceptMaskIn(kept.maskIn, kept.spec, bound) as { value: MaskInResult }).value.report;
+    expect((plainKept.matte as Rec).used).toBe("as it came with the take: no temporal step, no choke, median, hold, freeze or re-key");
+    expect((plainKept.matte as Rec).firmed).toEqual({ applied: false, floor: 0, ceiling: 1 });
+    expect((plainKept.proof as Rec).core_alpha).toBe("as it came");
+    expect((plainKept.warnings as string[]).some((w) => /firmed/.test(w))).toBe(false);
+    // a worker older than this option leaves the matte block's `firmed` out: for a plain job that is the matte as it came
+    expect(changed((b) => void delete (b.report.matte as Rec).firmed)).toMatchObject({ ok: true });
   });
 });

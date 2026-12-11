@@ -122,7 +122,12 @@ describe("mask-in mcp tools", () => {
     // the finish's numbers are the chain's, each can be set, none is a rule
     expect(queue.description).toMatch(/edge_colour 3 \(0 to 12\), edge_tween 6 \(0 to 24\), wrap 0\.15 \(0 to 0\.15\), grain 1\.7 \(0 to 8\), grain_size 0\.9 \(0\.3 to 3\), vignette 0 \(0 to 0\.6\); 0 switches a step off, and none is a rule/);
     expect(queue.description).toMatch(/edge_tween is recorded and NOT applied/);
-    expect(queue.description).toMatch(/No choke, median, hold, freeze or re-key of the matte/);
+    expect(queue.description).toMatch(/No median, hold, freeze or re-key of the matte, and nothing done to it at all unless matte_floor or matte_ceiling is moved/);
+    // the two matte numbers are said for what they are: the whole outline, only when asked, never one place, a test
+    expect(queue.description).toMatch(/firm the soft edge of his matte, ONLY when asked: matte_floor 0 \(0 to 0\.4\) and matte_ceiling 1 \(0\.5 to 1\)\. Left at 0 and 1 the matte is used as it came/);
+    expect(queue.description).toMatch(/on his WHOLE outline and on every frame by itself/);
+    expect(queue.description).toMatch(/It is NOT a touch-up of one place, it does nothing across time, and it does not repair a matte that is wrong in shape/);
+    expect(queue.description).toMatch(/A result made with it is a TEST until the owner judges it/);
     expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
     expect(queue.description).toMatch(/five stills/);
     expect(queue.description).toMatch(/that same crop with every pixel the outline step touched marked, a check picture/);

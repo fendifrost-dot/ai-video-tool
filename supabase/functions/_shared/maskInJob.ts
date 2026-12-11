@@ -36,6 +36,8 @@ import {
   maskInColourRule,
   maskInFinishReach,
   maskInHisPixels,
+  maskInMatteFirmed,
+  maskInMatteWords,
   maskInProofErode,
   maskInProofLine,
   maskInRanges,
@@ -389,8 +391,32 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   }
   const shownScales = scales.filter((v): v is number => v !== null);
 
-  // ---- his matte, as it came: what was solid, the plain core, and the deep core the proof was taken on
+  // ---- his matte, as the composite used it (as it came, or with its soft edge firmed when the job asked): what
+  // was solid, the plain core, and the deep core the proof was taken on
   const matte = recordOf(report.matte);
+  // the report has to say of the matte what this job asked, no more and no less. A report that leaves it out is
+  // an older worker's, which firms nothing: that is taken as "as it came", and refused when firming was asked.
+  const firmAsked = (maskInMatteFirmed as (finish: Rec) => boolean)(asked);
+  const firmedSaid = recordOf(matte?.firmed);
+  const firmApplied = firmedSaid?.applied === true;
+  if (firmedSaid && typeof firmedSaid.applied !== "boolean") return no("the report does not say whether the soft edge of his matte was firmed");
+  if (firmAsked && !firmApplied) return no("this mask-in asked for the soft edge of his matte to be firmed, and the report does not say it was. The worker may be older than this option: pull and restart it. Nothing was filed.");
+  if (!firmAsked && firmApplied) return no("this mask-in asked for his matte as it came, and the report says its soft edge was firmed. Nothing was filed.");
+  let firmHead: Rec | null = null;
+  if (firmAsked) {
+    if (firmedSaid?.floor !== asked.matte_floor || firmedSaid?.ceiling !== asked.matte_ceiling) return no("the report's matte floor and ceiling are not the two this mask-in asked for. Nothing was filed.");
+    const at = recordOf(firmedSaid?.head_still);
+    const counts = at && whole(at.part_clear, 0, width * height) && whole(at.to_solid, 0, at.part_clear) && whole(at.to_clear, 0, at.part_clear) && whole(at.still_part_clear, 0, at.part_clear);
+    if (!at || !counts || (at.to_solid as number) + (at.to_clear as number) + (at.still_part_clear as number) !== at.part_clear || !whole(at.frame, 1, frames)) {
+      return no("the report does not say what firming did to his matte at his head: how many part-clear pixels there were, and how many became solid, clear or stayed part-clear");
+    }
+    firmHead = { frame: at.frame, part_clear: at.part_clear, to_solid: at.to_solid, to_clear: at.to_clear, still_part_clear: at.still_part_clear };
+  }
+  const matteWords = (maskInMatteWords as (finish: Rec) => Rec)(asked);
+  const softSaid = recordOf(matte?.soft_edge);
+  const softEdge = softSaid && (softSaid.take_px === null || (finite(softSaid.take_px) && softSaid.take_px >= 0 && softSaid.take_px <= 8192)) && (softSaid.px_at_most === null || whole(softSaid.px_at_most, 0, 65536))
+    ? { take_px: softSaid.take_px, px_at_most: softSaid.px_at_most, frame: whole(softSaid.frame, 1, frames) ? softSaid.frame : null, what: "how wide the soft edge of his matte is at his head on the closest frame, in pixels of his take, on the matte as it was used; and that width in frame pixels at the most he is enlarged" }
+    : null;
   const solid = perFrame(matte?.solid_share, frames, (v): v is number => finite(v) && v >= 0 && v <= 1);
   const corePx = Array.isArray(matte?.core_px) && matte.core_px.length === frames && matte.core_px.every((v) => whole(v, 0, width * height)) ? (matte.core_px as number[]) : null;
   const deepPx = Array.isArray(matte?.proof_core_px) && matte.proof_core_px.length === frames && matte.proof_core_px.every((v) => whole(v, 0, width * height)) ? (matte.proof_core_px as number[]) : null;
@@ -416,6 +442,10 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     if (erode[n] < least) return no(`on frame ${n + 1} the proof was taken ${erode[n]} px inside his matte, and with this finish at his size on screen there the outline finish reaches ${reach[n]} px: ${least} px is the least. Nothing was filed.`);
   }
   const deepTotal = deepPx.reduce((sum, v) => sum + v, 0);
+  // a firmed matte's core holds the deep core of the matte as it came, and that one must not be empty: firming does
+  // not stand in for a matte with a solid body
+  const proofCame = firmAsked ? (whole(proof.pixels_as_it_came, 1, Number.MAX_SAFE_INTEGER) ? (proof.pixels_as_it_came as number) : null) : null;
+  if (firmAsked && (proofCame === null || proofCame > deepTotal)) return no("the report does not say how much of the proof's core is the deep core of his matte as it came, or says it is more than the core itself. Nothing was filed.");
   if (!whole(proof.pixels, 1, Number.MAX_SAFE_INTEGER) || proof.pixels !== deepTotal) return no("the proof was not taken on the deep core the report gives: the count of pixels checked is not the sum of the proof's cores, or it is none");
   if (proof.core_erode_px !== MASK_IN_CORE_ERODE_PX) return no("the report's plain core is not eroded the 3 px a mask-in's is");
   const body = recordOf(proof.body);
@@ -537,12 +567,16 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       },
     },
     matte: {
-      used: "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key",
+      used: matteWords.used,
+      firmed: firmAsked
+        ? { applied: true, floor: asked.matte_floor, ceiling: asked.matte_ceiling, rule: matteWords.rule, edge_line_at: matteWords.edge_line_at, edge_moves: matteWords.edge_moves, edge_moves_words: matteWords.edge_moves_words, floor_cuts: matteWords.floor_cuts, risk: matteWords.risk, head_still: firmHead }
+        : { applied: false, floor: 0, ceiling: 1 },
+      soft_edge: softEdge,
       solid_share: solid,
       least_solid_share: solidMeasured.length ? Math.min(...solidMeasured) : null,
       not_solid_frames: maskInRanges(thin),
       core_px: corePx,
-      core: `alpha exactly 1, eroded ${MASK_IN_CORE_ERODE_PX} px`,
+      core: `alpha exactly 1${firmAsked ? " on the firmed matte" : ""}, eroded ${MASK_IN_CORE_ERODE_PX} px`,
       proof_core_px: deepPx,
       no_core_frames: maskInRanges(bare),
       cut_to_black: {
@@ -560,6 +594,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       levels: 0,
       has_to_be: 0,
       pixels: proof.pixels,
+      // which matte the core is cut from. Firmed: the firmed matte's, which holds the whole deep core of the matte as it came
+      core_alpha: firmAsked ? "firmed" : "as it came",
+      pixels_as_it_came: firmAsked ? proofCame : proof.pixels,
       frames,
       core_erode_px: MASK_IN_CORE_ERODE_PX,
       erode_px: erode,
@@ -574,7 +611,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },
@@ -590,7 +627,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         pixels_most_frame: changed && whole(coreChange.pixels_most_frame, 1, frames) ? coreChange.pixels_most_frame : null,
       },
       grain: grainOn ? { applied: true, strength: asked.grain, size_px_at_3840: asked.grain_size, size_px_here: finite(grain?.size_px_here) ? grain.size_px_here : null, vignette: asked.vignette, once: true, last: true } : { applied: false },
-      not_done: ["a choke of the matte", "a relight or a grade of him", "the scene's lens blur", "any step across time"],
+      not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), "a relight or a grade of him", "the scene's lens blur", "any step across time"],
     },
     left_out: names(others),
     stills: stills.map((s) => ({ label: s.label, frame: s.frame })),

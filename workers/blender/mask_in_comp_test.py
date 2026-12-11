@@ -24,8 +24,8 @@ import guide_fixture as F  # noqa: E402
 import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
-OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0}
-CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0}
+OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
+CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1}
 FFMPEG = shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if os.path.exists(p)), None)
 
 
@@ -419,6 +419,157 @@ class WhatTheFinishTouched(Folder):
         self.assertGreater(solid["head_still"]["outline_touched"]["pixels"], 100)           # his outer edge
         self.assertEqual(solid["head_still"]["outline_touched"]["pixels_inside"], 0)
         self.assertFalse(any(w.startswith("the outline step touched") for w in solid["warnings"]))
+
+
+FIRM = dict(OFF, matte_floor=0.15, matte_ceiling=0.6)
+
+
+def three_soft_patches_in_his_head(rgba):
+    """Three parts inside his head his matte does not hold solid, side by side: alpha 0.9 (over the ceiling), 0.4
+    (between the two numbers) and 0.1 (under the floor)."""
+    y, x = int(F.HEAD["cy"] * HEIGHT), int(F.HEAD["cx"] * WIDTH)
+    for dx, share in ((-8, 0.9), (0, 0.4), (8, 0.1)):
+        rgba[y - 3:y + 3, x + dx - 3:x + dx + 3, 3] = int(share * 65535)
+
+
+def patch(image, dx):
+    y, x = int(F.HEAD["cy"] * HEIGHT), int(F.HEAD["cx"] * WIDTH)
+    return image[y - 3:y + 3, x + dx - 3:x + dx + 3]
+
+
+class TheSoftEdgeOfHisMatteFirmed(Folder):
+    def test_left_out_the_matte_is_the_very_matte_that_came(self):
+        alpha = np.linspace(0, 1, 11, dtype=np.float32).reshape(1, 11)
+        solid = alpha >= 1.0
+        got_alpha, got_solid = M.firm_matte(alpha, solid, 0.0, 1.0)
+        self.assertIs(got_alpha, alpha)
+        self.assertIs(got_solid, solid)
+        self.assertFalse(M.matte_firmed(M.read_settings(json.dumps(OFF))))
+        report, said = run(make_job(self.folder, edit=three_soft_patches_in_his_head), OFF)
+        matte = report["matte"]
+        self.assertEqual(matte["used"], M.MATTE_AS_IT_CAME)
+        self.assertEqual(matte["firmed"], {"applied": False, "floor": 0.0, "ceiling": 1.0, "what": "matte_floor 0 and matte_ceiling 1: the matte is used as it came"})
+        self.assertEqual(report["proof"]["core_alpha"], "as it came")
+        self.assertEqual(report["proof"]["pixels_as_it_came"], report["proof"]["pixels"])
+        self.assertEqual(report["his_pixels"]["matte"], "his matte is used as it came")
+        self.assertEqual(report["finish"]["order"][0], "card over plate (straight alpha)")
+        self.assertIn("a choke of the matte", report["finish"]["not_done"])
+        self.assertFalse(any(l.startswith("MASKIN matte:") for l in said))
+        self.assertFalse(any("firmed" in w for w in report["warnings"]))
+
+    def test_the_remap_is_the_rule_it_says_and_never_divides_by_too_little(self):
+        alpha = np.array([[0.0, 0.1, 0.15, 0.3, 0.375, 0.6, 0.8, 1.0]], np.float32)
+        got, solid = M.firm_matte(alpha, alpha >= 1.0, 0.15, 0.6)
+        np.testing.assert_allclose(got, [[0, 0, 0, 1 / 3, 0.5, 1, 1, 1]], atol=1e-6)
+        self.assertEqual(solid.tolist(), [[False, False, False, False, False, True, True, True]])
+        # at or under the floor is exactly clear and at or over the ceiling exactly solid, not nearly
+        self.assertEqual((float(got[0, 2]), float(got[0, 5])), (0.0, 1.0))
+        # a ceiling alone leaves the faintest edge where it was; a floor alone leaves solid where it was
+        np.testing.assert_allclose(M.firm_matte(alpha, alpha >= 1.0, 0.0, 0.6)[0], [[0, 1 / 6, 0.25, 0.5, 0.625, 1, 1, 1]], atol=1e-6)
+        np.testing.assert_allclose(M.firm_matte(alpha, alpha >= 1.0, 0.2, 1.0)[0], [[0, 0, 0, 0.125, 0.21875, 0.5, 0.75, 1]], atol=1e-6)
+        with self.assertRaises(ValueError):
+            M.firm_matte(alpha, alpha >= 1.0, 0.4, 0.45)
+        for bad, words in ((dict(OFF, matte_floor=0.41), "matte_floor must be a number from 0 to 0.4"), (dict(OFF, matte_ceiling=0.49), "matte_ceiling must be a number from 0.5 to 1"),
+                           ({k: v for k, v in OFF.items() if k != "matte_floor"}, "the finish is missing")):
+            with self.assertRaises(ValueError) as refused:
+                M.read_settings(json.dumps(bad))
+            self.assertIn(words, str(refused.exception))
+        # the least the bounds let the two stand apart is allowed
+        self.assertTrue(M.matte_firmed(M.read_settings(json.dumps(dict(OFF, matte_floor=0.4, matte_ceiling=0.5)))))
+
+    def test_firmed_the_written_frame_follows_the_firmed_matte_on_his_whole_outline(self):
+        job = make_job(self.folder, edit=three_soft_patches_in_his_head)
+        report, said = run(job, FIRM)
+        card = card_frame(1, edit=three_soft_patches_in_his_head)
+        his = (card[..., :3] // 257).astype(np.uint8)
+        plate = cv2.cvtColor(plate_frame(1), cv2.COLOR_BGR2RGB)
+        written = out_frame(job, 1)
+        # over the ceiling: his own pixel, to the level. Under the floor: the plate, to the level
+        np.testing.assert_array_equal(patch(written, -8), patch(his, -8))
+        np.testing.assert_array_equal(patch(written, 8), patch(plate, 8))
+        # between the two: the remap's share of him, (0.4 - 0.15) / 0.45
+        share = (0.4 - 0.15) / 0.45
+        mixed = patch(his, 0).astype(np.float64) * share + patch(plate, 0).astype(np.float64) * (1 - share)
+        self.assertLessEqual(float(np.abs(patch(written, 0).astype(np.float64) - mixed).max()), 1.0)
+        # the same remap reached his outer edge: no pixel of the frame holds a share of him the matte as it came put under the floor
+        came = card[..., 3].astype(np.float64) / 65535
+        faint = (came > 0) & (came <= 0.15)
+        self.assertGreater(int(faint.sum()), 36)
+        np.testing.assert_array_equal(written[faint], plate[faint])
+        strong = (came >= 0.6) & (came < 1)
+        self.assertGreater(int(strong.sum()), 36)
+        np.testing.assert_array_equal(written[strong], his[strong])
+
+    def test_firmed_the_report_says_so_everywhere_and_counts_what_it_did_at_his_head(self):
+        report, said = run(make_job(self.folder, edit=three_soft_patches_in_his_head), FIRM)
+        matte, proof = report["matte"], report["proof"]
+        self.assertTrue(matte["used"].startswith("FIRMED, not as it came"))
+        firmed = matte["firmed"]
+        self.assertEqual((firmed["applied"], firmed["floor"], firmed["ceiling"], firmed["edge_line_at"], firmed["edge_moves"]), (True, 0.15, 0.6, 0.375, "outward"))
+        self.assertIn("which is what a choke does to that part", firmed["floor_cuts"])
+        at = firmed["head_still"]
+        self.assertEqual(at["to_solid"] + at["to_clear"] + at["still_part_clear"], at["part_clear"])
+        # the three patches are 36 pixels each, and his head's own soft edge is counted with them
+        self.assertGreaterEqual(at["to_solid"], 36)
+        self.assertGreaterEqual(at["to_clear"], 36)
+        self.assertGreaterEqual(at["still_part_clear"], 36)
+        self.assertEqual(at["frame"], report["head_still"]["frame"])
+        # the proof is still 0, on a core that holds the whole deep core of the matte as it came
+        self.assertEqual((proof["levels"], proof["core_alpha"]), (0, "firmed"))
+        self.assertGreater(proof["pixels_as_it_came"], 3 * 5000)
+        self.assertGreaterEqual(proof["pixels"], proof["pixels_as_it_came"])
+        self.assertIn("this is not the matte as it came, and it is a test until the owner judges it", report["his_pixels"]["matte"])
+        self.assertTrue(report["finish"]["order"][0].startswith("the soft edge of his matte firmed (matte floor 0.15, ceiling 0.6)"))
+        self.assertNotIn("a choke of the matte", report["finish"]["not_done"])
+        line = next(l for l in said if l.startswith("MASKIN matte:"))
+        self.assertIn("the soft edge of his matte was firmed (matte floor 0.15, ceiling 0.6). This is not the matte as it came", line)
+        warned = next(w for w in report["warnings"] if w.startswith("the soft edge of his matte was firmed"))
+        self.assertIn("A firmed matte can bring out a fringe of the room he was filmed in", warned)
+        self.assertNotRegex(json.dumps(report), r"(?i)redraw|repaint|rebuil|re-creat|recreat")
+
+    def test_which_way_his_outline_moves_is_said_from_the_two_numbers(self):
+        for settings, moves in ((dict(OFF, matte_floor=0.3, matte_ceiling=0.9), "inward"), (dict(OFF, matte_floor=0.2, matte_ceiling=0.8), "nowhere"), (dict(OFF, matte_ceiling=0.7), "outward")):
+            folder = tempfile.mkdtemp(prefix="avt-maskin-comp-")
+            self.addCleanup(shutil.rmtree, folder, True)
+            report, _said = run(make_job(folder), settings)
+            self.assertEqual(report["matte"]["firmed"]["edge_moves"], moves)
+        self.assertIn("the floor is 0", report["matte"]["firmed"]["floor_cuts"])
+
+    def test_firming_does_not_stand_in_for_a_matte_that_is_solid_nowhere(self):
+        words = stopped_with(self, make_job(self.folder, alpha_top=int(0.8 * 65535)), FIRM)
+        self.assertIn("his matte is solid nowhere", words)
+        self.assertIn("Firming the matte does not stand in for a solid matte", words)
+
+    def test_the_width_of_his_soft_edge_is_measured_from_outside_him_in_pixels_of_his_take(self):
+        ramp = np.zeros((40, 80), np.float32)
+        ramp[:, 30:37] = np.linspace(0.125, 0.875, 7, dtype=np.float32)
+        ramp[:, 37:] = 1.0
+        self.assertEqual(M.soft_edge_width(ramp, 1.0), 7.0)
+        self.assertEqual(M.soft_edge_width(ramp, 2.0), 3.5)
+        hard = np.zeros((40, 80), np.float32)
+        hard[:, 37:] = 1.0
+        self.assertEqual(M.soft_edge_width(hard, 1.0), 0.0)
+        self.assertIsNone(M.soft_edge_width(np.zeros((40, 80), np.float32), 1.0))
+        self.assertIsNone(M.soft_edge_width(ramp, None))
+        self.assertEqual(M.band_px(7.0, 1.82), 13)
+        # firmed, the same edge is narrower
+        firmed, _solid = M.firm_matte(ramp, ramp >= 1.0, 0.15, 0.6)
+        self.assertLess(M.soft_edge_width(firmed, 1.0), 7.0)
+
+    def test_edge_colour_on_a_take_shown_larger_than_its_own_size_is_a_thing_to_know(self):
+        # the wrap is off here: on this small figure, at 1.82, no pixel of him is deep enough to prove past the wrap's reach
+        edge_on = dict(CHAIN, wrap=0)
+        report, _said = run(make_job(self.folder, scale=1.82), edge_on)
+        warned = [w for w in report["warnings"] if w.startswith("his take is shown larger than its own size")]
+        self.assertEqual(len(warned), 1)
+        self.assertIn("up to 1.82 frame pixels to one pixel of his take", warned[0])
+        self.assertIn("Edge colour 0 and wrap 0 removed that band on Meditate B1", warned[0])
+        self.assertEqual(report["matte"]["soft_edge"]["frame"], report["head_still"]["frame"])
+        for settings, scale in ((dict(CHAIN, edge_colour=0, wrap=0), 1.82), (edge_on, 1.0)):
+            folder = tempfile.mkdtemp(prefix="avt-maskin-comp-")
+            self.addCleanup(shutil.rmtree, folder, True)
+            quiet, _said = run(make_job(folder, scale=scale), settings)
+            self.assertFalse(any(w.startswith("his take is shown larger than its own size") for w in quiet["warnings"]))
 
 
 class WhatTheFilesSaid(Folder):
