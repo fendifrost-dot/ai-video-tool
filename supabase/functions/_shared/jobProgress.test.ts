@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceJob, filePlateVideo, plateMotionFrom, restagedFrom, type ProgressDeps, type ProgressJob } from "./jobProgress";
+import { advanceJob, advanceJobs, filePlateVideo, plateMotionFrom, restagedFrom, type ProgressDeps, type ProgressJob } from "./jobProgress";
 
 const job = (over: Partial<ProgressJob> = {}): ProgressJob => ({
   id: "job-1",
@@ -185,9 +185,16 @@ describe("a finished moving plate", () => {
 });
 
 describe("every job's download is counted before it begins (a save that kills the function cannot jam the runner)", () => {
-  it("the attempt is on the row BEFORE the download starts, and a download that returns takes it back", async () => {
+  it("the attempt is on the row BEFORE the download starts (the write is awaited), and a download that returns takes it back", async () => {
     const seen: unknown[] = [];
-    const { d, patches } = deps();
+    const patches: Record<string, unknown>[] = [];
+    const { d } = deps({
+      // a write that lands a tick later: a download started without waiting for it would see nothing on the row
+      updateJob: async (_id, patch) => {
+        await new Promise((r) => setTimeout(r, 2));
+        patches.push(patch as Record<string, unknown>);
+      },
+    });
     const save = d.saveClip;
     d.saveClip = async (j) => {
       seen.push(patches.at(-1));
@@ -200,30 +207,44 @@ describe("every job's download is counted before it begins (a save that kills th
     expect(r.state).toBe("finished");
   });
 
-  it("a row whose earlier downloads never returned is closed without another download, its paid status kept and the request named", async () => {
+  it("a row whose downloads never returned is closed without another download, its paid status kept and the request named", async () => {
     const { d, calls, patches } = deps();
     const r = await advanceJob(job({ progress_failures: 5, progress_note: "download attempt 5" }), d);
     expect(calls).toEqual([]);
     expect(r).toMatchObject({ state: "finished", did: ["given up: download attempts", "finished"] });
     expect(patches[0]).toEqual({
-      progress_failures: 6,
-      error_text: "the clip was rendered but could not be saved in 6 attempts; it is still with the provider under request ext-1",
+      error_text: "the clip was rendered, but saving it never returned and the row reached 5 failed tries; it is still with the provider under request ext-1",
       progress_note: "given up: download attempts",
     });
     expect(patches.some((p) => "status" in p)).toBe(false);
     expect(patches.at(-1)?.finalized_at).toBe("2026-10-16T01:00:00.000Z");
   });
 
-  it("one killed download is one attempt: the fifth still downloads, the sixth does not", async () => {
+  it("an error already on the row is kept when the row is closed", async () => {
+    const { d, patches } = deps();
+    await advanceJob(job({ progress_failures: 5, progress_note: "download attempt 5", error_text: "what was there before" }), d);
+    expect(patches[0].error_text).toBe("what was there before");
+  });
+
+  it("one killed download is one attempt: the fifth still downloads, the sixth claim does not", async () => {
     const fifth = deps();
-    expect((await advanceJob(job({ progress_failures: 4 }), fifth.d)).did[0]).toBe("saved");
+    expect((await advanceJob(job({ progress_failures: 4, progress_note: "download attempt 4" }), fifth.d)).did[0]).toBe("saved");
     expect(fifth.patches[0]).toEqual({ progress_failures: 5, progress_note: "download attempt 5" });
     const sixth = deps();
-    expect((await advanceJob(job({ progress_failures: 5 }), sixth.d)).did[0]).toBe("given up: download attempts");
+    expect((await advanceJob(job({ progress_failures: 5, progress_note: "download attempt 5" }), sixth.d)).did[0]).toBe("given up: download attempts");
     expect(sixth.calls).toEqual([]);
   });
 
-  it("a download that throws is the same attempt, counted once, and the job is tried again", async () => {
+  it("failures of another kind do not close a row unread: five earlier ones still get their download", async () => {
+    const { d, calls, patches } = deps();
+    const r = await advanceJob(job({ progress_failures: 5, progress_note: "the provider did not answer" }), d);
+    expect(calls[0]).toBe("saveClip");
+    expect(r.did[0]).toBe("saved");
+    expect(patches[0]).toEqual({ progress_failures: 6, progress_note: "download attempt 6" });
+    expect(patches[1]).toEqual({ progress_failures: 5, progress_note: null });
+  });
+
+  it("a download that throws is the same attempt, counted once, its reason kept, and the job is tried again", async () => {
     const { d, patches } = deps({
       saveClip: async () => {
         throw new Error("the provider's file could not be read");
@@ -237,6 +258,23 @@ describe("every job's download is counted before it begins (a save that kills th
     ]);
   });
 
+  it("six downloads that throw: the row is closed with the last reason, not a bare count", async () => {
+    let row = job();
+    const { d } = deps({
+      saveClip: async () => {
+        throw new Error("403 from the provider's file host");
+      },
+      updateJob: async (_id, patch) => {
+        row = { ...row, ...patch };
+      },
+    });
+    let last = await advanceJob(row, d);
+    for (let i = 0; i < 10 && last.state !== "finished"; i++) last = await advanceJob(row, d);
+    expect(last).toMatchObject({ state: "finished", note: "403 from the provider's file host" });
+    expect(row.progress_failures).toBe(6);
+    expect(row.error_text).toBe("not finished after 6 tries: 403 from the provider's file host");
+  });
+
   it("a failure after the clip is saved is still counted on its own", async () => {
     const { d, patches } = deps({
       assetMeta: async () => {
@@ -246,6 +284,19 @@ describe("every job's download is counted before it begins (a save that kills th
     const r = await advanceJob(job(), d);
     expect(r.state).toBe("retry");
     expect(patches.at(-1)).toEqual({ progress_failures: 1, progress_note: "could not read the clip's record" });
+  });
+
+  it("a row whose last download never returned is tried LAST, after the jobs claimed with it", async () => {
+    const order: string[] = [];
+    const { d } = deps({
+      saveClip: async (j) => {
+        order.push(j.id);
+        return "asset-1";
+      },
+    });
+    const suspect = job({ id: "suspect", progress_failures: 1, progress_note: "download attempt 1" });
+    await advanceJobs([suspect, job({ id: "a" }), job({ id: "b" })], d);
+    expect(order).toEqual(["a", "b", "suspect"]);
   });
 });
 

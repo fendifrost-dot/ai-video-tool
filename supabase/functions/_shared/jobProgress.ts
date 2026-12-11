@@ -72,6 +72,14 @@ export const STILL_GRACE_MS = 2 * 60_000;
 /** Steps that fail this many times are given up on, with the reason on the job. */
 export const MAX_FAILURES = 6;
 
+/** What a row's note begins with while a download that was counted before it began has not returned. */
+export const DOWNLOAD_NOTE = "download attempt";
+
+/** True for a row whose last download never came back: the function that held it was killed, or is still running. */
+export function downloadNeverReturned(job: Pick<ProgressJob, "progress_note">): boolean {
+  return typeof job.progress_note === "string" && job.progress_note.startsWith(DOWNLOAD_NOTE);
+}
+
 export const DERIVED_SYNC_METHOD = "derived";
 
 type Settings = Record<string, unknown>;
@@ -266,31 +274,35 @@ export async function advanceJob(input: ProgressJob, deps: ProgressDeps): Promis
           return await finish();
         }
       }
-      // The attempt is counted BEFORE the download, for EVERY job, so a worker killed mid-download (memory, time)
-      // still counts and a poisoned row cannot be claimed for ever. A download that returns takes the count back.
-      // (Until 11 Dec 2026 only a dressed job was counted here: a plain job whose save killed the function was
-      // claimed again every minute and held up every job behind it, a paid plate among them.)
+      // The attempt is counted BEFORE the download, for EVERY job, so a function killed mid-download (memory, time)
+      // still leaves a mark: a killed function reaches neither the catch below nor the release, and the row keeps
+      // its "download attempt" note. A download that returns takes the count back; one that throws is counted once,
+      // in the catch, with its reason. (Until 11 Dec 2026 only a dressed job was counted here: a plain job whose
+      // save killed the function was claimed again each time its 4-minute lease ran out, for its whole 7-day
+      // window, and the jobs claimed behind it in the same call never ran. A paid plate was among them.)
       const attempts = (job.progress_failures ?? 0) + 1;
-      if (attempts >= MAX_FAILURES) {
+      // The count is shared with other failures (a provider that did not answer), so the count alone does not close
+      // a row here: the note left by a download that never returned does.
+      if (attempts >= MAX_FAILURES && downloadNeverReturned(job)) {
+        const tries = attempts - 1;
         if (dressedEarly) {
-          await set({ status: "failed", progress_failures: attempts, error_text: `the dressed clip could not be downloaded in ${attempts} attempts`.slice(0, 500), progress_note: "given up: download attempts" });
+          await set({ status: "failed", error_text: `the dressed clip could not be downloaded in ${tries} attempts`.slice(0, 500), progress_note: "given up: download attempts" });
         } else {
           // the provider finished it and it is paid for: the status stays as it is, and the row says where the clip is
           await set({
-            progress_failures: attempts,
-            error_text: job.error_text ?? `the clip was rendered but could not be saved in ${attempts} attempts; it is still with the provider under request ${job.external_job_id}`.slice(0, 500),
+            error_text: job.error_text ?? `the clip was rendered, but saving it never returned and the row reached ${tries} failed tries; it is still with the provider under request ${job.external_job_id}`.slice(0, 500),
             progress_note: "given up: download attempts",
           });
         }
         did.push("given up: download attempts");
         return await finish();
       }
-      await set({ progress_failures: attempts, progress_note: `download attempt ${attempts}` });
+      await set({ progress_failures: attempts, progress_note: `${DOWNLOAD_NOTE} ${attempts}` });
       counted = true;
       const assetId = await deps.saveClip(job);
-      counted = false;
       job = { ...job, result_asset_id: assetId };
       await set({ progress_failures: attempts - 1, progress_note: null });
+      counted = false;
       did.push("saved");
     }
 
@@ -581,11 +593,17 @@ export async function fileDressedClip(job: ProgressJob, dressed: DressedFrom, de
   });
 }
 
-/** Move every job handed over, one after another, until the time allowed runs out. A job never stops the others. */
+/**
+ * Move every job handed over, one after another, until the time allowed runs out. A job that throws never stops the
+ * others. A job that kills the function does, so a row suspected of that is tried last.
+ */
 export async function advanceJobs(jobs: readonly ProgressJob[], deps: ProgressDeps, opts: { budgetMs?: number; release?: (job: ProgressJob) => Promise<void> } = {}): Promise<StepReport[]> {
   const started = deps.now().getTime();
   const reports: StepReport[] = [];
-  for (const job of jobs) {
+  // A row whose last download never returned may kill this function again. It goes last, so the jobs claimed with
+  // it are moved and handed back before it is tried; otherwise they would sit out the claim's lease behind it.
+  const ordered = [...jobs.filter((j) => !downloadNeverReturned(j)), ...jobs.filter((j) => downloadNeverReturned(j))];
+  for (const job of ordered) {
     if (opts.budgetMs && deps.now().getTime() - started > opts.budgetMs) {
       await opts.release?.(job).catch(() => undefined);
       continue;
