@@ -67,6 +67,15 @@ For a shot he is not in. One call, `avt_call` `montage-shot`:
 
 No audio is sent. The request is `mode: "reference_to_video"`, `generate_audio: false`, the project's frame.
 
+**The guide camera's focal is on the frame's HEIGHT.** A guide's `focal` is millimetres on a 36 mm sensor fitted
+to the frame's height (`workers/blender/shot_guide.py`, sensor fit vertical), also for a 9:16 frame. A take
+camera's own lens in guide terms is `focal_px / take_height_px x 36`: camera 6547 is 29.3 mm and camera 6550 is
+14.67 mm (from the focals in [`../videos/meditate/build/11_CAMERAS_AND_PORTING.md`](../videos/meditate/build/11_CAMERAS_AND_PORTING.md)).
+A lens zoom of z times a take's own lens is z times that. OBSERVED, 11 Dec 2026: A2's first guides were saved
+with the width in that sum (16/9 too long) and rendered almost twice as tight as meant; the mask-in report's
+`shown_px_per_take_px` (1.32 where 0.72 was meant) showed it on a $0 render, before anything paid was sent from
+them. Read that number on the first $0 render of a new guide.
+
 ### The prompt
 
 Built by `supabase/functions/_shared/guidePrompt.ts` (`guide-v1-2026-12-10`). For a 6 s shot of the terrace:
@@ -328,8 +337,17 @@ matte".
 - **What the report says.** For each shape: the op, points, feather and frames, the matte pixels over alpha 0.5
   before and after it on the first, middle and last frame it covers, and the most it changed on any frame. A shape
   that changes nothing is a warning, not a refusal.
-- **Run on his footage:** none yet. It has run on synthetic takes only (`maskInBodyShapes.json`, and the Blender
-  tests in `mask_in_test.py`).
+- **Run on his footage:** once. OBSERVED, 11 Dec 2026, not judged by him. Meditate A2's take on camera 6550
+  (take `851b599a`, matte `d085c79f`, 27 frames at 2160 by 3840). The 7 Dec matte ran past his cushion by a
+  median 10 px under it and up to about 30 px at its lower-left corner, the same on every frame (the cushion does
+  not move in that take). One cut of 27 points, feather 1, traced from the cushion's own red edge over all 27
+  frames. Job `4ff004d8` with the cut, job `f335adad` with the matte as it came, on a guide made only for the
+  check (`0fbdba2a`, "A2 matte check, cushion (not a shot)"; the picture behind is B1's plate, used as a real
+  background). With the cut: proof 0 on 32,181,743 pixels; the cut changed 20,113 to 20,143 matte pixels a frame;
+  pixels over alpha 0.5 on frame 1 went from 1,312,531 to 1,299,794. The step took 6.52 s for the 27 frames at 4K.
+  On the last still, at 2.56 times his take's size, the pale strip of his room under the cushion's corner is gone.
+  A thin pale edge is left along the cushion's side nearest the corner. Every mask-in on that matte (A2, B4/B5)
+  carries this cut.
 
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Hand-given shapes on his
 matte".
