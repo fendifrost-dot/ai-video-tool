@@ -37,6 +37,7 @@ const EXTRA_TABLES = [
   "subjects_3d",
   "built_sets",
   "shot_guides",
+  "mask_ins",
 ];
 /**
  * How much of a function's notes and request type an outside caller is shown. Raised on 10 Dec 2026 (from 3000 and

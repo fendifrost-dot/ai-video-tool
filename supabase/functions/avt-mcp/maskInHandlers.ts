@@ -1,0 +1,255 @@
+// A mask-in, from the MCP side. $0. The Mac Studio worker renders it; no model touches him and nothing of him is
+// generated.
+// A mask-in is his real take, on the one flat take card of a saved shot guide, laid over a plate (a video asset of
+// the project) frame by frame, through the guide's own camera. His take is sized and positioned to follow the
+// camera, which resamples it once. It is one flat
+// view of the take: it reads only while the camera stays near the card's front, and it is not a 3D figure.
+// queue_mask_in checks the options and calls the owner's door (SQL queue_mask_in): a guide id, a plate's asset id
+// and options; no path, no command. mask_in_get reads what is stored and what a render reported. No tool here
+// changes a take, a plate, a shot's selection, a cut or the song.
+import { GUIDE_LIMITS } from "../_shared/shotGuide.ts";
+import {
+  MASK_IN_BOUNDS,
+  MASK_IN_CARD_LINE,
+  MASK_IN_FINISH,
+  MASK_IN_FPS,
+  MASK_IN_HIS_PIXELS_LINE,
+  MASK_IN_LIMITS,
+  PLATE_FILTER,
+  PLATE_FRAME_MAPS,
+  UNTAGGED_BT709_HEIGHT,
+  maskInCardOf,
+  maskInProofLine,
+  maskInVerdict,
+  validateMaskInOptions,
+} from "../_shared/maskIn.ts";
+import { MASK_IN_LIMIT, PLATE_TYPES } from "../_shared/maskInJob.ts";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LIST_MAX = 20;
+const ERRORS_SHOWN = 12;
+const FINISH_WORDS = Object.entries(MASK_IN_FINISH)
+  .map(([key, value]) => `${key} ${value} (${(MASK_IN_BOUNDS as Record<string, readonly number[]>)[key].join(" to ")})`)
+  .join(", ");
+
+export const MASK_IN_TOOLS = [
+  {
+    name: "queue_mask_in",
+    description:
+      `Queue a mask-in, as a job for the owner's Studio worker: his real take, on a saved shot guide's one flat take card, laid over a plate frame by frame through that guide's camera. $0, no generation, no paid call. ${MASK_IN_HIS_PIXELS_LINE} ${MASK_IN_CARD_LINE} The guide (shot_guide_save) must have exactly one take_card person: that card's take and matte are what is laid, and the guide's keyed camera is the camera. The plate is a video asset of the guide's project, named by id (plate_asset_id): the clip that was generated from this guide's own move. The worker renders the card alone through the guide's camera on a transparent frame at the guide's size, brings the plate to the guide's size and count of frames, and lays the card over it with the matte as it came. The plate is paired to the guide BY FRAME NUMBER, never by clock: plate frame n on guide frame n. A plate of another size is resized once with ffmpeg's ${PLATE_FILTER} scaler (no model, no upscaler); a plate of another shape is refused; a plate shorter than the guide is refused in words (it is never held, looped or stretched); a plate longer than the guide gives its first frames and the report says how many are unused; a plate that is not ${MASK_IN_FPS} frames a second is refused unless options.frame_map says how to pair it (${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" or ")}: "index" is plate frame n on guide frame n, so the plate changes speed; "nearest" is the plate frame nearest each guide frame's time, so plate frames are dropped or repeated). His take is paired to the guide by frame number too (the card's take_frame): a take that is not ${MASK_IN_FPS} frames a second stops the job in words, unless options.take_frame_map is "index" (take frame n on guide frame n, so his take changes speed; the report says by how much). A take or a plate whose file names no colour matrix is decoded as BT.709 when it is ${UNTAGGED_BT709_HEIGHT} pixels high or more (the way a browser reads it), and the report and a warning say so. What was done is in the report as numbers and as sentences. Then the outline finish: options.finish, every number optional, the Meditate chain's numbers when left out: ${FINISH_WORDS}; 0 switches a step off, and none is a rule. edge_colour is a length on him in pixels of his take; edge_tween is recorded and NOT applied (a card shows a new take frame on every guide frame, and nothing across time is done to the matte); the grain is laid once, last. No choke, median, hold, freeze or re-key of the matte. His take is not relit or graded to the plate by this job. THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level (0 of 255 apart) on the deep core of his matte (alpha 1, eroded past the reach of the outline finish; the erosion used is in the report); a render that does not hold that is not filed. It does not cover the card pass itself (which resamples his take once), the band at his outline the finish changes (the report gives the levels, the count of pixels and the depth in pixels, and warns when it is not 0), or the grain and the one encode that follow. The job files a clip, a copy with the song under it at the shot's song time when the project has a song, five stills (first, middle, last; his head at the frame where his face is widest, cut from the frame and not resized: the outline check; and that same crop with every pixel the outline step touched marked, a check picture), and a report. All are filed on the guide's shot as reference: a draft, not selected, not judged, not the final picture. What it cannot do: ${MASK_IN_LIMIT}; it is not a 3D figure, and the report lists the frames seen from more than ${GUIDE_LIMITS.cardWarnDegrees} degrees off the card's front and gives his face's width in pixels on every frame. Nothing of the set is drawn in front of him. The guide's other people are not drawn. The mask-in is tied to the guide's revision as it is now: a guide saved again before the worker claims the job stops the job, in words. The same guide revision, plate and options already queued or rendering returns that job. Read the result with mask_in_get, the job with avt_job_status (job_id).`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        guide_id: { type: "string", description: "The shot guide whose camera and take card are used, from shot_guide_save or shot_guide_get. It need not have been rendered." },
+        plate_asset_id: { type: "string", description: "The plate: a video asset of this project (avt_asset_list). It is read, never changed." },
+        options: {
+          type: "object",
+          description: `Optional. { frame_map: ${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" | ")} (only for a plate that is not ${MASK_IN_FPS} fps), take_frame_map: "index" (only for a take that is not ${MASK_IN_FPS} fps), finish: { ${Object.keys(MASK_IN_FINISH).join(", ")} }, note: text up to ${MASK_IN_LIMITS.noteChars} characters }. An unknown field is refused.`,
+        },
+      },
+      required: ["project_id", "guide_id", "plate_asset_id"],
+    },
+  },
+  {
+    name: "mask_in_get",
+    description:
+      `Read the project's mask-ins (his real take on a guide's flat take card, laid over a plate through the guide's camera), newest first (at most ${LIST_MAX}), one of them with mask_in_id, or a guide's with guide_id. For each: its guide and the guide revision it was queued for, its plate, the options as run, its status (queued, rendering, complete, failed), and what the render reported in plain words: THE PROOF (the most the written pre-grain frames, read back from disk, differ from the card pass's frames on the deep core of his matte, which is 0 on every filed render, on how many pixels and how far inside his matte), what the job did to his pixels (his_pixels: no model, resampled once by the card pass, what the outline step changed in levels and depth), how the card pass resampled his take and at what scale he is shown (card_resample), how the plate was paired and resized, the frames where the card is seen from the side, the frames where his matte is not fully solid, his face's width in pixels on the first and last frame and at its widest, the head still that is the outline check, and how many of its pixels the outline step touched. Each line is a thing to know that changed nothing; none is a judgement of the picture, which is the owner's. Also the clip, the song review copy and the five stills as asset ids, and the render job's status. with_frames: true (with mask_in_id) also returns the per-frame rows: the plate frame shown, the card's bounds in pixels, his head's box, his face's width and the angle. A complete mask-in is a rendered draft. It is not selected, not approved and not the final picture. Read only. $0.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        mask_in_id: { type: "string", description: "Optional. One mask-in only." },
+        guide_id: { type: "string", description: "Optional. Only the mask-ins of this guide." },
+        with_frames: { type: "boolean", description: "With mask_in_id: also return the report's per-frame rows. Large: several numbers a frame." },
+      },
+      required: ["project_id"],
+    },
+  },
+] as const;
+
+export const MASK_IN_TOOL_NAMES = MASK_IN_TOOLS.map((tool) => tool.name);
+
+function uuidArg(args: Record<string, unknown>, key: string, required: boolean): string | null {
+  const raw = args[key];
+  if (raw === undefined || raw === null || raw === "") {
+    if (required) throw new Error(`${key} is required`);
+    return null;
+  }
+  if (typeof raw !== "string" || !UUID.test(raw.trim())) throw new Error(`${key} must be a uuid`);
+  return raw.trim();
+}
+
+type Row = Record<string, unknown>;
+const recordOf = (v: unknown): Row | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : null);
+const lower = (v: unknown) => String(v ?? "").toLowerCase();
+const without = (rec: Row | null, keys: string[]) => (rec ? Object.fromEntries(Object.entries(rec).filter(([k]) => !keys.includes(k))) : null);
+
+const LIVE_JOB = ["queued", "rendering"];
+const COLUMNS = "id, guide_id, spec_revision, shot_id, plate_asset_id, options, status, error, job_id, clip_path, report, created_at, updated_at";
+
+function maskInOut(row: Row, job: Row | null, guide: Row | null, withFrames: boolean) {
+  const waiting = row.status === "queued" || row.status === "rendering";
+  // a job that was cancelled, or reaped three times, leaves its mask-in saying "rendering": say what is true
+  const stranded = waiting && job !== null && !LIVE_JOB.includes(String(job.status));
+  const report = row.status === "complete" ? recordOf(row.report) : null;
+  const outputs = recordOf(report?.outputs);
+  const verdict = report ? (maskInVerdict(report) as { tone: string; headline: string; lines: string[] }) : null;
+  const person = recordOf(report?.person);
+  const face = recordOf(person?.face);
+  const angle = recordOf(person?.angle);
+  const plate = recordOf(report?.plate);
+  const proof = recordOf(report?.proof);
+  const stale = guide !== null && typeof guide.spec_revision === "number" && guide.spec_revision !== row.spec_revision;
+  const note = stranded
+    ? `the render job is ${String(job?.status)} and the mask-in was not finished: queue it again with queue_mask_in`
+    : row.plate_asset_id === null
+      ? "the plate's asset has since been deleted; this record keeps what was rendered from it"
+      : stale
+        ? `the guide has been saved again since (it is at revision ${String(guide?.spec_revision)}; this mask-in is of revision ${String(row.spec_revision)}): queue_mask_in lays him through the guide as it is now`
+        : null;
+  return {
+    id: row.id,
+    guide_id: row.guide_id,
+    guide_name: guide?.name ?? null,
+    spec_revision: row.spec_revision,
+    shot_id: row.shot_id,
+    plate_asset_id: row.plate_asset_id ?? null,
+    options: row.options ?? {},
+    status: row.status,
+    error: row.error ?? null,
+    render:
+      verdict && report
+        ? {
+            words: verdict.headline,
+            warnings: verdict.lines,
+            what_it_is: "his real take on one flat card over a plate, through the guide's camera. No model touches him and nothing of him is generated. A draft: not relit or graded to the plate, not selected, not judged, not the final picture.",
+            his_pixels: report.his_pixels ?? null,
+            proof_line: (maskInProofLine as (r: unknown) => string)(report),
+            limits: report.limits ?? [],
+            frames: report.frames,
+            fps: report.fps,
+            width: report.width,
+            height: report.height,
+            proof: proof ? (withFrames ? proof : without(proof, ["erode_px", "finish_reach_px"])) : null,
+            card_resample: withFrames ? (report.card_resample ?? null) : without(recordOf(report.card_resample), ["filter_px"]),
+            inputs: report.inputs ?? null,
+            plate: withFrames ? plate : without(plate, ["frames"]),
+            finish: report.finish ?? null,
+            matte: withFrames ? report.matte : { ...without(recordOf(report.matte), ["solid_share", "core_px", "proof_core_px"]), cut_to_black: without(recordOf(recordOf(report.matte)?.cut_to_black), ["px"]) },
+            person: person
+              ? {
+                  name: person.name,
+                  limit: person.limit,
+                  at: person.at,
+                  heading: person.heading,
+                  take: withFrames ? person.take : without(recordOf(person.take), ["frames"]),
+                  card: person.card,
+                  absent_frames: person.absent_frames ?? [],
+                  angle: withFrames ? angle : without(angle, ["degrees"]),
+                  face: withFrames ? face : without(face, ["px"]),
+                  ...(withFrames ? { quad_px: person.quad_px, head_px: person.head_px, matte_box_px: person.matte_box_px, take_px_scale: person.take_px_scale } : {}),
+                }
+              : null,
+            ...(withFrames ? { camera: report.camera ?? null } : {}),
+            left_out: report.left_out ?? [],
+            head_still: report.head_still ?? null,
+            stills_are: report.stills_are ?? null,
+            timings: report.timings ?? null,
+            clip: outputs?.clip ?? null,
+            song_copy_asset_id: outputs?.song_copy_asset_id ?? null,
+            stills: Array.isArray(outputs?.stills) ? outputs.stills : [],
+            report_file: outputs?.report ?? null,
+            bucket: outputs?.bucket ?? null,
+          }
+        : null,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    job: job ? { job_id: job.id, status: job.status, progress: job.progress ?? null, error: job.error ?? null } : row.job_id ? { job_id: row.job_id, status: null, progress: null, error: null } : null,
+    note,
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function runMaskInTool(user: any, name: string, args: Record<string, unknown>) {
+  const projectId = uuidArg(args, "project_id", true) as string;
+  if (name === "queue_mask_in") {
+    const guideId = uuidArg(args, "guide_id", true) as string;
+    const plateId = uuidArg(args, "plate_asset_id", true) as string;
+    if (args.options !== undefined && args.options !== null && !recordOf(args.options)) throw new Error("options must be an object: the options themselves, not a string of JSON");
+    // checked here so every fault is named in one answer; the door checks the same bounds again
+    const checked = validateMaskInOptions(args.options ?? null);
+    if (!checked.ok) {
+      const shown = checked.errors.slice(0, ERRORS_SHOWN);
+      throw new Error(`The mask-in was not queued. ${shown.map((s: string) => s.replace(/\.$/, "")).join(". ")}.`);
+    }
+    // Said here so it is not first heard from a failed render. What a render may read is decided again by the SQL
+    // door and when the worker claims the job, on the job's own user and project; this is only the early word.
+    const found = await user.from("shot_guides").select("id, name, spec, spec_revision, shot_id").eq("id", guideId).eq("project_id", projectId).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    const guide = (found.data ?? null) as Row | null;
+    if (!guide) throw new Error("The mask-in was not queued. The shot guide was not found in this project.");
+    const card = maskInCardOf(guide.spec) as { ok: boolean; error?: string; person?: Row };
+    if (!card.ok) throw new Error(`The mask-in was not queued. ${String(card.error).replace(/^a /, "A ")}`);
+    const plate = await user.from("project_assets").select("id, asset_type").eq("id", plateId).eq("project_id", projectId).maybeSingle();
+    if (plate.error) throw new Error(plate.error.message);
+    if (!plate.data) throw new Error(`The mask-in was not queued. The plate (plate_asset_id ${lower(plateId)}) was not found in this project. A plate is a video asset of this project: add the file to the project (avt_upload_asset, avt_file_asset), then name its id.`);
+    const type = String((plate.data as Row).asset_type ?? "");
+    if (!PLATE_TYPES.includes(type)) throw new Error(`The mask-in was not queued. The plate (plate_asset_id ${lower(plateId)}) is not a video asset (it is ${type || "an asset with no type"}). A plate is a video asset of this project.`);
+    const { data, error } = await user.rpc("queue_mask_in", { p_guide_id: guideId, p_plate_asset_id: plateId, p_options: recordOf(args.options) ?? {} });
+    if (error) throw new Error(error.message);
+    const jobId = typeof data === "string" ? data : null;
+    if (!jobId) throw new Error("the mask-in was queued but no job id came back");
+    const read = await user.from("mask_ins").select("id").eq("job_id", jobId).eq("project_id", projectId).maybeSingle();
+    if (read.error) throw new Error(read.error.message);
+    return {
+      mask_in_id: ((read.data ?? null) as Row | null)?.id ?? null,
+      job_id: jobId,
+      guide_id: guideId,
+      guide_name: guide.name,
+      spec_revision: guide.spec_revision,
+      shot_id: guide.shot_id,
+      plate_asset_id: plateId,
+      card: card.person?.name ?? null,
+      options: checked.options,
+      status: "queued",
+      cost_usd: 0,
+      what_it_is: `his real take on the guide's one flat take card, laid over the plate through the guide's camera. ${MASK_IN_LIMIT}. Not a 3D figure.`,
+      next: "The Studio worker renders it. Read the result with mask_in_get (mask_in_id), the job with avt_job_status (job_id). A plate that is shorter than the guide, of another shape, or not 24 frames a second with no frame_map, or a take that is not 24 frames a second with no take_frame_map, stops the job in words. The result is a draft: not selected, not judged.",
+    };
+  }
+  if (name === "mask_in_get") {
+    const only = uuidArg(args, "mask_in_id", false);
+    const guideId = uuidArg(args, "guide_id", false);
+    const withFrames = only !== null && args.with_frames === true;
+    let query = user.from("mask_ins").select(COLUMNS).eq("project_id", projectId);
+    if (only) query = query.eq("id", only);
+    if (guideId) query = query.eq("guide_id", guideId);
+    const masks = await query.order("created_at", { ascending: false }).limit(only ? 1 : LIST_MAX);
+    if (masks.error) throw new Error(masks.error.message);
+    const rows = (Array.isArray(masks.data) ? masks.data : []) as Row[];
+    if (only && rows.length === 0) throw new Error("mask-in not found in this project");
+    const jobIds = rows.map((row) => row.job_id).filter((id): id is string => typeof id === "string");
+    const jobOf = new Map<string, Row>();
+    if (jobIds.length > 0) {
+      const jobs = await user.from("edit_renders").select("id, status, progress, error").in("id", jobIds);
+      if (jobs.error) throw new Error(jobs.error.message);
+      for (const job of (jobs.data ?? []) as Row[]) jobOf.set(lower(job.id), job);
+    }
+    const guideIds = [...new Set(rows.map((row) => row.guide_id).filter((id): id is string => typeof id === "string"))];
+    const guideOf = new Map<string, Row>();
+    if (guideIds.length > 0) {
+      const guides = await user.from("shot_guides").select("id, name, spec_revision").eq("project_id", projectId).in("id", guideIds);
+      if (guides.error) throw new Error(guides.error.message);
+      for (const guide of (guides.data ?? []) as Row[]) guideOf.set(lower(guide.id), guide);
+    }
+    const out = rows.map((row) => maskInOut(row, typeof row.job_id === "string" ? (jobOf.get(lower(row.job_id)) ?? null) : null, guideOf.get(lower(row.guide_id)) ?? null, withFrames));
+    if (only) return { project_id: projectId, mask_in: out[0] };
+    return {
+      project_id: projectId,
+      mask_ins: out,
+      note: out.length === 0 ? "no mask-in yet: queue_mask_in (guide_id, plate_asset_id) lays his take over a plate through a guide's camera" : null,
+    };
+  }
+  throw new Error(`unknown tool ${name}`);
+}

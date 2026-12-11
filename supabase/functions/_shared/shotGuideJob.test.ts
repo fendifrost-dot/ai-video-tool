@@ -149,9 +149,10 @@ describe("the set a guide is rendered from", () => {
 
   it("the worker API reads the guide, the shot and the set as the job's own user's, in the job's own project", () => {
     const api = readFileSync("supabase/functions/edit-render-worker-api/index.ts", "utf8");
-    const reads = [...api.matchAll(/\.from\("(shot_guides|shots|built_sets)"\)\s*\.select\([^)]*\)((?:\s*\.eq\([^)]*\))+)/g)].filter((m) => /named\.guideId|bound\.shotId|bound\.setId/.test(m[2]));
-    // the claim and `complete` each read all three
-    expect(reads.map((m) => m[1]).sort()).toEqual(["built_sets", "built_sets", "shot_guides", "shot_guides", "shots", "shots"]);
+    const reads = [...api.matchAll(/\.from\("(shot_guides|shots|built_sets|mask_ins)"\)\s*\.select\([^)]*\)((?:\s*\.eq\([^)]*\))+)/g)].filter((m) => /named\.guideId|named\.maskInId|bound\.guideId|bound\.shotId|bound\.setId/.test(m[2]));
+    // a guide's claim and `complete` each read all three; a mask-in's claim and `complete` each read its own row,
+    // its guide and its shot (it draws no set)
+    expect(reads.map((m) => m[1]).sort()).toEqual(["built_sets", "built_sets", "mask_ins", "mask_ins", "shot_guides", "shot_guides", "shot_guides", "shot_guides", "shots", "shots", "shots", "shots"]);
     for (const read of reads) {
       expect(read[2]).toMatch(/\.eq\("user_id", row\.user_id\)/);
       expect(read[2]).toMatch(/\.eq\("project_id", jobProject\)/);

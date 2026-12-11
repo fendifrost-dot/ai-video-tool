@@ -41,16 +41,21 @@ export function isCraneJob(row: { job_kind?: unknown; settings?: unknown } | nul
 
 /** A shot guide (worker method "shot-guide", _shared/shotGuideJob.ts) gets the same copy: every clip a person plays carries the song. */
 export const GUIDE_METHOD = "shot-guide";
-export const SONG_COPY_METHODS: readonly string[] = [CRANE_METHOD, GUIDE_METHOD];
+/** A mask-in (worker method "mask-in", _shared/maskInJob.ts) gets it too: his take over a plate is a clip a person plays. */
+export const MASK_IN_SONG_METHOD = "mask-in";
+export const SONG_COPY_METHODS: readonly string[] = [CRANE_METHOD, GUIDE_METHOD, MASK_IN_SONG_METHOD];
 export const GUIDE_SONG_COPY_NOTE = "Shot guide with the song (review copy). The same pictures as the silent guide clip, copied, with the song under them at this shot's song time. $0, a guide and not the final picture, not selected.";
 
-/** The jobs that are handed the song for a review copy: a crane job and a shot guide. */
+export const MASK_IN_SONG_COPY_NOTE = "Mask-in with the song (review copy). The same pictures as the silent mask-in clip, copied, with the song under them at this shot's song time. $0, his take on a flat card over a plate, not selected, not judged.";
+
+/** The jobs that are handed the song for a review copy: a crane job, a shot guide and a mask-in. */
 export function takesSongCopy(row: { job_kind?: unknown; settings?: unknown } | null | undefined): boolean {
   return !!row && row.job_kind === "blender" && SONG_COPY_METHODS.includes(rec(row.settings).method_id as string);
 }
 
 /** The note on a song copy's asset row, by the job that made it. */
 export function songCopyNote(methodId: string | null): string {
+  if (methodId === MASK_IN_SONG_METHOD) return MASK_IN_SONG_COPY_NOTE;
   return methodId === GUIDE_METHOD ? GUIDE_SONG_COPY_NOTE : SONG_COPY_NOTE;
 }
 

@@ -10,6 +10,9 @@
 // A shot guide (shotGuideJob.mjs, method "shot-guide") renders one shot's camera move and blocking from a built set's
 // plan. Its command is in the allowlist (shotGuideCommand); its clip is silent, and its song review copy is made by
 // the same step a crane job's is.
+// A mask-in (maskInJob.mjs, method "mask-in") lays his real take, on its flat card, over a plate through a saved shot
+// guide's camera. Its commands are in the allowlist (plateProbeCommand, plateDecodeCommand, maskInCardCommand,
+// maskInCompCommand); its clip is silent, and its song review copy is the same step again.
 //
 // AVT_BLENDER is optional. Unset, the worker uses the highest versioned
 // /Applications/Blender*.app (the Studio has "Blender 5.3.app").
@@ -30,6 +33,7 @@ import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
 import { SHOT_GUIDE_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
+import { MASK_IN_CAN, MASK_IN_METHOD, runMaskIn } from "./maskInJob.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
@@ -363,7 +367,8 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // "set_build": this worker has set_build.py and setBuild.mjs. AVT hands a set build only to a worker that says so.
 // "set_textures": it also downloads the picture files a set's pbr materials name.
 // "shot_guide": this worker has shot_guide.py and shotGuideJob.mjs. AVT hands a shot guide only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN];
+// "mask_in": this worker has mask_in.py, mask_in_comp.py and maskInJob.mjs. AVT hands a mask-in only to a worker that says so.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
@@ -478,6 +483,7 @@ export async function pollOnce({
   subject3d = runSubject3dBuild,
   setBuild = runSetBuild,
   shotGuide = runShotGuide,
+  maskIn = runMaskIn,
   songFor = fetchSong,
   songCopyOf = songReviewCopy,
   songCopyDeadlineMs = SONG_COPY_DEADLINE_MS,
@@ -598,6 +604,49 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // the frames and the clip are in this job's own folder, and go once they are uploaded
+        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+      }
+    }
+    // A mask-in lays his real take, on its flat card, over a plate through a saved guide's camera. Blender renders
+    // his card alone, the worker's Python lays it over the plate and prints the proof; the clip is silent, made the
+    // way every review file is, and the song review copy is the crane job's own step.
+    if (methodId === MASK_IN_METHOD) {
+      try {
+        // fetched before the render: a signed link lasts two hours. A song that does not arrive is a reason, not a failure.
+        const song = await songFor(claim, { workDir }).catch((e) => ({ ok: false, why: plainWhy(e) }));
+        const body = await maskIn(claim, {
+          say,
+          spawnImpl,
+          blender: blenderBin,
+          python,
+          ffmpeg,
+          ffprobe,
+          workDir,
+          exists,
+          uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : null,
+          reviewArgv: silentReviewArgv,
+          runCommand: spawnCommand,
+          // the whole step has one deadline: a stuck upload or probe must not hold a finished, uploaded mask-in open
+          songCopy: async ({ review, frames, fps }) => {
+            const reviewSeconds = await probeReviewDuration(ffprobe, review, spawnImpl).catch(() => null);
+            return withinDeadline(
+              songCopyOf({ claim, song, review, workDir, frames, fps, reviewSeconds, ffmpeg, ffprobe, spawnImpl, uploadFile, say }).catch(() => null),
+              songCopyDeadlineMs,
+              async () => {
+                await say("SONG_COPY", { detail: `not made: the copy was not ready in ${Math.round(songCopyDeadlineMs / 1000)} seconds, so the job finished without it` }).catch(() => {});
+                return null;
+              },
+            );
+          },
+        });
+        clearInterval(beat);
+        const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+        if (typeof done?.songCopyNote === "string") console.log(JSON.stringify({ ts: new Date().toISOString(), event: "song_copy", renderId: render.id, detail: done.songCopyNote.slice(0, 300) }));
+        const who = claim.guide?.name ? ` on ${String(claim.guide.name).slice(0, 80)}` : "";
+        await say("done", { progress: 1, detail: `mask-in${who}: ${typeof done?.words === "string" ? done.words.slice(0, 600) : "filed"}` });
+        return { id: render.id, ok: true };
+      } finally {
+        // every decoded frame of his take and of the plate is in this job's own folder, and goes once the files are uploaded
         if (!outDir) rmSync(workDir, { recursive: true, force: true });
       }
     }

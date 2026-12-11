@@ -54,7 +54,10 @@ the verified method." One page: [`MASK_HIM_IN.md`](MASK_HIM_IN.md).
   same camera move.
 - **His side and back.** His front stays his exact take. When the camera goes to his side or behind him, his other
   takes supply those views, redrawn only where needed. No joined result is approved yet.
-- **Not built yet:** the AVT step that lays his take over a Seedance plate with the guide's camera move.
+- **Built, not run live:** the AVT step that lays his take over a plate with the guide's camera move is the job
+  `mask-in` (`queue_mask_in`; [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md#mask-him-in)). It
+  places him on one flat card and finishes his outline. It does not relight or grade him, it has not been run on
+  his footage, and he has not judged a result.
 
 ## The agent's reading (not his words)
 

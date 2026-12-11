@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { MaskInPanel } from "@/components/setup/MaskInPanel";
 import { ConfirmHost } from "@/components/storyboard/ConfirmHost";
 import { mediaRefKey, useSignedRefs, type MediaRef } from "@/components/storyboard/signedUrls";
 import type { ConfirmRequest } from "@/components/storyboard/useStoryboardController";
@@ -487,6 +488,8 @@ export function ShotGuideCard({ projectId }: { projectId: string }) {
                     {refused.why}
                   </p>
                 )}
+                {/* his take on this guide's card, laid over a plate: its own job, its own list, closed until asked for */}
+                {hasTakeCard(g.people) && <MaskInPanel projectId={projectId} guideId={g.id} people={g.people} specRevision={revision} />}
                 {editing?.id === g.id && (
                   <GuideEditor
                     key={`${g.id}-${revision}`}

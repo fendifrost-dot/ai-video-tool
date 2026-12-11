@@ -26,7 +26,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { TAKE_SIDE_MAX, readTakeProbe, shotGuideCommand, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
+import { TAKE_SIDE_MAX, plateProbeCommand, readPlateProbe, readTakeProbe, shotGuideCommand, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
 import { pictureSize, runBlender, written } from "./setBuild.mjs";
 import { validatePlan } from "./setPlan.mjs";
 import { GUIDE_FPS, guideSize, guideStills, guideVerdict, takeCardsOf, takeFramesOf, takeNeedOf, validateGuide } from "./shotGuide.mjs";
@@ -155,8 +155,13 @@ export function checkTakeFrames(person, folder, frames, { exists = existsSync, h
  * take's own size. Stops, with the two numbers, when the take and the matte do not have the same count of frames:
  * a matte is paired to its take frame by frame, so a matte of another cut would put the wrong outline on him.
  * Returns { folder, source } where `source` is what the two files were (no link, no path). Throws a plain sentence.
+ *
+ * Two things a mask-in asks for and a shot guide does not. `readColour` reads the take's colour tags with the
+ * probe (source.colour: { space, range }). `beforeDecode(is)` is called with what the two probes read, before a
+ * frame is decoded: it may throw to stop the job in words, and it may return { matrix } to name the matrix an
+ * untagged take is read with. Left out, the decode is the one a shot guide has always run.
  */
-export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, dir, storageHost = null, fetchOne = fetchInput, runCommand, spawnImpl = spawn, exists = existsSync } = {}) {
+export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, dir, storageHost = null, fetchOne = fetchInput, runCommand, spawnImpl = spawn, exists = existsSync, readColour = false, beforeDecode = null } = {}) {
   const { person } = entry;
   const name = person.name;
   const fetched = {};
@@ -171,8 +176,9 @@ export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, d
   for (const role of ["take", "matte"]) {
     let read = null;
     try {
-      const ran = await runCommand(takeProbeCommand({ ffprobe, file: fetched[role].path }), { spawnImpl });
-      read = readTakeProbe(ran?.stdout);
+      const withColour = readColour && role === "take";
+      const ran = await runCommand((withColour ? plateProbeCommand : takeProbeCommand)({ ffprobe, file: fetched[role].path }), { spawnImpl });
+      read = (withColour ? readPlateProbe : readTakeProbe)(ran?.stdout);
     } catch {
       read = null;
     }
@@ -185,9 +191,11 @@ export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, d
   const need = takeNeedOf(person, frames);
   if (need.last > is.take.frames) throw new Error(`${name}: the guide shows take frames ${need.first} to ${need.last}, and the take has ${is.take.frames} frames. ${AGAIN}`);
   if (Math.max(is.take.width, is.take.height) > TAKE_SIDE_MAX) throw new Error(`${name}: the take is ${is.take.width} by ${is.take.height}; ${TAKE_SIDE_MAX} pixels is the most a side may be. ${AGAIN}`);
+  // a mask-in's own checks on what the probes read: they stop the job here, before a frame is decoded
+  const told = beforeDecode ? await beforeDecode(is) : null;
   mkdirSync(folder, { recursive: true });
   try {
-    await runCommand(takeDecodeCommand({ ffmpeg, takeFile: fetched.take.path, matteFile: fetched.matte.path, outDir: folder, first: need.first, count: need.count, width: is.take.width, height: is.take.height }), { spawnImpl });
+    await runCommand(takeDecodeCommand({ ffmpeg, takeFile: fetched.take.path, matteFile: fetched.matte.path, outDir: folder, first: need.first, count: need.count, width: is.take.width, height: is.take.height, ...(told?.matrix ? { matrix: told.matrix } : {}) }), { spawnImpl });
   } catch (e) {
     throw new Error(`${name}: the take's frames could not be decoded (${plain(noLinks(e instanceof Error ? e.message : String(e)), 200)}). Check AVT_FFMPEG on the Studio worker, then queue the guide again.`);
   }
@@ -202,7 +210,7 @@ export async function decodeTakeCard(entry, { frames, folder, ffmpeg, ffprobe, d
   const fileOf = (role, id) => ({ asset_id: id, sha256: fetched[role].sha256, verified: fetched[role].verified === true });
   return {
     folder,
-    source: { name, take: fileOf("take", person.take_asset_id), matte: fileOf("matte", person.matte_asset_id), frames: is.take.frames, fps: is.take.fps, width: checked.width, height: checked.height, matte_width: is.matte.width, matte_height: is.matte.height },
+    source: { name, take: fileOf("take", person.take_asset_id), matte: fileOf("matte", person.matte_asset_id), frames: is.take.frames, fps: is.take.fps, width: checked.width, height: checked.height, ...(readColour ? { colour: is.take.colour ?? { space: null, range: null }, matte_fps: is.matte.fps } : {}), matte_width: is.matte.width, matte_height: is.matte.height },
   };
 }
 
