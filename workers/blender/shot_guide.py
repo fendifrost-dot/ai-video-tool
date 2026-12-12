@@ -527,7 +527,10 @@ def run(args):
             hi = [max(b[1][i] for b in boxes) for i in range(3)]
             row.update({"pose": spec.get("pose", "standing"), "height": float(spec.get("height", 1.7)), "parts": len(person["objects"]),
                         "box": {"min": round_list(lo), "max": round_list(hi)}, "limbs": "fixed: the figure does not animate"})
-            if person["moves"]:
+            # A spec that gives a path is held to a track on every frame by AVT (acceptShotGuide), even when every key
+            # is the same place and the figure does not move (Meditate D5, 12 Dec 2026: the guide failed with "him: the
+            # report does not give their place on every frame"). So the track follows the spec, not the motion.
+            if person["moves"] or spec.get("path") is not None:
                 row["track"] = [round_list(place, 4) for place in person["track"]]
         else:
             rows = card_rows[person["name"]]
