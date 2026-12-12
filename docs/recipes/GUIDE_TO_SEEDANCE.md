@@ -442,6 +442,13 @@ The job in full: [`../../workers/blender/README.md`](../../workers/blender/READM
   been run on his footage.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
+  OBSERVED, 11 Dec 2026, Meditate B4/B5 (plate `c087adc4`, a lens push with a tilt up, camera not travelling): by
+  frame 45 the plate had zoomed 1.3125 against its own frame 1 where the guide has 1.4252, and its frame centre had
+  moved 112 px down where the guide's moves 251 (1080 by 1920). Measured outside the job, by a similarity fitted to
+  matched features against frame 1. The fix used: the mask-in's guide was saved again with its camera keyed to the
+  plate's measured zoom and tilt (focal = the first key's focal times the zoom; the tilt from the centre's shift over
+  the focal in pixels), so his card follows the plate and not the move that was asked for. That only works for a
+  camera that does not travel. The measurement and the re-key are not in AVT yet.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.
 - How his light and colour sit on a generated plate with no relight and no grade.
 
