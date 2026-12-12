@@ -439,10 +439,10 @@ begin
       else
         -- a colour is three numbers (red, green, blue); a head box is four whole pixels (x0, y0, x1, y1)
         if jsonb_typeof(v_value) <> 'array' then
-          raise exception 'relight.% has to be a list of % numbers', v_key, case when v_kind = 'box' then 4 else 3 end;
+          raise exception 'relight.% has to be a list of % numbers', v_key, (case when v_kind = 'box' then 4 else 3 end);
         end if;
-        if jsonb_array_length(v_value) <> case when v_kind = 'box' then 4 else 3 end then
-          raise exception 'relight.% has to be a list of % numbers', v_key, case when v_kind = 'box' then 4 else 3 end;
+        if jsonb_array_length(v_value) <> (case when v_kind = 'box' then 4 else 3 end) then
+          raise exception 'relight.% has to be a list of % numbers', v_key, (case when v_kind = 'box' then 4 else 3 end);
         end if;
         for v_item in select * from jsonb_array_elements(v_value) loop
           if jsonb_typeof(v_item) <> 'number' then
