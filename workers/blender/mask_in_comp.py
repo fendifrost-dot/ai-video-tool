@@ -11,7 +11,7 @@ Run by the worker and by nothing else, with the worker's Python (numpy, OpenCV),
   --conform  which plate frame each guide frame shows, and what was done to the plate to get there
              (maskIn.mjs plateConform): this script follows it and decides nothing about time itself
   --settings the outline finish, every number given (maskIn.mjs MASK_IN_FINISH), matte_floor and matte_ceiling,
-             scene_gain_r/g/b, shadow and shadow_soft among them
+             scene_gain_r/g/b, shadow and shadow_soft, and sky_r/g/b, sky_amount and sky_reach among them
   --shadow   only when the finish asks for a shadow (shadow over 0): mask_in_shadow.py's folder, f_####.png (the
              shadow factor, 16-bit grey, one a guide frame) and shadow.json
   --shapes   only when the job gave matte shapes (options.matte_shapes): mask_in_shapes.py's record. The shapes
@@ -24,6 +24,23 @@ while the camera stays near the card's front; it is not a 3D figure.
 
 What it does on every guide frame, in order:
 
+  S. ONLY WHEN ASKED (sky_amount over 0; it is 0 unless the job gave a sky colour), to the PLATE and never to
+     his pixels, before the gain, before his shadow and before he is laid over it: the plate's SKY is brought
+     toward a given colour (sky_r, sky_g, sky_b, sRGB 0 to 1).
+     a. ONCE for the render, the plate's own sky colour is measured: on a few plate frames (the first, the
+        middle and the last among them), the smooth part of the top 30% of the frame, the middle value of its
+        lightness and of its two colour numbers (CIE Lab). If that smooth part is under 2% of the pixels
+        looked at, the plate has no sky to read: NOTHING is changed, the report says so in words, and the job
+        goes on;
+     b. on every plate frame a soft colour key: how far each pixel's colour is from the measured sky colour
+        (lightness counts a quarter), fully in within 0.4 of the reach, falling smoothly to nothing at the
+        reach (sky_reach), then blurred about 1.5 px at 1080 wide. It is a key on colour alone, the same rule
+        on every frame, not a shape found frame by frame, so it has no edge of its own to flicker;
+     c. keyed pixels move by key x sky_amount x (the target colour - the measured sky colour). The same
+        measured colour and the same target on every frame.
+     It shifts colour. It does not draw clouds and it does not know what is sky: anything in the plate of the
+     sky's colour moves with it. A pixel the key does not reach is the very value that was decoded. With
+     sky_amount 0 this step is not run and the frames are the frames this script wrote before it existed;
   P. ONLY WHEN ASKED, to the PLATE and never to his pixels, in linear light, before anything is laid on it:
      a. the scene to his white (scene_gain_r, scene_gain_g, scene_gain_b; each off at 1): each plate channel is
         multiplied by its gain, crane_finish.py scene_to_his_white's step moved onto the plate. The chain's own
@@ -150,6 +167,13 @@ SETTINGS = {                 # name: (least, most). The chain's numbers are mask
     # his shadow on the plate: the share of the sun's light taken at its darkest (off at 0), and the sun's width in degrees
     "shadow": (0.0, 0.9),
     "shadow_soft": (0.0, 12.0),
+    # the plate's sky brought to a given colour (sRGB 0..1), on the plate only. Off at sky_amount 0: the three colour
+    # numbers then say nothing. sky_reach is how far from the plate's own sky colour the key reaches
+    "sky_r": (0.0, 1.0),
+    "sky_g": (0.0, 1.0),
+    "sky_b": (0.0, 1.0),
+    "sky_amount": (0.0, 1.0),
+    "sky_reach": (8.0, 60.0),
 }
 CHAIN_SCENE_GAIN = (0.701, 0.724, 0.679)   # crane finish scene_gain_rgb, read off the Blender terrace plate: said, never used
 SHADOW_IN = 0.5               # a pixel is in his shadow where the factor is under this: more than half the sun's light taken
@@ -162,6 +186,27 @@ SHADOW_LIMITS = [
     "the plate's own light is whatever the generator drew and can disagree with the set plan's sun, so his shadow can point another way than the plate's own shadows: look at it.",
     "the guide's set and its stand-in people are not in this pass: nothing of them receives his shadow or casts one. So under a roof or inside a hall, where the plan's sun would not reach, his shadow is still drawn: leave the shadow off for a shot there.",
     "nothing else of the plate casts onto him, and he takes no light from it.",
+    "it is a draft step: a test until the owner judges it.",
+]
+# The plate's sky (maskIn.mjs MASK_IN_SKY holds the same numbers; maskIn.test.ts reads this file and holds the two together)
+SKY_TOP = 0.3                 # the sky's own colour is read in this share of the frame, from the top
+SKY_LEAST = 0.02              # under this share of the pixels looked at being smooth, the plate has no sky to read
+SKY_SMOOTH = 0.5              # smooth: lightness changes by less than this from one pixel to the next, at 1080 wide
+SKY_SMOOTH_BLUR = 2.0         # px at 1080 wide: the lightness is blurred this much before its change is measured
+SKY_SMOOTH_ERODE = 3.0        # px at 1080 wide: the smooth part is taken in by this much, so specks do not count
+SKY_FRAMES = 5                # how many plate frames the sky's colour is read on: the first, the middle and the last among them
+SKY_INNER = 0.4               # the key is fully in within this share of the reach
+SKY_LIGHTNESS = 0.25          # how much a difference in lightness counts in the key, beside a difference in colour
+SKY_BLUR = 1.5                # px at 1080 wide: the key is blurred this much
+SKY_TOUCHED = 0.01            # a pixel counts as touched by the key from this weight up: it moved by a hundredth of the shift or more
+SKY_FULL = 0.999              # a pixel is fully keyed from this weight up
+# The same six sentences as maskIn.mjs MASK_IN_SKY_LIMITS (maskIn.test.ts holds them together).
+SKY_LIMITS = [
+    "it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.",
+    "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. Look at the stills.",
+    "the plate's own sky colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky.",
+    "the same measured colour and the same target are used on every frame: a sky that changes through the shot is shifted as if it did not.",
+    "only what the key reaches moves. The ground, the walls and the light on them stay as the plate has them, so the light on the place can disagree with the new sky: look at it.",
     "it is a draft step: a test until the owner judges it.",
 ]
 # What the plate numbers do to him, said exactly (maskIn.mjs MASK_IN_PLATE_EDGE): the proof covers the deep core only.
@@ -239,6 +284,116 @@ def gain_on(settings):
 def shadow_on(settings):
     """Whether this render lays his shadow on the plate: shadow over 0."""
     return settings["shadow"] > 0.0
+
+
+def sky_on(settings):
+    """Whether this render asks for the plate's sky to be brought to a colour: sky_amount over 0."""
+    return settings["sky_amount"] > 0.0
+
+
+# sRGB (D65) to CIE XYZ, and the white those rows add up to, so that a grey has no colour in Lab
+_XYZ = np.array([[0.4124564, 0.3575761, 0.1804375], [0.2126729, 0.7151522, 0.0721750], [0.0193339, 0.1191920, 0.9503041]], np.float64)
+_RGB = np.linalg.inv(_XYZ)
+_WHITE = _XYZ.sum(axis=1)
+_LAB_E, _LAB_K = (6.0 / 29.0) ** 3, 3.0 * (6.0 / 29.0) ** 2
+
+
+def rgb_to_lab(rgb):
+    """A picture of sRGB 0..1 as CIE Lab (D65): lightness 0..100, then green to red and blue to yellow."""
+    xyz = (lin(np.asarray(rgb, np.float32)) @ (_XYZ.T / _WHITE).astype(np.float32)).astype(np.float32)
+    f = np.where(xyz > _LAB_E, np.cbrt(np.maximum(xyz, 0.0)), xyz / _LAB_K + 4.0 / 29.0).astype(np.float32)
+    return np.stack([116.0 * f[..., 1] - 16.0, 500.0 * (f[..., 0] - f[..., 1]), 200.0 * (f[..., 1] - f[..., 2])], axis=-1).astype(np.float32)
+
+
+def lab_to_rgb(lab):
+    """CIE Lab (D65) back to sRGB. Not clamped: a colour outside what sRGB holds comes back outside 0..1."""
+    lab = np.asarray(lab, np.float32)
+    fy = (lab[..., 0] + 16.0) / 116.0
+    f = np.stack([fy + lab[..., 1] / 500.0, fy, fy - lab[..., 2] / 200.0], axis=-1)
+    xyz = np.where(f > 6.0 / 29.0, f ** 3, _LAB_K * (f - 4.0 / 29.0)) * _WHITE.astype(np.float32)
+    return srgb((xyz @ _RGB.T.astype(np.float32)).astype(np.float32)).astype(np.float32)
+
+
+def sky_sample_frames(frames):
+    """The guide frames the plate's sky colour is read on: SKY_FRAMES of them spread evenly, the first, the middle
+    (the frame the middle still is taken at) and the last among them. A short shot gives fewer."""
+    return sorted({1 + (frames - 1) * k // (SKY_FRAMES - 1) for k in range(SKY_FRAMES)})
+
+
+def sky_smooth_top(lab):
+    """The smooth part of the top SKY_TOP of a plate frame, as a boolean picture of that band: where the
+    lightness, blurred a little, changes by less than SKY_SMOOTH from one pixel to the next (measured as at
+    1080 wide, so the same picture gives the same answer at any size), taken in by a few pixels so that a speck
+    of flat colour inside a texture does not count."""
+    height, width = lab.shape[:2]
+    at = width / 1080.0
+    top = max(1, int(round(height * SKY_TOP)))
+    light = blur(np.ascontiguousarray(lab[..., 0]), SKY_SMOOTH_BLUR * at)
+    change = np.hypot(cv2.Sobel(light, cv2.CV_32F, 1, 0, ksize=3, scale=0.125), cv2.Sobel(light, cv2.CV_32F, 0, 1, ksize=3, scale=0.125)) * at
+    r = max(1, int(round(SKY_SMOOTH_ERODE * at)))
+    smooth = cv2.erode((change < SKY_SMOOTH).astype(np.uint8), cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1)), borderType=cv2.BORDER_CONSTANT, borderValue=1) > 0
+    return smooth[:top]
+
+
+def measure_sky(plate_dir, shown, width, height):
+    """The plate's own sky colour, measured ONCE for the render: on a few plate frames, the middle value (in
+    CIE Lab, each number by itself) of the smooth part of the top SKY_TOP of the frame. Returns the record the
+    report keeps. `found` is False when that smooth part is under SKY_LEAST of the pixels looked at: the plate
+    has no sky to read, and nothing is to be changed. It reads the plate's frames and nothing else."""
+    frames = len(shown)
+    guide_frames = sky_sample_frames(frames)
+    plate_frames, kept, looked = [], [], 0
+    for n in guide_frames:
+        number = shown[n - 1]
+        if number in plate_frames:
+            continue
+        plate_frames.append(number)
+        lab = rgb_to_lab(read_plate(os.path.join(plate_dir, FRAME_PATTERN % number), width, height))
+        smooth = sky_smooth_top(lab)
+        looked += smooth.size
+        kept.append(lab[:smooth.shape[0]][smooth])
+    values = np.concatenate(kept) if kept else np.zeros((0, 3), np.float32)
+    share = float(len(values)) / looked if looked else 0.0
+    found = share >= SKY_LEAST
+    measured = [round(float(v), 2) for v in np.median(values, axis=0)] if found else None
+    return {
+        "found": found,
+        "measured_lab": measured,
+        "measured_rgb": None if measured is None else [round(float(v), 3) for v in np.clip(lab_to_rgb(np.array(measured, np.float32)), 0.0, 1.0)],
+        "smooth_share": round(share, 5),
+        "least_share": SKY_LEAST,
+        "top_share": SKY_TOP,
+        "sampled_frames": guide_frames,
+        "sampled_plate_frames": plate_frames,
+        "how": (f"once for the render: on {len(plate_frames)} plate frame{'' if len(plate_frames) == 1 else 's'} (the first, the middle and the last among them), the smooth part of the top {SKY_TOP * 100:g}% of the frame, "
+                "the middle value of its lightness and of its two colour numbers (CIE Lab)"),
+    }
+
+
+def sky_key(lab, measured, reach, width):
+    """The soft colour key of one plate frame, 0..1: how near each pixel's colour is to the measured sky colour.
+    Distance = sqrt(da^2 + db^2 + SKY_LIGHTNESS x dL^2); 1 within SKY_INNER of the reach, falling smoothly to 0
+    at the reach; then blurred SKY_BLUR px (at 1080 wide). Colour alone, the same rule on every frame."""
+    far = np.sqrt((lab[..., 1] - measured[1]) ** 2 + (lab[..., 2] - measured[2]) ** 2 + SKY_LIGHTNESS * (lab[..., 0] - measured[0]) ** 2)
+    t = np.clip((reach - far) / (reach * (1.0 - SKY_INNER)), 0.0, 1.0)
+    return np.clip(blur((t * t * (3.0 - 2.0 * t)).astype(np.float32), SKY_BLUR * width / 1080.0), 0.0, 1.0)
+
+
+def sky_shift(plate, sky):
+    """One plate frame with its sky brought toward the target colour: keyed pixels move, in CIE Lab, by
+    key x amount x (target - measured sky). `sky` is {"measured": Lab, "target": Lab, "amount", "reach"} or
+    None. Returns (plate, key): with None the very array it was given, and no key. A pixel the key does not
+    reach (key 0) is the very value that was decoded. Nothing here reads or writes his pixels: he is laid over
+    the result."""
+    if sky is None:
+        return plate, None
+    lab = rgb_to_lab(plate)
+    key = sky_key(lab, sky["measured"], sky["reach"], plate.shape[1])
+    move = (np.asarray(sky["target"], np.float32) - np.asarray(sky["measured"], np.float32)) * np.float32(sky["amount"])
+    reached = key > 0
+    out = plate.copy()
+    out[reached] = np.clip(lab_to_rgb(lab[reached] + key[reached][:, None] * move), 0.0, 1.0)
+    return out, key
 
 
 def plate_finish(plate, gain, shadow, factor):
@@ -619,7 +774,53 @@ def read_shapes(path, inputs):
     return record
 
 
-def his_pixels(settings, change, grain_on, shapes=None):
+def lab_words(lab):
+    """A colour as its three CIE Lab numbers, in words a person can read."""
+    return f"lightness {lab[0]:g} of 100, green-to-red {lab[1]:+g}, blue-to-yellow {lab[2]:+g}"
+
+
+def sky_record(settings, measure, sky, touched_px, full_px, frames, width, height):
+    """What the report keeps of the plate's sky: whether it was asked, whether the plate had a sky to read, the
+    colour measured, the target, the reach and the amount, and how much of the plate the key touched."""
+    if not sky_on(settings):
+        return {"asked": False, "applied": False}
+    target_rgb = [settings["sky_r"], settings["sky_g"], settings["sky_b"]]
+    said = {"asked": True, "applied": sky is not None, "target_rgb": target_rgb, "amount": settings["sky_amount"], "reach": settings["sky_reach"], **measure}
+    asked_words = f"red {short(target_rgb[0])}, green {short(target_rgb[1])}, blue {short(target_rgb[2])}"
+    if sky is None:
+        said["what"] = (f"a sky colour was asked for ({asked_words}) and the plate has no sky to read: only {measure['smooth_share'] * 100:.1f}% of the pixels looked at "
+                        f"(the top {SKY_TOP * 100:g}% of {len(measure['sampled_plate_frames'])} plate frame{'' if len(measure['sampled_plate_frames']) == 1 else 's'}) are smooth, and {SKY_LEAST * 100:g}% is the least. "
+                        "Nothing of the plate was changed for it, and the job went on.")
+        return said
+    pixels = float(width * height)
+    share = [round(v / pixels, 5) for v in touched_px]
+    middle = (frames + 1) // 2
+    said.update({
+        "target_lab": sky["target"],
+        "shift_lab": [round((t - m) * settings["sky_amount"], 2) for t, m in zip(sky["target"], sky["measured"])],
+        "key": {"distance": f"sqrt(da^2 + db^2 + {SKY_LIGHTNESS:g} x dL^2) from the measured sky colour, in CIE Lab", "full_within": round(SKY_INNER * settings["sky_reach"], 3), "none_at": settings["sky_reach"],
+                "blur_px": round(SKY_BLUR * width / 1080.0, 3), "what": "a key on colour alone, the same rule on every frame: not a shape found frame by frame"},
+        "touched": {"what": f"the share of the plate's pixels the key touched on every guide frame (a key of {SKY_TOUCHED:g} or more: the pixel moved by a hundredth of the shift or more), and the share it took fully (a key of 1)",
+                    "share": share, "share_full": [round(v / pixels, 5) for v in full_px],
+                    "share_at": {"first": share[0], "middle": share[middle - 1], "last": share[-1]}, "share_least": min(share), "share_most": max(share)},
+        "what": (f"the plate's sky was brought toward the colour asked ({asked_words}; amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}): keyed pixels moved by key x amount x (target - measured sky colour), "
+                 f"before anything else was done to the plate and before he was laid over it. {PLATE_EDGE}"),
+        "limits": SKY_LIMITS,
+    })
+    return said
+
+
+def sky_line(settings, sky_said):
+    """The plate's sky in one phrase (maskIn.mjs maskInSkyLine says the same from the report)."""
+    if not sky_on(settings):
+        return "the plate's sky is left as it is"
+    if not sky_said or not sky_said.get("applied"):
+        return "a sky colour was asked for and the plate has no sky to read: its sky is left as it is"
+    return (f"the plate's sky was brought toward the colour asked (red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])}; "
+            f"amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}), a colour shift on the plate and a test until the owner judges it")
+
+
+def his_pixels(settings, change, grain_on, shapes=None, sky_said=None):
     """What this job does to his pixels, said once. maskIn.mjs maskInHisPixels says the same from the report."""
     if change["levels"]:
         band = (f"the outline step changed his pixels by up to {change['levels']} of 255 levels in a band reaching {change['depth_px']:g} px inside his outline "
@@ -638,10 +839,10 @@ def his_pixels(settings, change, grain_on, shapes=None):
         "matte": "; ".join(([shapes_line(shapes)[1]] if shapes else []) + [
             (f"the soft edge of his matte was firmed (matte floor {short(settings['matte_floor'])}, ceiling {short(settings['matte_ceiling'])}) before he was laid over the plate: this is not the matte as it came, and it is a test until the owner judges it"
              if matte_firmed(settings) else ("his matte is otherwise used as the shapes leave it" if shapes else "his matte is used as it came"))]),
-        "plate": "; ".join([
+        "plate": "; ".join(([sky_line(settings, sky_said)] if sky_on(settings) else []) + [
             (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light)" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
             (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
-        ]) + (". " + PLATE_EDGE if gain_on(settings) or shadow_on(settings) else ""),
+        ]) + (". " + PLATE_EDGE if gain_on(settings) or shadow_on(settings) or bool(sky_said and sky_said.get("applied")) else ""),
         "outline": "; ".join(outline) if outline else "the outline step is off",
         "changed_by_the_finish": band,
         "then": ("one film grain over the whole frame, then one encode" if grain_on else "one encode, with no grain") + ". The encode stores colour at half resolution (4:2:0), as a delivery file does.",
@@ -710,6 +911,14 @@ def run(args):
                 raise ValueError(f"the shadow pass's frame {n} is missing")
     elif args.shadow:
         raise ValueError("a shadow pass was given and the finish asks for no shadow")
+    # S: only when asked, the plate's own sky colour, measured once for the render, before any frame is laid
+    sky, sky_measure, sky_px, sky_full = None, None, [], []
+    if sky_on(settings):
+        say(0.0, "reading the plate's own sky colour")
+        sky_measure = measure_sky(args.plate, shown, width, height)
+        if sky_measure["found"]:
+            target = [round(float(v), 2) for v in rgb_to_lab(np.array([settings["sky_r"], settings["sky_g"], settings["sky_b"]], np.float32))]
+            sky = {"measured": sky_measure["measured_lab"], "target": target, "amount": settings["sky_amount"], "reach": settings["sky_reach"]}
     frames_dir = os.path.join(args.out, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
@@ -729,6 +938,11 @@ def run(args):
         # With the floor at 0 and the ceiling at 1 these are the very arrays the card pass gave: the matte as it came.
         alpha, solid = firm_matte(alpha, solid, floor, ceiling)
         plate = read_plate(os.path.join(args.plate, FRAME_PATTERN % shown[n - 1]), width, height)
+        # S: only when asked and only when the plate has a sky to read, its sky brought toward the colour asked. His pixels are not read here
+        if sky is not None:
+            plate, key = sky_shift(plate, sky)
+            sky_px.append(int((key >= SKY_TOUCHED).sum()))
+            sky_full.append(int((key >= SKY_FULL).sum()))
         # P: only when asked, the plate brought to his white and his shadow laid on it, in linear light. His pixels are not read here
         factor = read_factor(os.path.join(args.shadow, SHADOW_PATTERN % n), width, height) if shadow_report else None
         if factor is not None:
@@ -848,6 +1062,16 @@ def run(args):
     else:
         firmed = {"applied": False, "floor": floor, "ceiling": ceiling, "what": "matte_floor 0 and matte_ceiling 1: the matte is used as it came"}
 
+    # the plate's sky, said as numbers and in words: asked or not, found or not, and what the key touched
+    sky_said = sky_record(settings, sky_measure, sky, sky_px, sky_full, frames, width, height)
+    if sky_said["applied"]:
+        at = sky_said["touched"]["share_at"]
+        print(f"MASKIN sky: the plate's sky brought toward red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])} (amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}). "
+              f"Its own sky measured as {lab_words(sky_said['measured_lab'])}. The key touched {at['first'] * 100:.1f}%, {at['middle'] * 100:.1f}% and {at['last'] * 100:.1f}% of the plate on the first, middle and last frame. "
+              "A colour shift on the plate only, no clouds drawn. A test until the owner judges it", flush=True)
+    elif sky_said["asked"]:
+        print(f"MASKIN sky: a sky colour was asked for and the plate has no sky to read ({sky_said['smooth_share'] * 100:.1f}% of the top of the plate is smooth; {SKY_LEAST * 100:g}% is the least). Nothing of the plate was changed for it", flush=True)
+
     # what was done to the plate, said as numbers and in words
     scene_gain = {"applied": gain is not None, "rgb": list(gain_of(settings))}
     if gain is not None:
@@ -922,6 +1146,14 @@ def run(args):
         for i, sh in enumerate(shape_list, start=1):
             if sh.get("none_changed"):
                 warnings.append(f"shape {i} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).")
+    if sky_said["applied"]:
+        at = sky_said["touched"]["share_at"]
+        warnings.append(f"the plate's sky was brought toward the colour asked (red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])}; amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}), before anything else was done to the plate. "
+                        f"The plate's own sky measured as {lab_words(sky_said['measured_lab'])}, read {sky_said['how']} ({sky_said['smooth_share'] * 100:.1f}% of the pixels looked at were smooth); the target is {lab_words(sky_said['target_lab'])}. "
+                        f"The key touched {at['first'] * 100:.1f}% of the plate's pixels on the first frame, {at['middle'] * 100:.1f}% on the middle and {at['last'] * 100:.1f}% on the last (from {sky_said['touched']['share_least'] * 100:.1f}% to {sky_said['touched']['share_most'] * 100:.1f}% over the shot). {PLATE_EDGE} "
+                        "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SKY_LIMITS)))
+    elif sky_said["asked"]:
+        warnings.append(sky_said["what"][0].upper() + sky_said["what"][1:])
     if gain is not None:
         warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {PLATE_EDGE} "
                         f"That is {scene_gain['chain']} It is a test until the owner judges it.")
@@ -977,7 +1209,7 @@ def run(args):
         "version": REPORT_VERSION,
         "kind": "mask-in",
         "what_it_is": "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
-        "his_pixels": his_pixels(settings, change, bool(grain), shape_list),
+        "his_pixels": his_pixels(settings, change, bool(grain), shape_list, sky_said),
         "limits": LIMITS,
         "rendered": True,
         "guide_name": card_report.get("guide_name", ""),
@@ -1002,7 +1234,8 @@ def run(args):
             "face": {"px": faces, "from": person["face"].get("from"), "first": faces[0], "last": faces[-1], "widest": widest[0], "widest_frame": widest[1]},
             "absent_frames": ranges_of(absent),
         },
-        # what was done to the PLATE before he was laid over it: the scene to his white and his shadow, each only when asked
+        # what was done to the PLATE before he was laid over it: its sky to a colour, the scene to his white and his shadow, each only when asked
+        "sky": sky_said,
         "scene_gain": scene_gain,
         "shadow": shadow,
         "matte": {
@@ -1049,6 +1282,7 @@ def run(args):
         "finish": {
             "settings": settings,
             "order": ([f"his matte changed by {len(shape_list)} hand-given shape{'' if len(shape_list) == 1 else 's'} ({shapes_line(shape_list)[0]}), on his take's frames before the card pass"] if shape_list else [])
+                     + ([f"the plate's sky brought toward red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])} (amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}), a colour key on the plate"] if sky_said["applied"] else [])
                      + ([f"the plate brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}), in linear light"] if gain is not None else [])
                      + ([f"his shadow laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), in linear light"] if shadow_report else [])
                      + ([f"the soft edge of his matte firmed ({firm_words}), on every frame by itself"] if firm_on else []) + ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],

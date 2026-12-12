@@ -100,6 +100,12 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * degrees): a factor rendered on one flat ground plane at the height of his contact (the guide's set is not in
  * that pass) and the set plan's own sun, with his matte as the caster's shape, multiplies the plate in linear light by
  * 1 - shadow x (1 - factor), before he is laid over it. A result made with either is a test until the owner judges it.
+ * So is the plate's sky brought to a given colour (sky_r, sky_g, sky_b, sRGB 0 to 1: all three or none; sky_amount,
+ * how much of the shift, 1 when a colour is given and no amount is; sky_reach, how far from the plate's own sky
+ * colour the key goes). It is off at sky_amount 0, where the three colour numbers say nothing. The plate's own sky
+ * colour is measured once for the render; on every plate frame the pixels near that colour are moved toward the
+ * colour asked, before the gain, before his shadow and before he is laid over the plate. It shifts colour: it does
+ * not draw clouds (MASK_IN_SKY, MASK_IN_SKY_LIMITS).
  * There is no choke, and the matte is used as it came, unless a render asks for its soft edge to be firmed:
  * matte_floor and matte_ceiling, off at 0 and 1. With either off its resting number the card pass's alpha is
  * remapped on every frame by itself, alpha' = clamp((alpha - floor) / (ceiling - floor), 0, 1), on his WHOLE
@@ -122,6 +128,11 @@ export const MASK_IN_FINISH = Object.freeze({
   scene_gain_b: 1,
   shadow: 0,
   shadow_soft: 4,
+  sky_r: 0,
+  sky_g: 0,
+  sky_b: 0,
+  sky_amount: 0,
+  sky_reach: 26,
 });
 /** The same bounds the crane's finish holds (craneMove.mjs BOUNDS.finish_*): the wrap stops at 0.15, the PROBLEM_INDEX limit. */
 export const MASK_IN_BOUNDS = Object.freeze({
@@ -141,6 +152,14 @@ export const MASK_IN_BOUNDS = Object.freeze({
   shadow: [0, 0.9],
   // the sun's angular width, in degrees: how soft the edge of his shadow is
   shadow_soft: [0, 12],
+  // the colour the plate's sky is brought to, sRGB: all three or none
+  sky_r: [0, 1],
+  sky_g: [0, 1],
+  sky_b: [0, 1],
+  // how much of the shift is applied; 0 is off
+  sky_amount: [0, 1],
+  // how far from the plate's own sky colour the key reaches, as a colour distance (CIE Lab)
+  sky_reach: [8, 60],
 });
 /** The chain's own scene-to-his-white numbers (crane finish scene_gain_rgb), read off the Blender terrace plate. Said beside a gain, never used as one. */
 export const MASK_IN_CHAIN_SCENE_GAIN = Object.freeze([0.701, 0.724, 0.679]);
@@ -203,6 +222,87 @@ export function maskInShadowWords(finish) {
     numbers,
     what: `his shadow was laid on the plate (${numbers}): where his outline takes all of the sun's light the plate keeps ${trim(1 - strength, 3)} of its light. The plate is multiplied in linear light by 1 - shadow x (1 - factor), before he is laid over it. ${MASK_IN_PLATE_EDGE}`,
     line: `his shadow was laid on the plate (${numbers}), a test until the owner judges it`,
+  };
+}
+/**
+ * The plate's sky brought to a given colour, as mask_in_comp.py does it (its SKY_* numbers; maskIn.test.ts holds the
+ * two together). `top`: the plate's own sky colour is read in this share of the frame, from the top. `least`: with
+ * under this share of the pixels looked at being smooth, the plate has no sky to read and nothing is changed.
+ * `inner`: the key is whole within this share of the reach, and falls smoothly to nothing at the reach.
+ * `lightness`: how much a difference in lightness counts in the key beside a difference in colour. `blur`: pixels
+ * at 1080 wide the key is blurred by. `touched`: a pixel counts as touched from this weight of the key up.
+ */
+export const MASK_IN_SKY = Object.freeze({ top: 0.3, least: 0.02, inner: 0.4, lightness: 0.25, blur: 1.5, touched: 0.01, frames: 5 });
+/** What bringing the plate's sky to a colour is not (mask_in_comp.py SKY_LIMITS). Said with every sky shift, in the report, the log and the tool's description. */
+export const MASK_IN_SKY_LIMITS = Object.freeze([
+  "it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.",
+  "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. Look at the stills.",
+  "the plate's own sky colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky.",
+  "the same measured colour and the same target are used on every frame: a sky that changes through the shot is shifted as if it did not.",
+  "only what the key reaches moves. The ground, the walls and the light on them stay as the plate has them, so the light on the place can disagree with the new sky: look at it.",
+  "it is a draft step: a test until the owner judges it.",
+]);
+/** Whether a finish asks for the plate's sky to be brought to a colour: sky_amount over 0. Pure. */
+export function maskInSkyOn(finish) {
+  return Number(finish?.sky_amount) > 0;
+}
+/** The sky colour a finish asks for, red, green, blue (sRGB 0 to 1); 0 where a finish leaves one out. Pure. */
+export function maskInSkyOf(finish) {
+  return ["sky_r", "sky_g", "sky_b"].map((k) => (finish?.[k] === undefined || finish?.[k] === null ? 0 : Number(finish[k])));
+}
+/**
+ * The guide frames the plate's own sky colour is read on (mask_in_comp.py sky_sample_frames): five spread evenly,
+ * the first, the middle and the last among them; a short shot gives fewer. Pure.
+ */
+export function maskInSkyFrames(frames) {
+  const out = [];
+  for (let k = 0; k < MASK_IN_SKY.frames; k++) {
+    const n = 1 + Math.floor(((frames - 1) * k) / (MASK_IN_SKY.frames - 1));
+    if (!out.includes(n)) out.push(n);
+  }
+  return out;
+}
+/**
+ * A colour of sRGB 0 to 1 as CIE Lab (D65): lightness 0 to 100, then green to red and blue to yellow. The same
+ * arithmetic as mask_in_comp.py rgb_to_lab, so AVT can hold a report's target to the colour that was asked. Pure.
+ */
+export function maskInLabOf(rgb) {
+  const lin = rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const rows = [
+    [0.4124564, 0.3575761, 0.1804375],
+    [0.2126729, 0.7151522, 0.072175],
+    [0.0193339, 0.119192, 0.9503041],
+  ];
+  const f = rows.map((row) => {
+    const t = (row[0] * lin[0] + row[1] * lin[1] + row[2] * lin[2]) / (row[0] + row[1] + row[2]);
+    return t > (6 / 29) ** 3 ? Math.cbrt(t) : t / (3 * (6 / 29) ** 2) + 4 / 29;
+  });
+  return [116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])];
+}
+/** A CIE Lab colour in words a person can read (mask_in_comp.py lab_words). Pure. */
+export function maskInLabWords(lab) {
+  const signed = (v) => `${Number(v) < 0 ? "-" : "+"}${Math.abs(trim(v, 2))}`;
+  return `lightness ${trim(lab?.[0], 2)} of 100, green-to-red ${signed(lab?.[1])}, blue-to-yellow ${signed(lab?.[2])}`;
+}
+/** What bringing the plate's sky to a colour is, in words, from the finish alone. Pure. */
+export function maskInSkyWords(finish) {
+  if (!maskInSkyOn(finish)) return { asked: false, line: "the plate's sky is left as it is" };
+  const rgb = maskInSkyOf(finish);
+  const amount = Number(finish.sky_amount);
+  const reach = finish?.sky_reach === undefined || finish?.sky_reach === null ? MASK_IN_FINISH.sky_reach : Number(finish.sky_reach);
+  const colour = `red ${trim(rgb[0], 3)}, green ${trim(rgb[1], 3)}, blue ${trim(rgb[2], 3)}`;
+  const numbers = `${colour}; amount ${trim(amount, 3)}, reach ${trim(reach, 3)}`;
+  return {
+    asked: true,
+    rgb,
+    amount,
+    reach,
+    colour,
+    numbers,
+    what: `the plate's sky was brought toward the colour asked (${numbers}): keyed pixels moved by key x amount x (target - measured sky colour), before anything else was done to the plate and before he was laid over it. ${MASK_IN_PLATE_EDGE}`,
+    order: `the plate's sky brought toward ${colour} (amount ${trim(amount, 3)}, reach ${trim(reach, 3)}), a colour key on the plate`,
+    line: `the plate's sky was brought toward the colour asked (${numbers}), a colour shift on the plate and a test until the owner judges it`,
+    none: "a sky colour was asked for and the plate has no sky to read: its sky is left as it is",
   };
 }
 /** Past this many frame pixels to one pixel of his take, his take is shown larger than its own size (mask_in_comp.py LARGER_THAN_TAKE). */
@@ -474,6 +574,13 @@ export function validateMaskInOptions(raw) {
         else finish[key] = n;
       }
       if (finish.matte_ceiling - finish.matte_floor < MASK_IN_MATTE_SPAN_MIN - 1e-9) fail(`options.finish.matte_ceiling must be at least ${MASK_IN_MATTE_SPAN_MIN} above options.finish.matte_floor`);
+      // the plate's sky: a colour is three numbers, all of them or none. An amount with no colour has nothing to
+      // bring the sky to. A colour with no amount is the whole shift (1). A finish filled in before (0, 0, 0 at
+      // amount 0) reads the same when it is checked again.
+      const colour = ["sky_r", "sky_g", "sky_b"].filter((k) => Object.hasOwn(raw.finish, k)).length;
+      if (colour !== 0 && colour !== 3) fail("options.finish.sky_r, sky_g and sky_b are one colour (the colour the plate's sky is brought to): give all three, or none");
+      else if (colour === 0 && finish.sky_amount > 0) fail("options.finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out");
+      else if (colour === 3 && !Object.hasOwn(raw.finish, "sky_amount")) finish.sky_amount = 1;
     }
   }
   return done(frameMap, note, takeMap, shaped.shapes);
@@ -721,12 +828,16 @@ export function maskInHisPixels(report) {
   if (Number(settings.edge_colour) > 0) outline.push("edge pixels take the colour of his own neighbouring pixels");
   if (Number(settings.wrap) > 0) outline.push("a light wrap of the blurred plate goes on his edge band");
   const grain = grainRan(finish);
+  // the plate's sky: said only when this render asked for it, and then whether the plate had a sky to read
+  const sky = maskInSkyWords(settings);
+  const skyDone = sky.asked && isRecord(report?.sky) && report.sky.applied === true;
+  const skyLine = sky.asked ? [skyDone ? sky.line : sky.none] : [];
   return {
     model: "no model touches him and nothing of him is generated",
     resampled_times: 1,
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
     matte: shapedLine(report, settings),
-    plate: [maskInGainWords(settings).line, maskInShadowWords(settings).line].join("; ") + (maskInGainOn(settings) || maskInShadowOn(settings) ? `. ${MASK_IN_PLATE_EDGE}` : ""),
+    plate: [...skyLine, maskInGainWords(settings).line, maskInShadowWords(settings).line].join("; ") + (maskInGainOn(settings) || maskInShadowOn(settings) || skyDone ? `. ${MASK_IN_PLATE_EDGE}` : ""),
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
       ? `the outline step changed his pixels by up to ${levels} of 255 levels in a band reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline (${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} pixels of the 3 px solid core on frame ${change.frame}); deeper than that the written frames hold the card pass's pixels to the level (the proof)`
@@ -824,6 +935,27 @@ export function maskInVerdict(report) {
     shapesSaid.forEach((shape, i) => {
       if (shape.none_changed === true) lines.push(`Shape ${i + 1} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).`);
     });
+  }
+  const skySaid = isRecord(report.sky) && report.sky.asked === true ? report.sky : null;
+  if (skySaid) {
+    const rgb = Array.isArray(skySaid.target_rgb) ? skySaid.target_rgb : [];
+    const words = maskInSkyWords({ sky_r: rgb[0], sky_g: rgb[1], sky_b: rgb[2], sky_amount: skySaid.amount, sky_reach: skySaid.reach });
+    const looked = Array.isArray(skySaid.sampled_plate_frames) ? skySaid.sampled_plate_frames.length : 0;
+    const where = `the top ${trim(MASK_IN_SKY.top * 100, 1)}% of ${looked} plate frame${looked === 1 ? "" : "s"}`;
+    const smooth = `${(Number(skySaid.smooth_share) * 100).toFixed(1)}%`;
+    if (skySaid.applied === true && words.asked) {
+      const touched = isRecord(skySaid.touched) ? skySaid.touched : {};
+      const at = isRecord(touched.share_at) ? touched.share_at : {};
+      const share = (v) => (Number.isFinite(Number(v)) && v !== null ? `${(Number(v) * 100).toFixed(1)}%` : "?");
+      lines.push(
+        `The plate's sky was brought toward the colour asked (${words.numbers}), before anything else was done to the plate. ` +
+          `The plate's own sky measured as ${maskInLabWords(skySaid.measured_lab)}, read once for the render from the smooth part of ${where} (${smooth} of the pixels looked at were smooth); the target is ${maskInLabWords(skySaid.target_lab)}. ` +
+          `The key touched ${share(at.first)} of the plate's pixels on the first frame, ${share(at.middle)} on the middle and ${share(at.last)} on the last (from ${share(touched.share_least)} to ${share(touched.share_most)} over the shot). ${MASK_IN_PLATE_EDGE} ` +
+          `Its limits: ${MASK_IN_SKY_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
+      );
+    } else if (words.asked) {
+      lines.push(`A sky colour was asked for (${words.colour}) and the plate has no sky to read: only ${smooth} of the pixels looked at (${where}) are smooth, and ${trim(MASK_IN_SKY.least * 100, 1)}% is the least. Nothing of the plate was changed for it, and the job went on.`);
+    }
   }
   const gainSaid = isRecord(report.scene_gain) && report.scene_gain.applied === true ? report.scene_gain : null;
   if (gainSaid) {

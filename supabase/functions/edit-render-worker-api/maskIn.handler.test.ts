@@ -666,3 +666,53 @@ describe("a mask-in that asks for his shadow", () => {
     expect(assetsMade(later)).toEqual([]);
   });
 });
+
+describe("a mask-in that asks for the plate's sky to be brought to a colour", () => {
+  const sky = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodySky.json", "utf8")) as { spec: Row; plateAssetId: string; options: Row; maskIn: Row };
+  // the row as the job was queued: the sky's colour alone (the kept run also switched the edge colour, wrap and grain off)
+  const asked = { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, edge_colour: 0, wrap: 0, grain: 0 } };
+  const plain = { finish: { edge_colour: 0, wrap: 0, grain: 0 } };
+  const skyClaimed = (options: Row) => fakeDb(world({ edit_renders: [jobRow({ status: "rendering", worker_id: WORKER_ID })], mask_ins: [maskRow({ status: "rendering", options })], shot_guides: [guideRow({ spec: copy(sky.spec) })] }));
+  const sized = () => {
+    const files = sky.maskIn.files as { clip: Row; report: Row; stills: Row[] };
+    sizes.clear();
+    sizes.set(paths.clip, files.clip.bytes);
+    sizes.set(paths.report, files.report.bytes);
+    paths.stills.forEach((st, i) => sizes.set(st.path, files.stills[i].bytes));
+  };
+
+  it("is handed its options with the sky filled in from the row (a colour alone is the whole shift at the resting reach), and reads no set for it", async () => {
+    const db = fakeDb(world({ mask_ins: [maskRow({ options: asked })] }));
+    const got = await claim(db);
+    expect(got.body).toMatchObject({ ok: true, maskIn: { options: { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 } } } });
+    expect(got.body.maskIn.options).toEqual(sky.options);
+    expect("set" in got.body).toBe(false);
+    expect(db.log.some((c) => c.table === "built_sets")).toBe(false);
+  });
+
+  it("on complete is filed with the sky's account kept, for the row as it was stored and for the row filled in", async () => {
+    for (const options of [asked, sky.options]) {
+      sized();
+      const db = skyClaimed(options);
+      const got = await complete(db, { maskIn: copy(sky.maskIn) });
+      expect(got.status).toBe(200);
+      expect(mask(db).report.sky).toMatchObject({ asked: true, applied: true, found: true, target_rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26 });
+      expect((mask(db).report.warnings as string[]).some((w) => w.startsWith("The plate's sky was brought toward the colour asked"))).toBe(true);
+    }
+  });
+
+  it("on complete is refused for a row that asked for no sky, or for another colour, and files nothing", async () => {
+    for (const [options, why] of [
+      [plain, /was not run with the sky_r this mask-in asked for \(0\)/],
+      [{ finish: { ...asked.finish, sky_b: 0.9 } }, /was not run with the sky_b this mask-in asked for \(0\.9\)/],
+      [{ finish: { ...asked.finish, sky_amount: 0.5 } }, /was not run with the sky_amount this mask-in asked for \(0\.5\)/],
+    ] as [Row, RegExp][]) {
+      sized();
+      const db = skyClaimed(options);
+      const refused = await complete(db, { maskIn: copy(sky.maskIn) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toMatch(why);
+      expect(assetsMade(db)).toEqual([]);
+    }
+  });
+});

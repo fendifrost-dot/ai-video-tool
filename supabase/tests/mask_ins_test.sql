@@ -1,5 +1,5 @@
 -- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql,
--- 20261211180000_mask_in_shadow.sql and then 20261211200000_mask_in_matte_shapes.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
+-- 20261211180000_mask_in_shadow.sql, 20261211200000_mask_in_matte_shapes.sql and then 20261211220000_mask_in_sky.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -135,6 +135,14 @@ select pg_temp.refused('a scene gain past its bound was stored', 'finish.scene_g
 select pg_temp.refused('a shadow past its bound was stored', 'finish.shadow has to be a number from 0 to 0.9', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.95}}');
 select pg_temp.refused('a sun wider than its bound was stored', 'finish.shadow_soft has to be a number from 0 to 12', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow_soft": 13}}');
 select pg_temp.refused('a shadow that is text was stored', 'finish.shadow has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": "0.72"}}');
+-- the plate's sky to a colour (20261211220000_mask_in_sky.sql): five numbers in their bounds, a colour as all three or none, no amount without a colour.
+-- Refusals only: these rows were added on a machine with no Postgres, and a refusal stores nothing, so the counts below stand.
+select pg_temp.refused('a sky colour past its bound was stored', 'finish.sky_r has to be a number from 0 to 1', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 1.2, "sky_g": 0.5, "sky_b": 0.5}}');
+select pg_temp.refused('a sky amount past its bound was stored', 'finish.sky_amount has to be a number from 0 to 1', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 0.7, "sky_g": 0.8, "sky_b": 0.8, "sky_amount": 1.5}}');
+select pg_temp.refused('a sky reach under its bound was stored', 'finish.sky_reach has to be a number from 8 to 60', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_reach": 4}}');
+select pg_temp.refused('a sky colour that is text was stored', 'finish.sky_b has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 0.7, "sky_g": 0.8, "sky_b": "0.8"}}');
+select pg_temp.refused('a sky colour of two numbers was stored', 'sky_r, sky_g and sky_b are one colour', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 0.7, "sky_g": 0.8}}');
+select pg_temp.refused('a sky amount with no colour was stored', 'finish.sky_amount is given and no sky colour is', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_amount": 0.5}}');
 -- hand-given shapes on his matte (20261211200000_mask_in_matte_shapes.sql): every field held, in words
 select pg_temp.refused('shapes that are not a list were stored', 'matte_shapes has to be a list of shapes', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": {"op": "cut"}}');
 select pg_temp.refused('nine shapes were stored', 'matte_shapes holds 9 shapes; 8 is the most', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',

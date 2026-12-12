@@ -167,9 +167,12 @@ export function maskInReason(stderr) {
   return own ? plain(own, REASON_MAX_CHARS) : lastReason(stderr);
 }
 
-/** The lines the composite printed for the job's log: the proof, what the finish changed, and the grain. Pure. */
+/**
+ * The lines the composite printed for the job's log: the proof, what the finish changed, the matte, the plate's sky,
+ * its gain, his shadow and the grain. Seven at the most are printed, and eight are let through. Pure.
+ */
 export function maskInSaid(stdout) {
-  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 6);
+  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 8);
 }
 
 /**

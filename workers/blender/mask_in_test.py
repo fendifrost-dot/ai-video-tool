@@ -27,7 +27,8 @@ COMP = os.path.join(HERE, "mask_in_comp.py")
 WIDTH, HEIGHT = 720, 1280
 TAKE = (270, 480)
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
-         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
+         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4,
+         "sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26}
 SHADOW_SCRIPT = os.path.join(HERE, "mask_in_shadow.py")
 
 

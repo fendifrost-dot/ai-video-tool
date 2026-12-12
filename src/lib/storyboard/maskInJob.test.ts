@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MATTE_SHAPES_WORDS, matteShapesLine, PLATE_FINISH_WORDS, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MATTE_SHAPES_WORDS, matteShapesLine, PLATE_FINISH_WORDS, SKY_FINISH_WORDS, finishPlaceholder, finishRunWords, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -84,7 +84,29 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
-    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4 });
+    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 });
+    // the five sky numbers: a colour is all three or none, the amount needs a colour, each held to its bounds as typed
+    expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821" })).toEqual({ ok: true, plateAssetId: PLATE, options: { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 } } });
+    expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821", sky_amount: "0.5", sky_reach: "20" })).toMatchObject({ ok: true, options: { finish: { sky_amount: 0.5, sky_reach: 20 } } });
+    expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782" })).toEqual({ ok: false, errors: ["options.finish.sky_r, sky_g and sky_b are one colour (the colour the plate's sky is brought to): give all three, or none."] });
+    expect(checkMaskIn(PLATE, "", { sky_amount: "0.5" })).toEqual({ ok: false, errors: ["options.finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out."] });
+    expect(checkMaskIn(PLATE, "", { sky_r: "0.7", sky_g: "0.8", sky_b: "1.2" })).toMatchObject({ ok: false });
+    expect(checkMaskIn(PLATE, "", { sky_r: "0.7", sky_g: "0.8", sky_b: "0.8", sky_reach: "7" })).toEqual({ ok: false, errors: ["options.finish.sky_reach must be between 8 and 60."] });
+    // said for what they are beside their inputs: a colour shift on the plate that draws no clouds, found by colour, a test
+    expect(SKY_FINISH_WORDS).toMatch(/^Sky r, sky g and sky b bring the plate's sky toward a colour you give \(red, green and blue, each 0 to 1\): give all three, or none\./);
+    expect(SKY_FINISH_WORDS).toMatch(/left empty with a colour given it is 1, the whole shift, and 0 leaves the sky as it is/);
+    expect(SKY_FINISH_WORDS).toMatch(/measured once for the render, from the smooth part of the top 30% of the plate, and the same measured colour and the same target are used on every frame/);
+    expect(SKY_FINISH_WORDS).toMatch(/It shifts colour\. It does not draw clouds, and it does not change the shape of the sky\. The sky is found by its colour, not by its shape/);
+    expect(SKY_FINISH_WORDS).toMatch(/\(under 2%\) has no sky to read: nothing is changed and the report says so/);
+    expect(SKY_FINISH_WORDS).toMatch(/leave this off for a shot with no sky/);
+    expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(SKY_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|Reinhard|Lab\b|segment/i);
+    // an empty sky colour shows "none" in grey, never a 0 that would read as black; the amount shows the 1 a colour alone gets
+    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "wrap", "shadow"].map(finishPlaceholder)).toEqual(["none", "none", "none", "1", "26", "0.15", "0"]);
+    // a render's finish in one line: no sky asked is said in words, a sky asked is said as its numbers, an older report says nothing of it
+    expect(finishRunWords({ wrap: 0.15, shadow: 0, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 })).toBe("wrap 0.15, shadow 0, the plate's sky as it is");
+    expect(finishRunWords({ wrap: 0.15, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 })).toBe("wrap 0.15, sky r 0.748, sky g 0.782, sky b 0.821, sky amount 1, sky reach 26");
+    expect(finishRunWords({ wrap: 0.15, shadow_soft: 4 })).toBe("wrap 0.15, shadow soft 4");
     // the five plate numbers: held to their bounds as typed, and said for what they are beside their inputs
     expect(checkMaskIn(PLATE, "", { scene_gain_r: "0.701", shadow: "0.72" })).toMatchObject({ ok: true, options: { finish: { scene_gain_r: 0.701, shadow: 0.72 } } });
     expect(checkMaskIn(PLATE, "", { scene_gain_g: "0.1" })).toMatchObject({ ok: false });
@@ -185,6 +207,20 @@ describe("what a stored mask-in shows", () => {
     expect(reshaped.hisPixels.join(" ")).toMatch(/His matte was changed by 4 hand-given shapes \(3 cuts and 1 add\) before he was laid over the plate: they are not tracked, his take's colour pixels are not changed, and it is a test until the owner judges it; his matte is otherwise used as the shapes leave it\./);
     expect(reshaped.warnings.join(" ")).toMatch(/Shape 4 changed no pixel of his matte on any frame it names\./);
     expect(render.hisPixels.join(" ")).not.toMatch(/hand-given/);
+    // a render that brought the plate's sky to a colour says so among what was done, as a change to the plate
+    const sky = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodySky.json", "utf8")) as { spec: Rec; options: Rec; maskIn: Rec };
+    const skyBound = maskInMatchesJob({ id: "m1", guide_id: "00000000-0000-4000-8000-00000000000a", shot_id: String(sky.spec.shot_id), spec_revision: 2, plate_asset_id: PLATE, options: sky.options, status: "rendering", job_id: "00000000-0000-4000-8000-00000000000b" }, "00000000-0000-4000-8000-00000000000b");
+    if (!skyBound.ok) throw new Error(skyBound.error);
+    const skyAccepted = acceptMaskIn(sky.maskIn, sky.spec, skyBound);
+    if (!skyAccepted.ok) throw new Error(skyAccepted.error);
+    const skied = maskInRender({ status: "complete", clip_path: "u/p/guides/g1/mask-ins/j1/mask_in.mp4", report: skyAccepted.value.report })!;
+    expect(skied.hisPixels.join(" ")).toMatch(/The plate's sky was brought toward the colour asked \(red 0\.748, green 0\.782, blue 0\.821; amount 1, reach 26\), a colour shift on the plate and a test until the owner judges it; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\)/);
+    expect(skied.warnings.join(" ")).toMatch(/it shifts colour\. It does not draw clouds/);
+    expect(skied.proofLevels).toBe(0);
+    expect(skied.finish).toMatchObject({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+    expect(finishRunWords(skied.finish)).toMatch(/shadow soft 4, sky r 0\.748, sky g 0\.782, sky b 0\.821, sky amount 1, sky reach 26$/);
+    expect(render.hisPixels.join(" ")).not.toMatch(/sky/);
+    expect(finishRunWords(render.finish)).toMatch(/shadow soft 4, the plate's sky as it is$/);
     // the clip's path is the row's own first; a report with no still gives none
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");

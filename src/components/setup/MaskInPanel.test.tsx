@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
+import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS, SKY_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
 import { MaskInPanel } from "./MaskInPanel";
 
 type Row = Record<string, unknown>;
@@ -130,6 +130,12 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toBe(PLATE_FINISH_WORDS);
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).toMatch(/It falls on one flat ground plane at the height of his contact/);
     expect(screen.getByTestId("setup-mask-in-plate-finish-help").textContent).not.toMatch(/3D|approved|verified|plain set/i);
+    // the sky numbers are said for what they are: a colour shift on the plate that draws no clouds; an empty sky colour reads "none"
+    expect(screen.getByTestId("setup-mask-in-sky-help").textContent).toBe(SKY_FINISH_WORDS);
+    expect(screen.getByTestId("setup-mask-in-sky-help").textContent).toMatch(/It shifts colour\. It does not draw clouds/);
+    expect(screen.getByTestId("setup-mask-in-sky-help").textContent).not.toMatch(/3D|approved|verified/i);
+    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"].map((key) => (screen.getByTestId(`setup-mask-in-finish-${key}`) as HTMLInputElement).placeholder)).toEqual(["none", "none", "none", "1", "26"]);
+    expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the sky is left as it is unless a sky colour is given\)$/);
     // the matte shapes are said for what they are: not tracked, typed through the tool, no drawing here yet
     expect(screen.getByTestId("setup-mask-in-matte-shapes-help").textContent).toBe(MATTE_SHAPES_WORDS);
     // named for what it is: nothing here is called 3D, and nothing is called approved
@@ -256,7 +262,7 @@ describe("Mask him in, on a guide's row", () => {
     expect(facts[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
     expect(facts.join(" ")).toMatch(/resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
     expect(facts.join(" ")).toMatch(/His face is \d+ px wide on the first frame/);
-    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4.");
+    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4, the plate's sky as it is.");
     // a mask-in of an older revision of the guide, and one whose plate has since been deleted, say so
     expect(within(rows[2]).getByTestId("setup-mask-in-older").textContent).toBe("The guide has been saved since (it is at spec revision 2). This is the move as it was at revision 1.");
     expect(rows[2].textContent).toMatch(/Plate deleted since, guide at spec revision 1/);

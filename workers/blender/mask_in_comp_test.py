@@ -26,10 +26,12 @@ import guide_fixture as F  # noqa: E402
 import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
+SKY_KEYS = ("sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach")
+SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26}
 OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
-       "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
+       "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4, **SKY_OFF}
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
-         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4}
+         "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4, **SKY_OFF}
 FFMPEG = shutil.which("ffmpeg") or next((p for p in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg") if os.path.exists(p)), None)
 
 
@@ -48,10 +50,11 @@ def plate_frame(number):
     return cv2.GaussianBlur(rng.integers(0, 256, (HEIGHT, WIDTH, 3), dtype=np.uint8), (0, 0), 3)
 
 
-def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, left_out=(), plates=None, scale=1.0, edit=None, conform_colour=None, inputs=None):
+def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, left_out=(), plates=None, scale=1.0, edit=None, conform_colour=None, inputs=None, plate_of=None):
     """A job folder: card/ (frames and card.json), plate/ and conform.json. Returns the argparse-shaped args.
     `scale` is what the card pass says one take pixel covers; `edit` changes each card frame in place;
-    `conform_colour` and `inputs` are what the worker writes about the plate's and the take's files."""
+    `conform_colour` and `inputs` are what the worker writes about the plate's and the take's files;
+    `plate_of` draws plate frame `number` (B G R, as it is written) in place of noise."""
     frames = len(takes)
     shown = list(shown or range(1, frames + 1))
     card, plate = os.path.join(folder, "card"), os.path.join(folder, "plate")
@@ -60,7 +63,7 @@ def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, l
     for n, take in enumerate(takes, start=1):
         cv2.imwrite(os.path.join(card, M.FRAME_PATTERN % n), cv2.cvtColor(card_frame(take, alpha_top, edit), cv2.COLOR_RGBA2BGRA))
     for number in sorted(set(plates if plates is not None else shown)):
-        cv2.imwrite(os.path.join(plate, M.FRAME_PATTERN % number), plate_frame(number))
+        cv2.imwrite(os.path.join(plate, M.FRAME_PATTERN % number), (plate_of or plate_frame)(number))
     head = [F.HEAD["cx"] - F.HEAD["rx"], F.HEAD["cy"] - F.HEAD["ry"], F.HEAD["cx"] + F.HEAD["rx"], F.HEAD["cy"] + F.HEAD["ry"]]
     head_px = [round(head[0] * WIDTH, 2), round(head[1] * HEIGHT, 2), round(head[2] * WIDTH, 2), round(head[3] * HEIGHT, 2)]
     report = {
@@ -742,7 +745,7 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
     def test_left_off_the_written_frames_are_byte_for_byte_those_of_a_finish_without_the_keys(self):
         a = make_job(os.path.join(self.folder, "a"))
         run(a, OFF)
-        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft")}
+        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", *SKY_KEYS)}
         self.assertRaises(ValueError, M.read_settings, json.dumps(old))
         report, said = run(a, OFF)
         self.assertEqual(report["scene_gain"], {"applied": False, "rgb": [1.0, 1.0, 1.0]})
@@ -983,10 +986,302 @@ class NoShapesIsMainAt5ac423a0(Folder):
                 theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{name}"), 3, a_band)
             run(ours, settings)
             with contextlib.redirect_stdout(io.StringIO()):
-                main.run(types.SimpleNamespace(settings=json.dumps(settings), **{k: v for k, v in theirs.items() if k != "shapes"}))
+                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in SKY_KEYS}), **{k: v for k, v in theirs.items() if k != "shapes"}))
             for n in (1, 2, 3):
                 with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
                     self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
+
+
+SKY_BLUE = (0.29, 0.475, 0.706)          # a deep blue sky, about lightness 49, +2, -36 in CIE Lab
+SKY_HAZE = (0.748, 0.782, 0.821)         # a pale haze, about lightness 80, -1, -6
+SKY_HORIZON = int(HEIGHT * 0.4)
+SKY_ON = {**OFF, "sky_r": SKY_HAZE[0], "sky_g": SKY_HAZE[1], "sky_b": SKY_HAZE[2], "sky_amount": 1}
+
+
+def sky_plate(number, sky=SKY_BLUE, patch=None, drift=0.0):
+    """A synthetic plate frame (B G R, 8-bit): a smooth sky with a soft ramp over the top 40%, and under it a stone
+    colour with per-pixel light-and-dark noise, which is nowhere near the sky's colour and nowhere smooth.
+    `patch` paints a flat block (x0, y0, x1, y1, (r, g, b)) into the ground; `drift` moves the sky's colour a
+    little with the frame number."""
+    rng = np.random.default_rng(100 + number)
+    rgb = np.zeros((HEIGHT, WIDTH, 3), np.float32)
+    ramp = np.linspace(-0.03, 0.03, SKY_HORIZON, dtype=np.float32)[:, None, None]
+    rgb[:SKY_HORIZON] = np.array(sky, np.float32) + ramp + drift * number
+    rgb[SKY_HORIZON:] = np.array([0.55, 0.5, 0.42], np.float32) + (rng.random((HEIGHT - SKY_HORIZON, WIDTH, 1), dtype=np.float32) - 0.5) * 0.5
+    if patch is not None:
+        x0, y0, x1, y1, colour = patch
+        rgb[y0:y1, x0:x1] = np.array(colour, np.float32)
+    return cv2.cvtColor((np.clip(rgb, 0, 1) * 255).round().astype(np.uint8), cv2.COLOR_RGB2BGR)
+
+
+def rough_plate(number, patch=None):
+    """A plate with no sky: per-pixel noise everywhere, so nothing in it is smooth. `patch` paints a flat blue square."""
+    bgr = np.random.default_rng(200 + number).integers(0, 256, (HEIGHT, WIDTH, 3), dtype=np.uint8)
+    if patch is not None:
+        x0, y0, x1, y1 = patch
+        bgr[y0:y1, x0:x1] = (np.array(SKY_BLUE[::-1]) * 255).round().astype(np.uint8)
+    return bgr
+
+
+def lab_cv(rgb8):
+    """CIE Lab by OpenCV's own conversion, a second opinion on mask_in_comp's."""
+    return cv2.cvtColor(rgb8.astype(np.float32) / 255.0, cv2.COLOR_RGB2Lab)
+
+
+def frame_bytes(job, n):
+    with open(os.path.join(job["out"], "frames", M.FRAME_PATTERN % n), "rb") as fh:
+        return fh.read()
+
+
+class ThePlatesSkyToAGivenColour(Folder):
+    """sky_r, sky_g, sky_b, sky_amount and sky_reach: a colour key on the PLATE, before the gain, the shadow and him."""
+
+    def test_the_colour_numbers_are_cie_lab_and_come_back_as_they_went(self):
+        rgb = np.random.default_rng(5).random((40, 40, 3)).astype(np.float32)
+        lab = M.rgb_to_lab(rgb)
+        self.assertLessEqual(np.abs(lab - cv2.cvtColor(rgb, cv2.COLOR_RGB2Lab)).max(), 0.5)
+        self.assertLessEqual(np.abs(M.lab_to_rgb(lab) - rgb).max(), 1e-4)
+        for grey in (0.0, 0.2, 0.5, 1.0):
+            L, a, b = M.rgb_to_lab(np.array([grey, grey, grey], np.float32))
+            self.assertLessEqual(max(abs(a), abs(b)), 1e-3)
+        self.assertAlmostEqual(float(M.rgb_to_lab(np.array([1, 1, 1], np.float32))[0]), 100.0, places=3)
+
+    def test_the_key_is_whole_within_four_tenths_of_the_reach_and_nothing_at_the_reach(self):
+        measured = [50.0, 2.0, -36.0]
+        # colours at set distances along b, and one that differs in lightness only: lightness counts a quarter, so 40 of it is a distance of 20
+        far = [0.0, 10.0, 10.4, 18.2, 26.0, 30.0]
+        lab = np.array([[[50.0, 2.0, -36.0 + d] for d in far] + [[90.0, 2.0, -36.0]]], np.float32)
+        key = M.sky_key(lab, measured, 26.0, 10)           # 10 wide: the blur is under a twentieth of a pixel and is not run
+        self.assertEqual([round(float(v), 4) for v in key[0][:6]], [1.0, 1.0, 1.0, 0.5, 0.0, 0.0])
+        t = (26.0 - 20.0) / (26.0 * 0.6)
+        self.assertAlmostEqual(float(key[0][6]), t * t * (3 - 2 * t), places=5)
+        # the blur is 1.5 px at 1080 wide and scales with the frame
+        edge = np.zeros((40, 1080, 3), np.float32) + np.array([50.0, 2.0, 60.0], np.float32)
+        edge[:, :540] = measured
+        soft = M.sky_key(edge, measured, 26.0, 1080)[20]
+        self.assertAlmostEqual(float(soft[539]), 1 - float(soft[540]), places=4)
+        self.assertTrue(0.55 < float(soft[539]) < 0.7 and float(soft[533]) > 0.999 and float(soft[546]) < 0.001)
+
+    def test_the_sky_is_brought_to_the_colour_asked_and_the_rest_of_the_plate_is_the_plate(self):
+        job = make_job(self.folder, plate_of=sky_plate)
+        report, said = run(job, SKY_ON)
+        sky = report["sky"]
+        self.assertEqual((sky["asked"], sky["applied"], sky["found"]), (True, True, True))
+        measured, target = np.array(sky["measured_lab"]), np.array(sky["target_lab"])
+        self.assertLessEqual(np.abs(measured - lab_cv(sky_plate(1)[..., ::-1])[:SKY_HORIZON].reshape(-1, 3).mean(axis=0)).max(), 1.0)
+        self.assertLessEqual(np.abs(target - np.array([80.0, -1.0, -6.0])).max(), 1.0)
+        for n, take in enumerate((1, 2, 3), start=1):
+            clear = card_frame(take)[..., 3] == 0
+            plate = cv2.cvtColor(sky_plate(n), cv2.COLOR_BGR2RGB)
+            got = out_frame(job, n)
+            # the ground, two pixels clear of the horizon: the very values that were decoded
+            ground = clear.copy()
+            ground[:SKY_HORIZON + 2] = False
+            self.assertTrue(np.array_equal(got[ground], plate[ground]), f"frame {n}: the ground changed")
+            # the sky: each pixel moved by (target - measured) in Lab, by OpenCV's own arithmetic, to within 2 levels
+            above = clear.copy()
+            above[SKY_HORIZON - 2:] = False
+            want = cv2.cvtColor(lab_cv(plate) + (target - measured).astype(np.float32), cv2.COLOR_Lab2RGB) * 255
+            self.assertLessEqual(np.abs(got[above].astype(np.float64) - want[above]).max(), 2.0, f"frame {n}: the sky is not the shift asked")
+            self.assertLessEqual(np.abs(lab_cv(got)[above].mean(axis=0) - target).max(), 1.0, f"frame {n}: the sky is not at the target")
+        # what the report says of it, in numbers and in words
+        self.assertEqual(sky["target_rgb"], [SKY_HAZE[0], SKY_HAZE[1], SKY_HAZE[2]])
+        self.assertEqual((sky["amount"], sky["reach"]), (1.0, 26.0))
+        self.assertEqual((sky["sampled_frames"], sky["sampled_plate_frames"]), ([1, 2, 3], [1, 2, 3]))
+        self.assertEqual((sky["least_share"], sky["top_share"]), (0.02, 0.3))
+        self.assertGreater(sky["smooth_share"], 0.9)
+        touched = sky["touched"]
+        self.assertEqual(len(touched["share"]), 3)
+        for share in (*touched["share"], *touched["share_full"]):
+            self.assertTrue(0.38 <= share <= 0.42, share)
+        self.assertEqual(touched["share_at"], {"first": touched["share"][0], "middle": touched["share"][1], "last": touched["share"][2]})
+        self.assertEqual(sky["key"]["full_within"], 10.4)
+        self.assertEqual(sky["key"]["none_at"], 26.0)
+        self.assertEqual(sky["limits"], M.SKY_LIMITS)
+        self.assertIn("It does not draw clouds", sky["limits"][0])
+        self.assertTrue(sky["what"].startswith("the plate's sky was brought toward the colour asked (red 0.748, green 0.782, blue 0.821; amount 1, reach 26)"))
+        self.assertTrue(sky["what"].endswith(M.PLATE_EDGE))
+        self.assertTrue(report["finish"]["order"][0].startswith("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate"))
+        self.assertTrue(report["his_pixels"]["plate"].startswith("the plate's sky was brought toward the colour asked (red 0.748, green 0.782, blue 0.821; amount 1, reach 26), a colour shift on the plate and a test until the owner judges it; "))
+        self.assertTrue(report["his_pixels"]["plate"].endswith(M.PLATE_EDGE))
+        warning = next(w for w in report["warnings"] if w.startswith("the plate's sky was brought toward"))
+        for words in ("The plate's own sky measured as lightness ", "the target is lightness ", "The key touched ", "of the plate's pixels on the first frame", "It does not draw clouds", "a test until the owner judges it"):
+            self.assertIn(words, warning)
+        line = next(l for l in said if l.startswith("MASKIN sky:"))
+        self.assertIn("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26)", line)
+        self.assertIn("A colour shift on the plate only, no clouds drawn", line)
+        self.assertNotRegex(json.dumps(report["sky"]) + warning + line, r"(?i)redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|\b3D\b")
+
+    def test_his_pixels_are_not_read_or_written_and_the_proof_still_holds_and_is_printed(self):
+        # with the outline finish off, every solid pixel of him is his card's, sky or no sky
+        on, off = make_job(os.path.join(self.folder, "on"), plate_of=sky_plate), make_job(os.path.join(self.folder, "off"), plate_of=sky_plate)
+        plain, _said = run(on, SKY_ON)
+        run(off, OFF)
+        self.assertEqual((plain["proof"]["levels"], plain["proof"]["has_to_be"]), (0, 0))
+        for n, take in enumerate((1, 2, 3), start=1):
+            card = card_frame(take)
+            solid = card[..., 3] == 65535
+            self.assertTrue(np.array_equal(out_frame(on, n)[solid], (card[..., :3][solid] // 257).astype(np.uint8)), f"frame {n}: a solid pixel of him changed")
+            self.assertTrue(np.array_equal(out_frame(on, n)[solid], out_frame(off, n)[solid]))
+        # with the chain's finish on as well, the proof is taken on the deep core, holds at 0 and is printed
+        chained = make_job(os.path.join(self.folder, "chain"), plate_of=sky_plate)
+        report, said = run(chained, {**CHAIN, **{k: SKY_ON[k] for k in SKY_KEYS}})
+        self.assertTrue(report["sky"]["applied"])
+        self.assertEqual((report["proof"]["levels"], report["proof"]["has_to_be"]), (0, 0))
+        self.assertGreater(report["proof"]["pixels"], 3 * 1000)
+        self.assertTrue(any(l.startswith("MASKIN proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels") for l in said))
+        # another take over the same plate: the sky is measured and keyed the same, since nothing of him is read for it
+        other = make_job(os.path.join(self.folder, "other"), takes=(4, 5, 6), plate_of=sky_plate)
+        theirs, _said = run(other, {**CHAIN, **{k: SKY_ON[k] for k in SKY_KEYS}})
+        self.assertEqual(theirs["sky"], report["sky"])
+
+    def test_a_plate_with_no_sky_is_left_as_it_is_and_the_job_goes_on_and_says_so(self):
+        on, off = make_job(os.path.join(self.folder, "on"), plate_of=rough_plate), make_job(os.path.join(self.folder, "off"), plate_of=rough_plate)
+        report, said = run(on, SKY_ON)
+        run(off, OFF)
+        sky = report["sky"]
+        self.assertEqual((sky["asked"], sky["applied"], sky["found"], sky["measured_lab"]), (True, False, False, None))
+        self.assertLess(sky["smooth_share"], 0.02)
+        self.assertNotIn("touched", sky)
+        self.assertRegex(sky["what"], r"^a sky colour was asked for \(red 0\.748, green 0\.782, blue 0\.821\) and the plate has no sky to read: only 0\.\d% of the pixels looked at \(the top 30% of 3 plate frames\) are smooth, and 2% is the least\. Nothing of the plate was changed for it, and the job went on\.$")
+        self.assertIn(sky["what"][0].upper() + sky["what"][1:], report["warnings"])
+        self.assertTrue(any(l.startswith("MASKIN sky: a sky colour was asked for and the plate has no sky to read") for l in said))
+        self.assertFalse(any("sky" in step for step in report["finish"]["order"]))
+        self.assertEqual(report["his_pixels"]["plate"], "a sky colour was asked for and the plate has no sky to read: its sky is left as it is; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate")
+        self.assertEqual(report["proof"]["levels"], 0)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(on, n), frame_bytes(off, n), f"frame {n}")
+
+    def test_under_two_in_a_hundred_smooth_is_no_sky_and_over_it_is(self):
+        # the top 30% of this frame is 96 rows of 180 pixels; the smooth part is taken in by a pixel or two on each side
+        small = lambda number: rough_plate(number, patch=(20, 10, 34, 24))           # 14 by 14: well under 2%
+        large = lambda number: rough_plate(number, patch=(20, 10, 60, 50))           # 40 by 40: about 7%
+        low = lambda number: rough_plate(number, patch=(20, 200, 120, 300))          # a large flat blue area, but not in the top 30%
+        got = {}
+        for name, plate_of in (("small", small), ("large", large), ("low", low)):
+            report, _said = run(make_job(os.path.join(self.folder, name), plate_of=plate_of), SKY_ON)
+            got[name] = report["sky"]
+        self.assertEqual([got[k]["found"] for k in ("small", "large", "low")], [False, True, False])
+        self.assertTrue(got["small"]["smooth_share"] < 0.02 <= got["large"]["smooth_share"])
+        self.assertLessEqual(np.abs(np.array(got["large"]["measured_lab"]) - lab_cv(np.array([[np.array(SKY_BLUE) * 255]]).round())[0, 0]).max(), 0.6)
+
+    def test_the_sky_is_measured_once_and_every_frame_gets_the_same_shift(self):
+        drifting = lambda number: sky_plate(number, drift=0.004)
+        job = make_job(self.folder, takes=(1, 2, 3, 4, 5, 6, 7, 8, 9), plate_of=drifting)
+        report, _said = run(job, SKY_ON)
+        sky = report["sky"]
+        self.assertEqual(sky["sampled_frames"], [1, 3, 5, 7, 9])
+        self.assertEqual(M.sky_sample_frames(1), [1])
+        self.assertEqual(M.sky_sample_frames(2), [1, 2])
+        self.assertEqual(M.sky_sample_frames(144), [1, 36, 72, 108, 144])
+        move = np.array(sky["target_lab"]) - np.array(sky["measured_lab"])
+        self.assertEqual(sky["shift_lab"], [round(float(v), 2) for v in move])
+        moved = []
+        for n in range(1, 10):
+            above = card_frame(n)[..., 3] == 0
+            above[SKY_HORIZON - 2:] = False
+            moved.append((lab_cv(out_frame(job, n))[above].mean(axis=0) - lab_cv(cv2.cvtColor(drifting(n), cv2.COLOR_BGR2RGB))[above].mean(axis=0)))
+        # the same shift on a frame whose sky is darker and on one whose sky is lighter: the sky's own drift is kept
+        self.assertLessEqual(np.abs(np.array(moved) - move).max(), 0.8)
+        # held plate frames are read once each
+        held = make_job(os.path.join(self.folder, "held"), shown=[2, 2, 4], plate_of=sky_plate)
+        self.assertEqual(run(held, SKY_ON)[0]["sky"]["sampled_plate_frames"], [2, 4])
+
+    def test_the_amount_is_a_share_of_the_shift_and_the_reach_is_how_far_the_key_goes(self):
+        half = make_job(os.path.join(self.folder, "half"), plate_of=sky_plate)
+        report, _said = run(half, {**SKY_ON, "sky_amount": 0.5})
+        sky = report["sky"]
+        middle = (np.array(sky["measured_lab"]) + np.array(sky["target_lab"])) / 2
+        above = card_frame(1)[..., 3] == 0
+        above[SKY_HORIZON - 2:] = False
+        self.assertLessEqual(np.abs(lab_cv(out_frame(half, 1))[above].mean(axis=0) - middle).max(), 1.0)
+        self.assertEqual(sky["shift_lab"], [round(float(v), 2) for v in (np.array(sky["target_lab"]) - np.array(sky["measured_lab"])) * 0.5])
+        # a flat block in the ground whose colour is 32 from the sky's own: outside a reach of 26, inside a reach of 45
+        block = np.clip(M.lab_to_rgb(np.array([49.3, 2.1, -36.0 + 32.0], np.float32)), 0, 1)
+        with_block = lambda number: sky_plate(number, patch=(2, 220, 34, 260, tuple(float(v) for v in block)))
+        inner = (slice(224, 256), slice(5, 31))
+        narrow, wide = make_job(os.path.join(self.folder, "narrow"), plate_of=with_block), make_job(os.path.join(self.folder, "wide"), plate_of=with_block)
+        run(narrow, SKY_ON)
+        wide_report, _said = run(wide, {**SKY_ON, "sky_reach": 45})
+        plate = cv2.cvtColor(with_block(1), cv2.COLOR_BGR2RGB)
+        self.assertTrue(np.array_equal(card_frame(1)[..., 3][inner], np.zeros((32, 26), np.uint16)), "the block has to be clear of the card")
+        self.assertTrue(np.array_equal(out_frame(narrow, 1)[inner], plate[inner]))
+        self.assertGreater(np.abs(out_frame(wide, 1)[inner].astype(int) - plate[inner].astype(int)).max(), 5)
+        self.assertGreater(wide_report["sky"]["touched"]["share"][0], report["sky"]["touched"]["share"][0] + 0.02)
+
+    def test_the_sky_comes_before_the_gain_and_the_order_says_so(self):
+        job = make_job(self.folder, plate_of=sky_plate)
+        gain = (0.701, 0.724, 0.679)
+        report, said = run(job, {**SKY_ON, "scene_gain_r": gain[0], "scene_gain_g": gain[1], "scene_gain_b": gain[2]})
+        order = report["finish"]["order"]
+        self.assertTrue(order[0].startswith("the plate's sky brought toward"))
+        self.assertTrue(order[1].startswith("the plate brought to his white"))
+        sky = report["sky"]
+        plate = cv2.cvtColor(sky_plate(1), cv2.COLOR_BGR2RGB).astype(np.float32) / 255
+        shifted, _key = M.sky_shift(plate, {"measured": sky["measured_lab"], "target": sky["target_lab"], "amount": 1.0, "reach": 26.0})
+        want = np.clip(M.srgb(M.lin(shifted) * np.array(gain, np.float32)), 0, 1) * 255
+        clear = card_frame(1)[..., 3] == 0
+        self.assertLessEqual(np.abs(out_frame(job, 1)[clear].astype(np.float64) - want[clear]).max(), 0.51)
+        self.assertEqual(report["proof"]["levels"], 0)
+        lines = [l.split(":")[0] for l in said if l.startswith(("MASKIN sky", "MASKIN plate"))]
+        self.assertEqual(lines, ["MASKIN sky", "MASKIN plate"])
+
+    def test_left_off_nothing_is_measured_and_the_plate_is_the_very_array_that_was_read(self):
+        plate = np.random.default_rng(1).random((8, 8, 3)).astype(np.float32)
+        out, key = M.sky_shift(plate, None)
+        self.assertIs(out, plate)
+        self.assertIsNone(key)
+        self.assertFalse(M.sky_on(M.read_settings(json.dumps(OFF))))
+        # a colour written down with an amount of 0 is off: the three numbers say nothing by themselves
+        self.assertFalse(M.sky_on(M.read_settings(json.dumps({**SKY_ON, "sky_amount": 0}))))
+        job = make_job(self.folder, plate_of=sky_plate)
+        report, said = run(job, OFF)
+        self.assertEqual(report["sky"], {"asked": False, "applied": False})
+        self.assertFalse(any(l.startswith("MASKIN sky:") for l in said))
+        self.assertFalse(any("sky" in w for w in report["warnings"]))
+        self.assertEqual(report["his_pixels"]["plate"], "the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate")
+
+    def test_left_off_the_frames_are_byte_for_byte_those_of_main_at_95eac165(self):
+        """mask_in_comp.py as it was at 95eac165 (before the sky numbers), run on the same jobs, on a plate of noise
+        and on a plate with a sky: with the sky off, and with a sky colour written down at amount 0, the same bytes."""
+        import importlib.util
+
+        try:
+            text = subprocess.run(["git", "show", "95eac165:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git or commit 95eac165 is not here (a shallow clone)")
+        if "sky_amount" in text:
+            self.skipTest("that commit already has the sky numbers")
+        path = os.path.join(self.folder, "main_95eac165_mask_in_comp.py")
+        with open(path, "w") as fh:
+            fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
+        spec = importlib.util.spec_from_file_location("main_95eac165_mask_in_comp", path)
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        written_down = {"sky_r": SKY_HAZE[0], "sky_g": SKY_HAZE[1], "sky_b": SKY_HAZE[2], "sky_amount": 0, "sky_reach": 40}
+        cases = (("off", OFF, False), ("chain", CHAIN, False), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6}, False),
+                 ("plate", {**CHAIN, "scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679, "shadow": 0.72}, True),
+                 ("written-down", {**CHAIN, **written_down}, False))
+        for plate_name, plate_of in (("noise", None), ("sky", sky_plate)):
+            for name, settings, cast in cases:
+                ours, theirs = (make_job(os.path.join(self.folder, f"{who}-{plate_name}-{name}"), plate_of=plate_of) for who in ("ours", "main"))
+                if cast:
+                    ours["shadow"] = shadow_pass(os.path.join(self.folder, f"ours-{plate_name}-{name}"), 3, a_band)
+                    theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{plate_name}-{name}"), 3, a_band)
+                run(ours, settings)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in SKY_KEYS}), **theirs))
+                for n in (1, 2, 3):
+                    self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
+
+    def test_the_numbers_are_held_to_their_bounds_and_none_may_be_left_out(self):
+        for key, bad in (("sky_r", -0.01), ("sky_g", 1.01), ("sky_b", 2), ("sky_amount", 1.2), ("sky_amount", -0.1), ("sky_reach", 7.9), ("sky_reach", 61), ("sky_reach", True)):
+            with self.assertRaises(ValueError, msg=f"{key} {bad}"):
+                M.read_settings(json.dumps({**OFF, key: bad}))
+        for key in SKY_KEYS:
+            self.assertIn(f"the finish is missing: {key}", stopped_with(self, make_job(os.path.join(self.folder, key)), {k: v for k, v in OFF.items() if k != key}))
+        self.assertEqual(M.read_settings(json.dumps({**OFF, "sky_reach": 8, "sky_amount": 1}))["sky_reach"], 8.0)
+        self.assertEqual({k: M.SETTINGS[k] for k in SKY_KEYS}, {"sky_r": (0.0, 1.0), "sky_g": (0.0, 1.0), "sky_b": (0.0, 1.0), "sky_amount": (0.0, 1.0), "sky_reach": (8.0, 60.0)})
 
 
 if __name__ == "__main__":

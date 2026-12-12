@@ -35,7 +35,9 @@ describe("the outline finish's numbers", () => {
     // docs/videos/meditate/build/01_THE_CHAIN.md step 11
     // the two matte numbers rest at 0 and 1: the matte is used as it came unless a render asks otherwise
     // the plate's three gains rest at 1 and the shadow at 0: the plate is laid as it was decoded unless a render asks otherwise
-    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4 });
+    // the sky's amount rests at 0, where its three colour numbers say nothing: the plate's sky is left as it is unless a render asks otherwise
+    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 });
+    expect(worker.maskInSkyOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInGainOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInShadowOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInMatteFirmed(worker.MASK_IN_FINISH)).toBe(false);
@@ -46,7 +48,7 @@ describe("the outline finish's numbers", () => {
   });
 
   it("has no choke of the matte to ask for, and the wrap stops at 0.15", () => {
-    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"]);
+    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"]);
     expect(worker.validateMaskInOptions({ finish: { edge_choke: 0.15 } }).errors[0]).toContain("options.finish.edge_choke is not a number of the outline finish");
     expect(worker.validateMaskInOptions({ finish: { wrap: 0.5 } }).errors).toEqual(["options.finish.wrap must be between 0 and 0.15"]);
   });
@@ -161,6 +163,89 @@ describe("the outline finish's numbers", () => {
     }
     expect(readFileSync("workers/blender/mask_in_comp.py", "utf8").replace(/"\s*\n\s*"/g, "")).toContain(worker.MASK_IN_PLATE_EDGE);
     expect(JSON.stringify([words, worker.maskInGainWords({ scene_gain_r: 0.8 }), worker.MASK_IN_SHADOW_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
+  });
+
+  it("brings the plate's sky to a colour only when a render asks: a colour is all three numbers or none, and a colour alone is the whole shift", () => {
+    for (const key of ["sky_r", "sky_g", "sky_b", "sky_amount"]) expect(worker.MASK_IN_BOUNDS[key]).toEqual([0, 1]);
+    expect(worker.MASK_IN_BOUNDS.sky_reach).toEqual([8, 60]);
+    const haze = { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 };
+    // a colour alone: the amount is 1 and the reach its resting 26
+    const asked = worker.validateMaskInOptions({ finish: haze });
+    expect(asked.ok).toBe(true);
+    expect(asked.options.finish).toEqual({ ...worker.MASK_IN_FINISH, ...haze, sky_amount: 1, sky_reach: 26 });
+    expect(worker.maskInSkyOn(asked.options.finish)).toBe(true);
+    expect(worker.maskInSkyOf(asked.options.finish)).toEqual([0.748, 0.782, 0.821]);
+    // an amount and a reach given are kept; a colour written down at amount 0 is off
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 0.5, sky_reach: 40 } }).options.finish).toMatchObject({ sky_amount: 0.5, sky_reach: 40 });
+    const written = worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 0 } });
+    expect(written.ok).toBe(true);
+    expect(worker.maskInSkyOn(written.options.finish)).toBe(false);
+    // black is a colour like any other
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0, sky_g: 0, sky_b: 0 } }).options.finish.sky_amount).toBe(1);
+    // a filled-in finish reads the same when it is checked again: the resting one stays off, an asked one stays as asked
+    expect(worker.validateMaskInOptions({ finish: { ...worker.MASK_IN_FINISH } }).options.finish).toEqual({ ...worker.MASK_IN_FINISH });
+    expect(worker.validateMaskInOptions({ finish: asked.options.finish }).options.finish).toEqual(asked.options.finish);
+    expect(worker.validateMaskInOptions({ finish: written.options.finish }).options.finish).toEqual(written.options.finish);
+    // one or two of the three, an amount with no colour, and numbers out of bounds are refused in words
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0.7 } }).errors).toEqual(["options.finish.sky_r, sky_g and sky_b are one colour (the colour the plate's sky is brought to): give all three, or none"]);
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0.7, sky_b: 0.8 } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ finish: { sky_amount: 0.5 } }).errors).toEqual(["options.finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out"]);
+    expect(worker.validateMaskInOptions({ finish: { sky_amount: 0 } }).ok).toBe(true);
+    expect(worker.validateMaskInOptions({ finish: { sky_reach: 30 } }).options.finish).toMatchObject({ sky_reach: 30, sky_amount: 0 });
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_g: 1.1 } }).errors).toEqual(["options.finish.sky_g must be between 0 and 1"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 1.5 } }).errors).toEqual(["options.finish.sky_amount must be between 0 and 1"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_reach: 7 } }).errors).toEqual(["options.finish.sky_reach must be between 8 and 60"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_reach: 61 } }).errors).toEqual(["options.finish.sky_reach must be between 8 and 60"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_b: "0.8" } }).errors).toEqual(["options.finish.sky_b must be a number"]);
+  });
+
+  it("says in words what the sky shift is and is not: a colour shift on the plate, found by colour, no clouds drawn", () => {
+    expect(worker.maskInSkyWords(worker.MASK_IN_FINISH)).toEqual({ asked: false, line: "the plate's sky is left as it is" });
+    expect(worker.maskInSkyWords({})).toMatchObject({ asked: false });
+    const words = worker.maskInSkyWords({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+    expect(words).toMatchObject({ asked: true, rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, colour: "red 0.748, green 0.782, blue 0.821", numbers: "red 0.748, green 0.782, blue 0.821; amount 1, reach 26" });
+    expect(words.line).toBe("the plate's sky was brought toward the colour asked (red 0.748, green 0.782, blue 0.821; amount 1, reach 26), a colour shift on the plate and a test until the owner judges it");
+    expect(words.order).toBe("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate");
+    expect(words.what).toMatch(/keyed pixels moved by key x amount x \(target - measured sky colour\), before anything else was done to the plate and before he was laid over it\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\)/);
+    expect(worker.MASK_IN_SKY_LIMITS).toHaveLength(6);
+    expect(worker.MASK_IN_SKY_LIMITS[0]).toBe("it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.");
+    expect(worker.MASK_IN_SKY_LIMITS[1]).toMatch(/anything else in the plate whose colour is within the reach of the sky's own \(water, a reflection, pale blue cloth or paint\) is shifted with it/);
+    expect(worker.MASK_IN_SKY_LIMITS[2]).toMatch(/leave this off for a shot with no sky\.$/);
+    expect(worker.MASK_IN_SKY_LIMITS[5]).toMatch(/a test until the owner judges it/);
+    // what it does to his pixels, said from a report: only when asked, and then whether the plate had a sky to read
+    const settings = { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 };
+    expect(worker.maskInHisPixels({ finish: { settings: {} } }).plate).toBe("the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    expect(worker.maskInHisPixels({ finish: { settings }, sky: { asked: true, applied: true } }).plate).toBe(`${words.line}; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate. ${worker.MASK_IN_PLATE_EDGE}`);
+    expect(worker.maskInHisPixels({ finish: { settings }, sky: { asked: true, applied: false } }).plate).toBe("a sky colour was asked for and the plate has no sky to read: its sky is left as it is; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    expect(JSON.stringify([words, worker.MASK_IN_SKY_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|not touched|Reinhard/i);
+  });
+
+  it("holds the Python to the same sky numbers and the same six sentences, and works the target out the way the Python does", () => {
+    const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+    const py = (name: string) => Number((comp.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+    expect([py("SKY_TOP"), py("SKY_LEAST"), py("SKY_INNER"), py("SKY_LIGHTNESS"), py("SKY_BLUR"), py("SKY_TOUCHED"), py("SKY_FRAMES")]).toEqual([worker.MASK_IN_SKY.top, worker.MASK_IN_SKY.least, worker.MASK_IN_SKY.inner, worker.MASK_IN_SKY.lightness, worker.MASK_IN_SKY.blur, worker.MASK_IN_SKY.touched, worker.MASK_IN_SKY.frames]);
+    for (const key of ["sky_r", "sky_g", "sky_b", "sky_amount"]) expect(comp).toContain(`"${key}": (0.0, 1.0),`);
+    expect(comp).toContain('"sky_reach": (8.0, 60.0),');
+    const at = comp.indexOf("\nSKY_LIMITS = [");
+    const block = comp.slice(at, comp.indexOf("\n]", at));
+    for (const limit of worker.MASK_IN_SKY_LIMITS) expect(block).toContain(JSON.stringify(limit));
+    // the frames the sky is read on: five spread evenly, the first, the middle and the last among them
+    expect(worker.maskInSkyFrames(1)).toEqual([1]);
+    expect(worker.maskInSkyFrames(2)).toEqual([1, 2]);
+    expect(worker.maskInSkyFrames(6)).toEqual([1, 2, 3, 4, 6]);
+    expect(worker.maskInSkyFrames(144)).toEqual([1, 36, 72, 108, 144]);
+    expect(worker.maskInSkyFrames(144)).toContain(worker.maskInStills(144)[1].frame);
+    // CIE Lab of a few colours, to the numbers the Python's own conversion gave on this machine
+    const lab = (rgb: number[]) => worker.maskInLabOf(rgb).map((v: number) => Number(v.toFixed(2)) + 0);
+    expect(lab([1, 1, 1])).toEqual([100, 0, 0]);
+    expect(lab([0, 0, 0])).toEqual([0, 0, 0]);
+    expect(lab([0.5, 0.5, 0.5])).toEqual([53.39, 0, 0]);
+    expect(lab([1, 0, 0])).toEqual([53.24, 80.09, 67.2]);
+    const haze = worker.maskInLabOf([0.748, 0.782, 0.821]);
+    expect(Math.abs(haze[0] - 80.01)).toBeLessThan(0.02);
+    expect(Math.abs(haze[1] + 1.03)).toBeLessThan(0.02);
+    expect(Math.abs(haze[2] + 5.98)).toBeLessThan(0.02);
+    expect(worker.maskInLabWords([49.72, 0.45, -34.75])).toBe("lightness 49.72 of 100, green-to-red +0.45, blue-to-yellow -34.75");
   });
 
   it("refuses what is not a plain number in bounds, an unknown option, and options that are not a small record", () => {
@@ -590,7 +675,7 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
     // the door as the newest migration leaves it
-    const sql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });

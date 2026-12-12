@@ -147,6 +147,20 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/followed the guide's camera only approximately, so it can sit slightly off the plate's floor/);
     expect(queue.description).toMatch(/nothing else of the plate casts onto him, and he takes no light from it/);
     expect(queue.description).toMatch(/A result made with any of them is a TEST until the owner judges it/);
+    // the five sky numbers: on the plate only, off unless asked, a colour as all three or none, what is measured and how, and what it is not
+    expect(queue.description).toMatch(/Five further numbers of the finish also change the PLATE and never his take, ONLY when asked: they bring the plate's sky toward a colour you give, to match one plate's sky to another shot's\. sky_r, sky_g and sky_b \(each 0 to 1\) are that colour in sRGB: give all three, or none\./);
+    expect(queue.description).toMatch(/sky_amount \(0 to 1\) is how much of the shift is applied: with a colour given and no amount it is 1, and at 0 the sky is left as it is\. sky_reach 26 \(8 to 60\) is how far from the plate's own sky colour the shift reaches/);
+    expect(queue.description).toMatch(/once for the render the worker measures the plate's own sky colour, the middle colour of the smooth part of the top 30% of the plate on up to 5 plate frames \(the first, the middle and the last among them\)/);
+    expect(queue.description).toMatch(/wholly within 0\.4 of the reach, falling smoothly to nothing at the reach, a difference in lightness counting 0\.25; the weight is blurred about 1\.5 px at 1080 wide/);
+    expect(queue.description).toMatch(/It runs before the scene gain, before his shadow and before he is laid over the plate, and it reads nothing of him\./);
+    expect(queue.description).toMatch(/If under 2% of the pixels looked at are smooth, the plate has no sky to read: nothing of the plate is changed for it, the job goes on, and the report says so\./);
+    expect(queue.description).toMatch(/Its limits: \(1\) it shifts colour\. It does not draw clouds, and it does not change the shape of the sky or of anything in it\. \(2\) the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own/);
+    expect(queue.description).toMatch(/leave this off for a shot with no sky\./);
+    expect(queue.description).toMatch(/A result made with them is a TEST until the owner judges it\./);
+    // the chain's own six numbers are listed without the plate's, the matte's or the sky's
+    expect(queue.description).not.toMatch(/vignette 0 \(0 to 0\.6\), (matte_floor|scene_gain_r|sky_r)/);
+    expect(queue.description).not.toMatch(/Reinhard|histogram|segmentation/i);
+    expect((queue.inputSchema.properties.options as { description: string }).description).toMatch(/shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount, sky_reach \}/);
     expect(queue.description).not.toMatch(/approved|verified/i);
     expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
     expect(queue.description).toMatch(/five stills/);
@@ -186,6 +200,20 @@ describe("mask-in mcp tools", () => {
     const plain = fakeUser(tables());
     await runMaskInTool(plain, "queue_mask_in", { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE });
     expect(plain.calls[0].args.p_options).toEqual({});
+  });
+
+  it("queues a sky colour as it was given and shows it as the render will run it: the whole shift at the resting reach", async () => {
+    const user = fakeUser(tables());
+    const options = { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 } };
+    const out = await runMaskInTool(user, "queue_mask_in", { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE, options });
+    expect(user.calls[0].args.p_options).toEqual(options);
+    expect((out as { options: Row }).options).toEqual({ frame_map: null, finish: { ...MASK_IN_FINISH, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 } });
+    const refused = fakeUser(tables());
+    const base = { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE };
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { finish: { sky_r: 0.7, sky_g: 0.8 } } })).rejects.toThrow(/options\.finish\.sky_r, sky_g and sky_b are one colour \(the colour the plate's sky is brought to\): give all three, or none/);
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { finish: { sky_amount: 0.5 } } })).rejects.toThrow(/options\.finish\.sky_amount is given and no sky colour is/);
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { finish: { sky_r: 0.7, sky_g: 0.8, sky_b: 0.8, sky_reach: 70 } } })).rejects.toThrow(/options\.finish\.sky_reach must be between 8 and 60/);
+    expect(refused.calls).toEqual([]);
   });
 
   it("refuses options that do not pass, naming each, before the database is asked", async () => {

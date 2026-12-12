@@ -13,7 +13,10 @@ import {
   FINISH_DEFAULTS,
   MATTE_EDGE_WORDS,
   PLATE_FINISH_WORDS,
+  SKY_FINISH_WORDS,
   MATTE_SHAPES_WORDS,
+  finishPlaceholder,
+  finishRunWords,
   matteShapesLine,
   MASK_IN_JOB_GONE,
   MASK_IN_LIMIT_LINE,
@@ -167,11 +170,7 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
           {face && <li>{face}</li>}
           {Object.keys(render.finish).length > 0 && (
             <li>
-              Finish as run:{" "}
-              {Object.entries(render.finish)
-                .map(([key, value]) => `${key.replace(/_/g, " ")} ${value}`)
-                .join(", ")}
-              .
+              Finish as run: {finishRunWords(render.finish)}.
             </li>
           )}
         </ul>
@@ -304,18 +303,19 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             </select>
           </label>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">
-            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, and the shadow is off at 0)</summary>
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, the shadow is off at 0, and the sky is left as it is unless a sky colour is given)</summary>
             <div className="mt-1 flex flex-wrap gap-2">
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
                   {key.replace(/_/g, " ")} ({FINISH_BOUNDS[key][0]} to {FINISH_BOUNDS[key][1]})
-                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={String(FINISH_DEFAULTS[key])} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
+                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={finishPlaceholder(key)} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
                 </label>
               ))}
             </div>
             <p className="mt-1 text-[10px] text-foreground/45">The edge tween is written down and not applied: nothing across time is done to his matte. The grain is laid once, last.</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-edge-help">{MATTE_EDGE_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-plate-finish-help">{PLATE_FINISH_WORDS}</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-sky-help">{SKY_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-shapes-help">{MATTE_SHAPES_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">

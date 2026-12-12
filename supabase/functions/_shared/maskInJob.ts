@@ -52,6 +52,13 @@ import {
   maskInShadowWords,
   MASK_IN_SHAPES_NOT_TRACKED,
   MASK_IN_SHAPES_RULE,
+  MASK_IN_SKY,
+  MASK_IN_SKY_LIMITS,
+  maskInLabOf,
+  maskInSkyFrames,
+  maskInSkyOf,
+  maskInSkyOn,
+  maskInSkyWords,
   maskInShapesFit,
   maskInShapesWords,
   maskInStills,
@@ -600,9 +607,92 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     stills.push({ label: wantedStills[i].label, frame: wantedStills[i].frame ?? head.frame, sha256: file.sha256, bytes: file.bytes });
   }
 
-  // ---- what was done to the PLATE before he was laid over it: the scene to his white and his shadow, each said
-  // when this job asked for it and not said when it did not, with the numbers it asked for. (A worker older than
-  // these numbers never gets this far: its finish has eight settings and the check above refuses it.)
+  // ---- what was done to the PLATE before he was laid over it: its sky to a colour, the scene to his white and his
+  // shadow, each said when this job asked for it and not said when it did not, with the numbers it asked for. (A
+  // worker older than these numbers never gets this far: its finish has fewer settings and the check above refuses it.)
+  //
+  // The sky first. Asked for, the report has to say which colour, how much and how far (the three the row asked),
+  // which frames the plate's own sky was read on (the frames maskInSkyFrames gives, paired to the plate as AVT
+  // pairs it), and how much of what was looked at was smooth. With under MASK_IN_SKY.least of it smooth the plate
+  // has no sky to read: the report then has to say nothing was changed, and that is kept as a thing to know, not
+  // a refusal. Otherwise it has to give the colour measured, a target that IS the colour asked (worked out here
+  // again), a shift that is amount x (target - measured), and the share of the plate the key touched on every frame.
+  const skyAsked = (maskInSkyOn as (finish: Rec) => boolean)(asked);
+  const skySaid = recordOf(report.sky);
+  if (!skySaid || typeof skySaid.asked !== "boolean" || typeof skySaid.applied !== "boolean") return no("the report does not say whether the plate's sky was brought to a colour. Nothing was filed.");
+  if (!skyAsked && (skySaid.asked !== false || skySaid.applied !== false)) return no("this mask-in asked for the plate's sky as it is, and the report says a sky colour was asked for. Nothing was filed.");
+  if (skyAsked && skySaid.asked !== true) return no("this mask-in asked for the plate's sky to be brought to a colour, and the report does not say it was asked. Nothing was filed.");
+  let skyKept: Rec = { asked: false, applied: false };
+  let skyOrder: string[] = [];
+  if (skyAsked) {
+    const skyWords = (maskInSkyWords as (finish: Rec) => Rec)(asked);
+    const skyRgb = (maskInSkyOf as (finish: Rec) => number[])(asked);
+    const saidSky = Array.isArray(skySaid.target_rgb) ? skySaid.target_rgb : [];
+    if (saidSky.length !== 3 || saidSky.some((v, i) => !finite(v) || Math.abs(v - skyRgb[i]) > 1e-9)) return no("the report's sky colour is not the one this mask-in asked for. Nothing was filed.");
+    if (skySaid.amount !== asked.sky_amount || skySaid.reach !== asked.sky_reach) return no("the report's sky amount and reach are not the two this mask-in asked for. Nothing was filed.");
+    const skyLimits = MASK_IN_SKY as unknown as { top: number; least: number; inner: number; blur: number; touched: number };
+    const readOn = (maskInSkyFrames as (frames: number) => number[])(frames);
+    const readPlate = readOn.map((n) => shown[n - 1]).filter((v, i, all) => all.indexOf(v) === i);
+    const same = (got: unknown, want: number[]) => Array.isArray(got) && got.length === want.length && got.every((v, i) => v === want[i]);
+    if (!same(skySaid.sampled_frames, readOn) || !same(skySaid.sampled_plate_frames, readPlate)) return no("the report does not say the plate's own sky colour was read on the frames it is read on (the first, the middle and the last among them). Nothing was filed.");
+    if (skySaid.least_share !== skyLimits.least || skySaid.top_share !== skyLimits.top) return no("the report does not say the plate's sky was read in the top 30% of the plate, with 2% smooth as the least. Nothing was filed.");
+    const smooth = skySaid.smooth_share;
+    if (!finite(smooth) || smooth < 0 || smooth > 1) return no("the report does not say how much of the top of the plate is smooth. Nothing was filed.");
+    const found = smooth >= skyLimits.least;
+    if (skySaid.found !== found || skySaid.applied !== found) return no(found ? "the report says the plate has a sky to read and does not say it was shifted. Nothing was filed." : "the report says the plate's sky was shifted where it measured no sky to read (under 2% of the top of the plate is smooth). Nothing was filed.");
+    const read = { smooth_share: smooth, least_share: skyLimits.least, top_share: skyLimits.top, sampled_frames: readOn, sampled_plate_frames: readPlate };
+    if (!found) {
+      skyKept = { asked: true, applied: false, found: false, target_rgb: skyRgb, amount: asked.sky_amount, reach: asked.sky_reach, ...read, what: `${skyWords.none}. Nothing of the plate was changed for it, and the job went on.` };
+    } else {
+      const lab = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) && v[0] >= 0 && v[0] <= 100 && Math.abs(v[1]) <= 200 && Math.abs(v[2]) <= 200 ? (v as number[]) : null);
+      const measured = lab(skySaid.measured_lab);
+      const target = lab(skySaid.target_lab);
+      const shift = Array.isArray(skySaid.shift_lab) && skySaid.shift_lab.length === 3 && skySaid.shift_lab.every(finite) ? (skySaid.shift_lab as number[]) : null;
+      if (!measured || !target || !shift) return no("the report does not give the plate's own sky colour, the target and the shift as three numbers each. Nothing was filed.");
+      const wantTarget = (maskInLabOf as (rgb: number[]) => number[])(skyRgb);
+      if (target.some((v, i) => Math.abs(v - wantTarget[i]) > 0.05)) return no("the report's sky target is not the colour this mask-in asked for. Nothing was filed.");
+      if (shift.some((v, i) => Math.abs(v - (target[i] - measured[i]) * (asked.sky_amount as number)) > 0.02)) return no("the report's sky shift is not the amount asked times (the target less the plate's own sky colour). Nothing was filed.");
+      const touchedSaid = recordOf(skySaid.touched);
+      const shares = (v: unknown): number[] | null => (Array.isArray(v) && v.length === frames && v.every((x) => finite(x) && x >= 0 && x <= 1) ? (v as number[]) : null);
+      const share = shares(touchedSaid?.share);
+      const full = shares(touchedSaid?.share_full);
+      if (!share || !full || full.some((v, i) => v > share[i] + 1e-9)) return no("the report does not say, on every frame, the share of the plate's pixels the sky key touched and the share it took fully. Nothing was filed.");
+      const middle = Math.floor((frames + 1) / 2);
+      const measuredRgb = Array.isArray(skySaid.measured_rgb) && skySaid.measured_rgb.length === 3 && skySaid.measured_rgb.every((v) => finite(v) && v >= 0 && v <= 1) ? (skySaid.measured_rgb as number[]) : null;
+      skyKept = {
+        asked: true,
+        applied: true,
+        found: true,
+        target_rgb: skyRgb,
+        target_lab: target,
+        amount: asked.sky_amount,
+        reach: asked.sky_reach,
+        measured_lab: measured,
+        measured_rgb: measuredRgb,
+        shift_lab: shift,
+        ...read,
+        how: "once for the render: on a few plate frames (the first, the middle and the last among them), the smooth part of the top 30% of the frame, the middle value of its lightness and of its two colour numbers (CIE Lab)",
+        key: {
+          distance: `sqrt(da^2 + db^2 + ${(MASK_IN_SKY as unknown as { lightness: number }).lightness} x dL^2) from the measured sky colour, in CIE Lab`,
+          full_within: Number((skyLimits.inner * (asked.sky_reach as number)).toFixed(3)),
+          none_at: asked.sky_reach,
+          blur_px: Number(((skyLimits.blur * width) / 1080).toFixed(3)),
+          what: "a key on colour alone, the same rule on every frame: not a shape found frame by frame",
+        },
+        touched: {
+          what: `the share of the plate's pixels the key touched on every guide frame (a key of ${skyLimits.touched} or more: the pixel moved by a hundredth of the shift or more), and the share it took fully (a key of 1)`,
+          share,
+          share_full: full,
+          share_at: { first: share[0], middle: share[middle - 1], last: share[frames - 1] },
+          share_least: Math.min(...share),
+          share_most: Math.max(...share),
+        },
+        what: skyWords.what,
+        limits: [...MASK_IN_SKY_LIMITS],
+      };
+      skyOrder = [skyWords.order as string];
+    }
+  }
   const gainAsked = (maskInGainOn as (finish: Rec) => boolean)(asked);
   const gainSaid = recordOf(report.scene_gain);
   if (!gainSaid || typeof gainSaid.applied !== "boolean") return no("the report does not say whether the plate was brought to his white. Nothing was filed.");
@@ -762,6 +852,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         under_frames: maskInRanges(under),
       },
     },
+    sky: skyKept,
     scene_gain: gainKept,
     shadow: shadowKept,
     matte: {
@@ -810,7 +901,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...skyOrder, ...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },

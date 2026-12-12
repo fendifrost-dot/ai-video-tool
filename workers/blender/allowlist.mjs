@@ -375,7 +375,7 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
 }
 
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
-const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"];
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"];
 /** The samples of the shadow pass (mask_in_shadow.py SAMPLES): measured, at 8 its soft edge was stippled and would shimmer as the camera moves; at 32 with 4 shadow rays it is smooth. Fixed here, never taken from a job. */
 export const MASK_IN_SHADOW_SAMPLES = 32;
 /** The widest sun the shadow pass takes, in degrees (maskIn.mjs MASK_IN_BOUNDS.shadow_soft). */
