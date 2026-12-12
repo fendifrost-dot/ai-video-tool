@@ -24,7 +24,10 @@ import {
   MASK_IN_RELIGHT_LINE,
   MASK_IN_RELIGHT_LOOK,
   MASK_IN_PLATE_EDGE,
+  MASK_IN_SHADOW_BASE_GIVEN,
   MASK_IN_SHADOW_BASE_LIMITS,
+  MASK_IN_SHADOW_BASE_NOT_HIM,
+  MASK_IN_SHADOW_BASE_WIDTH,
   MASK_IN_SHADOW_LIMITS,
   MASK_IN_SHAPES,
   MASK_IN_SHAPES_NOT_TRACKED,
@@ -100,9 +103,11 @@ const CONTACT_WORDS =
 /** His shadow carried up to his base: one more number, on his shadow's factor, said for what it is and is not. */
 const SHADOW_BASE_WORDS =
   `One more number of the finish carries his shadow up to his base, ONLY when asked and only with a shadow: shadow_base ${(MASK_IN_FINISH as Record<string, number>).shadow_base} (${skyBound("shadow_base")}). The shadow pass lays his shadow on one flat plane at the lowest row of his matte, so where his base is not level in his take (a wide seat seen in perspective, one end of it higher in the picture than the other) lit floor shows between part of his base and his shadow. ` +
-  "Over 0, in each column of his base where his shadow starts under it, the floor between the two is given the darkness his shadow has where it starts. The number is the most rows it is carried, as a share of his shown width on that frame (his matte's width): give it the height of the lit strip to close and no more, since it is also how far under a hand or a hem near the floor the same is done. With the sun behind him the strip is taller than his base's own rise (on a synthetic base whose one end stood 0.07 of its width above its lowest row, 0.1 closed it and 0.07 left that end lit). " +
-  "It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: no pixel inside his matte and nothing above his base, so light between an arm and his body stays. Where his shadow already meets his base, or does not start under it within that many rows, nothing is changed. Left at 0 the factor is used as the pass wrote it. It is not part of the set's light record: it belongs to his take, not to the scene's light. " +
-  `Its limits: ${MASK_IN_SHADOW_BASE_LIMITS.map((l: string, i: number) => `(${i + 1}) ${l}`).join(" ")} The report (shadow.base) says on how many frames it was carried, the most rows in one column and the most pixels on one frame, and on how many frames his shadow starts further under part of his base than the number allows.`;
+  `Over 0, in each column of his base where his shadow starts under it, the floor between the two is given ${MASK_IN_SHADOW_BASE_GIVEN}, and the first rows of his shadow lighter than that are darkened to it too. The number is the most rows it is carried, as a share of his shown width on that frame (${MASK_IN_SHADOW_BASE_WIDTH}, so the most rows move with his arms: size the number for the frame on which his matte is least wide): give it the height of the lit strip to close and no more, since it is also how far under a hand or a hem near the floor the same is done. ` +
+  "With the sun behind him the strip is taller than his base's own rise (on a synthetic base whose one end stood 0.07 of its width above its lowest row, 0.1 closed it and 0.07 left that end lit). " +
+  `It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: ${MASK_IN_SHADOW_BASE_NOT_HIM}, and nothing above his base, so light between an arm and his body stays. In the written picture the plate is darker there, so his soft edge and, with the light wrap on, the band inside his outline that mixes in the plate show the darker plate, as with his shadow itself; the core of his matte (the proof) holds the card pass's pixels. Where his shadow already meets his base, or does not start under it within that many rows, nothing is changed. ` +
+  "Left at 0 the factor is used as the pass wrote it. It is not part of the set's light record: it belongs to his take, not to the scene's light. " +
+  `Its limits: ${MASK_IN_SHADOW_BASE_LIMITS.map((l: string, i: number) => `(${i + 1}) ${l}`).join(" ")} The report (shadow.base) says on how many frames it was carried, the most rows in one column and the most pixels on one frame, on how many frames his shadow starts further under part of his base than the number allows (beyond), on how many frames part of his lower outline ends higher above his lowest row than the number allows with his shadow under it, and so was not taken for his base (higher), and the frames on which nothing was carried between frames on which it was (gaps); each of the three is a warning.`;
 
 const RL = MASK_IN_RELIGHT_BOUNDS as unknown as Record<string, readonly number[]>;
 const LOOK = MASK_IN_RELIGHT_LOOK as unknown as Record<string, number | readonly number[]>;
@@ -238,7 +243,18 @@ function maskInOut(row: Row, job: Row | null, guide: Row | null, withFrames: boo
             plate: withFrames ? plate : without(plate, ["frames"]),
             finish: report.finish ?? null,
             contact: report.contact ?? null,
-            ...(recordOf(recordOf(report.shadow)?.base) ? { shadow_base: withFrames ? recordOf(report.shadow)?.base : without(recordOf(recordOf(report.shadow)?.base), ["rows", "px", "limits", "rule"]) } : {}),
+            ...(recordOf(recordOf(report.shadow)?.base)
+              ? {
+                  shadow_base: withFrames
+                    ? recordOf(report.shadow)?.base
+                    : (() => {
+                        // the record without its per-frame lists: the rows, the pixels, and the two per-frame counts of columns
+                        const said = without(recordOf(recordOf(report.shadow)?.base), ["rows", "px", "limits", "rule"]) as Row;
+                        for (const key of ["beyond", "higher"]) if (recordOf(said[key])) said[key] = without(recordOf(said[key]), ["columns"]);
+                        return said;
+                      })(),
+                }
+              : {}),
             relight: withFrames ? (report.relight ?? null) : (() => {
               const said = without(recordOf(report.relight), ["stats"]) as Row | null;
               return said && recordOf(said.frames) ? { ...said, frames: without(recordOf(said.frames), ["take_frames", "mean"]) } : said;

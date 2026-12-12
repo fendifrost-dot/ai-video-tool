@@ -187,7 +187,9 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-finish-shadow_base").closest("label")?.textContent).toBe("shadow base (0 to 0.25)");
     expect(screen.getByTestId("setup-mask-in-shadow-base-help").textContent).toBe(SHADOW_BASE_FINISH_WORDS);
     expect(SHADOW_BASE_FINISH_WORDS).toMatch(/^Shadow base carries his shadow up to his base where his base is not level in his take/);
-    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/It needs the shadow on, changes only the floor under the lowest pixel of his matte in a column, and is not taken from the set's light record\./);
+    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/as a share of his shown width \(the width of his whole matte on that frame, arms included: size it for the frame on which his matte is least wide\)\. It needs the shadow on\./);
+    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/It changes his shadow only under the lowest pixel of his matte in a column \(the factor is changed at no pixel where his matte is 0\.5 or more; his soft edge and the wrap band show the darker plate, as with his shadow itself\), and is not taken from the set's light record\./);
+    expect(SHADOW_BASE_FINISH_WORDS).not.toMatch(/no pixel inside his matte|darkness his shadow has where it starts/);
     expect((screen.getByTestId("setup-mask-in-finish-shadow") as HTMLInputElement).placeholder).toBe("0");
     // the one-call path: the plate and the switch
     typePlate(PLATE);

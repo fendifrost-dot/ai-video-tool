@@ -1526,12 +1526,12 @@ class HisShadowCarriedUpToHisBase(Folder):
     def test_a_level_base_whose_shadow_meets_it_is_given_back_as_it_was(self):
         alpha, _last = self.figure(rise=0)
         factor = self.plane()
-        self.assertEqual(M.base_fill(factor, alpha, 0.25)[1:], (0, 0, 25, 0))
+        self.assertEqual(M.base_fill(factor, alpha, 0.25)[1:], (0, 0, 25, 0, 0))
         self.assertIs(M.base_fill(factor, alpha, 0.25)[0], factor)                 # the very array: nothing was done
         # one soft row at the start of his shadow: that row is given his shadow's level, and nothing else changes
         soft = self.plane()
         soft[201, 20:160] = 0.8
-        filled, rows, pixels, most, beyond = M.base_fill(soft, alpha, 0.25)
+        filled, rows, pixels, most, beyond, _higher = M.base_fill(soft, alpha, 0.25)
         self.assertEqual((rows, most, beyond), (1, 25, 0))
         changed = np.argwhere(filled != soft)
         self.assertEqual((int(changed[:, 0].min()), int(changed[:, 0].max()), int(changed[:, 1].min()), int(changed[:, 1].max())), (201, 201, 40, 139))
@@ -1543,7 +1543,7 @@ class HisShadowCarriedUpToHisBase(Folder):
         factor = self.plane()                                                      # his shadow starts under his lowest row, all the way across
         lit = [int((factor[last[x] + 1:201, x] > 0.5).sum()) for x in (40, 60, 90, 120, 139)]
         self.assertEqual(lit, [20, 16, 10, 4, 0])                                  # the strip of lit floor between his base and his shadow
-        filled, rows, pixels, most, beyond = M.base_fill(factor, alpha, 0.25)
+        filled, rows, pixels, most, beyond, _higher = M.base_fill(factor, alpha, 0.25)
         self.assertEqual((rows, most, beyond), (20, 25, 0))                        # 0.25 of his 100 columns
         for x in range(42, 139):                                                   # (the two end columns are eased in)
             self.assertTrue(np.allclose(filled[last[x] + 1:201, x], 0.25, atol=1e-6), f"column {x}")
@@ -1566,8 +1566,9 @@ class HisShadowCarriedUpToHisBase(Folder):
         alpha[100:120, 140:170] = 1.0                                              # an elbow held out, 80 rows above his lowest row
         factor = self.plane()
         factor[125:140, 140:170] = 0.25                                            # a shadow that starts five rows under the elbow
-        filled, rows, _pixels, most, _beyond = M.base_fill(factor, alpha, 0.25)
+        filled, rows, _pixels, most, _beyond, higher = M.base_fill(factor, alpha, 0.25)
         self.assertEqual((rows, most), (20, 32))                                   # 0.25 of his 130 columns, the elbow counted
+        self.assertEqual(higher, 30)                                               # the elbow's columns, over a shadow: counted as outline left out, never filled
         self.assertTrue(np.array_equal(filled[:181], factor[:181]))                # nothing above the highest point of his base
         self.assertTrue(np.array_equal(filled[:, 140:], factor[:, 140:]))          # nothing in the elbow's columns: the floor under it stays lit
         self.assertEqual(float(filled[120:125, 140:170].min()), 1.0)
@@ -1577,21 +1578,22 @@ class HisShadowCarriedUpToHisBase(Folder):
 
     def test_it_carries_no_further_than_the_share_of_his_width(self):
         alpha, last = self.figure(rise=20)
-        filled, rows, _pixels, most, beyond = M.base_fill(self.plane(), alpha, 0.1)
+        filled, rows, _pixels, most, beyond, higher = M.base_fill(self.plane(), alpha, 0.1)
         self.assertEqual((most, beyond), (10, 0))
         self.assertLessEqual(rows, 10)
         factor = self.plane()
-        for x in range(40, 140):
-            if 200 - last[x] > 10:                                                 # his base there ends more than the most rows above his lowest row: not counted
-                self.assertTrue(np.array_equal(filled[:, x], factor[:, x]), f"column {x}")
+        left = [x for x in range(40, 140) if 200 - last[x] > 10]                   # his base there ends more than the most rows above his lowest row
+        for x in left:
+            self.assertTrue(np.array_equal(filled[:, x], factor[:, x]), f"column {x}")      # not taken for his base: lit floor is left there
+        self.assertEqual((len(left), higher), (48, 48))                             # and every one of them is counted, since his shadow starts under it
         self.assertTrue(np.allclose(filled[last[120] + 1:201, 120], 0.25, atol=1e-6))
         # a level base whose shadow starts 15 rows under it, with 10 the most: nothing is carried, and the columns are counted
         level, _last = self.figure(rise=0)
         far = self.plane(top=216)
         got = M.base_fill(far, level, 0.1)
         self.assertIs(got[0], far)
-        self.assertEqual(got[1:], (0, 0, 10, 100))
-        self.assertEqual((M.base_fill(far, level, 0.2)[1], M.base_fill(far, level, 0.2)[3:]), (15, (20, 0)))      # with 20 the most, all 15 rows are carried
+        self.assertEqual(got[1:], (0, 0, 10, 100, 0))
+        self.assertEqual((M.base_fill(far, level, 0.2)[1], M.base_fill(far, level, 0.2)[3:]), (15, (20, 0, 0)))      # with 20 the most, all 15 rows are carried
 
     def test_his_own_side_coming_down_to_the_floor_is_not_his_base(self):
         alpha = np.zeros((HEIGHT, WIDTH), np.float32)
@@ -1607,11 +1609,11 @@ class HisShadowCarriedUpToHisBase(Folder):
         behind[100:181, 0:40] = 0.25                                               # his shadow falls away from the camera: none under his base
         self.assertIs(M.base_fill(behind, alpha, 0.25)[0], behind)
         lit = np.ones((HEIGHT, WIDTH), np.float32)
-        self.assertEqual(M.base_fill(lit, alpha, 0.25)[1:], (0, 0, 25, 0))
-        self.assertEqual(M.base_fill(self.plane(), np.zeros((HEIGHT, WIDTH), np.float32), 0.25)[1:], (0, 0, 0, 0))
+        self.assertEqual(M.base_fill(lit, alpha, 0.25)[1:], (0, 0, 25, 0, 0))
+        self.assertEqual(M.base_fill(self.plane(), np.zeros((HEIGHT, WIDTH), np.float32), 0.25)[1:], (0, 0, 0, 0, 0))
         to_the_edge = np.zeros((HEIGHT, WIDTH), np.float32)
         to_the_edge[60:, 40:140] = 1.0                                             # he leaves the picture at the bottom: no base in it
-        self.assertEqual(M.base_fill(self.plane(), to_the_edge, 0.25)[1:], (0, 0, 25, 0))
+        self.assertEqual(M.base_fill(self.plane(), to_the_edge, 0.25)[1:], (0, 0, 25, 0, 0))
 
     def test_in_a_render_the_floor_between_his_base_and_his_shadow_darkens_never_him_and_the_proof_holds(self):
         off, on = (make_job(os.path.join(self.folder, name), edit=slanted()) for name in ("off", "on"))
@@ -1630,8 +1632,11 @@ class HisShadowCarriedUpToHisBase(Folder):
         strip = sum(HEIGHT - 40 - slanted_cut(x) for x in range(40, 140))
         self.assertTrue(0.95 * strip <= record["px"][0] <= strip, (record["px"], strip))
         self.assertEqual(record["limits"], M.BASE_LIMITS)
-        self.assertIn("At the most 16 rows in one column (on frame 1, where the most allowed was 25 rows: 25% of his shown width)", record["what"])
-        self.assertIn("no pixel inside his matte", record["what"])
+        self.assertEqual((record["higher"]["columns"], record["higher"]["frames"], record["gaps"]["frames"], record["gaps"]["frames_list"]), ([0, 0, 0], 0, 0, []))
+        self.assertIn("At the most 16 rows in one column (on frame 1, where the most allowed was 25 rows: 25% of his shown width, the width of his whole matte on that frame, arms included)", record["what"])
+        self.assertIn("the floor between the two was given the darkest level his shadow reaches under it before it next lightens", record["what"])
+        self.assertIn("the factor is changed at no pixel where his matte is 0.5 or more. It changes the plate.", record["what"])
+        self.assertNotIn("no pixel inside his matte", json.dumps(report))
         self.assertGreater(report["shadow"]["in_shadow"]["px"][0], report_off["shadow"]["in_shadow"]["px"][0])     # counted as it was laid
         for n in (1, 2, 3):
             a, b = out_frame(off, n), out_frame(on, n)
@@ -1682,9 +1687,111 @@ class HisShadowCarriedUpToHisBase(Folder):
         report, _said = run(with_band, {**OFF, "shadow": 0.5, "shadow_base": 0.2})
         self.assertEqual((report["shadow"]["base"]["applied"], report["shadow"]["base"]["frames"], report["shadow"]["base"]["rows"]), (False, 0, [0, 0, 0]))
         self.assertIn("on no frame does it start under his base", report["shadow"]["base"]["what"])
+        self.assertNotIn("carried up", report["his_pixels"]["plate"])                # asked, laid a shadow, carried on no frame: not said of the plate
         self.assertNotIn("his shadow carried up to his base (shadow_base 0.2), on its factor", report["finish"]["order"])
         for n in (1, 2, 3):
             self.assertEqual(frame_bytes(plain, n), frame_bytes(with_band, n))
+
+    def test_a_base_higher_than_the_most_rows_is_counted_and_the_most_rows_move_with_his_arms(self):
+        """The reviewer's case: a seat 200 columns wide that rises 40 rows, shadow_base 0.18. The most rows are a
+        share of his WHOLE matte's width, so with his arms in they are 36, and the columns of his seat that end
+        more than 36 rows above his lowest row are not taken for his base: lit floor stays under them. That used to
+        be silent. With an arm held out the same number allows 43 rows and the whole seat is filled."""
+        height, width = 320, 300
+        def seat(arm):
+            alpha = np.zeros((height, width), np.float32)
+            last = np.zeros(width, int)
+            for x in range(30, 230):
+                last[x] = 250 - int(round(40 * (229 - x) / 199))
+                alpha[60:last[x] + 1, x] = 1.0
+            if arm:
+                alpha[100:110, 230:270] = 1.0                                      # an arm held out 40 px, 140 rows above his lowest row
+            return alpha, last
+        def shadow(to):
+            factor = np.ones((height, width), np.float32)
+            factor[251:310, 10:to] = 0.25
+            return factor
+        alpha, last = seat(arm=False)
+        factor = shadow(290)
+        filled, rows, _pixels, most, beyond, higher = M.base_fill(factor, alpha, 0.18)
+        left = [x for x in range(30, 230) if 250 - last[x] > most]
+        self.assertEqual((most, beyond, len(left), left[0], left[-1]), (36, 0, 18, 30, 47))
+        for x in left:
+            self.assertTrue(np.array_equal(filled[:, x], factor[:, x]), f"column {x}")
+            self.assertEqual(float(filled[last[x] + 1:251, x].min()), 1.0)        # lit floor between his base and his shadow, left
+        self.assertEqual(higher, 18)                                               # and said: one for every such column
+        self.assertLessEqual(rows, 36)
+        # the same seat and number, an arm held out to the side: his matte is 240 wide, 43 rows are allowed, and all of it is filled
+        alpha, last = seat(arm=True)
+        factor = shadow(230)                                                       # his shadow under his seat only
+        filled, rows, _pixels, most, beyond, higher = M.base_fill(factor, alpha, 0.18)
+        self.assertEqual((most, rows, beyond, higher), (43, 40, 0, 0))
+        for x in range(33, 227):
+            self.assertTrue(np.allclose(filled[last[x] + 1:251, x], 0.25, atol=1e-6), f"column {x}")
+        # and with his shadow also under that arm, the arm's columns are counted too: the rule cannot tell an arm from a seat
+        factor = shadow(290)
+        filled, _rows, _pixels, _most, _beyond, higher = M.base_fill(factor, alpha, 0.18)
+        self.assertEqual(higher, 40)
+        self.assertTrue(np.array_equal(filled[:, 230:], factor[:, 230:]))           # counted, never filled
+
+    def test_a_soft_bottom_edge_is_darkened_only_under_the_part_that_is_half_or_more(self):
+        """His matte ends in a soft edge: three rows of 0.75, 0.5 and 0.25 under his solid base. His base is the
+        lowest pixel that is 0.5 or more; the factor is carried from the row under THAT, so the plate under the
+        0.25 row is darkened, and no pixel that is 0.5 or more is."""
+        alpha, last = self.figure(rise=20, bottom=197)
+        for x in range(40, 140):
+            alpha[last[x] + 1, x], alpha[last[x] + 2, x], alpha[last[x] + 3, x] = 0.75, 0.5, 0.25
+        factor = self.plane()                                                      # his shadow from row 201
+        filled, rows, _pixels, _most, beyond, higher = M.base_fill(factor, alpha, 0.25)
+        self.assertEqual((rows, beyond, higher), (21, 0, 0))                        # rows 180 to 200 at his high end: from the row under his 0.5 row, two under his solid base
+        self.assertTrue(np.array_equal(filled[alpha >= 0.5], factor[alpha >= 0.5]))
+        for x in (60, 90, 110):
+            self.assertEqual(float(filled[last[x] + 2, x]), 1.0)                   # under his 0.5 row: left
+            self.assertAlmostEqual(float(filled[last[x] + 3, x]), 0.25, places=6)  # under his 0.25 row: his shadow's level
+            self.assertTrue(np.allclose(filled[last[x] + 3:201, x], 0.25, atol=1e-6))
+
+    def test_each_frame_is_filled_by_itself_and_what_it_is_given_is_not_changed(self):
+        slanted_alpha, _ = self.figure(rise=20)
+        level_alpha, _ = self.figure(rise=0)
+        factor = self.plane()
+        kept = factor.copy()
+        alone = M.base_fill(factor, slanted_alpha, 0.25)
+        self.assertTrue(np.array_equal(factor, kept))                              # the factor it was given is not written to
+        M.base_fill(factor, level_alpha, 0.25)                                     # another frame in between
+        M.base_fill(self.plane(top=216), slanted_alpha, 0.1)
+        again = M.base_fill(factor, slanted_alpha, 0.25)
+        self.assertTrue(np.array_equal(alone[0], again[0]))                        # nothing is carried from one frame to the next
+        self.assertEqual(alone[1:], again[1:])
+
+    def test_a_frame_skipped_between_frames_it_was_carried_on_is_said_and_a_stray_patch_of_matte_does_that(self):
+        """A solid patch of matte under him on one frame becomes his lowest row there: no column of his base lies
+        within the most rows of it, and nothing is carried on that frame. The report lists the frame as a gap and
+        warns; the frames either side are as they are without the patch."""
+        clean, stray = (make_job(os.path.join(self.folder, name), edit=slanted()) for name in ("clean", "stray"))
+        path = os.path.join(stray["card"], M.FRAME_PATTERN % 2)
+        card = cv2.imread(path, cv2.IMREAD_UNCHANGED)
+        card[HEIGHT - 8:HEIGHT - 5, 88:91, 3] = 65535                              # 3 by 3 pixels, 32 rows under the lowest point of his base
+        cv2.imwrite(path, card)
+        for job, name in ((clean, "clean"), (stray, "stray")):
+            job["shadow"] = shadow_pass(os.path.join(self.folder, name), 3, under_him)
+        report_clean, _ = run(clean, {**OFF, "shadow": 0.6, "shadow_base": 0.25})
+        report, _said = run(stray, {**OFF, "shadow": 0.6, "shadow_base": 0.25})
+        record = report["shadow"]["base"]
+        self.assertEqual((record["applied"], record["frames"], record["frames_list"], record["rows"][1], record["px"][1]), (True, 2, [[1, 1], [3, 3]], 0, 0))
+        self.assertEqual((record["gaps"]["frames"], record["gaps"]["frames_list"]), (1, [[2, 2]]))
+        self.assertEqual(record["beyond"]["columns"], [0, 0, 0])                   # his base is not within the most rows of that patch: not `beyond`
+        self.assertGreater(record["higher"]["columns"][1], 90)                     # counted as outline left out, with his shadow under it
+        self.assertEqual((record["higher"]["columns"][0], record["higher"]["columns"][2], record["higher"]["frames"]), (0, 0, 1))
+        warning = next(w for w in report["warnings"] if w.startswith("his shadow was carried up to his base"))
+        self.assertIn("On 1 frame (2) nothing was carried, between frames on which it was: look at them. A solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame.", warning)
+        self.assertIn("On 1 frame part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to ", warning)
+        self.assertEqual(M.base_left(record), " ".join(s for s in (M.base_left({"higher": record["higher"]}), M.base_left({"gaps": record["gaps"]}))))
+        self.assertEqual((report_clean["shadow"]["base"]["gaps"]["frames"], M.base_left(report_clean["shadow"]["base"])), (0, ""))
+        for n in (1, 3):
+            self.assertEqual(frame_bytes(clean, n), frame_bytes(stray, n))          # the frames either side: the same bytes
+        self.assertEqual(M.base_gaps([0, 5, 0, 0, 7, 0]), [3, 4])
+        self.assertEqual(M.base_gaps([0, 0, 0]), [])
+        self.assertEqual(M.range_words([[3, 5], [9, 9]]), "3 to 5, 9")
 
     def test_the_number_is_held_to_its_bounds_and_may_not_be_left_out(self):
         for bad in (-0.01, 0.26, True, "0.1"):
@@ -2112,22 +2219,22 @@ class LeftOffTheseAreTheFramesOfMainBefore(Folder):
                 for n in (1, 2, 3):
                     self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
 
-    def test_with_no_shadow_base_the_frames_and_the_report_are_those_of_main_at_fced7566(self):
-        """mask_in_comp.py as it was at fced7566 (before his shadow is carried up to his base), run on the same
+    def test_with_no_shadow_base_the_frames_and_the_report_are_those_of_main_at_fc66b7a9(self):
+        """mask_in_comp.py as it was at fc66b7a9 (before his shadow is carried up to his base), run on the same
         jobs: with shadow_base 0, the same bytes in every frame, and the same report but for the number's own name
         among the settings (and the clock)."""
         import importlib.util
 
         try:
-            text = subprocess.run(["git", "show", "fced7566:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+            text = subprocess.run(["git", "show", "fc66b7a9:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
         except (OSError, subprocess.CalledProcessError):
-            self.skipTest("git or commit fced7566 is not here (a shallow clone)")
+            self.skipTest("git or commit fc66b7a9 is not here (a shallow clone)")
         if '"shadow_base"' in text:
             self.skipTest("that commit already carries his shadow up to his base")
-        path = os.path.join(self.folder, "main_fced7566_mask_in_comp.py")
+        path = os.path.join(self.folder, "main_fc66b7a9_mask_in_comp.py")
         with open(path, "w") as fh:
             fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
-        spec = importlib.util.spec_from_file_location("main_fced7566_mask_in_comp", path)
+        spec = importlib.util.spec_from_file_location("main_fc66b7a9_mask_in_comp", path)
         main = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(main)
         cases = (("off", OFF, None), ("chain", CHAIN, None), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6}, None),

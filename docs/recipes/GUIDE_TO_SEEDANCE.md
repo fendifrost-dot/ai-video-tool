@@ -457,12 +457,18 @@ plate makes that band darker or warmer.
   45 mm), and the plane stands at the lowest row, so his flat card floats over the plane under the higher part.
   `finish.shadow_base` (off at 0, up to 0.25; built 12 Dec 2026, NOT live yet, run on synthetic media only, a test
   until he judges it) carries his shadow up to his base there, in the picture: in each column of his base where
-  his shadow starts under it, the floor between the two is given the darkness his shadow has where it starts. The
-  number is the most rows it is carried, as a share of his shown width: give it the height of the strip and no
-  more (on a synthetic base shaped as that cushion's, 0.1 closed it and 0.07 left its high end lit). It changes
-  his shadow's factor under the lowest pixel of his matte in a column: no pixel inside his matte, and light between
-  an arm and his body stays. A hand or a hem hanging that near the floor is taken for his base: check them on the
-  stills. It is not in the set's light record. The contact shadow is another thing (a band under his outline
+  his shadow starts under it, the floor between the two is given the darkest level his shadow reaches under it,
+  and the first rows of his shadow lighter than that are darkened to it too. The number is the most rows it is
+  carried, as a share of his shown width, which is the width of his WHOLE matte on that frame, arms included: size
+  it for the frame on which his matte is least wide, give it the height of the strip and no more (on a synthetic
+  base shaped as that cushion's, 0.1 closed it and 0.07 left its high end lit). It changes his shadow's factor
+  under the lowest pixel of his matte in a column, at no pixel where his matte is 0.5 or more, and light between an
+  arm and his body stays; in the written picture his soft edge and the wrap band show the darker plate, as with
+  his shadow itself. A hand or a hem hanging that near the floor is taken for his base: check them on the stills.
+  Read the report's three warnings before posting: `beyond` and `higher` (lit floor left under part of his base
+  because the number was too small for that frame) and `gaps` (frames on which nothing was carried between frames
+  on which it was; a stray patch of matte under him does that). It is not in the set's light record. The contact
+  shadow is another thing (a band under his outline
   whether or not a shadow starts there) and did not close this strip.
 
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow" and "His shadow

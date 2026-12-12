@@ -54,9 +54,11 @@ What it does on every guide frame, in order:
         (shadow_base over 0), the factor is first carried up to his base: that plane stands at the lowest row
         of his matte, so where his base is not level in his take (a wide seat seen in perspective) lit floor
         shows between part of his base and his shadow. In each column of his base, where his shadow starts
-        within shadow_base x his shown width of rows under it, the rows between the two are given the darkness
-        his shadow has where it starts (base_fill, BASE_LIMITS). Only rows under the lowest pixel of his matte
-        in a column are changed, and nothing is made lighter. With shadow_base 0 the factor is used as read.
+        within shadow_base x his shown width of rows under it (the width of his whole matte on that frame, arms
+        included), the rows between the two are given the darkest level his shadow reaches under it before it
+        next lightens, and the first rows of his shadow lighter than that are darkened to it too (base_fill,
+        BASE_LIMITS). Only rows under the lowest pixel of his matte (0.5 and up) in a column are changed, and
+        nothing is made lighter. With shadow_base 0 the factor is used as read.
      The plate is kept in floating point from its decode until the frame is written. With all three gains at 1
      and the shadow at 0 the plate is the very array that was read and the frames are the frames this script
      wrote before these numbers existed;
@@ -244,12 +246,20 @@ BASE_STEEP = 1.0              # his lower outline is his base where it is nearer
 BASE_SIDE = 0.0625            # what is added is eased in at its sides over this share of the most rows it may be carried
 BASE_SIDE_LEAST = 0.75        # and never over less than this many pixels
 BASE_TOUCHED = 0.01           # a pixel counts as changed where this much more of the sun's light is taken
-# The same five sentences as maskIn.mjs MASK_IN_SHADOW_BASE_LIMITS (maskIn.test.ts holds them together).
+# What a column of his base is given (maskIn.mjs MASK_IN_SHADOW_BASE_GIVEN): the level `reached` in base_fill.
+BASE_GIVEN = "the darkest level his shadow reaches under it before it next lightens (looked for within twice the most rows and two more under his base)"
+# Whose width the most rows are a share of (maskIn.mjs MASK_IN_SHADOW_BASE_WIDTH).
+BASE_WIDTH = "the width of his whole matte on that frame, arms included"
+# Where the factor is never changed (maskIn.mjs MASK_IN_SHADOW_BASE_NOT_HIM): true of the factor, not of the written
+# picture, where his soft edge and the wrap band mix in the darker plate (PLATE_EDGE says that part).
+BASE_NOT_HIM = "the factor is changed at no pixel where his matte is 0.5 or more"
+# The same five sentences as maskIn.mjs MASK_IN_SHADOW_BASE_LIMITS (maskIn.test.ts holds them together). Written out in
+# full: the first two hold BASE_GIVEN and BASE_WIDTH word for word (mask_in_comp_test.py).
 BASE_LIMITS = [
-    "it is a rule in the picture, on the plate, column by column: where his base ends above the row his shadow starts on, the floor between the two is given the darkness his shadow has where it starts. It does not move the ground plane or his shadow, and it does not know why his base is not level in his take: a wide seat seen in perspective, or a thing that really is off the floor.",
-    "his base is taken from his matte alone: where its lower outline is nearer level than upright and ends within the most rows above the lowest row of his matte. A hand, a sleeve or a hem that hangs that near the floor counts as his base, and has the floor under it darkened up to it too, where his shadow starts under it.",
-    "nothing above his base is changed in any column: light between an arm and his body, and light under an elbow held higher than the most rows, stays as the pass drew it. Where his shadow does not start within the most rows under his base (the sun in front of him, or a base further off the plane than that), nothing is changed.",
-    "it follows his matte on each frame by itself: a lower outline that flickers in the matte flickers what is added. It does not darken the plate under his soft edge; the contact shadow does that.",
+    "it is a rule in the picture, on the plate, column by column: where his base ends above the row his shadow starts on, the floor between the two is given the darkest level his shadow reaches under it before it next lightens (looked for within twice the most rows and two more under his base), and the first rows of his shadow that are lighter than that level are darkened to it too. It does not move the ground plane or his shadow, and it does not know why his base is not level in his take: a wide seat seen in perspective, or a thing that really is off the floor.",
+    "his base is taken from his matte alone: where its lower outline is nearer level than upright and ends within the most rows above the lowest row of his matte. The most rows are a share of the width of his whole matte on that frame, arms included, so the number is sized for the frame on which his matte is least wide. A part of his lower outline that ends higher than that is not taken for his base; it is counted where his shadow starts under it, and so is an arm held out over his shadow. A hand, a sleeve or a hem that hangs within the most rows of his lowest row counts as his base, and has the floor under it darkened up to it too, where his shadow starts under it.",
+    "nothing above his base is changed in any column: light between an arm and his body, and light under an elbow held higher than the most rows, stays as the pass drew it. Where his shadow does not start within the most rows under his base (the sun in front of him, or a base further off the plane than that), nothing is changed. His shadow starts where it takes half of the frame's darkest: under a part of his base where it stays weaker than that (the pale far end of a soft shadow), nothing is changed and nothing is counted.",
+    "it follows his matte on each frame by itself: a lower outline that flickers in the matte flickers what is added, and a solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame. It does not darken the plate under the part of his soft edge that is 0.5 or more (the contact shadow does that); under the part below 0.5, at the bottom of his base, it does.",
     "it is a draft step: a test until the owner judges it.",
 ]
 # Match to the scene (maskIn.mjs MASK_IN_MATCH, MASK_IN_FROM): how far the plate's sky may be from the scene's and be left alone
@@ -422,12 +432,12 @@ def shadow_base_on(settings):
 
 def base_line(settings):
     """His shadow carried up to his base, in one phrase, from the settings alone (maskIn.mjs maskInShadowBaseWords
-    says the same). Said only when the render asks for it and lays a shadow."""
+    says the same). Said only when the render asks for it, lays a shadow, and carried it on at least one frame."""
     return f"his shadow was carried up to his base where his base is not level in his take (shadow_base {short(settings['shadow_base'])}), a test until the owner judges it"
 
 
 def base_fill(factor, alpha, share):
-    """His shadow carried up to his base on one frame: (factor, rows, pixels, most, beyond).
+    """His shadow carried up to his base on one frame: (factor, rows, pixels, most, beyond, higher).
 
     The shadow pass lays his shadow on ONE flat plane at the height of the lowest row of his matte. Where his base
     is not level in his take (a wide seat seen in perspective), part of it ends above that row, and in the picture
@@ -435,6 +445,7 @@ def base_fill(factor, alpha, share):
     factor, and nowhere else:
 
       - `most` is the most rows it carries: `share` of his matte's width on this frame (one pixel at the least).
+        That is the width of his WHOLE matte, arms included, so it moves with his arms.
       - A column counts where the lowest pixel of his matte (alpha 0.5 and up) lies within `most` rows of the
         lowest row of his whole matte, and not on the frame's last row, and where his lower outline there is
         nearer level than upright: toward at least one side it rises or falls by no more than BASE_STEEP rows a
@@ -456,12 +467,16 @@ def base_fill(factor, alpha, share):
     an arm and his body) is never reached. `rows` is the most rows between his base and where his shadow starts
     in one column that was filled; `pixels` is how many pixels of the frame take BASE_TOUCHED or more of the sun's
     light than before; `beyond` is in how many columns of his base his shadow starts further under it than
-    `most` rows (a strip of lit floor is left there: a larger share carries further). With nothing to do it
-    returns the very array it was given. His pixels are not read."""
+    `most` rows (a strip of lit floor is left there: a larger share carries further). `higher` is in how many
+    columns his lower outline, nearer level than upright, ends MORE than `most` rows above his lowest row (so it
+    was not taken for his base) with his shadow starting under it, looked for down to as far under his lowest row
+    as a column of his base is: if that is his base, lit floor is left there too, and a larger share takes it. An
+    arm held out over his shadow is counted there as well; the rule cannot tell the two apart. With nothing to
+    do it returns the very array it was given. His pixels are not read."""
     inside = alpha >= 0.5
     box = box_of(inside)
     if box is None:
-        return factor, 0, 0, 0, 0
+        return factor, 0, 0, 0, 0, 0
     height, width = alpha.shape
     most = max(1, int(round(float(share) * (box[2] - box[0]))))
     lowest = (height - 1) - np.argmax(inside[::-1], axis=0)              # the last row of his matte in each column
@@ -476,12 +491,23 @@ def base_fill(factor, alpha, share):
         there[:span] &= shift < 0
         there[width - span:] &= shift > 0
         level |= has & there & (np.abs(low - np.roll(low, shift)) <= BASE_STEEP * span)
-    cols = np.flatnonzero(has & level & (lowest >= box[3] - 1 - most) & (lowest < height - 1))
+    outline = has & level & (lowest < height - 1)
+    near = lowest >= box[3] - 1 - most                                    # within `most` rows of the lowest row of his whole matte
+    cols = np.flatnonzero(outline & near)
     dark = 1.0 - factor
     full = float(dark.max())
-    if cols.size == 0 or full <= 0.0:
-        return factor, 0, 0, most, 0
+    if full <= 0.0:
+        return factor, 0, 0, most, 0, 0
     deep = 2 * most + 2                                                   # room under the start for his shadow to reach its level
+    # his lower outline where it ends higher than that: not his base by this number. Counted where his shadow
+    # starts under it, from the row under it down to `deep` rows under his lowest row.
+    apart = np.flatnonzero(outline & ~near)
+    higher = 0
+    if apart.size:
+        row = np.arange(height)[:, None]
+        higher = int(((dark[:, apart] >= BASE_START * full) & (row > lowest[apart][None, :]) & (row < box[3] + deep)).any(axis=0).sum())
+    if cols.size == 0:
+        return factor, 0, 0, most, 0, higher
     step = np.arange(deep)[:, None]
     rows = lowest[cols][None, :] + 1 + step
     under = rows < height
@@ -493,7 +519,7 @@ def base_fill(factor, alpha, share):
     carried = met & (first > 0)
     beyond = int((past.any(axis=0) & ~met).sum())
     if not carried.any():
-        return factor, 0, 0, most, beyond
+        return factor, 0, 0, most, beyond, higher
     so_far = np.maximum.accumulate(seen, axis=0)
     fell = (seen < so_far - BASE_FELL * full) & (step > first[None, :])
     end = np.where(fell.any(axis=0), np.argmax(fell, axis=0), deep)
@@ -519,7 +545,7 @@ def base_fill(factor, alpha, share):
     add = np.where((step < end[None, :]) & carried[None, :] & under, np.maximum(reached[None, :] - seen, 0.0) * ease[None, :], 0.0).astype(np.float32)
     more = np.zeros(dark.shape, np.float32)
     more[rows[under], np.broadcast_to(cols[None, :], rows.shape)[under]] = add[under]
-    return np.clip(factor - more, 0.0, 1.0).astype(np.float32), int(first[carried].max()), int((more >= BASE_TOUCHED).sum()), most, beyond
+    return np.clip(factor - more, 0.0, 1.0).astype(np.float32), int(first[carried].max()), int((more >= BASE_TOUCHED).sum()), most, beyond, higher
 
 
 def sky_apart(a, b):
@@ -903,6 +929,35 @@ def ranges_of(frames):
     return out
 
 
+def range_words(ranges, most=4):
+    """Stretches of frames as words: [[3, 5], [9, 9]] is "3 to 5, 9" (maskIn.mjs maskInRangeWords)."""
+    words = [f"{a}" if a == b else f"{a} to {b}" for a, b in ranges[:most]]
+    return ", ".join(words) + (f", and {len(ranges) - most} more" if len(ranges) > most else "")
+
+
+def base_gaps(px):
+    """The frames on which nothing was carried up to his base, between frames on which it was (numbered from 1).
+    `px` is the pixels changed on every frame."""
+    on = [n for n, v in enumerate(px, start=1) if v > 0]
+    return [n for n in range(on[0], on[-1]) if px[n - 1] == 0] if on else []
+
+
+def base_left(record):
+    """What carrying his shadow up to his base left undone on this render, in sentences, from its record; "" when
+    nothing (maskIn.mjs maskInShadowBaseLeft writes the same sentences; maskIn.test.ts holds the two together)."""
+    said = []
+    beyond, higher, gaps = record.get("beyond") or {}, record.get("higher") or {}, record.get("gaps") or {}
+    count = lambda n: f"{n} frame{'' if n == 1 else 's'}"
+    if beyond.get("frames"):
+        said.append(f"On {count(beyond['frames'])} his shadow starts further under part of his base than the most rows (in up to {beyond['columns_most']} columns): lit floor is left there, and a larger shadow_base carries further.")
+    if higher.get("frames"):
+        said.append(f"On {count(higher['frames'])} part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to {higher['columns_most']} columns): it was not taken for his base. "
+                    f"If it is his base, lit floor is left there and a larger shadow_base takes it; an arm held out over his shadow is counted here too. The most rows are a share of {BASE_WIDTH}.")
+    if gaps.get("frames"):
+        said.append(f"On {count(gaps['frames'])} ({range_words(gaps['frames_list'])}) nothing was carried, between frames on which it was: look at them. A solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame.")
+    return " ".join(said)
+
+
 def crop_box(head, matte_box, width, height):
     """The head crop's box in the frame: the head's own box with CROP_MARGIN of it on every side. With no
     head measured it is the top third of his matte's box. Returns ([x0, y0, x1, y1], where it came from)."""
@@ -1196,7 +1251,7 @@ def sky_line(settings, sky_said):
             f"amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}), a colour shift on the plate and a test until the owner judges it")
 
 
-def his_pixels(settings, change, grain_on, shapes=None, sky_said=None, relight=None):
+def his_pixels(settings, change, grain_on, shapes=None, sky_said=None, relight=None, carried=False):
     """What this job does to his pixels, said once. maskIn.mjs maskInHisPixels says the same from the report."""
     if change["levels"]:
         band = (f"the outline step changed his pixels by up to {change['levels']} of 255 levels in a band reaching {change['depth_px']:g} px inside his outline "
@@ -1222,7 +1277,7 @@ def his_pixels(settings, change, grain_on, shapes=None, sky_said=None, relight=N
         "plate": "; ".join(([sky_line(settings, sky_said)] if sky_on(settings) else []) + [
             (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light)" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
             (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
-        ] + ([base_line(settings)] if shadow_on(settings) and shadow_base_on(settings) else []) + contact_line) + (". " + plate_edge(bool(relit and relit.get("applied"))) if gain_on(settings) or shadow_on(settings) or contact_on(settings) or bool(sky_said and sky_said.get("applied")) else ""),
+        ] + ([base_line(settings)] if carried and shadow_on(settings) and shadow_base_on(settings) else []) + contact_line) + (". " + plate_edge(bool(relit and relit.get("applied"))) if gain_on(settings) or shadow_on(settings) or contact_on(settings) or bool(sky_said and sky_said.get("applied")) else ""),
         "outline": "; ".join(outline) if outline else "the outline step is off",
         "changed_by_the_finish": band,
         "then": ("one film grain over the whole frame, then one encode" if grain_on else "one encode, with no grain") + ". The encode stores colour at half resolution (4:2:0), as a delivery file does.",
@@ -1337,7 +1392,7 @@ def run(args):
     boxes, solid_share, edge_px, erode_px, reach_px, cut_px = [], [], [], [], [], []
     body_apart = {"levels": 0, "frame": None}
     shadow_px, shadow_dark = [], []
-    base_rows, base_px, base_most, base_beyond = [], [], [], []
+    base_rows, base_px, base_most, base_beyond, base_higher = [], [], [], [], []
     contact_px, contact_reach = [], []
     floor, ceiling, firm_on = settings["matte_floor"], settings["matte_ceiling"], matte_firmed(settings)
     firm_words = f"matte floor {short(floor)}, ceiling {short(ceiling)}"
@@ -1360,11 +1415,12 @@ def run(args):
             # B: only when asked, his shadow carried up to his base where his base is not level in his take: on the
             # factor, under the lowest pixel of his matte in a column. His pixels are not read here
             if shadow_base_on(settings):
-                factor, carried_rows, carried_px, most_rows, beyond = base_fill(factor, alpha, settings["shadow_base"])
+                factor, carried_rows, carried_px, most_rows, beyond, higher = base_fill(factor, alpha, settings["shadow_base"])
                 base_rows.append(carried_rows)
                 base_px.append(carried_px)
                 base_most.append(most_rows)
                 base_beyond.append(beyond)
+                base_higher.append(higher)
             shadow_px.append(int((factor < SHADOW_IN).sum()))
             shadow_dark.append(round(float(settings["shadow"] * (1.0 - float(factor.min()))), 4))
         plate = plate_finish(plate, gain, settings["shadow"], factor)
@@ -1538,22 +1594,27 @@ def run(args):
             share = settings["shadow_base"]
             on = [n for n, v in enumerate(base_px, start=1) if v > 0]
             short_of = [n for n, v in enumerate(base_beyond, start=1) if v > 0]
+            above = [n for n, v in enumerate(base_higher, start=1) if v > 0]
+            between = base_gaps(base_px)
             rows_most = max(base_rows)
             rows_frame = base_rows.index(rows_most) + 1
             shadow["base"] = {
                 "asked": True, "applied": bool(on), "share": share,
-                "what": (f"his shadow was carried up to his base (shadow_base {short(share)}): in each column of his base where his shadow starts under it, the floor between the two was given the darkness his shadow has where it starts. "
-                         f"At the most {rows_most} rows in one column (on frame {rows_frame}, where the most allowed was {base_most[rows_frame - 1]} rows: {short(share * 100)}% of his shown width) and {max(base_px)} pixels of one frame. "
-                         f"It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: no pixel inside his matte. {edge_words}"
+                "what": (f"his shadow was carried up to his base (shadow_base {short(share)}): in each column of his base where his shadow starts under it, the floor between the two was given {BASE_GIVEN}, and the first rows of his shadow lighter than that were darkened to it. "
+                         f"At the most {rows_most} rows in one column (on frame {rows_frame}, where the most allowed was {base_most[rows_frame - 1]} rows: {short(share * 100)}% of his shown width, {BASE_WIDTH}) and {max(base_px)} pixels of one frame. "
+                         f"It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: {BASE_NOT_HIM}. {edge_words}"
                          if on else f"his shadow was asked to be carried up to his base (shadow_base {short(share)}) and on no frame does it start under his base, within the most rows, without already meeting it. Nothing was changed for it."),
                 "rule": {"start_share": BASE_START, "fell_share": BASE_FELL, "steep_rows_a_column": BASE_STEEP, "side_share": BASE_SIDE, "side_least_px": BASE_SIDE_LEAST, "touched": BASE_TOUCHED,
                          "what": "in every column of his base (the lowest pixel of his matte, alpha 0.5 and up, within the most rows of the lowest row of his whole matte, where his lower outline is nearer level than upright and not on the frame's last row): "
                                  "from the first row under it down to where his shadow has reached its own level, the factor is lowered to that level, when his shadow starts within the most rows and not on the very first"},
                 "frames": len(on), "frames_list": ranges_of(on),
                 "rows": base_rows, "rows_most": rows_most, "rows_most_frame": rows_frame, "rows_allowed_there": base_most[rows_frame - 1],
-                "rows_allowed": {"what": "the most rows it may carry on a frame: shadow_base x his matte's width there, one at the least", "least": min(base_most), "most": max(base_most)},
+                "rows_allowed": {"what": f"the most rows it may carry on a frame: shadow_base x {BASE_WIDTH}, one at the least", "least": min(base_most), "most": max(base_most)},
                 "px": base_px, "px_most": max(base_px), "px_at": {"first": base_px[0], "middle": base_px[middle - 1], "last": base_px[-1]},
                 "beyond": {"what": "on every frame, in how many columns of his base his shadow starts further under it than the most rows: lit floor is left there", "columns": base_beyond, "frames": len(short_of), "frames_list": ranges_of(short_of), "columns_most": max(base_beyond)},
+                "higher": {"what": "on every frame, in how many columns his lower outline ends more than the most rows above his lowest row, and so was not taken for his base, with his shadow starting under it: lit floor is left there if that is his base; an arm held out over his shadow is counted too",
+                           "columns": base_higher, "frames": len(above), "frames_list": ranges_of(above), "columns_most": max(base_higher)},
+                "gaps": {"what": "the frames on which nothing was carried, between frames on which it was", "frames": len(between), "frames_list": ranges_of(between)},
                 "limits": BASE_LIMITS,
             }
             print(f"MASKIN shadow base: his shadow carried up to his base (shadow_base {short(share)}) on {len(on)} of {frames} frames: at the most {rows_most} rows in one column and {max(base_px)} pixels of one frame. "
@@ -1692,13 +1753,13 @@ def run(args):
                         + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. {edge_words} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SHADOW_LIMITS)))
     carried = shadow.get("base")
+    left = base_left(carried) if carried else ""
     if carried and carried["applied"]:
-        short_of = carried["beyond"]
         warnings.append(f"his shadow was carried up to his base (shadow_base {short(settings['shadow_base'])}), on {carried['frames']} of {frames} frames: at the most {carried['rows_most']} rows in one column (frame {carried['rows_most_frame']}) and {carried['px_most']} pixels of one frame. "
-                        + (f"On {short_of['frames']} frame{'' if short_of['frames'] == 1 else 's'} his shadow starts further under part of his base than the most rows (in up to {short_of['columns_most']} columns): lit floor is left there, and a larger shadow_base carries further. " if short_of["frames"] else "")
+                        + (left + " " if left else "")
                         + f"{edge_words} Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(BASE_LIMITS)))
     elif carried:
-        warnings.append(carried["what"][0].upper() + carried["what"][1:])
+        warnings.append(carried["what"][0].upper() + carried["what"][1:] + (" " + left if left else ""))
     if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None
                 else "the whole soft edge of his matte")
@@ -1743,7 +1804,7 @@ def run(args):
         "kind": "mask-in",
         "what_it_is": ("his real take on one flat card, laid over a plate through the guide's camera, with his own pixels multiplied by a smooth light ratio first (relight). No model runs in this job and nothing of him is generated."
                        if relight.get("applied") else "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated."),
-        "his_pixels": his_pixels(settings, change, bool(grain), shape_list, sky_said, relight),
+        "his_pixels": his_pixels(settings, change, bool(grain), shape_list, sky_said, relight, bool((shadow.get("base") or {}).get("applied"))),
         "limits": [RELIT_LIMIT if (limit == NOT_RELIT_LIMIT and relight.get("applied")) else limit for limit in LIMITS],
         "rendered": True,
         "guide_name": card_report.get("guide_name", ""),

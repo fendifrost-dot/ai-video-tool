@@ -365,11 +365,19 @@ describe("the contact shadow, the relight and the match to the scene: each only 
     expect(words).toMatchObject({ asked: true, applied: true, share: 0.1 });
     expect(words.what).toMatch(/^his shadow was carried up to his base \(shadow_base 0\.1\): the shadow pass lays his shadow on one flat plane at the lowest row of his matte/);
     expect(words.what).toContain("within 10% of his shown width of rows");
-    expect(words.what).toContain("It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: no pixel inside his matte.");
+    expect(words.what).toContain("within 10% of his shown width of rows (the width of his whole matte on that frame, arms included), the floor between the two is given the darkest level his shadow reaches under it before it next lightens");
+    expect(words.what).toContain(`It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: the factor is changed at no pixel where his matte is 0.5 or more. ${worker.MASK_IN_PLATE_EDGE}`);
+    // no sentence of it says "no pixel inside his matte" or "where it starts": neither is what the code does
+    for (const said of [words.what, ...worker.MASK_IN_SHADOW_BASE_LIMITS]) expect(said).not.toMatch(/no pixel inside his matte|darkness his shadow has where it starts|does not darken the plate under his soft edge;/);
     expect(words.order).toBe("his shadow carried up to his base (shadow_base 0.1), on its factor");
     expect(words.line).toBe("his shadow was carried up to his base where his base is not level in his take (shadow_base 0.1), a test until the owner judges it");
     // it is said among what was done to the plate, after his shadow and before the contact shadow; and not said at 0
-    const his = worker.maskInHisPixels({ finish: { settings: { ...asked.options.finish, contact: 0.5 } } });
+    // and only of a run that carried it on at least one frame, as the order line is
+    const ran = (applied: boolean) => ({ finish: { settings: { ...asked.options.finish, contact: 0.5 } }, shadow: { applied: true, base: { asked: true, applied } } });
+    const his = worker.maskInHisPixels(ran(true));
+    expect(worker.maskInHisPixels(ran(false)).plate).not.toMatch(/carried up to his base/);
+    expect(worker.maskInHisPixels(ran(false)).plate).toMatch(/his shadow was laid on the plate .*; a contact shadow was laid/);
+    expect(worker.maskInHisPixels({ finish: { settings: { ...asked.options.finish, contact: 0.5 } } }).plate).not.toMatch(/carried up to his base/);
     expect(his.plate).toContain("; his shadow was carried up to his base where his base is not level in his take (shadow_base 0.1), a test until the owner judges it; a contact shadow was laid");
     expect(JSON.stringify(worker.maskInHisPixels({ finish: { settings: { ...asked.options.finish, shadow_base: 0 } } }))).not.toMatch(/carried up to his base/);
     // with no shadow it does nothing, and says so: it is not refused, since a matched render takes its shadow from the set's light record
@@ -383,8 +391,10 @@ describe("the contact shadow, the relight and the match to the scene: each only 
     expect(worker.maskInShadowBaseSaid(asked.options.finish, { rows_most: 0, rows_most_frame: 1, rows_allowed_there: 19, px_most: 0 })).toBe(
       "his shadow was asked to be carried up to his base (shadow_base 0.1) and on no frame does it start under his base, within the most rows, without already meeting it. Nothing was changed for it.",
     );
-    expect(worker.maskInShadowBaseSaid(asked.options.finish, { rows_most: 15, rows_most_frame: 6, rows_allowed_there: 19, px_most: 1812 })).toMatch(
-      /^his shadow was carried up to his base \(shadow_base 0\.1\): in each column of his base where his shadow starts under it, the floor between the two was given the darkness his shadow has where it starts\. At the most 15 rows in one column \(on frame 6, where the most allowed was 19 rows: 10% of his shown width\) and 1812 pixels of one frame\. /,
+    expect(worker.maskInShadowBaseSaid(asked.options.finish, { rows_most: 15, rows_most_frame: 6, rows_allowed_there: 19, px_most: 1812 })).toBe(
+      "his shadow was carried up to his base (shadow_base 0.1): in each column of his base where his shadow starts under it, the floor between the two was given the darkest level his shadow reaches under it before it next lightens (looked for within twice the most rows and two more under his base), and the first rows of his shadow lighter than that were darkened to it. " +
+        "At the most 15 rows in one column (on frame 6, where the most allowed was 19 rows: 10% of his shown width, the width of his whole matte on that frame, arms included) and 1812 pixels of one frame. " +
+        `It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: the factor is changed at no pixel where his matte is 0.5 or more. ${worker.MASK_IN_PLATE_EDGE}`,
     );
     // it is his take's, not the scene's: the set's light record and a match know nothing of it
     expect(worker.MASK_IN_LIGHT_KEYS).not.toContain("shadow_base");
@@ -400,6 +410,14 @@ describe("the contact shadow, the relight and the match to the scene: each only 
     const at = comp.indexOf("\nBASE_LIMITS = [");
     const block = comp.slice(at, comp.indexOf("\n]", at));
     expect(worker.MASK_IN_SHADOW_BASE_LIMITS).toHaveLength(5);
+    // the phrases the sentences share, the same in both, and in the limits that hold them
+    expect(comp).toContain(`BASE_GIVEN = ${JSON.stringify(worker.MASK_IN_SHADOW_BASE_GIVEN)}`);
+    expect(comp).toContain(`BASE_WIDTH = ${JSON.stringify(worker.MASK_IN_SHADOW_BASE_WIDTH)}`);
+    expect(comp).toContain(`BASE_NOT_HIM = ${JSON.stringify(worker.MASK_IN_SHADOW_BASE_NOT_HIM)}`);
+    expect(worker.MASK_IN_SHADOW_BASE_LIMITS[0]).toContain(worker.MASK_IN_SHADOW_BASE_GIVEN);
+    expect(worker.MASK_IN_SHADOW_BASE_LIMITS[1]).toContain(`The most rows are a share of ${worker.MASK_IN_SHADOW_BASE_WIDTH}, so the number is sized for the frame on which his matte is least wide.`);
+    expect(worker.MASK_IN_SHADOW_BASE_LIMITS[2]).toContain("under a part of his base where it stays weaker than that (the pale far end of a soft shadow), nothing is changed and nothing is counted.");
+    expect(worker.MASK_IN_SHADOW_BASE_LIMITS[3]).toContain("a solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame. It does not darken the plate under the part of his soft edge that is 0.5 or more (the contact shadow does that); under the part below 0.5, at the bottom of his base, it does.");
     for (const limit of worker.MASK_IN_SHADOW_BASE_LIMITS) expect(block).toContain(JSON.stringify(limit));
     expect(comp.replace(/"\s*\n\s*"/g, "")).toContain(JSON.stringify(worker.MASK_IN_SHADOW_BASE_RULE));
     expect(comp).toContain(`"his shadow carried up to his base (shadow_base {short(settings['shadow_base'])}), on its factor"`);
@@ -411,6 +429,30 @@ describe("the contact shadow, the relight and the match to the scene: each only 
     expect(verdict).not.toMatch(/lit floor is left there/);
     const short = { ...kept, shadow: { ...kept.shadow, base: { ...kept.shadow.base, beyond: { ...kept.shadow.base.beyond, frames: 2, columns_most: 9 } } } };
     expect(worker.maskInVerdict(short).lines.join(" ")).toContain("On 2 frames his shadow starts further under part of his base than the most rows (in up to 9 columns): lit floor is left there, and a larger shadow_base carries further.");
+    // a part of his lower outline the most rows left out of his base, with his shadow under it: counted and said
+    expect(kept.shadow.base.higher).toMatchObject({ columns: [0, 0, 0, 0, 0, 0], frames: 0, columns_most: 0 });
+    const above = { ...kept, shadow: { ...kept.shadow, base: { ...kept.shadow.base, higher: { ...kept.shadow.base.higher, frames: 1, columns_most: 18 } } } };
+    const higherSaid =
+      "On 1 frame part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to 18 columns): it was not taken for his base. If it is his base, lit floor is left there and a larger shadow_base takes it; an arm held out over his shadow is counted here too. The most rows are a share of the width of his whole matte on that frame, arms included.";
+    expect(worker.maskInVerdict(above).lines.join(" ")).toContain(`${higherSaid} It changes the plate.`);
+    // frames skipped between frames it was carried on: read from the pixels, and said
+    expect(worker.maskInShadowBaseGaps([0, 5, 0, 0, 7, 0])).toEqual([3, 4]);
+    expect(worker.maskInShadowBaseGaps([0, 0, 0])).toEqual([]);
+    expect(worker.maskInShadowBaseGaps(kept.shadow.base.px)).toEqual([]);
+    expect(kept.shadow.base.gaps).toEqual({ what: "the frames on which nothing was carried, between frames on which it was", frames: 0, frames_list: [] });
+    const gapSaid = "On 2 frames (3 to 4) nothing was carried, between frames on which it was: look at them. A solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame.";
+    const skipped = { ...above, shadow: { ...above.shadow, base: { ...above.shadow.base, gaps: { frames: 2, frames_list: [[3, 4]] } } } };
+    expect(worker.maskInShadowBaseLeft(skipped.shadow.base)).toBe(`${higherSaid} ${gapSaid}`);
+    expect(worker.maskInShadowBaseLeft(kept.shadow.base)).toBe("");
+    expect(worker.maskInVerdict(skipped).lines.join(" ")).toContain(`${higherSaid} ${gapSaid} It changes the plate.`);
+    // the Python writes those three sentences with the same words
+    for (const words of ["his shadow starts further under part of his base than the most rows (in up to {beyond['columns_most']} columns): lit floor is left there, and a larger shadow_base carries further.",
+      "part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to {higher['columns_most']} columns): it was not taken for his base. ",
+      "If it is his base, lit floor is left there and a larger shadow_base takes it; an arm held out over his shadow is counted here too. The most rows are a share of {BASE_WIDTH}.",
+      "nothing was carried, between frames on which it was: look at them. A solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame."]) expect(comp).toContain(words);
+    // a run that carried nothing still says what the most rows left out
+    const noneAbove = { ...kept, shadow: { ...kept.shadow, base: { ...above.shadow.base, applied: false, what: worker.maskInShadowBaseSaid({ shadow: 0.72, shadow_base: 0.2 }, { px_most: 0 }) } } };
+    expect(worker.maskInVerdict(noneAbove).lines.join(" ")).toContain(`Nothing was changed for it. ${higherSaid}`);
     const none = { ...kept, shadow: { ...kept.shadow, base: { asked: true, applied: false, share: 0.2, what: worker.maskInShadowBaseSaid({ shadow: 0.72, shadow_base: 0.2 }, { px_most: 0 }) } } };
     expect(worker.maskInVerdict(none).lines.join(" ")).toContain("His shadow was asked to be carried up to his base (shadow_base 0.2) and on no frame does it start under his base, within the most rows, without already meeting it. Nothing was changed for it.");
     // the worker's own warnings are the verdict's, word for word

@@ -1070,7 +1070,7 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
             alpha, factor, out, report = self.ran("slant", azimuth)
             self.assertAlmostEqual(report["ground"]["contact_share_down"], 0.8448, delta=0.0005)       # the plane stands at his lowest row
             before = self.gaps(out, report, factor, SLANT_RISE)
-            filled, rows, pixels, most, beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            filled, rows, pixels, most, beyond, higher = M.base_fill(factor, alpha, SLANT_SHARE)
             after = self.gaps(out, report, filled, SLANT_RISE)
             where_ = f"sun azimuth {azimuth:g}: before {before}, after {after}"
             # as the pass writes it: lit floor under his base, more the higher his base stands above his lowest row
@@ -1085,8 +1085,8 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
             self.assertGreaterEqual(sum(1 for g in before if g is not None and g > 4.0), 4, where_)
             self.assertTrue(40 < rows <= most, (rows, most))
             self.assertGreater(pixels, 10000)
-            self.assertEqual(beyond, 0)
-            # nothing is made lighter, nothing darker than his shadow is, and no pixel inside his matte is changed
+            self.assertEqual((beyond, higher), (0, 0), where_)                                           # nothing of his base is left out by this number
+            # nothing is made lighter, nothing darker than his shadow gets, and the factor is changed at no pixel where his matte is 0.5 or more
             self.assertTrue(np.all(filled <= factor))
             self.assertGreaterEqual(float(filled.min()), float(factor.min()))
             self.assertTrue(np.array_equal(filled[alpha >= 0.5], factor[alpha >= 0.5]))
@@ -1097,12 +1097,13 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
         # the number is its own cap, and the strip is taller than his base's rise: his highest end stands 0.07 of his
         # width above his lowest row, and a share of 0.07 allows fewer rows than the lit floor under that end, leaves
         # it lit, and counts the columns it left
-        short, _rows, _pixels, most, beyond = M.base_fill(factor, alpha, 0.07)
+        short, _rows, _pixels, most, beyond, higher = M.base_fill(factor, alpha, 0.07)
         left = self.gaps(out, report, short, SLANT_RISE)
         self.assertLess(most, self.gaps(out, report, factor, SLANT_RISE)[0])
         self.assertGreater(left[0], 40.0, left)
         self.assertTrue(all(abs(g) < 2.0 for g in left[1:]), left)
-        self.assertGreater(beyond, 50)
+        self.assertGreater(beyond, 50)                                              # his base there is within the most rows of his lowest row: `beyond`
+        self.assertEqual(higher, 0)                                                 # and no part of it ends above them
 
     def test_a_level_base_is_left_as_the_pass_wrote_it_to_within_a_pixel(self):
         import numpy as np
@@ -1114,7 +1115,7 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
         for azimuth in (90.0, 174.0):
             alpha, factor, out, report = self.ran("level", azimuth)
             before = self.gaps(out, report, factor, level)
-            filled, rows, _pixels, _most, beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            filled, rows, _pixels, _most, beyond, higher = M.base_fill(factor, alpha, SLANT_SHARE)
             after = self.gaps(out, report, filled, level)
             where_ = f"sun azimuth {azimuth:g}: before {before}, after {after}"
             for was, now in zip(before, after):
@@ -1126,7 +1127,7 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
             across = slant_in_picture(self.guide, SLANT_COLS[1], SLANT_LOW)[0] - slant_in_picture(self.guide, SLANT_COLS[0], SLANT_LOW)[0]
             self.assertLess(float((factor - filled).sum()) / across, 1.0, where_)
             self.assertLessEqual(rows, 6, where_)                                    # (a few rows at his base's two corners, eased in)
-            self.assertEqual(beyond, 0)
+            self.assertEqual((beyond, higher), (0, 0), where_)
             self.assertTrue(np.array_equal(filled[alpha >= 0.5], factor[alpha >= 0.5]))
 
     def test_light_between_an_arm_and_his_body_and_under_an_elbow_stays_as_the_pass_wrote_it(self):
@@ -1137,8 +1138,9 @@ class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
 
         for azimuth in (90.0, 174.0):
             alpha, factor, out, report = self.ran("arm", azimuth)
-            filled, rows, _pixels, most, _beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            filled, rows, _pixels, most, _beyond, higher = M.base_fill(factor, alpha, SLANT_SHARE)
             self.assertGreater(rows, 40)                                             # his base is carried as it is without the arm
+            self.assertGreater(higher, 20)                                           # the elbow, held out over his shadow: counted as outline left out, and never filled
             # the hole is in the picture, clear, and above his base; nothing at or above the highest point of his base is changed
             col, r = slant_in_picture(self.guide, 420, 1400)
             self.assertLess(float(alpha[int(r), int(col)]), 0.5)

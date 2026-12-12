@@ -268,8 +268,11 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/contact 0 \(0 to 1\) lays a soft dark band on the plate directly under the lower outline of his matte, so he does not float\. Left at 0 nothing is laid\./);
     // his shadow carried up to his base: only when asked, only with a shadow, on its factor, under his matte's lowest pixel, and not from the light record
     expect(queue.description).toMatch(/carries his shadow up to his base, ONLY when asked and only with a shadow: shadow_base 0 \(0 to 0\.25\)\./);
-    expect(queue.description).toMatch(/The number is the most rows it is carried, as a share of his shown width on that frame \(his matte's width\)/);
-    expect(queue.description).toMatch(/It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: no pixel inside his matte and nothing above his base, so light between an arm and his body stays\./);
+    expect(queue.description).toMatch(/the floor between the two is given the darkest level his shadow reaches under it before it next lightens \(looked for within twice the most rows and two more under his base\), and the first rows of his shadow lighter than that are darkened to it too\./);
+    expect(queue.description).toMatch(/The number is the most rows it is carried, as a share of his shown width on that frame \(the width of his whole matte on that frame, arms included, so the most rows move with his arms: size the number for the frame on which his matte is least wide\)/);
+    expect(queue.description).toMatch(/It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: the factor is changed at no pixel where his matte is 0\.5 or more, and nothing above his base, so light between an arm and his body stays\. In the written picture the plate is darker there, so his soft edge and, with the light wrap on, the band inside his outline that mixes in the plate show the darker plate, as with his shadow itself; the core of his matte \(the proof\) holds the card pass's pixels\./);
+    expect(queue.description).toMatch(/\(beyond\), .* and so was not taken for his base \(higher\), and the frames on which nothing was carried between frames on which it was \(gaps\); each of the three is a warning\./);
+    expect(queue.description).not.toMatch(/no pixel inside his matte|darkness his shadow has where it starts/);
     expect(queue.description).toMatch(/Left at 0 the factor is used as the pass wrote it\. It is not part of the set's light record/);
     for (const limit of MASK_IN_SHADOW_BASE_LIMITS as string[]) expect(queue.description).toContain(limit);
     // the outline finish's own list does not name it a second time
@@ -348,6 +351,27 @@ describe("mask-in mcp tools", () => {
     const full = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK, with_frames: true })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
     expect(full.mask_in.render.relight).toHaveProperty("stats");
     expect(full.mask_in.render.relight.frames).toHaveProperty("mean");
+  });
+
+  it("reads a mask-in that carried his shadow up to his base with its record, and every per-frame list only when asked", async () => {
+    const run = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadowBase.json", "utf8")) as { spec: Row; plateAssetId: string; options: Row; sun: Row; maskIn: Row };
+    const kept3 = acceptMaskIn(run.maskIn, run.spec, { plateAssetId: run.plateAssetId, options: run.options, sun: run.sun } as Parameters<typeof acceptMaskIn>[2]);
+    if (!kept3.ok) throw new Error(kept3.error);
+    const stored = { ...maskRow, options: run.options, report: { ...kept3.value.report, outputs: report.outputs } };
+    const one = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
+    const said = one.mask_in.render.shadow_base;
+    expect(said).toMatchObject({ asked: true, applied: true, share: 0.2, frames: 6, rows_most: 15, beyond: { frames: 0, columns_most: 0 }, higher: { frames: 0, columns_most: 0 }, gaps: { frames: 0, frames_list: [] } });
+    // the short read leaves out every per-frame list: the rows, the pixels and the two counts of columns
+    for (const key of ["rows", "px", "limits", "rule"]) expect(said).not.toHaveProperty(key);
+    expect(said.beyond).not.toHaveProperty("columns");
+    expect(said.higher).not.toHaveProperty("columns");
+    expect(said.beyond.what).toMatch(/^on every frame, in how many columns of his base/);
+    const full = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK, with_frames: true })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
+    expect(full.mask_in.render.shadow_base).toMatchObject({ rows: [7, 7, 9, 11, 13, 15], beyond: { columns: [0, 0, 0, 0, 0, 0] }, higher: { columns: [0, 0, 0, 0, 0, 0] } });
+    expect(full.mask_in.render.shadow_base.limits).toEqual(MASK_IN_SHADOW_BASE_LIMITS);
+    // the stored report is not changed by the short read
+    expect((stored.report.shadow as Row).base).toHaveProperty("rows");
+    expect(((stored.report.shadow as Row).base as Row).beyond).toHaveProperty("columns");
   });
 
   it("reads the project's mask-ins newest first, with the proof and the warnings and without the per-frame rows", async () => {

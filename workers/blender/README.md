@@ -2206,15 +2206,26 @@ report differs by the one new setting at 0.
   2. *Where his shadow starts.* Under that pixel, within the most rows: the first row where the factor takes half
      of the frame's darkest. If that is the very first row, his shadow already meets his base and the column is
      left alone. If there is none within the most rows (the sun in front of him, or a base further off the plane
-     than the number allows), the column is left alone and counted (`beyond`).
+     than the number allows), the column is left alone and counted (`beyond`). A shadow that stays weaker than
+     half of the frame's darkest under a part of his base (the pale far end of a soft shadow) does not start
+     there by this rule: that part is left alone and is NOT counted.
   3. *The carry.* The rows from his base down to where his shadow has reached its own level are lowered to that
-     level. Nothing is made lighter, and nothing is made darker than his shadow is.
+     level: the darkest his shadow gets under his base before it next lightens (by 5% of the frame's darkest),
+     looked for within twice the most rows and two more. So the first rows of his shadow itself, where they are
+     lighter than that level, are darkened to it too, not only the lit floor above them. Nothing is made lighter,
+     and nothing is made darker than his shadow gets there.
   4. *Its sides.* What is added is eased in from the ends of his base over a few columns, and, next to a column of
      his base whose shadow does not start under it, over as many columns as it was carried rows there (with the sun
      from the side his shadow covers only part of his base: no upright wall is left where it stops).
 - **The number.** `shadow_base` is the most rows his shadow may be carried, as a share of his shown width on that
-  frame (his matte's box). Nothing is baked: 0 is off, and the number is its own cap. Give it the height of the
-  lit strip and no more, because the same is done under anything of his that hangs that near the floor. With the
+  frame: the width of his WHOLE matte's box, arms included. So the most rows move with his arms, and the number is
+  sized for the frame on which his matte is least wide. Found in review, and now a test
+  (`mask_in_comp_test.py`): a seat 200 columns wide that rises 40 rows, at 0.18, is allowed 36 rows with his arms
+  in, which leaves its highest 18 columns lit, and 43 rows with an arm held out 40 px, which fills all of it. A
+  part of his lower outline that ends more than the most rows above his lowest row is not taken for his base; it
+  is counted where his shadow starts under it (`higher`), and so is an arm held out over his shadow, which the
+  rule cannot tell from a seat. Nothing is baked: 0 is off, and the number is its own cap. Give it the height of
+  the lit strip and no more, because the same is done under anything of his that hangs that near the floor. With the
   sun behind him the strip is TALLER than his base's own rise: the raised edge also throws its shadow forward on
   the plane. Measured on a synthetic base shaped as the one above at half size (`mask_in_test.py
   HisShadowIsCarriedUpToABaseThatIsNotLevel`, 1080 by 1920, the camera 1.386 m away, the sun 45 degrees up): the
@@ -2231,20 +2242,35 @@ report differs by the one new setting at 0.
   out: nothing at or above the highest point of his base is changed, and every changed pixel lies under the lowest
   pixel of his matte in its own column. Laid on a plate: the proof is 0, every pixel of the proof's core is the
   same with and without it, and the floor under the high end of his base goes from lit to his shadow's 0.28.
+- **What it changes and what it does not, exactly.** The FACTOR is changed only in rows under the lowest pixel of
+  his matte that is 0.5 or more in a column, and at no pixel that is 0.5 or more. Under the part of his soft edge
+  that is below 0.5, at the bottom of his base, the plate is darkened. In the WRITTEN picture the plate is darker
+  there, so his soft edge and, with the light wrap on, the band inside his outline that mixes in the plate show
+  the darker plate (pixels where his card's alpha is 1 change by a few levels in that band), as with his shadow
+  itself. The core of his matte, where the proof is taken, holds the card pass's pixels.
 - **Its limits** (in the report, `shadow.base.limits`): it is a rule in the picture that does not know why his base
-  is not level (a seat in perspective, or a thing that really is off the floor); a hand, sleeve or hem hanging
-  within the most rows of his lowest row counts as his base; nothing above his base is changed; it follows his
-  matte frame by frame, so a lower outline that flickers in the matte flickers what is added; a draft step.
+  is not level (a seat in perspective, or a thing that really is off the floor); the most rows are a share of his
+  whole matte's width, arms included; a hand, sleeve or hem hanging within the most rows of his lowest row counts
+  as his base; nothing above his base is changed, and a shadow weaker than half the frame's darkest is not a start;
+  it follows his matte frame by frame, so a lower outline that flickers in the matte flickers what is added, and a
+  solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame; a
+  draft step.
 - **The report.** `shadow.base`: `asked`, `applied`, `share`, the rule's numbers, on how many frames, the rows
-  carried and the pixels changed on every frame, the most rows allowed (`rows_allowed`), and `beyond`: on how many
-  frames, and in how many columns, his shadow starts further under his base than the number allows. A warning says
-  the same in a sentence. With `shadow_base` 0 there is no `base` record at all. Asked with `shadow` 0 it does
-  nothing and says so; it is not refused, since a matched render takes its shadow from the set's light record.
+  carried and the pixels changed on every frame, the most rows allowed (`rows_allowed`), and three accounts of what
+  it left, each with a warning in a sentence: `beyond` (on how many frames, and in how many columns of his base,
+  his shadow starts further under his base than the number allows), `higher` (on how many frames, and in how many
+  columns, his lower outline ends more than the most rows above his lowest row with his shadow starting under it,
+  and so was not taken for his base) and `gaps` (the frames on which nothing was carried, between frames on which
+  it was: look at them; a stray patch of matte under him does that). `his_pixels.plate` names the carry only when
+  it was carried on at least one frame. With `shadow_base` 0 there is no `base` record at all. Asked with `shadow`
+  0 it does nothing and says so; it is not refused, since a matched render takes its shadow from the set's light
+  record. `mask_in_get` gives the record without its per-frame lists unless `with_frames` is asked.
 - **Not part of the set's light record.** It belongs to his take (how his seat sits in his picture), not to the
   scene's light: `set_light_save` does not take it and `match` does not fill it.
 - **AVT holds it.** The edge function keeps the record only for a job that asked, with the share it asked for,
-  with no more rows than that share of the frame's width, and writes its own sentences from the numbers. A report
-  that says it for a job that did not ask is refused.
+  with no more rows than that share of the frame's width, with both counts of columns on every frame, and writes
+  its own sentences from the numbers (the skipped frames are read from the pixels counted, not from the worker's
+  list). A report that says it for a job that did not ask is refused.
 
 **Bringing shadow_base live.** The migration `20261212120000_mask_in_shadow_base.sql` (through Lovable's SQL
 editor) is safe by itself at any time: it only lets one more key through `queue_mask_in`. The rest goes up in ONE
@@ -2268,9 +2294,11 @@ and it has not run on his footage.
   95eac165. `shadow_base` (`HisShadowCarriedUpToHisBase`): a level base given back as the very array, a slanted
   base closed in every column with nothing inside his matte, above his base or beside him changed and nothing made
   lighter, light between an arm and his body and under an elbow left lit, the share as its own cap with the columns
-  it left counted, his upright side not taken for his base, nothing done with the sun in front of him or with no
+  it left counted (within the most rows and above them, and the most rows moving with an arm held out), a soft
+  bottom edge darkened only under its part below 0.5, each frame filled by itself, a frame skipped between frames
+  carried (a stray patch of matte under him) listed and warned of, his upright side not taken for his base, nothing done with the sun in front of him or with no
   shadow, a whole run with the proof at 0, the bounds, and, with `shadow_base` 0, the written frames and the report
-  those of `main` at fced7566. Synthetic frames. **Not in CI.**
+  those of `main` at fc66b7a9. Synthetic frames. **Not in CI.**
 - `mask_in_shapes_test.py` (numpy and OpenCV, ffmpeg when present, no Blender): a square on the pixel grid fills
   exactly its pixels, an edge half way through a pixel covers half of it, the feather reaches 2 x feather px and no
   further, a cut takes exactly the shape out and leaves every colour byte, an add never lowers the matte, the order

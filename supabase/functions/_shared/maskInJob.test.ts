@@ -575,7 +575,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121212
     const gone = before.filter((line) => !lines.includes(line));
     expect(added.filter((line) => /^\s*--/.test(line))).toEqual([
       "      -- shadow_base carries his shadow up to his base where his base is not level in his take (0: off): the most",
-      "      -- rows, as a share of his shown width. It changes his shadow's factor, not his take's pixels.",
+      "      -- rows, as a share of the width of his whole matte on that frame. It changes his shadow's factor under him.",
     ]);
     expect(added).toContain("        when 'shadow_base' then v_low := 0; v_high := 0.25;");
     // two lines changed: the sentence that lists the finish's numbers, and the description
@@ -590,7 +590,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121212
     // the description is that door's with one passage added at its end: what the number does, only when asked, and that it is a test
     expect(said[0].startsWith(was[0].slice(0, -2))).toBe(true);
     const passage = said[0].slice(was[0].length - 2);
-    expect(passage).toBe(" Also only when a render asks, and only with a shadow: options.finish.shadow_base (0 to 0.25, 0 leaves his shadow as the pass drew it) carries his shadow up to his base where his base is not level in his take, in the picture, by at most that share of his shown width in rows: it changes his shadow''s factor under the lowest pixel of his matte in a column and no pixel inside his matte. A test until the owner judges it.';");
+    expect(passage).toBe(" Also only when a render asks, and only with a shadow: options.finish.shadow_base (0 to 0.25, 0 leaves his shadow as the pass drew it) carries his shadow up to his base where his base is not level in his take, in the picture, by at most that share of the width of his whole matte on that frame (arms included) in rows: under the lowest pixel of his matte in a column it lowers his shadow''s factor to the darkest level his shadow reaches under it, and it changes the factor at no pixel where his matte is 0.5 or more; in the written picture his soft edge and, with the light wrap on, the band inside his outline show the darker plate, as with his shadow itself, and the core of his matte (the proof) holds the card pass''s pixels. A test until the owner judges it.';");
     // with those five lines put back as they were, the two doors are one text
     const back = lines
       .filter((line) => !added.slice(0, 3).includes(line))
@@ -1053,7 +1053,10 @@ describe("a mask-in with his shadow carried up to his base (a real run kept as w
     expect(base).toMatchObject({ asked: true, applied: true, share: 0.2, frames: 6, rows_most: 15, rows_most_frame: 6 });
     expect((base.rows as number[]).every((v) => v <= ((base.rows_allowed as Rec).most as number))).toBe(true);
     expect(base.px_at).toEqual({ first: (base.px as number[])[0], middle: (base.px as number[])[2], last: (base.px as number[])[5] });
-    expect(String(base.what)).toMatch(/^his shadow was carried up to his base \(shadow_base 0\.2\): in each column of his base where his shadow starts under it, the floor between the two was given the darkness his shadow has where it starts\. At the most 15 rows in one column \(on frame 6, where the most allowed was \d+ rows: 20% of his shown width\) and \d+ pixels of one frame\. It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: no pixel inside his matte\. /);
+    expect(String(base.what)).toMatch(/^his shadow was carried up to his base \(shadow_base 0\.2\): in each column of his base where his shadow starts under it, the floor between the two was given the darkest level his shadow reaches under it before it next lightens \(looked for within twice the most rows and two more under his base\), and the first rows of his shadow lighter than that were darkened to it\. At the most 15 rows in one column \(on frame 6, where the most allowed was \d+ rows: 20% of his shown width, the width of his whole matte on that frame, arms included\) and \d+ pixels of one frame\. It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: the factor is changed at no pixel where his matte is 0\.5 or more\. It changes the plate\./);
+    // the two counts of what the most rows left, and the frames skipped between frames carried: kept, and none on this run
+    expect(base.higher).toMatchObject({ columns: [0, 0, 0, 0, 0, 0], frames: 0, frames_list: [], columns_most: 0 });
+    expect(base.gaps).toEqual({ what: "the frames on which nothing was carried, between frames on which it was", frames: 0, frames_list: [] });
     expect(base.limits as string[]).toHaveLength(5);
     expect(String((base.limits as string[])[2])).toMatch(/^nothing above his base is changed in any column: light between an arm and his body/);
     // in the order: on the factor, before his shadow is laid
@@ -1085,7 +1088,26 @@ describe("a mask-in with his shadow carried up to his base (a real run kept as w
     expect(errorOf(runChanged((b) => void delete baseOf(b).rows_allowed))).toMatch(/with at most 144 rows/);
     expect(errorOf(runChanged((b) => void ((baseOf(b).rows as number[])[0] = ((baseOf(b).rows_allowed as Rec).most as number) + 1)))).toMatch(/carried further up to his base than the most rows it says it may be/);
     expect(errorOf(runChanged((b) => void delete baseOf(b).beyond))).toMatch(/in how many columns of his base his shadow starts further under it than it may be carried/);
+    expect(errorOf(runChanged((b) => void delete baseOf(b).higher))).toMatch(/in how many columns his lower outline ends higher above his lowest row than his shadow may be carried, with his shadow starting under it/);
+    expect(errorOf(runChanged((b) => void ((baseOf(b).higher as Rec).columns = [0, 0, 0])))).toMatch(/in how many columns his lower outline ends higher above his lowest row/);
+    expect(errorOf(runChanged((b) => void (((baseOf(b).higher as Rec).columns as number[])[2] = 721)))).toMatch(/in how many columns his lower outline ends higher above his lowest row/);
+    expect(errorOf(runChanged((b) => void (((baseOf(b).higher as Rec).columns as number[])[2] = -1)))).toMatch(/in how many columns his lower outline ends higher above his lowest row/);
     expect(errorOf(runChanged((b) => void (baseOf(b).applied = false)))).toMatch(/where it counts no pixel of it, or the other way/);
+    // the count is kept from the worker's per-frame numbers, and the warning is AVT's own sentence
+    const above = runChanged((b) => void (((baseOf(b).higher as Rec).columns as number[])[2] = 18)) as { ok: true; value: MaskInResult };
+    expect(above.ok).toBe(true);
+    expect(((above.value.report.shadow as Rec).base as Rec).higher).toMatchObject({ columns: [0, 0, 18, 0, 0, 0], frames: 1, frames_list: [[3, 3]], columns_most: 18 });
+    expect((above.value.report.warnings as string[]).some((w) => w.includes("On 1 frame part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to 18 columns): it was not taken for his base."))).toBe(true);
+    // the frames skipped between frames carried are read from the pixels counted, never from what the worker lists
+    const skipped = runChanged((b) => {
+      (baseOf(b).rows as number[])[2] = 0;
+      (baseOf(b).px as number[])[2] = 0;
+      baseOf(b).gaps = { frames: 0, frames_list: [] };
+    }) as { ok: true; value: MaskInResult };
+    expect(skipped.ok).toBe(true);
+    expect(((skipped.value.report.shadow as Rec).base as Rec).gaps).toEqual({ what: "the frames on which nothing was carried, between frames on which it was", frames: 1, frames_list: [[3, 3]] });
+    expect(((skipped.value.report.shadow as Rec).base as Rec).frames_list).toEqual([[1, 2], [4, 6]]);
+    expect((skipped.value.report.warnings as string[]).some((w) => w.includes("On 1 frame (3) nothing was carried, between frames on which it was: look at them."))).toBe(true);
     expect(errorOf(runChanged((b) => void delete baseOf(b).rows_allowed_there))).toMatch(/the most rows his shadow could be carried on the frame it was carried furthest/);
     // sentences the worker wrote are not what is kept: AVT writes its own from the numbers
     const reworded = runChanged((b) => void Object.assign(baseOf(b), { what: "his shadow was repainted", limits: ["none"] })) as { ok: true; value: MaskInResult };
@@ -1097,6 +1119,7 @@ describe("a mask-in with his shadow carried up to his base (a real run kept as w
     expect(none.ok).toBe(true);
     expect((none.value.report.shadow as Rec).base).toMatchObject({ asked: true, applied: false, frames: 0, what: "his shadow was asked to be carried up to his base (shadow_base 0.2) and on no frame does it start under his base, within the most rows, without already meeting it. Nothing was changed for it." });
     expect(((none.value.report.finish as Rec).order as string[]).some((l) => /carried up to his base/.test(l))).toBe(false);
+    expect(String((none.value.report.his_pixels as Rec).plate)).not.toMatch(/carried up to his base/);
     expect((none.value.report.warnings as string[]).some((w) => /^His shadow was asked to be carried up to his base \(shadow_base 0\.2\) and on no frame/.test(w))).toBe(true);
   });
 

@@ -72,6 +72,7 @@ import {
   MASK_IN_SHADOW_BASE,
   MASK_IN_SHADOW_BASE_LIMITS,
   MASK_IN_SHADOW_BASE_RULE,
+  MASK_IN_SHADOW_BASE_WIDTH,
   MASK_IN_FROM,
   MASK_IN_MATCH,
   MASK_IN_NOT_RELIT_LINE,
@@ -81,6 +82,7 @@ import {
   maskInRelitSaturated,
   maskInContactOn,
   maskInContactWords,
+  maskInShadowBaseGaps,
   maskInShadowBaseOn,
   maskInShadowBaseSaid,
   maskInShadowBaseWords,
@@ -1024,6 +1026,10 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       const beyondSaid = recordOf(baseSaid.beyond);
       const beyond = Array.isArray(beyondSaid?.columns) && beyondSaid.columns.length === frames && beyondSaid.columns.every((v) => whole(v, 0, width)) ? (beyondSaid.columns as number[]) : null;
       if (!beyond) return no("the report does not say, on every frame, in how many columns of his base his shadow starts further under it than it may be carried. Nothing was filed.");
+      // the columns the most rows left out of his base: his lower outline ending higher than that, with his shadow under it
+      const higherSaid = recordOf(baseSaid.higher);
+      const higher = Array.isArray(higherSaid?.columns) && higherSaid.columns.length === frames && higherSaid.columns.every((v) => whole(v, 0, width)) ? (higherSaid.columns as number[]) : null;
+      if (!higher) return no("the report does not say, on every frame, in how many columns his lower outline ends higher above his lowest row than his shadow may be carried, with his shadow starting under it. Nothing was filed.");
       const on = px.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
       if (baseSaid.applied !== on.length > 0) return no("the report says his shadow was carried up to his base where it counts no pixel of it, or the other way. Nothing was filed.");
       const rowsMost = Math.max(...rows);
@@ -1032,6 +1038,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       if (on.length && there === null) return no("the report does not say the most rows his shadow could be carried on the frame it was carried furthest. Nothing was filed.");
       const pxMost = Math.max(...px);
       const short = beyond.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
+      const above = higher.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
+      // read from the pixels counted, never from the worker's own list: the frames it skipped between frames it carried on
+      const between = (maskInShadowBaseGaps as (px: number[]) => number[])(px);
       const middle = Math.floor((frames + 1) / 2);
       const rule = MASK_IN_SHADOW_BASE as unknown as { start: number; fell: number; steep: number; side: number; sideLeast: number; touched: number };
       shadowKept = {
@@ -1048,7 +1057,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
           rows_most: rowsMost,
           rows_most_frame: rowsFrame,
           rows_allowed_there: there,
-          rows_allowed: { what: "the most rows it may carry on a frame: shadow_base x his matte's width there, one at the least", least: allowed.least, most: allowed.most },
+          rows_allowed: { what: `the most rows it may carry on a frame: shadow_base x ${MASK_IN_SHADOW_BASE_WIDTH as string}, one at the least`, least: allowed.least, most: allowed.most },
           px,
           px_most: pxMost,
           px_at: { first: px[0], middle: px[middle - 1], last: px[frames - 1] },
@@ -1059,6 +1068,14 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
             frames_list: maskInRanges(short),
             columns_most: Math.max(...beyond),
           },
+          higher: {
+            what: "on every frame, in how many columns his lower outline ends more than the most rows above his lowest row, and so was not taken for his base, with his shadow starting under it: lit floor is left there if that is his base; an arm held out over his shadow is counted too",
+            columns: higher,
+            frames: above.length,
+            frames_list: maskInRanges(above),
+            columns_most: Math.max(...higher),
+          },
+          gaps: { what: "the frames on which nothing was carried, between frames on which it was", frames: between.length, frames_list: maskInRanges(between) },
           limits: [...MASK_IN_SHADOW_BASE_LIMITS],
         },
       };

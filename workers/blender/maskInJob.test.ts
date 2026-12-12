@@ -1276,6 +1276,9 @@ describe.skipIf(!hasAll)("a mask-in with his shadow carried up to his base, for 
     expect(base.rows_most as number).toBeGreaterThan(3);
     expect(base.rows_most as number).toBeLessThanOrEqual((base.rows_allowed as Rec).most as number);
     expect(base.rows_allowed_there as number).toBeGreaterThanOrEqual(base.rows_most as number);
+    // nothing of his base was left out by this number, and no frame was skipped between frames it was carried on
+    expect(base.higher).toMatchObject({ columns: [0, 0, 0, 0, 0, 0], frames: 0, columns_most: 0 });
+    expect(base.gaps).toMatchObject({ frames: 0, frames_list: [] });
     // the most rows on a frame are the share of his shown width there: his matte's box, from the card pass
     const boxes = (body.maskIn.report.person as Rec).matte_box_px as number[][];
     const widest = Math.max(...boxes.map((b) => b[2] - b[0]));
