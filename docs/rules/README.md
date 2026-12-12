@@ -14,6 +14,8 @@ methods page; `avt_project_rules_get`).
 | May a shot use lip sync? Which tool is banned? | [`LIP_SYNC.md`](LIP_SYNC.md) | Only `lipsync-shot` is out. Scenario's lip sync and the face put-back on a generated performance shot are in use. |
 | May a shot hold him small or wide? | [`NEVER_SMALL_IN_FRAME.md`](NEVER_SMALL_IN_FRAME.md) | No. Medium or closer for most of every shot. A wide is a short start that a slow, visible crane push-in leaves. Never two cuts of the same wide. |
 | Is a generated clip checked before he sees it? | [`CHECK_GENERATIONS_FOR_REALISM.md`](CHECK_GENERATIONS_FOR_REALISM.md) | Yes. Each moving figure is read on a dense strip of frames before any post. A figure that glides or slides is re-rolled with real strides written into the action text, never posted as a note. |
+| Are the AVT skills read before a step? | [`ALWAYS_CHECK_THE_SKILLS.md`](ALWAYS_CHECK_THE_SKILLS.md) | Always. Every matching skill and its recipe are read, their steps and checks ticked in the chat, and their checks run on the finished file before posting. Non-negotiable. |
+| Is a mask-in laid through the guide's own camera? | [`STATIONARY_ON_THE_PLATE.md`](STATIONARY_ON_THE_PLATE.md) | No. The guide follows the slot's camera; the plate's own camera is solved and put on the mask-in guide; the skill's floor-lock check runs on the result and its numbers go in the post. |
 
 ## Adding a rule
 

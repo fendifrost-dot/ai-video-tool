@@ -4,6 +4,13 @@ Single copy of the rules that used to live in `CLAUDE.md`. `CLAUDE.md` loads thi
 
 Repo, branch, Supabase ref, Lovable project id, and the forbidden list live only in [`.deployment/manifest.yml`](../../.deployment/manifest.yml). Checkouts live only in [`DISK_RULES.md`](DISK_RULES.md). Live app: `aivideotool.lovable.app`.
 
+## ⛔ ALWAYS CHECK THE SKILLS (Fendi, 12 Dec 2026)
+
+"PLEASE!! ALWAYS CHECK THE SKILLS. This is non negotiable they are there for a reason". Before any step on a shot
+(guide, send, mask-in, post), read every AVT skill that matches it (`avt_skill_list`, `avt_skill_get`) and the recipe
+it names; tick its steps and checks in the chat; run its checks on the finished file before posting. One page:
+[`docs/rules/ALWAYS_CHECK_THE_SKILLS.md`](../rules/ALWAYS_CHECK_THE_SKILLS.md).
+
 ## ⛔ BUILD THROUGH AVT, NOT AROUND IT (Fendi, 9 Dec 2026)
 
 "Please use AVT app to build going forward and do not create on your own outside of AVT this is prohibited unless we
@@ -43,6 +50,12 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   shot, not redrawn ... This is not the verified method"; "my front side stays my exact performance shot"). The guide
   and Seedance make the place and its people without him; his take goes in over it. His side and back come from his
   other takes, redrawn only if the camera goes there. One page: [`docs/rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md).
+- **He stays put on the plate** (Fendi, 12 Dec 2026: "C6 has me moving with the camera when I should be stationary.
+  A step inside AVT had to be missed"; on the second try, "I should be keyed to the floor not the camera"). The guide's
+  camera is the slot's camera in the shot list. Before every mask-in the plate's own camera is solved and put on the
+  mask-in guide; the floor-lock check of the skill `his-take-in-built-plate` runs on the finished clip and its numbers
+  go in the post. One page:
+  [`docs/rules/STATIONARY_ON_THE_PLATE.md`](../rules/STATIONARY_ON_THE_PLATE.md).
 - **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
   majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
   visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not
