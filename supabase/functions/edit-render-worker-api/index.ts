@@ -63,12 +63,15 @@ import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
   SHOT_GUIDE_CAN,
+  SHOT_GUIDE_LEAVE_OUT_CAN,
   SHOT_GUIDE_METHOD,
   type GuideTakeFile,
   guideTakeAssetIds,
   guideTakeInputs,
   acceptShotGuide,
   guideAlreadyFiled,
+  guideCarriesLeaveOut,
+  guideLeavesOut,
   guideMatchesJob,
   isShotGuide,
   setForGuide,
@@ -616,6 +619,14 @@ serve(async (req) => {
       if (setErr) return await stop(`the guide's built set could not be read (${setErr.message}). Queue the guide again.`);
       const from = setForGuide(set, bound.spec);
       if (!from.ok) return await stop(from.error);
+      // What the guide leaves out of its set (spec.set.leave_out) is held to the plan here, where the plan is at
+      // hand: a name the plan does not have stops the job and is listed, before a worker is handed anything.
+      const leftOut = guideLeavesOut(from.plan, bound.spec);
+      if (!leftOut.ok) return await stop(leftOut.error);
+      // A worker older than the field refuses a spec that carries it, an empty list included.
+      if (guideCarriesLeaveOut(bound.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_LEAVE_OUT_CAN))) {
+        return await stop("This guide carries a list of set objects to leave out (set.leave_out) and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the guide again.");
+      }
       const takeIds = guideTakeAssetIds(bound.spec);
       const takes: { card: string; take: GuideTakeFile & { signedUrl: string }; matte: GuideTakeFile & { signedUrl: string } }[] = [];
       if (takeIds.length > 0) {
@@ -732,6 +743,12 @@ serve(async (req) => {
       if (guideErr) return await stop(`the mask-in's guide could not be read (${guideErr.message}). Queue the mask-in again.`);
       const from = guideForMaskIn(guide, bound);
       if (!from.ok) return await stop(from.error);
+      // A mask-in draws no set, so what its guide leaves out of the set (spec.set.leave_out) means nothing to it
+      // and is not held to the plan here. But the worker checks the whole guide, and an older worker's check
+      // refuses the field, an empty list included: such a guide goes only to a worker that knows it.
+      if (guideCarriesLeaveOut(from.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_LEAVE_OUT_CAN))) {
+        return await stop("This mask-in's guide carries a list of set objects to leave out (set.leave_out), and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
+      }
       const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);
       if (!shot) return await stop("the shot this mask-in is for was not found in this project: it may have been deleted");

@@ -9,6 +9,9 @@ export const MATTE_ID = "00000000-0000-4000-8000-0000000000c2";
 export const TAKE_SHA = "c1".repeat(32);
 export const MATTE_SHA = "c2".repeat(32);
 
+/** The same guide, leaving the named top-level objects of its set's plan out of its own render. */
+export const leavingOut = (names, spec = guideSpec()) => ({ ...spec, set: { ...spec.set, leave_out: names } });
+
 export const guideSpec = (over = {}) => ({
   version: 1,
   name: "B1 push in",
@@ -80,9 +83,23 @@ const ranges = (frames) => {
   return out;
 };
 
+/** How many drawn objects each name a guide leaves out stands for in these reports: the Meditate plan's cushion is two. */
+export const LEFT_OUT_EACH = 2;
+
+/**
+ * What shot_guide.py's report says of the set when `spec` leaves objects out (set.leave_out): the names, how
+ * many drawn objects that removed, and its sentence. Nothing when the guide leaves nothing out.
+ */
+export const guideLeftOut = (spec = guideSpec()) => {
+  const names = Array.isArray(spec.set?.leave_out) ? spec.set.leave_out : [];
+  const objects = names.length * LEFT_OUT_EACH;
+  return names.length ? { names, objects, words: `Left out of this render, as the guide asks: ${names.join(", ")}. That is ${objects} drawn objects fewer than the plan lays out. The plan is not changed.` } : null;
+};
+
 /** The report shot_guide.py would write for `spec`, with `width` by `height` frames. */
 export function guideReport(spec = guideSpec(), over = {}) {
   const frames = spec.frames;
+  const leftOut = guideLeftOut(spec);
   const [width, height] = spec.size === "1080x1920" ? [1080, 1920] : [720, 1280];
   const keys = spec.camera.keys;
   const numbers = Array.from({ length: frames }, (_, i) => i + 1);
@@ -126,7 +143,7 @@ export function guideReport(spec = guideSpec(), over = {}) {
     look: null,
     blender: "5.3.0",
     scene: { motion_blur: false, depth_of_field: false, fps: 24 },
-    set: { planned: { objects: 40, instances: 344 }, objects: 344, bounds: { min: [-9, -9, -1], max: [9, 9, 12] }, ground_level: -420, skipped: [], flat_materials: [], textures_left_out: ["flagstone"], drawn: "from the plan, every pbr material as its flat colour: a guide reads no texture file" },
+    set: { planned: { objects: 40, instances: 344 }, objects: 344 - (leftOut ? leftOut.objects : 0), bounds: { min: [-9, -9, -1], max: [9, 9, 12] }, ground_level: -420, skipped: [], flat_materials: [], textures_left_out: ["flagstone"], drawn: "from the plan, every pbr material as its flat colour: a guide reads no texture file", ...(leftOut ? { left_out: leftOut } : {}) },
     camera: {
       interpolation: spec.camera.interpolation ?? "linear",
       sensor: 36,

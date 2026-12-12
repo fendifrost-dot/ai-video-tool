@@ -14,6 +14,11 @@
 // just checked; a .blend is a program-shaped file from Storage that Blender would have to parse. A guide also
 // reads no texture file: every pbr material is drawn as its flat colour.
 //
+// A GUIDE MAY LEAVE OUT top-level objects of the plan, by name (set.leave_out), from its own render only. The names
+// are held to the plan here, before a take is fetched or Blender starts: one the plan does not have stops the job
+// and is listed. The script (shot_guide.py) asks again and draws the set without them. Nothing is left out unless
+// the guide names it, and the plan is not changed.
+//
 // A TAKE CARD's picture comes from AVT and from nowhere else. The guide names two assets of the project: the take
 // (a video) and its matte (a second video, the take's matte as a grey picture, white where he is, frame for
 // frame). AVT checks whose they are and signs a link to each when the job is claimed (edit-render-worker-api).
@@ -29,13 +34,19 @@ import { join } from "node:path";
 import { TAKE_SIDE_MAX, plateProbeCommand, readPlateProbe, readTakeProbe, shotGuideCommand, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
 import { pictureSize, runBlender, written } from "./setBuild.mjs";
 import { validatePlan } from "./setPlan.mjs";
-import { GUIDE_FPS, guideSize, guideStills, guideVerdict, takeCardsOf, takeFramesOf, takeNeedOf, validateGuide } from "./shotGuide.mjs";
+import { GUIDE_FPS, guideSize, guideStills, guideVerdict, leaveOutFromPlan, leaveOutOf, leftOutWords, takeCardsOf, takeFramesOf, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { buildEnv, lastReason, readBuildResult, uploadUrlOk } from "./subject3d.mjs";
 import { fetchInput, inputCacheDir, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 
 export const SHOT_GUIDE_METHOD = "shot-guide";
 /** Said in `can` with every claim: AVT hands a shot guide only to a worker whose code has this file. */
 export const SHOT_GUIDE_CAN = "shot_guide";
+/**
+ * Said in `can` as well: this worker's code reads a guide's set.leave_out (the top-level objects of the plan a guide
+ * leaves out of its own render). AVT hands a guide whose spec carries the list, or a mask-in through such a guide, only to a
+ * worker that says this: an older worker's check refuses the field.
+ */
+export const SHOT_GUIDE_LEAVE_OUT_CAN = "shot_guide_leave_out";
 export const SHOT_GUIDE_TIMEOUT_MS = 90 * 60 * 1000;
 export const GUIDE_REPORT_MAX_BYTES = 2 * 1024 * 1024;
 /** A take frame's longer side, at most (allowlist.mjs): a file that says more is refused before a frame is decoded. */
@@ -92,6 +103,9 @@ export function shotGuideInputs(claim, storageHost = null) {
   if (set.planRevision !== guide.spec.set.plan_revision) {
     return { ok: false, error: `the guide was written for revision ${guide.spec.set.plan_revision} of the set's plan and the claim handed revision ${plain(set.planRevision, 12)}. Save the guide for the plan as it is now, then queue it again.` };
   }
+  // what the guide leaves out of its set has to be in the plan: a name the plan does not have is never passed over
+  const left = leaveOutFromPlan(guide.spec, set.plan);
+  if (!left.ok) return { ok: false, error: left.error };
   const ups = claim?.uploads;
   const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
   const clip = link(ups?.clip);
@@ -391,5 +405,8 @@ export async function runShotGuide(
   const copy = songCopy ? await songCopy({ review: clip, frames: guide.frames, fps: GUIDE_FPS }) : null;
   const verdict = guideVerdict(report);
   for (const line of verdict.lines.slice(0, 6)) await say("guide", { detail: plain(line, 300) });
+  // not a warning: what the guide asked to be left out of its set, and how many drawn objects that was
+  const leftOut = leaveOutOf(guide);
+  if (leftOut.length > 0) await say("guide", { detail: plain(leftOutWords(leftOut, isRecord(report.set) && isRecord(report.set.left_out) ? report.set.left_out.objects : null), 300) });
   return { guide: { report, files, ...(sources.length ? { takes: sources } : {}) }, ...(copy ? { songCopy: copy } : {}) };
 }

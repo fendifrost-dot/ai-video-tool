@@ -205,6 +205,15 @@ Tick each line in the chat with its evidence. A line that cannot be ticked: stop
    to Seedance ([Guide to Seedance](#guide-to-seedance)). The mask-in's guide has **his take on one take card** and
    the **same** `frames`, `size` and `camera` (keys, interpolation, shake). Save the second from the first's spec with
    the card added; read both back with `shot_guide_get` and compare the camera blocks. Nothing in AVT ties the two.
+   **The plate's guide leaves out the set's copy of what his take brings.** His take carries his own cushion. If
+   the plate's guide draws the set's cushion too, Seedance draws one in the plate, and it shows under and beside
+   his (OBSERVED, 12 Dec 2026, Meditate C3, B1 and C6). So name it in the plate's guide:
+   `"set": { "id": "...", "plan_revision": N, "leave_out": ["cushion"] }`. A name is a top-level object of the
+   set's plan, as `set_plan_get` shows it. Only that guide's render changes; the plan is not changed. A name the
+   plan does not have stops the render and is listed. Read `render.set.left_out` in `shot_guide_get` and look at
+   the guide's first still before anything is sent: the object must be gone, and nothing behind it may show void.
+   Nothing is left out unless the guide asks. Built 12 Dec 2026; not run live, and no plate has been generated
+   from such a guide yet. Format: [`../../workers/blender/README.md`](../../workers/blender/README.md), "The spec".
 2. **His take and its matte are in the project** as two video assets with the same count of frames, **both at 24
    frames a second** (23.976 counts): a take or a matte at another rate stops the job in words, unless
    `options.take_frame_map` is `"index"`, which pairs them by frame number as they are and changes his speed

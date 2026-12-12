@@ -396,6 +396,72 @@ class RefusesWhatItCannotLay(unittest.TestCase):
         self.refused("empty", the_guide(), "him", take=os.path.join(self.folder, "nothing-here"))
 
 
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class AGuideThatLeavesSetObjectsOutIsLaidTheSame(unittest.TestCase):
+    """A guide may leave top-level objects of its set's plan out of its own render (set.leave_out). A mask-in
+    reads the guide's camera and its take card and draws no set: it takes such a guide, and the list changes
+    nothing in the card pass or the shadow pass. A name no plan has is taken too: a mask-in has no plan."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-leave-out-")
+        cls.take = os.path.join(cls.folder, "take")
+        F.make_take(cls.take, 6, *TAKE)
+        cls.plain = the_guide(frames=2, camera={"keys": [{"frame": 1, "at": [0, -3, 0.9], "look_at": [0, 0, 0.9], "focal": 35}, {"frame": 2, "at": [0.3, -1.5, 1.1], "look_at": [0, 0, 1.2], "focal": 40}]})
+        cls.less = dict(cls.plain, set=dict(cls.plain["set"], leave_out=["cushion", "no_such_object"]))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    @staticmethod
+    def but_times(report):
+        return {k: v for k, v in report.items() if k != "timings"}
+
+    def same_pictures(self, a, b):
+        """Every frame of the two folders, decoded: the same size, the same depth and the same value in every pixel.
+        (The files themselves differ: Blender writes the time into each PNG.)"""
+        import cv2
+        import numpy as np
+
+        names = sorted(n for n in os.listdir(a) if n.endswith(".png"))
+        self.assertEqual(names, sorted(n for n in os.listdir(b) if n.endswith(".png")))
+        self.assertEqual(len(names), 2)
+        for name in names:
+            x, y = (cv2.imread(os.path.join(folder, name), cv2.IMREAD_UNCHANGED) for folder in (a, b))
+            self.assertEqual((x.shape, x.dtype.name), (y.shape, y.dtype.name), name)
+            self.assertTrue(np.array_equal(x, y), name)
+
+    def test_the_card_pass_takes_the_guide_and_renders_the_same_frames_and_the_same_record(self):
+        plain = run_card(os.path.join(self.folder, "card_plain"), self.plain, self.take)
+        less = run_card(os.path.join(self.folder, "card_less"), self.less, self.take)
+        for ran, _out, _report in (plain, less):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        self.assertEqual(self.but_times(less[2]), self.but_times(plain[2]))
+        self.same_pictures(plain[1], less[1])
+        # the record's own left_out is the people a mask-in does not draw, as before: nothing of the set is in it
+        self.assertEqual(less[2]["left_out"], ["guard", "monk", "walker"])
+        self.assertNotIn("no_such_object", json.dumps(less[2]))
+
+    def test_the_shadow_pass_takes_the_guide_and_renders_the_same_factor_and_the_same_record(self):
+        plain = run_shadow(os.path.join(self.folder, "shadow_plain"), (40, 60), self.plain, self.take)
+        less = run_shadow(os.path.join(self.folder, "shadow_less"), (40, 60), self.less, self.take)
+        for ran, _out, _report in (plain, less):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        self.assertEqual(self.but_times(less[2]), self.but_times(plain[2]))
+        self.same_pictures(plain[1], less[1])
+        self.assertNotIn("no_such_object", json.dumps(less[2]))
+
+    def test_a_list_that_is_not_a_list_of_names_is_still_a_guide_that_does_not_pass(self):
+        bad = dict(self.plain, set=dict(self.plain["set"], leave_out="cushion"))
+        ran, out, _ = run_card(os.path.join(self.folder, "card_bad"), bad, self.take, extra=("--no-render",))
+        self.assertEqual(ran.returncode, 1)
+        last = [line for line in ran.stderr.splitlines() if line.startswith("He was not masked in:")]
+        self.assertEqual(len(last), 1, ran.stderr[-1500:])
+        self.assertIn("set.leave_out is not a list of at most 20 names", last[0])
+        self.assertFalse(os.path.exists(os.path.join(out, "card.json")))
+
+
 def run_shadow(folder, sun, guide, take_folder, soft=4.0, extra=(), timeout=900):
     """The shadow pass as the worker runs it: the guide, the take folders and the plan's sun as two numbers (`sun`
     is (elevation, azimuth), or None to hand none)."""

@@ -112,6 +112,20 @@ describe("what a stored render shows", () => {
       "him: the face's width could not be measured on 3 of 12 frames (2 to 3, 7). Nothing says whether the face is under 96 pixels there.",
       "A guide reads no texture file. These materials are drawn as a flat colour: flagstone, roof_tile.",
     ]);
+    // what the guide left out of its set is one more note, said from the report's names and its count, not from its sentence
+    (report.set as Rec).left_out = { names: ["cushion", "rack_L"], objects: 4, words: "something a worker wrote" };
+    expect(shotGuideRender({ rendered_revision: 1, report })?.notes).toEqual([
+      "him: the face's width could not be measured on 3 of 12 frames (2 to 3, 7). Nothing says whether the face is under 96 pixels there.",
+      "A guide reads no texture file. These materials are drawn as a flat colour: flagstone, roof_tile.",
+      "Left out of this render, as the guide asks: cushion, rack_L. That is 4 drawn objects fewer than the plan lays out. The plan is not changed.",
+    ]);
+    // it is a note, never a warning: it changed what was drawn because the guide asked
+    expect(shotGuideRender({ rendered_revision: 1, report })?.warnings.join(" ")).not.toMatch(/Left out/);
+    for (const none of [{ names: [], objects: 0 }, { names: "cushion" }, null, "cushion"]) {
+      (report.set as Rec).left_out = none;
+      expect(shotGuideRender({ rendered_revision: 1, report })?.notes).toHaveLength(2);
+    }
+    delete (report.set as Rec).left_out;
     // nothing left out and everything measured: no note
     (him.face as Rec).unmeasured_frames = [];
     (report.set as Rec).textures_left_out = [];

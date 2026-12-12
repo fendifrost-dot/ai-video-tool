@@ -12,6 +12,12 @@
 // Nothing here frames anybody. A camera goes where its keys say: there is no cap on a move beyond the numbers
 // being numbers, no rule about what it looks at and no distance it has to keep. What a render reports about a
 // move (the camera inside an object, a card seen from the side, a small face) is a warning and changes nothing.
+//
+// A guide may leave top-level objects of the set's plan out of its own render (set.leave_out): a plate guide for a
+// shot where the performer is masked in leaves out the set's own copy of what his take brings (his cushion). That
+// is layout, not a look. It is off unless a guide asks, and it changes nothing but that guide's render: not the
+// plan, not another guide, not a set build. A mask-in reads a guide's camera and its take card and draws no set,
+// so it does not read the list.
 
 export const GUIDE_VERSION = 1;
 export const GUIDE_FPS = 24;
@@ -50,6 +56,8 @@ export const GUIDE_LIMITS = {
   cardWarnDegrees: 20,
   // under this many pixels of face, a mouth check on a redraw of the guide is not valid
   faceMinPx: 96,
+  // the most top-level objects of the set's plan one guide leaves out of its own render
+  leaveOut: 20,
 };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
@@ -201,6 +209,24 @@ function readPerson(person, where, frames, r) {
 }
 
 /**
+ * set.leave_out, checked: a list of at most GUIDE_LIMITS.leaveOut names, each once, each held to the pattern a
+ * plan object's own name is held to (NAME: setPlan.mjs holds its objects to the same one), so a name no plan could
+ * have is refused at the save. Whether the plan has an object of each name is not asked here: this check has no
+ * plan (leaveOutFromPlan).
+ */
+function readLeaveOut(list, r) {
+  if (list === undefined) return;
+  if (!Array.isArray(list)) return r.fail("set.leave_out", "must be a list of names: the top-level objects of the set's plan this guide leaves out of its own render");
+  if (list.length > GUIDE_LIMITS.leaveOut) return r.fail("set.leave_out", `has ${list.length} names; ${GUIDE_LIMITS.leaveOut} is the most`);
+  const seen = new Set();
+  list.forEach((name, i) => {
+    if (typeof name !== "string" || !NAME.test(name)) return r.fail(`set.leave_out[${i}]`, "must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit");
+    if (seen.has(name)) r.fail(`set.leave_out[${i}]`, `is ${JSON.stringify(name)}, and the list already names it`);
+    seen.add(name);
+  });
+}
+
+/**
  * Check a guide. Returns { ok, errors, counts }. `errors` are sentences that name the field. `counts` is what the
  * guide asks for: frames, the frame's size, camera keys, and the people by kind. Pure.
  */
@@ -230,9 +256,10 @@ export function validateGuide(guide) {
   r.text(guide.note, "note", GUIDE_LIMITS.noteChars);
   if (!isRecord(guide.set)) r.fail("set", guide.set === undefined ? "is missing: a guide names the built set it is rendered from" : "must be a record with an id and a plan_revision");
   else {
-    r.keys(guide.set, "set", ["id", "plan_revision"]);
+    r.keys(guide.set, "set", ["id", "plan_revision", "leave_out"]);
     if (typeof guide.set.id !== "string" || !UUID.test(guide.set.id)) r.fail("set.id", "must be the built set's id");
     r.number(guide.set.plan_revision, "set.plan_revision", { min: 1, max: 2147483647, integer: true });
+    readLeaveOut(guide.set.leave_out, r);
   }
   if (typeof guide.shot_id !== "string" || !UUID.test(guide.shot_id)) r.fail("shot_id", guide.shot_id === undefined ? "is missing: a guide is for one shot" : "must be the shot's id");
   const frames = r.number(guide.frames, "frames", { min: 1, max: GUIDE_LIMITS.frames, integer: true });
@@ -288,6 +315,59 @@ export function takeNeedOf(person, frames) {
 /** The take cards of a checked guide, in the guide's order. */
 export function takeCardsOf(guide) {
   return (Array.isArray(guide?.people) ? guide.people : []).filter((p) => isRecord(p) && p.kind === "take_card");
+}
+
+/**
+ * The names a checked guide leaves out of its set, in the guide's order: [] when it names none. They are top-level
+ * objects of the set's plan, left out of this guide's own render and of nothing else: the plan is not changed, and
+ * no other guide, set build or mask-in reads this list. Nothing leaves an object out unless a guide names it.
+ */
+export function leaveOutOf(guide) {
+  const list = isRecord(guide?.set) ? guide.set.leave_out : undefined;
+  return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
+}
+
+/** Whether an object of this name is somewhere under a plan node: in a group's children or a repeat's child. */
+function holdsNamed(node, name, depth = 0) {
+  if (!isRecord(node) || depth > 12) return false;
+  const under = [...(Array.isArray(node.children) ? node.children : []), node.child];
+  return under.some((inner) => isRecord(inner) && (inner.name === name || holdsNamed(inner, name, depth + 1)));
+}
+
+/**
+ * A guide's leave_out, held to the plan the guide is rendered from. Every name has to be the name of a top-level
+ * object of that plan (a group or a repeat goes with everything it makes), and something has to be left to draw.
+ * A name the plan does not have is never passed over: the answer lists it, and when the name is an object inside
+ * a top-level one, says which to name instead. Pure. Returns { ok: true, names } or { ok: false, missing, error }.
+ */
+export function leaveOutFromPlan(guide, plan) {
+  const names = leaveOutOf(guide);
+  if (names.length === 0) return { ok: true, names };
+  const top = (Array.isArray(plan?.objects) ? plan.objects : []).filter(isRecord);
+  const missing = names.filter((name) => !top.some((node) => node.name === name));
+  if (missing.length > 0) {
+    const one = missing.length === 1;
+    const inside = missing
+      .map((name) => [name, top.find((node) => typeof node.name === "string" && holdsNamed(node, name))])
+      .filter(([, holder]) => holder)
+      .map(([name, holder]) => ` ${JSON.stringify(name)} is inside ${JSON.stringify(holder.name)}: name that.`)
+      .join("");
+    return {
+      ok: false,
+      missing,
+      error: `the guide leaves out ${missing.map((name) => JSON.stringify(name)).join(", ")}, and the set's plan has no top-level object of ${one ? "that name" : "those names"}.${inside} set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.`,
+    };
+  }
+  if (!top.some((node) => !names.includes(node.name))) {
+    return { ok: false, missing: [], error: "the guide leaves out every object of the set's plan: there would be no set to draw. Take a name off set.leave_out, save the guide and queue it again." };
+  }
+  return { ok: true, names };
+}
+
+/** What a render says of the objects it left out, in one sentence. `objects` is how many drawn objects that removed. Pure. */
+export function leftOutWords(names, objects) {
+  const count = Number.isInteger(objects) && objects >= 0 ? objects : 0;
+  return `Left out of this render, as the guide asks: ${(Array.isArray(names) ? names : []).join(", ")}. That is ${count} drawn object${count === 1 ? "" : "s"} fewer than the plan lays out. The plan is not changed.`;
 }
 
 /** The three stills a render keeps, and the guide frame each one is: first, middle, last. */

@@ -413,6 +413,71 @@ describe("a mask-in is claimed", () => {
   });
 });
 
+describe("a mask-in through a guide that leaves objects of its set out (set.leave_out)", () => {
+  // a mask-in reads the guide's camera and its take card and draws no set: the list means nothing to it
+  const plan = JSON.parse(readFileSync("workers/blender/__fixtures__/meditate_terrace_plan.json", "utf8")) as Row;
+  const leaving = (names: string[]): Row => ({ ...copy(spec), set: { ...(spec.set as Row), leave_out: names } });
+  const KNOWS = ["mask_in", "shot_guide_leave_out"];
+
+  it("is claimed like any other: the same files signed, the guide's spec handed as it is stored, and no set read for the list", async () => {
+    // "no_such_object" is in no plan: a mask-in never holds the names to a plan
+    for (const names of [["cushion"], ["no_such_object", "cushion"]]) {
+      const less = leaving(names);
+      const db = fakeDb(world({ shot_guides: [guideRow({ spec: less })] }));
+      const got = await claim(db, KNOWS);
+      expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, guide: { id: GUIDE, spec: less, specRevision: 2 }, maskIn: { id: MASK, plateAssetId: PLATE } });
+      expect(got.body.guide.spec.set.leave_out).toEqual(names);
+      expect("set" in got.body).toBe(false);
+      expect(db.log.some((c) => c.table === "built_sets")).toBe(false);
+      expect(db.signedReads).toHaveLength(3);
+      expect(db.signedUploads).toHaveLength(7);
+      expect(mask(db)).toMatchObject({ status: "rendering", error: null });
+    }
+    // and the plain guide's claim hands exactly the same things but for the spec
+    const plain = fakeDb(world());
+    const less = fakeDb(world({ shot_guides: [guideRow({ spec: leaving(["cushion"]) })] }));
+    const [a, b] = [await claim(plain, KNOWS), await claim(less, KNOWS)];
+    expect({ ...b.body, guide: { ...b.body.guide, spec: null } }).toEqual({ ...a.body, guide: { ...a.body.guide, spec: null } });
+  });
+
+  it("is handed only to a worker that knows the field: an older worker's own check of the guide would refuse it", async () => {
+    // an empty list too: the older check refuses a spec that carries the field, whatever it holds
+    for (const names of [["cushion"], []]) {
+      for (const can of [["mask_in"], ["mask_in", "shot_guide", "song_copy"]]) {
+        const db = fakeDb(world({ shot_guides: [guideRow({ spec: leaving(names) })] }));
+        expectStopped(db, await claim(db, can), "This mask-in's guide carries a list of set objects to leave out (set.leave_out), and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
+      }
+    }
+    // a worker that knows the field takes an empty list, and a guide with no list goes to any worker that masks him in
+    const empty = fakeDb(world({ shot_guides: [guideRow({ spec: leaving([]) })] }));
+    expect((await claim(empty, KNOWS)).body).toMatchObject({ ok: true, render: { id: JOB } });
+    expect((await claim(fakeDb(world()))).body).toMatchObject({ ok: true, render: { id: JOB } });
+  });
+
+  it("reads the set's sun for a shadow as before, whatever the list names: the plan is not handed and the names are not held to it", async () => {
+    const cast = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyShadow.json", "utf8")) as { options: Row };
+    const setRow: Row = { id: (spec.set as Row).id, user_id: OWNER, project_id: PROJECT, name: "Meditate terrace", plan: copy(plan), plan_revision: (spec.set as Row).plan_revision };
+    for (const names of [["cushion"], ["no_such_object"]]) {
+      const db = fakeDb(world({ mask_ins: [maskRow({ options: cast.options })], built_sets: [setRow], shot_guides: [guideRow({ spec: leaving(names) })] }));
+      const got = await claim(db, KNOWS);
+      expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, set: { sun: { elevation: 45, azimuth: 258 } } });
+      expect(Object.keys(got.body.set).sort()).toEqual(["id", "name", "planRevision", "sun"]);
+    }
+  });
+
+  it("is completed and filed exactly as the same render through the plain guide is", async () => {
+    const plain = claimed();
+    const less = claimed({ shot_guides: [guideRow({ spec: leaving(["cushion", "no_such_object"]) })] });
+    const [a, b] = [await complete(plain), await complete(less)];
+    expect(b.status).toBe(200);
+    expect(b.body).toMatchObject({ ok: true, maskInId: MASK, status: "complete", clipPath: paths.clip });
+    expect({ ...b.body, assetIds: null }).toEqual({ ...a.body, assetIds: null });
+    expect(mask(less).report).toEqual(mask(plain).report);
+    expect(JSON.stringify(mask(less).report)).not.toMatch(/leave_out|no_such_object|cushion/);
+    expect(assetsMade(less).map((r) => [r.asset_type, r.file_url, r.notes])).toEqual(assetsMade(plain).map((r) => [r.asset_type, r.file_url, r.notes]));
+  });
+});
+
 describe("a mask-in's render is completed", () => {
   it("is accepted with the proof at 0, read back from Storage, filed on the guide's shot as reference, and written on the mask-in and the job", async () => {
     const db = claimed();

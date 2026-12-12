@@ -32,7 +32,7 @@ import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
-import { SHOT_GUIDE_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
+import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, runMaskIn } from "./maskInJob.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
@@ -368,7 +368,9 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // "set_textures": it also downloads the picture files a set's pbr materials name.
 // "shot_guide": this worker has shot_guide.py and shotGuideJob.mjs. AVT hands a shot guide only to a worker that says so.
 // "mask_in": this worker has mask_in.py, mask_in_comp.py and maskInJob.mjs. AVT hands a mask-in only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN];
+// "shot_guide_leave_out": its guide check reads set.leave_out, and shot_guide.py draws the set without those objects.
+// AVT hands a guide whose spec carries set.leave_out, or a mask-in through such a guide, only to a worker that says so.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;

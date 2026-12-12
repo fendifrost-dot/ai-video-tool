@@ -2,6 +2,7 @@
 
 Run: cd workers/blender && python -m unittest guide_geometry_test
 """
+import json
 import math
 import os
 import sys
@@ -10,6 +11,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import guide_fixture as F  # noqa: E402
 import guide_geometry as GG  # noqa: E402
+import set_geometry as G  # noqa: E402
 
 SET = "00000000-0000-4000-8000-0000000000aa"
 SHOT = "00000000-0000-4000-8000-0000000000bb"
@@ -630,6 +632,123 @@ class FaceHeld(unittest.TestCase):
         beside = (0.0, -0.001, 1.6)
         self.assertIsNone(GG.face_width_px(card, {"u0": 0.3, "u1": 0.7, "v0": 0.1, "v1": 0.3, "found": "the neck"}, 0.4, beside, GG.axes_of((1.0, 0.0, 0.0)), 1000.0, 720, 1280))
         self.assertEqual(GG.face_share(box, 0.21), (0.21, "the guide's own face_width"))
+
+
+def small_plan():
+    box = {"name": "seat", "kind": "box", "size": [1, 1, 0.1], "material": "cloth"}
+    return {"version": 1, "name": "small", "materials": {"cloth": {"kind": "plain", "colour": [0.5, 0.1, 0.1]}}, "ground": {"level": 0.0}, "objects": [
+        {"name": "floor", "kind": "paving", "joint_material": "cloth"},
+        {"name": "cushion", "kind": "group", "children": [box, dict(box, name="pad"), {"name": "tassels", "kind": "repeat", "from": [0, 0, 0], "to": [1, 0, 0], "count": 4, "child": dict(box, name="tassel")}]},
+        {"name": "rail", "kind": "repeat", "from": [0, 0, 0], "to": [6, 0, 0], "spacing": 0.6, "child": dict(box, name="post")},
+        {"name": "flags", "kind": "flagline", "pennants": 5},
+        {"name": "wall", "kind": "box", "size": [4, 0.2, 3], "material": "cloth"},
+    ]}
+
+
+NOT_A_NAME = "holds a name that is not an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit"
+
+
+def leaving(*names, **more):
+    return guide(set=dict({"id": SET, "plan_revision": 1, "leave_out": list(names)}, **more))
+
+
+class LeavesOut(unittest.TestCase):
+    def test_a_guide_that_names_nothing_leaves_nothing_out_and_draws_the_very_same_plan(self):
+        plan = small_plan()
+        for g in (guide(), leaving(), guide(set=None)):
+            self.assertEqual(GG.leave_out_of(g), ())
+            drawn, left = GG.plan_without(plan, GG.leave_out_of(g))
+            self.assertIs(drawn, plan)
+            self.assertIsNone(left)
+
+    def test_the_names_come_back_in_the_guides_order(self):
+        self.assertEqual(GG.leave_out_of(leaving("wall", "cushion")), ("wall", "cushion"))
+        self.assertEqual(GG.leave_out_of(leaving(*[f"n{i}" for i in range(GG.MAX_LEAVE_OUT)])), tuple(f"n{i}" for i in range(GG.MAX_LEAVE_OUT)))
+        # a name is held to the pattern a plan object's name is held to: 40 characters is the longest
+        self.assertEqual(GG.LEAVE_OUT_NAME, "[A-Za-z0-9][A-Za-z0-9_.-]{0,39}")
+        self.assertEqual(GG.leave_out_of(leaving("x" * 40, "9.post-a", "rack_L")), ("x" * 40, "9.post-a", "rack_L"))
+
+    def test_a_list_that_is_not_names_is_refused_in_words(self):
+        # a list given as null is not a list: the worker's and the edge's check refuse it too (shotGuide.mjs readLeaveOut)
+        for bad, words in (("cushion", "not a list of at most 20 names"), ({"cushion": True}, "not a list of at most 20 names"), ([f"n{i}" for i in range(21)], "not a list of at most 20 names"),
+                           (None, "not a list of at most 20 names"),
+                           ([""], NOT_A_NAME), (["x" * 41], NOT_A_NAME), ([7], NOT_A_NAME), ([None], NOT_A_NAME), ([True], NOT_A_NAME), ([["cushion"]], NOT_A_NAME),
+                           # a line break (in it, and at its end, which `$` alone would pass), an angle bracket, a NUL, a space, a first character that is no letter or digit, a letter that is not ASCII
+                           (["a\nb"], NOT_A_NAME), (["cushion\n"], NOT_A_NAME), (["<cushion>"], NOT_A_NAME), (["a\x00b"], NOT_A_NAME), (["rack L"], NOT_A_NAME), (["cushion "], NOT_A_NAME),
+                           (["_cushion"], NOT_A_NAME), ([".cushion"], NOT_A_NAME), (["coussin\u00e9"], NOT_A_NAME), (["\u0663"], NOT_A_NAME),
+                           (["cushion", "wall", "cushion"], 'names "cushion" twice')):
+            with self.assertRaisesRegex(ValueError, words, msg=repr(bad)):
+                GG.leave_out_of(guide(set={"id": SET, "plan_revision": 1, "leave_out": bad}))
+            # and the guide's own check says the same, so a render and a mask-in both stop on it
+            with self.assertRaisesRegex(ValueError, words, msg=repr(bad)):
+                GG.check_guide(guide(set={"id": SET, "plan_revision": 1, "leave_out": bad}))
+
+    def test_a_guide_that_leaves_something_out_is_the_same_guide_in_every_other_way(self):
+        plain, with_list = guide(), leaving("cushion")
+        self.assertEqual(GG.check_guide(with_list), GG.check_guide(plain))
+        self.assertEqual(GG.camera_track(with_list), GG.camera_track(plain))
+        self.assertEqual(GG.size_of(with_list), GG.size_of(plain))
+
+    def test_a_named_top_level_object_goes_with_everything_it_makes_and_the_rest_is_drawn_as_it_was(self):
+        plan = small_plan()
+        before = json.dumps(plan, sort_keys=True)
+        drawn, left = GG.plan_without(plan, ("cushion",))
+        self.assertEqual([node["name"] for node in drawn["objects"]], ["floor", "rail", "flags", "wall"])
+        # two boxes and four tassels
+        self.assertEqual(left, {"names": ["cushion"], "objects": 6})
+        # the plan that was handed in is not changed, and everything but the objects is the plan's own
+        self.assertEqual(json.dumps(plan, sort_keys=True), before)
+        self.assertEqual({k: v for k, v in drawn.items() if k != "objects"}, {k: v for k, v in plan.items() if k != "objects"})
+        for kept in drawn["objects"]:
+            self.assertIs(kept, next(node for node in plan["objects"] if node["name"] == kept["name"]))
+
+    def test_the_count_is_the_drawn_objects_of_every_name_together(self):
+        plan = small_plan()
+        # the floor and its bed, eleven posts, a line and five pennants
+        drawn, left = GG.plan_without(plan, ("flags", "floor", "rail"))
+        self.assertEqual([node["name"] for node in drawn["objects"]], ["cushion", "wall"])
+        self.assertEqual(left, {"names": ["flags", "floor", "rail"], "objects": 2 + 11 + 6})
+        self.assertEqual(left["objects"], sum(G.drawn_objects(node) for node in plan["objects"]) - sum(G.drawn_objects(node) for node in drawn["objects"]))
+
+    def test_a_name_no_top_level_object_has_stops_the_job_and_every_such_name_is_listed(self):
+        plan = small_plan()
+        with self.assertRaisesRegex(ValueError, r"""^the guide leaves out "cushon", and the set's plan has no top-level object of that name\. set\.leave_out names top-level objects of the plan, each by its name$"""):
+            GG.plan_without(plan, ("cushion", "cushon"))
+        with self.assertRaisesRegex(ValueError, r"""leaves out "Cushion", "throne", and the set's plan has no top-level object of those names"""):
+            GG.plan_without(plan, ("Cushion", "wall", "throne"))
+        # an object inside a group or a repeat is not a top-level object: its top-level one is what a guide names, and the words say which
+        for inner, holder in (("seat", "cushion"), ("pad", "cushion"), ("tassels", "cushion"), ("tassel", "cushion"), ("post", "rail")):
+            with self.assertRaises(ValueError) as caught:
+                GG.plan_without(plan, (inner,))
+            self.assertEqual(str(caught.exception), f'the guide leaves out "{inner}", and the set\'s plan has no top-level object of that name. "{inner}" is inside "{holder}": name that. '
+                                                    "set.leave_out names top-level objects of the plan, each by its name")
+        # each missing name that is inside something gets its own line; one that is nowhere in the plan gets none
+        with self.assertRaises(ValueError) as caught:
+            GG.plan_without(plan, ("tassel", "throne", "wall", "post"))
+        self.assertEqual(str(caught.exception), 'the guide leaves out "tassel", "throne", "post", and the set\'s plan has no top-level object of those names. "tassel" is inside "cushion": name that. '
+                                                '"post" is inside "rail": name that. set.leave_out names top-level objects of the plan, each by its name')
+        # a name that would break a line of the job's log is shown with nothing in it that could
+        with self.assertRaises(ValueError) as caught:
+            GG.plan_without(plan, ('a\nb"c',))
+        self.assertIn('"a?b?c"', str(caught.exception))
+        self.assertNotIn("\n", str(caught.exception))
+
+    def test_leaving_out_every_object_stops_the_job(self):
+        with self.assertRaisesRegex(ValueError, "leaves out every object of the set's plan: there would be no set to draw"):
+            GG.plan_without(small_plan(), ("floor", "cushion", "rail", "flags", "wall"))
+
+    def test_the_meditate_plans_cushion_is_two_drawn_objects(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "__fixtures__", "meditate_terrace_plan.json")) as fh:
+            plan = json.load(fh)
+        drawn, left = GG.plan_without(plan, GG.leave_out_of(leaving("cushion")))
+        self.assertEqual(left, {"names": ["cushion"], "objects": 2})
+        self.assertEqual(len(drawn["objects"]), len(plan["objects"]) - 1)
+        self.assertNotIn("cushion", [node["name"] for node in drawn["objects"]])
+        self.assertEqual(G.check_plan(drawn)[1], G.check_plan(plan)[1] - 2)
+
+    def test_the_sentence_says_what_was_left_out_and_how_many_objects_that_was(self):
+        self.assertEqual(GG.left_out_words({"names": ["cushion"], "objects": 2}), "Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed.")
+        self.assertEqual(GG.left_out_words({"names": ["rock", "wall"], "objects": 1}), "Left out of this render, as the guide asks: rock, wall. That is 1 drawn object fewer than the plan lays out. The plan is not changed.")
 
 
 if __name__ == "__main__":

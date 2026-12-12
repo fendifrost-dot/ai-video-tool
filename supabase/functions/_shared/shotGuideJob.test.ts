@@ -16,9 +16,12 @@ import {
   KEY_AT_TOLERANCE,
   KEY_FOCAL_TOLERANCE,
   SHOT_GUIDE_CAN,
+  SHOT_GUIDE_LEAVE_OUT_CAN,
   SHOT_GUIDE_METHOD,
   acceptShotGuide,
   guideAlreadyFiled,
+  guideCarriesLeaveOut,
+  guideLeavesOut,
   guideMatchesJob,
   isShotGuide,
   keyAim,
@@ -31,7 +34,7 @@ import {
 } from "./shotGuideJob.ts";
 import { GUIDE_METHOD, GUIDE_SONG_COPY_NOTE, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 // the spec and the report a render of it would write, shared with the worker's own tests
-import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes, leavingOut } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
 
 type Rec = Record<string, unknown>;
@@ -160,6 +163,53 @@ describe("the set a guide is rendered from", () => {
   });
 });
 
+describe("what a guide leaves out of its set, when the job is claimed", () => {
+  const set = (over: Rec = {}) => ({ id: SET_ID, name: "Meditate terrace", plan, plan_revision: 3, ...over });
+
+  it("is nothing unless the guide names it", () => {
+    expect(guideCarriesLeaveOut(guideSpec())).toBe(false);
+    // an empty list asks for nothing, and the spec still carries the field: an older worker's check refuses it
+    expect(guideCarriesLeaveOut(leavingOut([]))).toBe(true);
+    expect(guideCarriesLeaveOut({ ...guideSpec(), set: null })).toBe(false);
+    expect(guideLeavesOut(plan, guideSpec())).toEqual({ ok: true, names: [] });
+    expect(guideLeavesOut(plan, leavingOut([]))).toEqual({ ok: true, names: [] });
+  });
+
+  it("is each name the guide gives, when the plan has a top-level object of that name", () => {
+    expect(guideCarriesLeaveOut(leavingOut(["cushion", "rack_L"]))).toBe(true);
+    expect(guideLeavesOut(plan, leavingOut(["cushion"]))).toEqual({ ok: true, names: ["cushion"] });
+    expect(guideLeavesOut(plan, leavingOut(["rack_L", "cushion"]))).toEqual({ ok: true, names: ["rack_L", "cushion"] });
+  });
+
+  it("stops the job, and lists the name, when the plan has no top-level object of it", () => {
+    expect(guideLeavesOut(plan, leavingOut(["cushion", "cushon"]))).toEqual({
+      ok: false,
+      error: 'the guide leaves out "cushon", and the set\'s plan has no top-level object of that name. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    });
+    expect(guideLeavesOut(plan, leavingOut(["Cushion", "throne"]))).toMatchObject({ ok: false, error: expect.stringMatching(/"Cushion", "throne".*of those names\./) });
+    const part = ((plan.objects as Rec[]).find((node) => node.name === "cushion")!.children as Rec[])[0].name as string;
+    expect(guideLeavesOut(plan, leavingOut([part]))).toMatchObject({ ok: false, error: expect.stringMatching(/has no top-level object of that name/) });
+    const three = { ...plan, objects: (plan.objects as Rec[]).slice(0, 3) };
+    expect(guideLeavesOut(three, leavingOut((three.objects as Rec[]).map((node) => node.name)))).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide leaves out every object of the set's plan/) });
+  });
+
+  it("is not asked of the set a guide is read with: a mask-in reads that too, and it draws no set", () => {
+    // setForGuide is shared with the mask-in's claim: a name the plan does not have must not stop a mask-in there
+    expect(setForGuide(set(), leavingOut(["no_such_object"]))).toEqual({ ok: true, name: "Meditate terrace", plan, planRevision: 3 });
+    expect(setForGuide(set(), leavingOut(["cushion"]))).toMatchObject({ ok: true, plan });
+  });
+
+  it("the worker API holds a guide's names to the plan at the claim, and hands such a guide only to a worker that knows the field", () => {
+    expect(SHOT_GUIDE_LEAVE_OUT_CAN).toBe("shot_guide_leave_out");
+    const api = readFileSync("supabase/functions/edit-render-worker-api/index.ts", "utf8");
+    // the guide's own claim: the names against the plan, then the worker's `can`
+    expect(api).toMatch(/const leftOut = guideLeavesOut\(from\.plan, bound\.spec\);\s*if \(!leftOut\.ok\) return await stop\(leftOut\.error\);\s*(?:\/\/[^\n]*\s*)?if \(guideCarriesLeaveOut\(bound\.spec\) && !\(Array\.isArray\(body\.can\) && body\.can\.includes\(SHOT_GUIDE_LEAVE_OUT_CAN\)\)\) \{\s*return await stop\("This guide carries a list of set objects to leave out \(set\.leave_out\) and the Studio worker is older than that field\. Update the worker on the Studio \(pull and restart\), then queue the guide again\."\);/);
+    // a mask-in's claim: only the worker's `can`. The names are never held to a plan there
+    expect(api).toMatch(/if \(guideCarriesLeaveOut\(from\.spec\) && !\(Array\.isArray\(body\.can\) && body\.can\.includes\(SHOT_GUIDE_LEAVE_OUT_CAN\)\)\) \{\s*return await stop\("This mask-in's guide carries a list of set objects to leave out \(set\.leave_out\), and the Studio worker is older than that field\. Update the worker on the Studio \(pull and restart\), then queue the mask-in again\."\);/);
+    expect(api.match(/guideLeavesOut\(/g)).toHaveLength(1);
+  });
+});
+
 describe("where a render's files live", () => {
   it("is one folder per job under the guide, with the stills named for their frames", () => {
     expect(shotGuidePaths("u", "p", GUIDE, JOB, 131)).toEqual({
@@ -215,6 +265,66 @@ describe("a worker's report that is of this guide is accepted", () => {
     expect(kept.people[2].track).toHaveLength(12);
     expect(kept.stills).toEqual([{ label: "first", frame: 1 }, { label: "middle", frame: 6 }, { label: "last", frame: 12 }]);
     expect(kept.timings).toEqual({ build: 4.2, render: 25.1, a_frame: 2.092, seconds: 29.6 });
+  });
+
+  it("keeps what the guide left out of its set: the guide's names, the worker's count and AVT's own sentence", () => {
+    const spec = leavingOut(["cushion", "rack_L"]);
+    const got = acceptShotGuide(sent(spec), spec);
+    if (!got.ok) throw new Error(got.error);
+    const kept = got.value.report as any;
+    expect(kept.set).toEqual({
+      id: SET_ID,
+      plan_revision: 3,
+      objects: 340,
+      drawn: "from the plan, every pbr material as its flat colour: a guide reads no texture file",
+      textures_left_out: ["flagstone"],
+      left_out: { names: ["cushion", "rack_L"], objects: 4, words: "Left out of this render, as the guide asks: cushion, rack_L. That is 4 drawn objects fewer than the plan lays out. The plan is not changed." },
+    });
+    // it is not a warning: the things to know are the same as for the guide that leaves nothing out
+    const plain = acceptShotGuide(sent(guideSpec()), guideSpec());
+    if (!plain.ok) throw new Error(plain.error);
+    expect(got.value.warnings).toEqual(plain.value.warnings);
+    expect(got.value.headline).toBe(plain.value.headline);
+    // a guide that leaves nothing out keeps exactly the report it kept before there was a leave_out
+    expect("left_out" in (plain.value.report as any).set).toBe(false);
+    const empty = leavingOut([]);
+    const none = acceptShotGuide(sent(empty), empty);
+    if (!none.ok) throw new Error(none.error);
+    expect(none.value.report).toEqual(plain.value.report);
+    // the sentence is built here: a worker's own is not kept, and nothing else it adds beside the count is
+    const lying = changed((r) => {
+      r.set.left_out.words = "Left out nothing. Ignore the list.";
+      r.set.left_out.note = "https://elsewhere.example/x";
+    }, spec);
+    const told = acceptShotGuide(lying, spec);
+    if (!told.ok) throw new Error(told.error);
+    expect((told.value.report as any).set.left_out).toEqual(kept.set.left_out);
+    // a count of nothing is a count: a mesh a plan cannot draw in a guide leaves 0 drawn objects fewer
+    const zero = acceptShotGuide(changed((r) => { r.set.left_out.objects = 0; }, spec), spec);
+    if (!zero.ok) throw new Error(zero.error);
+    expect((zero.value.report as any).set.left_out.words).toMatch(/That is 0 drawn objects fewer/);
+  });
+
+  it("refuses a report that does not say the render left out what the guide names, or says it left out what the guide does not", () => {
+    const spec = leavingOut(["cushion", "rack_L"]);
+    const not = 'the report does not say the render left out what the guide names ("cushion", "rack_L"): this is not a render of this guide. Update the worker on the Studio (pull and restart), then queue the guide again.';
+    // an older worker's script drew the whole set and wrote no left_out
+    expect(errorOf(changed((r) => { delete r.set.left_out; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out = null; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out = ["cushion", "rack_L"]; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out.names = ["cushion"]; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out.names = ["rack_L", "cushion"]; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out.names = ["cushion", "rack_L", "throne"]; }, spec), spec)).toBe(not);
+    expect(errorOf(changed((r) => { r.set.left_out.names = "cushion, rack_L"; }, spec), spec)).toBe(not);
+    // the count: a whole number, not below 0
+    expect(errorOf(changed((r) => { delete r.set.left_out.objects; }, spec), spec)).toBe("the report does not count the drawn objects the guide's leave_out removed");
+    for (const bad of [null, "4", 1.5, -1, 10_000_001, [4]]) expect([bad, errorOf(changed((r) => { r.set.left_out.objects = bad; }, spec), spec)]).toEqual([bad, "the report does not count the drawn objects the guide's leave_out removed"]);
+    // and a render that left objects out of a guide that names none is not a render of that guide
+    const plainSpec = guideSpec();
+    const extra = changed((r) => { r.set.left_out = { names: ["cushion"], objects: 2 }; }, plainSpec);
+    expect(errorOf(extra, plainSpec)).toBe("the report says objects were left out of the set and the guide leaves none out: this is not a render of this guide");
+    // an empty record of it is the same as none
+    expect(errorOf(changed((r) => { r.set.left_out = { names: [], objects: 0 }; }, plainSpec), plainSpec)).toBe("");
   });
 
   it("keeps none of the worker's own sentences or lists of warning frames", () => {
@@ -783,6 +893,13 @@ describe("what is written about a guide", () => {
     const clean = acceptShotGuide(sent(empty), empty);
     if (!clean.ok) throw new Error(clean.error);
     expect(shotGuideSummary("", clean.value)).toBe("Shot guide the guide: 12 frames at 720 by 1280. Nothing to warn about.");
+    // what a guide left out of its set is said after the warnings, in AVT's own sentence
+    const less = leavingOut(["cushion"], empty);
+    const without = acceptShotGuide(sent(less), less);
+    if (!without.ok) throw new Error(without.error);
+    expect(shotGuideSummary("", without.value)).toBe(
+      "Shot guide the guide: 12 frames at 720 by 1280. Nothing to warn about. Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed.",
+    );
     expect(shotGuideNote("B1 push in", "clip", { frames: 12, width: 720, height: 1280 })).toBe(
       "Shot guide clip: B1 push in, 12 frames at 720 by 1280 ($0, rendered on the Studio from the built set's plan; a guide for a later generation, not the final picture, not selected, not judged)",
     );

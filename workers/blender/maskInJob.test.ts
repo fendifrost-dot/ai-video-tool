@@ -82,6 +82,24 @@ describe("what a claim hands a mask-in", () => {
     expect(maskInInputs({ ...four, uploads: { ...four.uploads, stills: four.uploads.stills.slice(0, 4) } }, HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/five stills/) });
   });
 
+  it("takes a guide that leaves objects of its set out of its own render, and reads nothing of the list (a mask-in draws no set)", () => {
+    const plain = maskInInputs(claimOf(), HOST) as Rec;
+    // "no_such_object" is in no plan: a mask-in is handed no plan and never holds the names to one
+    for (const names of [["cushion"], ["cushion", "no_such_object"], []]) {
+      const less = spec6({ set: { ...(spec6().set as Rec), leave_out: names } });
+      const got = maskInInputs(claimOf(less), HOST) as Rec;
+      expect([names, got.ok]).toEqual([names, true]);
+      // everything the job goes on is the same as for the guide with no list
+      for (const key of ["guideId", "specRevision", "name", "person", "options", "plate", "takes", "uploads", "sun"]) expect([key, got[key]]).toEqual([key, plain[key]]);
+    }
+    // the same with a shadow asked: the sun is read as before, and still nothing is held to a plan
+    const cast = { ...claimOf(spec6({ set: { ...(spec6().set as Rec), leave_out: ["no_such_object"] } })), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: { finish: { shadow: 0.72 } } }, set: shadowSet() };
+    expect(maskInInputs(cast, HOST)).toMatchObject({ ok: true, sun: { elevation: 45, azimuth: 258 } });
+    // a list the guide's own check refuses is a guide that does not pass, here as everywhere
+    const bad = spec6({ set: { ...(spec6().set as Rec), leave_out: ["cushion", "cushion"] } });
+    expect(maskInInputs(claimOf(bad), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/set\.leave_out\[1\] is "cushion", and the list already names it/) });
+  });
+
   it("is refused in words when the guide has no take card, or two", () => {
     const none = spec6({ people: [{ name: "guard", kind: "stand_in", at: [2, 1, 0], heading: 30, height: 1.8 }] });
     expect(maskInInputs(claimOf(none, { takes: [] }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/take card/) });
@@ -345,6 +363,8 @@ describe("the worker loop", () => {
     const result = await pollOnce({ api: apiOf(calls) as never, workerId: "w", root: "/root", blender: "/b", python: "/v/python", maskIn: maskIn as never, uploadFile: uploadFile as never });
     expect(result).toEqual({ id: "j1", ok: true });
     expect(calls[0]).toMatchObject({ action: "claim", can: expect.arrayContaining([MASK_IN_CAN]) });
+    // and it says it knows a guide's set.leave_out: a mask-in through such a guide is handed only to a worker that does
+    expect(calls[0]).toMatchObject({ can: expect.arrayContaining(["shot_guide_leave_out"]) });
     expect(uploadFile).toHaveBeenCalledExactlyOnceWith(up("still_first.png"), "/w/still_first.png", undefined, undefined, "image/png");
     expect(calls.find((c) => c.action === "complete")).toMatchObject({ renderId: "j1", workerId: "w", maskIn: body.maskIn });
     const lines = calls.filter((c) => c.action === "progress").map((c) => String(c.line));

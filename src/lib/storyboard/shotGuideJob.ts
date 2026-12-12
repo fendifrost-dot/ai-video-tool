@@ -8,7 +8,7 @@
  * and the Studio would refuse later. The spec check itself is the shared one (`_shared/shotGuide.ts`, the same text
  * the worker runs). No network.
  */
-import { guideRangeWords, guideVerdict, takeCardsOf, validateGuide } from "../../../supabase/functions/_shared/shotGuide.ts";
+import { guideRangeWords, guideVerdict, leftOutWords, takeCardsOf, validateGuide } from "../../../supabase/functions/_shared/shotGuide.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "../../../supabase/functions/_shared/subject3d.ts";
 
 /** The asset types a take card's take and matte may be: the same list the worker API holds (`GUIDE_TAKE_TYPES`). */
@@ -140,6 +140,10 @@ function renderNotes(report: Record<string, unknown>): string[] {
   }
   const left = (Array.isArray(rec(report.set)?.textures_left_out) ? (rec(report.set)?.textures_left_out as unknown[]) : []).map((n) => text(n)).filter((n): n is string => n !== null);
   if (left.length) notes.push(`A guide reads no texture file. ${left.length === 1 ? "This material is" : "These materials are"} drawn as a flat colour: ${left.join(", ")}.`);
+  // what the guide asked to be left out of its set, for this render only: said from the report's names and its count
+  const leftOut = rec(rec(report.set)?.left_out);
+  const names = (Array.isArray(leftOut?.names) ? (leftOut?.names as unknown[]) : []).map((n) => text(n)).filter((n): n is string => n !== null);
+  if (names.length) notes.push(leftOutWords(names, num(leftOut?.objects)) as string);
   return notes;
 }
 

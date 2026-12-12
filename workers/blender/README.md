@@ -1036,7 +1036,8 @@ For a performance shot the guide does two jobs (his rule of 10 Dec 2026, `docs/r
 guide, the same camera move with no take card, goes to Seedance, which makes the place and its people without him.
 The guide with his take card gives the mask-in job the camera that lays his real take over that plate. The guide
 clip is not sent through a video edit, and he is not redrawn. So his take in the guide is his own pixels, his own
-mouth, frame for frame: see "A take card" below.
+mouth, frame for frame: see "A take card" below. The plate guide can leave out the set's own copy of what his take
+brings (his cushion), so the plate is not generated with a second one under him: `set.leave_out`, below.
 
 **Store a guide** (`shot_guide_save`). The spec is checked in three places with the same rules: before it is stored,
 when the worker claims the job (from the stored row), and again on the worker (`shotGuide.mjs`, copied word for word
@@ -1102,12 +1103,49 @@ JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y
 |---|---|
 | `version` | 1 |
 | `name`, `note` | optional words: 80 and 400 characters |
-| `set` | `{id, plan_revision}`: the built set, and the plan revision this move was written for |
+| `set` | `{id, plan_revision, leave_out}`: the built set, the plan revision this move was written for, and (optional) the names of top-level objects of the plan this guide's own render leaves out |
 | `shot_id` | the shot the guide is for |
 | `frames` | 1 to 480 (20 seconds at 24 fps). The cap is one job's render time, about 17 minutes with a card |
 | `size` | `720x1280` (when left out) or `1080x1920`. No other size |
 | `camera` | `{keys, interpolation, shake}` |
 | `people` | at most 12, each a `stand_in` or a `take_card` |
+
+**Leaving objects of the set out (`set.leave_out`, built 12 Dec 2026; not run live, not judged by him).** Optional:
+a list of at most 20 names, each once. A name is the `name` of a **top-level** object of the set's plan, written
+exactly as the plan writes it (capitals count). It is held to the rule a plan holds its own objects' names to: 1 to
+40 letters, digits, dots, dashes or underscores, starting with a letter or a digit. Anything else (a space, a line
+break, a bracket) is refused at the save, since no plan object could have that name. A `group` or a `repeat` goes
+with everything it makes. An object inside a group is not a top-level object: name its group. A guide that names
+an inner object is stopped, and the words say which top-level object to name ("cushion_body" is inside "cushion":
+name that).
+
+```json
+"set": { "id": "<set id>", "plan_revision": 16, "leave_out": ["cushion"] }
+```
+
+What it is for: a plate guide for a shot where the performer is masked in leaves out the set's own copy of what his
+take brings (his cushion). OBSERVED, 12 Dec 2026, Meditate C3, B1 and C6: the plate guide drew the plan's cushion,
+Seedance drew a cushion from it, and it showed under and beside the real one his take carries.
+
+- **Off unless a guide asks.** No rule is baked: a guide with no list, or an empty one, is checked, rendered and
+  reported exactly as before.
+- **It changes only this guide's render.** The plan is not changed. No other guide, no set build and no mask-in
+  reads the list. The set's light record is untouched.
+- **The worker draws the set without those objects everywhere in that render:** the picture, the void count on the
+  set alone, and the test for a camera inside an object. `shot_guide.py` takes the named objects out of the plan
+  before anything is built (`guide_geometry.plan_without`), so nothing of them is in the scene.
+- **A name the plan does not have stops the job and is listed.** It is never passed over. The names are held to the
+  plan three times: when the job is claimed (`edit-render-worker-api`, where the plan is read), by the worker
+  before a take is fetched (`shotGuideJob.mjs`), and by the script in Blender. A list that names every object is
+  refused too: there would be no set to draw.
+- **Not checked at the save.** `shot_guide_save` and the Setup card check the list's shape only: they read the
+  set's id, name and revision, not its plan. A wrong name is first heard when the render is claimed. The save's
+  answer says so (`leaves_out.checked`).
+- **Taking an object out can show what was behind it.** If the camera then sees past the set, those frames are
+  counted as void and warned about, as for any guide.
+- **A worker older than this field is not handed a guide whose spec carries it,** an empty list included, or a
+  mask-in through such a guide: its check would refuse the field. The job stops with "Update the worker on the
+  Studio (pull and restart)". The worker says `shot_guide_leave_out` in `can`.
 
 **The camera.** `keys` is 1 to 120 keys in frame order, each `{frame, at [x, y, z], focal}` with either
 `look_at [x, y, z]` or `heading` and `tilt` (degrees; a positive tilt looks down). `focal` is millimetres on a 36 mm
@@ -1270,6 +1308,18 @@ checked; none of the worker's sentences is kept, and the frames that warn are wo
 - `inside_frames` (the object or `person <name>` the camera is in) and `under_ground_frames`.
 - `scene` (`motion_blur`, `depth_of_field`, `fps`), `set` (what was drawn, and which textures were left out),
   `timings`.
+- `set.left_out`, **only when the guide left objects out**: `names` (the guide's own list), `objects` (how many
+  drawn objects that removed: the scene's count of the set falls by exactly this) and `words`, one sentence, for
+  example "Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays
+  out. The plan is not changed." AVT keeps the names from the stored spec and builds the sentence itself; the
+  count is the worker's. A report that does not name what the guide names, or names objects the guide does not,
+  is refused as not a render of this guide. It is not a warning, and it is said apart from the warnings: in the
+  job's log, in `shot_guide_get` (`render.set.left_out`) and under the warnings on the Setup card. A guide that
+  leaves nothing out has no `left_out`: its report is the report it always was. `set.planned` still counts the
+  whole plan. Three fields share the words and are three things: `report.set.left_out` is the set's objects a guide
+  left out of its render; `report.set.textures_left_out` is the plan's materials whose texture files a guide does
+  not read; and a mask-in's card record has its own `left_out`, the guide's other people, which a mask-in does not
+  draw.
 
 AVT refuses a report that is not of the stored spec: another frame count or size; the camera more than 2 mm, 0.02 mm
 of lens or 0.1 degree of aim (plus 1.42 times the shake's amplitude) from where the spec's keys and interpolation
@@ -1402,6 +1452,41 @@ handed to another job between a read and a write, and a `complete` sent twice (n
 `shotGuide.mcp.test.ts` holds the three tools. `supabase/tests/shot_guides_test.sql` holds the SQL doors and has
 NOT been run (no Postgres where it was written).
 
+**`set.leave_out` (12 Dec 2026).** Every test is on a synthetic plan or the Meditate plan fixture; none is on his
+footage.
+
+- `shotGuide.test.ts`: the list's shape and each refusal sentence, in the worker's and the edge's copy; the limit
+  of 20 held to Python's; the name rule held to one pattern in the plan's check, the guide's check (two copies
+  each) and Python's (a line break, a name that ends in one, an angle bracket, a NUL, a space and 41 characters
+  are each refused); `leaveOutFromPlan` (a top-level name passes, an inner name, a wrong capital and a name of no
+  object are each listed, an inner name is told its top-level object however deep it sits, every object named is
+  refused); the same lists through `guide_geometry.py`.
+- `guide_geometry_test.py` and `set_geometry_test.py` (no Blender): `leave_out_of`, `plan_without`, and
+  `drawn_objects`, the count of objects a build draws for a node (a paving with a joint material is 2, a flagline
+  is 1 and its pennants, a group and a repeat are what they make).
+- `shot_guide_test.py` (Blender, 720x1280, 1 sample): a set with a screen and a two-part cushion in front of a
+  camera that looks past the floor, rendered as it is, with the guide leaving both out, and from a plan that never
+  had them. Leaving them out gives the third render: the pictures differ by at most 1 of 255 levels, the void
+  count is the same, and the report is the same but for `left_out` and `planned`. With `--no-render`: a camera
+  inside a left-out crate is inside nothing; an empty list is no list; on the Meditate plan five names (the
+  cushion, the floor with its bed, a flagline, a repeat and a rack) remove 46 drawn objects and the scene's own
+  count falls by 46; an unknown name, two unknown names, every object named, a list that is one word and a name
+  twice each stop the job in one sentence with no report.
+- `shotGuideJob.test.ts` (worker, everything faked): a wrong name stops the job before a take is fetched or
+  Blender starts; Blender is handed the whole plan and the guide with its list; the log line.
+- `_shared/shotGuideJob.test.ts` and `shotGuide.handler.test.ts`: the claim's check against the plan and the
+  worker's `can`; what is kept of `left_out`; the refusals; a report with no `left_out` for a guide that names
+  some (an older worker's render) is refused and nothing is filed.
+- **A mask-in ignores the list.** `mask_in_test.py` (Blender): the card pass and the shadow pass give the same
+  pixels and the same record through a guide with a list, a name no plan has included. `maskInJob.test.ts`
+  (worker and edge) and `maskIn.handler.test.ts`: such a guide is accepted, the claim hands the same things and
+  reads no plan for the list, `complete` keeps the same report, and only a worker that says `shot_guide_leave_out`
+  is handed it (an empty list too).
+
+Not held by any test: a live job with `set.leave_out`; whether a plate generated from such a guide comes back
+without the object (no send has been made from one); the SQL door with the field (it stores the spec's `set` as it
+is given and reads only `set.id` and `set.plan_revision`: read in the migration, not run).
+
 Not held by any test: a live AVT job; the edge function against a real database and Storage (the handler tests
 answer its queries from tables in memory, by the filters it gives); a real download of a take from Storage; a
 real take on the card (every take in a test is synthetic); a 2160x3840 take through a whole job (measured through
@@ -1437,6 +1522,10 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
   card does not show the three stills or the per-frame rows; those are read with `shot_guide_get`. The card has
   been tested against a stand-in for the database only: nobody has saved or rendered a guide from it signed in.
 - The Seedance send from a guide. The paid step is not built here, and no generation has been made from a guide.
+- `set.leave_out` names top-level objects only: one part of a group cannot be left out by itself. The names are
+  not checked at the save (it reads no plan), there is no picker for them on the Setup card (they are typed in the
+  spec's JSON), and nothing ties a plate guide's list to the mask-in guide's take: it is the caller who knows what
+  his take brings. Not run live.
 - A stand-in's limbs do not animate, and it slides along its path without walking.
 - A take card is one flat view. The performer as a 3D character is gap G8.
 - The card casts no shadow and takes no light from the set.
