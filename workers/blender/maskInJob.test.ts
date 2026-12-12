@@ -1074,3 +1074,112 @@ describe.skipIf(!hasAll)("a mask-in with hand-given shapes on his matte, for rea
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ matte_shapes: [shapes[0], { ...shapes[1], frames: [2, 5] }, shapes[2], shapes[3]] }) })).toMatchObject({ ok: false, error: expect.stringMatching(/shape 2 on his matte is not laid on the frames this mask-in gave/) });
   });
 });
+
+describe.skipIf(!hasAll)("a mask-in with the plate's sky brought to a colour, for real: the same synthetic take over a synthetic plate with a flat blue sky", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  let firstStill = "";
+  const spec = spec6();
+  // a pale haze, asked of a plate whose top two fifths are a flat deep blue (74, 121, 180). No amount and no reach
+  // are given: the amount is then 1 and the reach 26. A test of the option, not a rule.
+  const asked = { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, edge_colour: 0, wrap: 0, grain: 0 } };
+  const options = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+  const pixelAt = (png: string, x: number, y: number) => [...execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-i", png, "-frames:v", "1", "-vf", `crop=1:1:${x}:${y}`, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]).subarray(0, 3)];
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-sky-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    // the plate: a flat blue over the top 384 of 960 rows, ffmpeg's test pattern under it, 20 frames at 24 a second
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, [
+      "-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x4A79B4:s=540x960:r=24", "-f", "lavfi", "-i", "testsrc2=s=540x576:r=24",
+      "-filter_complex", "[0:v][1:v]overlay=0:384", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate,
+    ]);
+    const files: Record<string, string> = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4") };
+    const claim = claimOf(spec);
+    body = (await runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: asked } }, {
+      workDir: join(dir, "job"),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void said.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => {
+        if (file.endsWith("still_first.png")) firstStill = file;
+        return { sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null };
+      }) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    })) as typeof body;
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodySky.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, options, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("fills in the whole shift and the resting reach when a colour is given alone", () => {
+    expect(options.finish).toMatchObject({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+  });
+
+  it("says the plate's own sky colour as measured, the target, the reach and amount, and the share of the plate the key touched", () => {
+    const sky = body.maskIn.report.sky as Rec;
+    expect(sky).toMatchObject({ asked: true, applied: true, found: true, target_rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, least_share: 0.02, top_share: 0.3 });
+    // the flat blue (74, 121, 180) is about lightness 50, +2, -36; the haze asked is about lightness 80, -1, -6
+    const measured = sky.measured_lab as number[];
+    expect(Math.abs(measured[0] - 50)).toBeLessThan(3);
+    expect(Math.abs(measured[1] - 2)).toBeLessThan(3);
+    expect(Math.abs(measured[2] + 36)).toBeLessThan(3);
+    const target = sky.target_lab as number[];
+    expect(Math.abs(target[0] - 80)).toBeLessThan(1.5);
+    expect(sky.sampled_frames).toEqual([1, 2, 3, 4, 6]);
+    expect(sky.smooth_share as number).toBeGreaterThan(0.9);
+    const touched = sky.touched as Rec;
+    expect((touched.share as number[]).length).toBe(6);
+    // the sky is two fifths of the plate; the test pattern under it has colours of its own near that blue
+    for (const share of touched.share as number[]) expect(share).toBeGreaterThanOrEqual(0.39);
+    for (const share of touched.share_full as number[]) expect(share).toBeGreaterThanOrEqual(0.39);
+    expect((sky.limits as string[]).length).toBe(7);
+    expect(String((sky.limits as string[])[0])).toMatch(/^it shifts colour\. It does not draw clouds/);
+    expect(String((sky.limits as string[])[2])).toMatch(/Where the sky grades out of the reach a band can show/);
+    // a deep blue sky brought to a pale haze at reach 26 is a large shift beside the key's falloff: the run warns of a band, in
+    // its report and in the job's log, and goes on. Its sky is far from grey, so nothing is said of a pale sky.
+    const warnings = body.maskIn.report.warnings as string[];
+    expect(warnings.filter((w) => /^the sky's shift is large beside the key's falloff: the keyed colour moves [\d.]+ \(in the key's own colour distance, the amount included\) while the key falls from whole to nothing over 15\.6, [\d.]+ times the most that keeps the sky's tones in order\./.test(w))).toHaveLength(1);
+    expect(warnings.some((w) => /sky is pale/.test(w))).toBe(false);
+    expect(said.some((l) => l.event === "mask_in" && /^sky: the sky's shift is large beside the key's falloff \([\d.]+ times the most that keeps the sky's tones in order\): a band can show where the sky grades out of the reach\. Look at the sky from top to horizon$/.test(l.detail))).toBe(true);
+    expect(((body.maskIn.report.finish as Rec).order as string[])[0]).toBe("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate");
+    expect(said.some((l) => l.event === "mask_in" && /^sky: the plate's sky brought toward red 0\.748, green 0\.782, blue 0\.821 \(amount 1, reach 26\)\. Its own sky measured as lightness /.test(l.detail))).toBe(true);
+    expect(said.some((l) => l.event === "progress" && /reading the plate's own sky colour/.test(l.detail))).toBe(true);
+  });
+
+  it("wrote the sky as the colour asked: a pixel of the first still's sky is the haze, not the plate's blue", () => {
+    expect(firstStill).not.toBe("");
+    const got = pixelAt(firstStill, 12, 12);
+    const haze = [191, 199, 209];
+    got.forEach((v, i) => expect(Math.abs(v - haze[i])).toBeLessThanOrEqual(4));
+  });
+
+  it("still proves the deep core of his matte at 0 with the sky on, and prints the proof", () => {
+    expect((body.maskIn.report.proof as Rec).levels).toBe(0);
+    expect((body.maskIn.report.proof as Rec).pixels as number).toBeGreaterThan(1000);
+    expect(said.some((l) => l.event === "mask_in" && /^proof: the written pre-grain frames, read back from disk, differ from the card pass's frames by at most 0 of 255 levels on the deep core of his matte/.test(l.detail))).toBe(true);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is a report AVT accepts for the job that asked for it, and refuses any other account of the sky", () => {
+    const bound = { plateAssetId: PLATE_ID, options };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    expect(value.warnings.join(" ")).toMatch(/The plate's sky was brought toward the colour asked \(red 0\.748, green 0\.782, blue 0\.821; amount 1, reach 26\), before anything else was done to the plate\. The plate's own sky measured as lightness /);
+    expect(value.warnings.join(" ")).toMatch(/It does not draw clouds/);
+    const other = (finish: Rec) => (validateMaskInOptions({ finish: { ...asked.finish, ...finish } }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_amount: 0 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_b: 0.9 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_reach: 30 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_amount: 0.5 }) })).toMatchObject({ ok: false });
+  });
+});

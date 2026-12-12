@@ -20,7 +20,7 @@ import {
   maskInSummary,
   takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, MASK_IN_SHAPES, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInVerdict } from "./maskIn.ts";
+import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, MASK_IN_PLATE_EDGE, MASK_IN_SHAPES, MASK_IN_SKY_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInSkyCautions, maskInVerdict, validateMaskInOptions } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -417,12 +417,28 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 });
 
-describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211200000_mask_in_matte_shapes.sql), read as text and held to the same numbers", () => {
+describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211220000_mask_in_sky.sql), read as text and held to the same numbers", () => {
   const first = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
   const edge = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
   const shadowSql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
-  const sql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
-  const door = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
+  const shapesSql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
+  const skyDoor = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
+  const shapesDoor = shapesSql.slice(shapesSql.indexOf("create or replace function public.queue_mask_in"));
+  // the sky door less what it adds: its marked block (the two rules of a sky colour), its one variable and its five
+  // rows of bounds. The sentence that lists the finish's numbers and the description are compared by their own tests.
+  const lessSky = (text: string) => {
+    const out: string[] = [];
+    let inBlock = false;
+    for (const line of text.split("\n")) {
+      if (/^\s*-- ---- sky/.test(line)) inBlock = true;
+      if (!inBlock) out.push(line);
+      if (/^\s*-- ---- end of sky/.test(line)) inBlock = false;
+    }
+    return out.filter((line) => !/^\s+v_sky integer;$/.test(line) && !/when 'sky_(r|g|b|amount|reach)'/.test(line)).join("\n");
+  };
+  // the tests below, written for the doors before it, read the newest door less the sky
+  const door = lessSky(skyDoor);
   const firstDoor = first.slice(first.indexOf("create or replace function public.queue_mask_in"));
   const edgeDoor = edge.slice(edge.indexOf("create or replace function public.queue_mask_in"));
   const shadowDoor = shadowSql.slice(shadowSql.indexOf("create or replace function public.queue_mask_in"));
@@ -445,13 +461,60 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121120
     return out.filter((line) => !/^\s+v_(shapes|shape|point|i|shape_last) (jsonb|integer);$/.test(line) && !/octet_length\(v_options::text\) >/.test(line) && !/if v_key not in \('frame_map'/.test(line) && !/raise exception 'the options have no/.test(line)).join("\n");
   };
 
+  it("is the matte-shapes door with five more finish numbers on the plate's sky, the two rules of a sky colour, and nothing else changed", () => {
+    const strip = (text: string) =>
+      text
+        .split("\n")
+        .filter((line) => !/^\s*--/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .join("\n");
+    expect(strip(door)).toBe(strip(shapesDoor));
+    // and the lines left out of that comparison differ only by what the sky adds to each
+    const one = (text: string, mark: RegExp) => text.split("\n").filter((line) => mark.test(line));
+    expect(one(skyDoor, /raise exception 'finish has no/)).toEqual(one(shapesDoor, /raise exception 'finish has no/).map((line) => line.replace("shadow and shadow_soft'", "shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount and sky_reach'")));
+    expect(one(skyDoor, /^  'Queue the \$0 mask-in/)).toEqual(
+      one(shapesDoor, /^  'Queue the \$0 mask-in/).map((line) =>
+        line.replace(
+          "shadow 0 lays none), matte_shapes",
+          "shadow 0 lays none; sky_r, sky_g, sky_b, sky_amount and sky_reach, which bring the plate''s sky toward a given colour only when asked: a colour shift on the plate, found by the sky''s own colour, that draws no clouds, sky_amount 0 leaves the sky as it is), matte_shapes",
+        ),
+      ),
+    );
+    expect(skyDoor).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(skyDoor).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
+    expect(skyDoor).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
+    expect(sql).toContain("notify pgrst, 'reload schema';");
+    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(skyDoor).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|never him|touches his pixels/i);
+  });
+
+  it("holds a sky colour to the worker's two rules: all three numbers or none, and no amount without a colour", () => {
+    const block = skyDoor.slice(skyDoor.indexOf("-- ---- sky"), skyDoor.indexOf("-- ---- end of sky"));
+    expect(block).toContain("v_sky := (v_finish ? 'sky_r')::integer + (v_finish ? 'sky_g')::integer + (v_finish ? 'sky_b')::integer;");
+    expect(block).toContain("if v_sky not in (0, 3) then");
+    expect(block).toContain("raise exception 'finish.sky_r, sky_g and sky_b are one colour (the colour the plate''s sky is brought to): give all three, or none';");
+    expect(block).toContain("if v_sky = 0 and v_finish ? 'sky_amount' then");
+    expect(block).toContain("if (v_finish ->> 'sky_amount')::numeric > 0 then");
+    expect(block).toContain("raise exception 'finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out';");
+    // it stands after the loop that holds every value to a number in its bounds, inside the finish's own "if"
+    const loopEnd = skyDoor.indexOf("    end loop;\n    -- ---- sky");
+    expect(loopEnd).toBeGreaterThan(skyDoor.indexOf("for v_key, v_value in select * from jsonb_each(v_finish) loop"));
+    expect(skyDoor).toContain("    -- ---- end of sky\n  end if;\n");
+    // the same two sentences, less the SQL's doubled quote and its "finish." for the worker's "options.finish."
+    const errors = (raw: unknown) => (validateMaskInOptions(raw) as { errors: string[] }).errors;
+    expect(errors({ finish: { sky_r: 0.7 } })[0]).toBe("options.finish.sky_r, sky_g and sky_b are one colour (the colour the plate's sky is brought to): give all three, or none");
+    expect(errors({ finish: { sky_amount: 0.5 } })[0]).toBe("options.finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out");
+  });
+
   it("is the shadow door with matte_shapes and its checks, a larger options size, and nothing else changed", () => {
+    // the sentence that lists the finish's numbers now ends with the sky's five: the test above holds that line to
+    // the matte-shapes door's, which is the shadow door's
     const strip = (text: string) =>
       lessShapes(text)
         .split("\n")
-        .filter((line) => !/^\s*--/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
+        .filter((line) => !/^\s*--/.test(line) && !/raise exception 'finish has no/.test(line) && !/^  'Queue the \$0 mask-in/.test(line))
         .join("\n");
     expect(strip(door)).toBe(strip(shadowDoor));
+    expect(shapesDoor.split("\n").filter((line) => /raise exception 'finish has no/.test(line))).toEqual(shadowDoor.split("\n").filter((line) => /raise exception 'finish has no/.test(line)));
     expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
@@ -513,7 +576,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121120
   });
 
   it("holds every finish number to the bounds the worker and the edge function hold it to, and knows no other", () => {
-    const rows = [...door.matchAll(/when '([a-z_]+)' then v_low := ([0-9.]+); v_high := ([0-9.]+);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]);
+    const rows = [...skyDoor.matchAll(/when '([a-z_]+)' then v_low := ([0-9.]+); v_high := ([0-9.]+);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]);
     expect(Object.fromEntries(rows)).toEqual(MASK_IN_BOUNDS);
     expect(rows.map((r) => r[0])).toEqual(Object.keys(MASK_IN_FINISH));
     // the wrap stops at the PROBLEM_INDEX limit on both sides
@@ -821,5 +884,144 @@ describe("a mask-in with hand-given shapes on his matte (a real run kept as work
     const older = JSON.parse(JSON.stringify(plain.maskIn));
     delete ((older.report as Rec).matte as Rec).shapes;
     expect(errorOf(acceptMaskIn(older, plain.spec, { plateAssetId: plain.plateAssetId, options: plain.options }))).toMatch(/does not say whether hand-given shapes changed his matte/);
+  });
+});
+
+describe("a mask-in with the plate's sky brought to a colour (a real run kept as workers/blender/__fixtures__/maskInBodySky.json)", () => {
+  const sky = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodySky.json", "utf8")) as { spec: Rec; plateAssetId: string; options: MaskInOptions; maskIn: Rec };
+  const skyBound = { plateAssetId: sky.plateAssetId, options: sky.options };
+  const skyChanged = (edit: (b: { report: Rec }) => void, over: Partial<typeof skyBound> = {}) => {
+    const copy = JSON.parse(JSON.stringify(sky.maskIn));
+    edit(copy);
+    return acceptMaskIn(copy, sky.spec, { ...skyBound, ...over });
+  };
+  const said = (b: { report: Rec }) => b.report.sky as Rec;
+
+  it("is accepted for the job that asked for it, and the kept report says the colour measured, the target, the reach and amount, and what the key touched", () => {
+    expect(sky.options.finish).toMatchObject({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+    const got = acceptMaskIn(sky.maskIn, sky.spec, skyBound);
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    const kept = report.sky as Rec;
+    const raw = (sky.maskIn.report as Rec).sky as Rec;
+    expect(kept).toMatchObject({ asked: true, applied: true, found: true, target_rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, least_share: 0.02, top_share: 0.3, sampled_frames: [1, 2, 3, 4, 6], sampled_plate_frames: [1, 2, 3, 4, 6] });
+    expect(kept.measured_lab).toEqual(raw.measured_lab);
+    expect(kept.target_lab).toEqual(raw.target_lab);
+    expect(kept.shift_lab).toEqual(raw.shift_lab);
+    const touched = kept.touched as Rec;
+    const share = touched.share as number[];
+    expect(share).toEqual((raw.touched as Rec).share);
+    expect(touched.share_at).toEqual({ first: share[0], middle: share[2], last: share[5] });
+    expect(touched.share_least).toBe(Math.min(...share));
+    expect(touched.share_most).toBe(Math.max(...share));
+    // AVT's own words and numbers for the key, the same the worker wrote
+    expect(kept.key).toEqual(raw.key);
+    expect(kept.what).toBe(raw.what);
+    expect(kept.how).toMatch(/^once for the render/);
+    expect(kept.limits).toEqual([...MASK_IN_SKY_LIMITS]);
+    expect(raw.limits).toEqual([...MASK_IN_SKY_LIMITS]);
+    const order = (report.finish as Rec).order as string[];
+    expect(order.slice(0, 2)).toEqual(["the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate", "card over plate (straight alpha)"]);
+    expect(order).toEqual(((sky.maskIn.report as Rec).finish as Rec).order);
+    expect((report.proof as Rec).levels).toBe(0);
+    // what was done to his pixels reads the same from the worker's own report and from the kept one
+    expect(report.his_pixels).toEqual(maskInHisPixels(sky.maskIn.report as Rec));
+    expect((report.his_pixels as Rec).plate).toBe(`the plate's sky was brought toward the colour asked (red 0.748, green 0.782, blue 0.821; amount 1, reach 26), a colour shift on the plate and a test until the owner judges it; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate. ${MASK_IN_PLATE_EDGE}`);
+    expect(((sky.maskIn.report as Rec).his_pixels as Rec).plate).toBe((report.his_pixels as Rec).plate);
+    const line = (report.warnings as string[]).find((w) => w.startsWith("The plate's sky was brought toward the colour asked"));
+    expect(line).toMatch(/\(red 0\.748, green 0\.782, blue 0\.821; amount 1, reach 26\), before anything else was done to the plate\. The plate's own sky measured as lightness [\d.]+ of 100, green-to-red [+-][\d.]+, blue-to-yellow -[\d.]+, read once for the render from the smooth part of the top 30% of 5 plate frames \([\d.]+% of the pixels looked at were smooth\); the target is lightness 80\.01 of 100, green-to-red -1\.03, blue-to-yellow -5\.98\./);
+    expect(line).toMatch(/The key touched [\d.]+% of the plate's pixels on the first frame, [\d.]+% on the middle and [\d.]+% on the last \(from [\d.]+% to [\d.]+% over the shot\)\. It changes the plate\./);
+    expect(line).toMatch(/Its limits: \(1\) it shifts colour\. It does not draw clouds.*\(2\) the sky is found by its colour, not by its shape.*With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it\. Look at the stills\. \(3\) parts of the sky further than the reach from its middle colour are not moved.*Where the sky grades out of the reach a band can show.*Look at the sky from top to horizon\. \(4\) the plate's own sky colour is read once.*leave this off for a shot with no sky\. \(5\) the same measured colour and the same target are used on every frame.*\(6\) only what the key reaches moves.*\(7\) it is a draft step: a test until the owner judges it\.$/);
+    // the worker's own report words it the same
+    expect(maskInVerdict(sky.maskIn.report as Rec).lines).toContain(line);
+    // the kept run brings a deep blue sky to a pale haze at reach 26: a large shift beside the key's falloff. The kept report
+    // warns of a band, in words built here from the report's own numbers, and the worker's own report said the same (less the
+    // capital). Its sky is far from grey, so nothing is said of a pale sky.
+    const band = (report.warnings as string[]).filter((w) => w.startsWith("The sky's shift is large beside the key's falloff"));
+    expect(band).toHaveLength(1);
+    expect(band[0]).toMatch(/^The sky's shift is large beside the key's falloff: the keyed colour moves [\d.]+ \(in the key's own colour distance, the amount included\) while the key falls from whole to nothing over 15\.6, [\d.]+ times the most that keeps the sky's tones in order\. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon\. A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate\.$/);
+    expect(band).toEqual(maskInSkyCautions(report.sky as Rec));
+    expect((sky.maskIn.report.warnings as string[])).toContain(band[0].charAt(0).toLowerCase() + band[0].slice(1));
+    expect((report.warnings as string[]).indexOf(band[0])).toBe((report.warnings as string[]).indexOf(line as string) + 1);
+    expect((report.warnings as string[]).some((w) => /sky is pale/.test(w))).toBe(false);
+    // the same report with a pale sky measured: the kept words say so as well (the warning is built from the report's numbers)
+    const pale = maskInSkyCautions({ ...(report.sky as Rec), measured_lab: [80, -1, -6], shift_lab: [-2, 0.5, -3] });
+    expect(pale).toEqual(["The plate's sky is pale (its colour is 6.1 from grey, and the reach is 26): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it. Look at the stills."]);
+    expect(JSON.stringify(report)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|not touched/i);
+  });
+
+  it("is refused when the report's account of the sky is not what the job asked: asked and not said, said and not asked, another colour, amount or reach", () => {
+    const other = (finish: Rec) => ({ ...sky.options, finish: { ...sky.options.finish, ...finish } });
+    // the same report for a job that asked for no sky, another colour, another amount or another reach
+    expect(errorOf(skyChanged(() => {}, { options: other({ sky_amount: 0 }) }))).toMatch(/sky_amount/);
+    expect(errorOf(skyChanged(() => {}, { options: other({ sky_b: 0.9 }) }))).toMatch(/sky_b/);
+    expect(errorOf(skyChanged(() => {}, { options: other({ sky_reach: 30 }) }))).toMatch(/sky_reach/);
+    // the settings agree and the report's own account does not
+    expect(errorOf(skyChanged((b) => void delete b.report.sky))).toMatch(/does not say whether the plate's sky was brought to a colour/);
+    expect(errorOf(skyChanged((b) => void (said(b).asked = false)))).toMatch(/asked for the plate's sky to be brought to a colour, and the report does not say it was asked/);
+    expect(errorOf(skyChanged((b) => void (said(b).applied = false)))).toMatch(/says the plate has a sky to read and does not say it was shifted/);
+    expect(errorOf(skyChanged((b) => void (said(b).target_rgb = [0.748, 0.782, 0.9])))).toMatch(/sky colour is not the one this mask-in asked for/);
+    expect(errorOf(skyChanged((b) => void (said(b).amount = 0.5)))).toMatch(/sky amount and reach are not the two this mask-in asked for/);
+    expect(errorOf(skyChanged((b) => void (said(b).reach = 40)))).toMatch(/sky amount and reach are not the two/);
+    // the frames the sky was read on are the ones it is read on, paired to the plate as AVT pairs it
+    expect(errorOf(skyChanged((b) => void (said(b).sampled_frames = [1])))).toMatch(/read on the frames it is read on/);
+    expect(errorOf(skyChanged((b) => void (said(b).sampled_plate_frames = [1, 2, 3, 4, 5])))).toMatch(/read on the frames it is read on/);
+    expect(errorOf(skyChanged((b) => void (said(b).top_share = 0.5)))).toMatch(/top 30% of the plate, with 2% smooth as the least/);
+    expect(errorOf(skyChanged((b) => void (said(b).least_share = 0)))).toMatch(/top 30% of the plate, with 2% smooth as the least/);
+    expect(errorOf(skyChanged((b) => void delete said(b).smooth_share))).toMatch(/how much of the top of the plate is smooth/);
+    // a shift where the report itself measured no sky
+    expect(errorOf(skyChanged((b) => void (said(b).smooth_share = 0.01)))).toMatch(/shifted where it measured no sky to read/);
+    // at the line itself: the script decides "found" on the share as it reports it (five places), so a true share of
+    // 0.019996 arrives as 0.02 with a sky found and shifted, and is accepted here; 0.01999 with a shift is refused
+    expect(skyChanged((b) => void (said(b).smooth_share = 0.02))).toMatchObject({ ok: true });
+    expect(errorOf(skyChanged((b) => void (said(b).smooth_share = 0.01999)))).toMatch(/shifted where it measured no sky to read/);
+    expect(readFileSync("workers/blender/mask_in_comp.py", "utf8")).toMatch(/share = round\(float\(len\(values\)\) \/ looked, 5\) if looked else 0\.0\n    found = share >= SKY_LEAST\n/);
+    // the target is the colour asked, worked out here again; the shift is the amount times (target less measured)
+    expect(errorOf(skyChanged((b) => void (said(b).target_lab = [70, -1.03, -5.98])))).toMatch(/sky target is not the colour this mask-in asked for/);
+    expect(errorOf(skyChanged((b) => void (said(b).shift_lab = [10, 0, 10])))).toMatch(/sky shift is not the amount asked times/);
+    expect(errorOf(skyChanged((b) => void delete said(b).measured_lab))).toMatch(/the plate's own sky colour, the target and the shift as three numbers each/);
+    expect(errorOf(skyChanged((b) => void (said(b).measured_lab = [150, 0, 0])))).toMatch(/three numbers each/);
+    expect(errorOf(skyChanged((b) => void ((said(b).touched as Rec).share = [0.4, 0.4])))).toMatch(/on every frame, the share of the plate's pixels the sky key touched/);
+    expect(errorOf(skyChanged((b) => void ((said(b).touched as Rec).share_full = [1, 1, 1, 1, 1, 1])))).toMatch(/the share of the plate's pixels the sky key touched and the share it took fully/);
+    expect(errorOf(skyChanged((b) => void delete said(b).touched))).toMatch(/the sky key touched/);
+    // and the plain run, for a plain job, says no sky was asked; said to have one, it is refused
+    expect(errorOf(changed((b) => void ((b.report.sky as Rec).asked = true)))).toMatch(/asked for the plate's sky as it is, and the report says a sky colour was asked for/);
+    expect(errorOf(changed((b) => void ((b.report.sky as Rec).applied = true)))).toMatch(/asked for the plate's sky as it is/);
+    expect(errorOf(changed((b) => void delete b.report.sky))).toMatch(/does not say whether the plate's sky was brought to a colour/);
+    const plainKept = (acceptMaskIn(kept.maskIn, kept.spec, bound) as { value: MaskInResult }).value.report;
+    expect(plainKept.sky).toEqual({ asked: false, applied: false });
+    expect((plainKept.warnings as string[]).some((w) => /sky/.test(w))).toBe(false);
+    expect((plainKept.his_pixels as Rec).plate).toBe("the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    // a worker older than these numbers reports thirteen settings: refused before the plate is read
+    expect(errorOf(changed((b) => { for (const k of ["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"]) delete ((b.report.finish as Rec).settings as Rec)[k]; }))).toMatch(/was not run with the sky_r this mask-in asked for \(0\)/);
+  });
+
+  it("keeps a plate with no sky to read as a thing to know, not a refusal: nothing was changed, and the report says so", () => {
+    // the worker's account when under 2% of the top of the plate is smooth: asked, not found, not applied, no key
+    const none = (b: { report: Rec }) => {
+      const s = said(b);
+      for (const k of ["measured_lab", "target_lab", "shift_lab", "key", "touched", "limits"]) delete s[k];
+      Object.assign(s, { applied: false, found: false, measured_lab: null, measured_rgb: null, smooth_share: 0.004, what: "a sky colour was asked for and the plate has no sky to read" });
+      ((b.report.finish as Rec).order as string[]).shift();
+    };
+    const got = skyChanged(none);
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    expect(report.sky).toMatchObject({ asked: true, applied: false, found: false, target_rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, smooth_share: 0.004, least_share: 0.02 });
+    expect(report.sky).not.toHaveProperty("touched");
+    expect(report.sky).not.toHaveProperty("measured_lab");
+    expect(((report.finish as Rec).order as string[])[0]).toBe("card over plate (straight alpha)");
+    expect((report.his_pixels as Rec).plate).toBe("a sky colour was asked for and the plate has no sky to read: its sky is left as it is; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    expect(report.warnings as string[]).toContain("A sky colour was asked for (red 0.748, green 0.782, blue 0.821) and the plate has no sky to read: only 0.4% of the pixels looked at (the top 30% of 5 plate frames) are smooth, and 2% is the least. Nothing of the plate was changed for it, and the job went on.");
+    // said found where it measured under the least, or not found where it measured over it, is refused
+    expect(errorOf(skyChanged((b) => { none(b); said(b).smooth_share = 0.5; }))).toMatch(/says the plate has a sky to read and does not say it was shifted/);
+    expect(errorOf(skyChanged((b) => { none(b); said(b).found = true; }))).toMatch(/shifted where it measured no sky to read/);
+  });
+
+  it("reads a stored row that gives a sky colour alone as the whole shift at the resting reach", () => {
+    const row = { id: MASK, status: "queued", job_id: JOB, guide_id: GUIDE, shot_id: SHOT_ID, spec_revision: 4, plate_asset_id: PLATE, options: { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 } } };
+    expect(maskInMatchesJob(row, JOB)).toMatchObject({ ok: true, options: { finish: { ...MASK_IN_FINISH, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 } } });
+    expect(errorOf(maskInMatchesJob({ ...row, options: { finish: { sky_r: 0.7 } } }, JOB))).toMatch(/options do not pass/);
+    expect(errorOf(maskInMatchesJob({ ...row, options: { finish: { sky_amount: 0.5 } } }, JOB))).toMatch(/options do not pass/);
   });
 });

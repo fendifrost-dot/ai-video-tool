@@ -1523,8 +1523,8 @@ nothing that is trusted.
    unlit, the matte as alpha, 16-bit RGBA, one frame a guide frame. This is the one resample of his take (below).
 5. Only when the finish asks for his shadow: `mask_in_shadow.py` (Blender, EEVEE) renders the shadow factor on one
    flat ground plane at the height of his contact, lit by the set plan's sun; the set is not built (below).
-6. `mask_in_comp.py` (no Blender) brings the plate to his white and lays his shadow on it when asked, lays the card
-   over the plate, runs the outline finish, writes each pre-grain
+6. `mask_in_comp.py` (no Blender) brings the plate's sky toward a given colour when asked, brings the plate to his
+   white and lays his shadow on it when asked, lays the card over the plate, runs the outline finish, writes each pre-grain
    frame to disk, **reads the written frames back and takes the proof on them**, writes the five stills, and then
    one film grain, last.
 7. The worker encodes the clip (silent, 24 fps, libx264), makes the song review copy when the project has a song,
@@ -1635,6 +1635,9 @@ set per render, 0 switches a step off, and none is a rule:
 | `scene_gain_r`, `scene_gain_g`, `scene_gain_b` | 1 | 0.2 to 2 each | **Off at 1.** On the PLATE only: each plate channel multiplied in linear light, before he is laid over it (below). |
 | `shadow` | 0 | 0 to 0.9 | **Off at 0.** On the PLATE only: his shadow, cast on one flat ground plane at the height of his contact, the share of the sun's light it takes at its darkest (below). |
 | `shadow_soft` | 4 | 0 to 12 | The sun's width in degrees for the shadow: how soft its edge is. Read only when `shadow` is over 0. |
+| `sky_r`, `sky_g`, `sky_b` | none (stored as 0) | 0 to 1 each | **Off unless given, all three or none.** On the PLATE only: the colour the plate's sky is brought toward, sRGB (below). It shifts colour; it draws no clouds. |
+| `sky_amount` | 1 with a sky colour, 0 without | 0 to 1 | How much of the sky's shift is applied. **0 is off.** Refused when given with no sky colour. |
+| `sky_reach` | 26 | 8 to 60 | How far from the plate's own sky colour the shift reaches, as a CIE Lab distance. Read only when a sky colour is given. |
 
 There is no median, hold, freeze, dip-fill, flow-carry or re-key of the matte, and no per-frame colour gate
 (`docs/PROBLEM_INDEX.md`, "Never"). The matte is used as it came, unless a render moves `matte_floor` or
@@ -1833,6 +1836,100 @@ run and the composite is handed no shadow.
   there. (5) Nothing else of the plate casts onto him, and he takes no light from it. (6) It is a draft step: a test
   until the owner judges it.
 
+**The plate's sky brought to a colour** (`sky_r`, `sky_g`, `sky_b`, `sky_amount`, `sky_reach`; built 11 Dec 2026; a
+test, not judged by him). One plate of a scene can come back with another sky than the others: on Meditate scene 1
+one plate has a deep blue sky (CIE Lab about lightness 50, green-to-red +2, blue-to-yellow -36; OBSERVED by the
+agent that runs the build, measured outside this job) and the others a pale haze (about 80, -1, -6). These five
+numbers bring one plate's sky toward a colour that is given. **It shifts colour. It does not draw clouds**, and it
+does not change the shape of the sky or of anything in it.
+
+- *The numbers.* `sky_r`, `sky_g`, `sky_b` are the colour the sky is brought to, sRGB 0 to 1: all three, or none
+  (one or two is refused in words, at the SQL door and in the shared rules the worker, the edge function and the
+  MCP tool run). `sky_amount`, 0 to 1,
+  is how much of the shift is applied: with a colour given and no amount it is 1; an amount with no colour is
+  refused. `sky_reach`, 8 to 60 (26 when left out), is how far from the plate's own sky colour the shift reaches,
+  as a distance in CIE Lab. A stored finish always holds all five as numbers: with no sky asked they are 0, 0, 0,
+  amount 0 and reach 26, and **amount 0 is "off"** (the colour 0, 0, 0 is then not black, it is "none given").
+- *The measurement, once for the render.* Before the first frame the job reads up to five plate frames spread
+  evenly through the shot (the first, the middle and the last among them; `maskIn.mjs maskInSkyFrames`, the plate
+  frame each of those guide frames shows). On each it takes the top 30% of the frame and keeps the smooth part:
+  where the lightness, blurred 2 px, changes by less than 0.5 of 100 from one pixel to the next (both as at 1080
+  wide), taken in by 3 px. The plate's own sky colour is the middle value of those pixels, each of the three Lab
+  numbers by itself. **If under 2% of the pixels looked at are smooth, the plate has no sky to read: nothing of the
+  plate is changed for it, the job goes on, and the report and a "thing to know" say so.** It is not a failure.
+- *The key, per frame.* For each plate pixel, d = sqrt(da^2 + db^2 + 0.25 x dL^2) from the measured sky colour. The
+  weight is 1 within 0.4 x reach and falls smoothly (a smoothstep) to 0 at the reach; it is then blurred 1.5 px at
+  1080 wide (scaled with the frame). It is a rule on colour alone, the same on every frame: it is not an outline
+  found frame by frame. **The key does have an edge, in colour.** Where the plate's colour passes out of the reach
+  (a sky grading toward a pale horizon, a cloud) the shift stops, and a band can show there. The steepest the
+  falloff gets is 1.5 / (0.6 x reach) per unit of colour distance, so when 1.5 x shift / (0.6 x reach) is over 1
+  (the shift measured in the key's own distance, the amount included) a colour a little further from the sky's
+  middle colour ends up on the other side of one a little nearer: the tones reverse. OBSERVED on a synthetic sky
+  grading from deep blue to near white, target haze, reach 26: lightness falls back by about 14 of 100 across the
+  band (the reviewer of this change measured 15 on another synthetic sky). The report warns when that ratio is over 1; the
+  warning does not stop the job. A smaller `sky_amount` makes it gentler; so does a wider reach, which takes in
+  more of the plate.
+- *The shift.* Each pixel the key reaches moves, in CIE Lab, by weight x amount x (target - measured sky colour).
+  The same measured colour and the same target on every frame. A pixel the key does not reach is the very value
+  that was decoded.
+- *Where it runs.* On the plate only, first: before the scene gain, before his shadow and before he is laid over
+  it. **With a scene gain on, the finished sky is the target times the gain (in linear light), not the target**:
+  give the target as the sky should be before the gain, or look at the result. It reads nothing of him. The proof is taken as before with it on, and is 0 in the tests and on the kept run.
+  What it does to him is what any plate number does (above): at his soft edge and in the wrap band the picture is
+  a mix of him and the plate as finished.
+- *Off is the picture as it was.* With no sky asked no step runs: the plate is the very array that was decoded, and
+  the written frames are byte for byte those of `main` at 95eac165 (tested in Python against that commit's own
+  `mask_in_comp.py` on the same synthetic job, on a noise plate and on a plate with a sky, with the finish off, at
+  the chain's numbers and with a sky colour written down at amount 0).
+- *Its limits, as the report says them.* (1) It shifts colour. It does not draw clouds, and it does not change the
+  shape of the sky or of anything in it. (2) The sky is found by its colour, not by its shape: anything else in the
+  plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is
+  shifted with it, and a wider reach takes in more of the plate. With a pale or grey sky, pale stone, white cloth
+  and cloud are within the reach and move with it. Look at the stills. (3) Parts of the sky further than the reach
+  from its middle colour are not moved: a sky that grades from a deep colour to a pale horizon is shifted near its
+  middle colour and left as it is beyond the reach. Where the sky grades out of the reach a band can show, and
+  with a large shift its tones can reverse there. Look at the sky from top to horizon. (4) The plate's own sky
+  colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky
+  there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky. (5)
+  The same measured colour and the same target are used on every frame: a sky that changes through the shot is
+  shifted as if it did not. (6) Only what the key reaches moves. The ground, the walls and the light on them stay
+  as the plate has them, so the light on the place can disagree with the new sky: look at it. (7) It is a draft
+  step: a test until the owner judges it.
+- *A pale sky takes in neutral things.* The reach is a distance from the plate's own sky colour. A deep blue sky
+  is far from grey, so stone and white cloth are outside a reach of 26. A pale haze sky (about 80, -1, -6) is
+  nearly grey, and then they are inside it: the reviewer of this change measured a key of 0.76 on pale stone, 0.71
+  on mid-grey stone and 1.00 on a white robe at reach 26 (OBSERVED, the reviewer's numbers; against a deep blue sky
+  the same things key 0.00). On the plate layer that cannot reach him, but it does move the stone and any cloth in the
+  plate. The report warns when the measured sky's colour is nearer grey than the reach (sqrt(a^2 + b^2) under
+  `sky_reach`); the warning does not stop the job. Lower the reach, or expect the pale parts of the plate to move.
+- *Why on the plate only.* A try on one frame outside this job (by the agent that runs the build; OBSERVED, not in
+  the repo) left his robe and the stone untouched at reach 26 and began to touch teal cloth at 34. On the plate
+  layer a key that wide still cannot reach him: he is laid over afterwards.
+- *What the report says* (`sky`): whether a sky colour was asked and whether it was applied; the colour measured
+  (`measured_lab`, and as sRGB), the share of the pixels looked at that were smooth, the frames it was read on; the
+  target (`target_rgb`, `target_lab`), the amount, the reach and the shift; the key's rule and its blur in pixels;
+  and on every guide frame the share of the plate's pixels the key touched (a weight of 0.01 or more) and the share
+  it took fully, with the first, middle and last said in the "thing to know". `edit-render-worker-api` holds each
+  of these to what the mask-in asked: the target worked out again from the numbers asked, the shift as the amount
+  times the difference, the frames it must have been read on, and "found" against the 2% (the script decides
+  "found" on the share as the report gives it, to five places, so the two cannot disagree at the line). The two
+  warnings above (a large shift, a pale sky) are worked out from the report's own numbers on both sides.
+- *Time.* OBSERVED on this machine on a synthetic noise frame: about 0.4 s a frame at 1080 by 1920 and 0.2 s at 720
+  by 1280, so under a minute more for a 131-frame shot. Not measured on a real plate.
+- *The smoothness numbers are not tuned on a real plate.* 0.5, 2 px and 3 px were chosen on synthetic pictures
+  (a flat colour, a gradient, noise, test bars). A hazy or cloudy real sky may give a smaller smooth share than
+  expected; the report gives the share, and under 2% the job says the plate has no sky.
+
+**Bringing the sky numbers live.** The migration `20261211220000_mask_in_sky.sql` (through Lovable) is safe by
+itself at any time: it only lets five more keys through the door, and until it is in the door refuses them. The
+rest goes up in ONE window with no mask-in queued or running: `edit-render-worker-api` and `avt-mcp` (redeployed)
+and the Studio worker (pulled and restarted). In between, every mask-in is refused, sky asked or not: a stored
+finish is handed to the worker with every number filled in, so a worker from before these numbers refuses every
+job the new edge function hands it (eighteen numbers where it knows thirteen), and an edge function from before
+them refuses every report the new worker sends (eighteen settings and a `sky` record it did not ask for). The
+front end is published for the panel's fields and words. Anything refused in that window cost $0 and is queued
+again. Merging does none of these.
+
 **Bringing the five plate numbers live.** As with the matte numbers: a worker from before them refuses a job whose
 options name them, and `edit-render-worker-api` refuses a report whose finish has eight settings. The Studio worker
 is pulled and restarted and the function is redeployed in one window with no mask-in queued or running; the
@@ -1888,8 +1985,13 @@ only.
   written frames at 0, a written frame that differs in the deep core stopping the run with no report (the file on
   disk is changed for real, nothing is patched), the reach of the finish against what the finish really changes,
   each finish step, the edge tween changing no pixel, a frame depending on no other frame, the grain once and
-  last, the head still cut and not resized, the marked still, the cut-to-black count, the report. Synthetic
-  frames. **Not in CI.**
+  last, the head still cut and not resized, the marked still, the cut-to-black count, the report. The plate's sky:
+  the Lab conversion against OpenCV's and back, the key's shape (1 inside 0.4 of the reach, 0 at the reach, a
+  difference in lightness counting a quarter), a blue sky brought to the haze colour with the ground bit for bit
+  as decoded, his core at proof 0 with the line printed, a plate with no smooth top left byte for byte with the job
+  going on and saying so, the 2% line from both sides, one measurement for the whole shot, the amount and the
+  reach, the sky before the gain, and, with no sky asked, the written frames byte for byte those of `main` at
+  95eac165. Synthetic frames. **Not in CI.**
 - `mask_in_shapes_test.py` (numpy and OpenCV, ffmpeg when present, no Blender): a square on the pixel grid fills
   exactly its pixels, an edge half way through a pixel covers half of it, the feather reaches 2 x feather px and no
   further, a cut takes exactly the shape out and leaves every colour byte, an add never lowers the matte, the order
@@ -1920,7 +2022,9 @@ only.
   run's as `maskInBodyFirmed.json`, a run with the three gains and the shadow on, with the Meditate terrace
   plan's sun, as `maskInBodyShadow.json`, and a run with four hand-given shapes and the shadow on as
   `maskInBodyShapes.json` (an add of a 30 px square giving exactly 900 more pixels over alpha 0.5, a cut at his base
-  moving the shadow's contact row to it, a shape that changes nothing warned). Also: a
+  moving the shadow's contact row to it, a shape that changes nothing warned), and a run with the plate's sky
+  brought to a colour as `maskInBodySky.json` (a flat blue band over test bars: a pixel of the sky lands on the
+  colour asked within 4 levels, proof 0). Also: a
   30 fps take stopping before any decode, 23.976 passing, `take_frame_map` going on; a synthetic untagged 720p
   clip read wrong without the rule and within 2 levels with it; a failure sentence carrying no link, token or path.
 - `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,
@@ -1953,6 +2057,10 @@ only. No picture from this job has been judged by him.
   sun, the plate's own shadows can point another way, and nothing of the plate casts onto him. No contact line is
   drawn under him.
 - The scene-to-his-white gains are typed by hand. Nothing here reads them off the plate.
+- The sky's target colour is typed by hand too: nothing here reads it off another shot's plate. The sky step
+  (`sky_r`, `sky_g`, `sky_b`, above) is not live until its migration is applied, the two functions are redeployed
+  and the worker is restarted; it has run on synthetic pictures only, and it shifts colour: it does not draw
+  clouds, change the light on the ground, or match the rest of the plate's colour to another shot.
 - `edge_tween` applies nothing (above). If his outline flashes on a held take frame, that is a case for the
   PROBLEM_INDEX row, measured first, and not for this job to guess at.
 - The matte is not made here. A matte that carries background round his ear (take 6547: the grey

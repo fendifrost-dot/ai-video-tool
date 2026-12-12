@@ -17,6 +17,7 @@ import {
   MASK_IN_FPS,
   MASK_IN_HIS_PIXELS_LINE,
   MASK_IN_SHAPES_NOT_TRACKED,
+  MASK_IN_SKY,
   maskInCardOf,
   maskInHisPixels,
   maskInProofLine,
@@ -51,6 +52,44 @@ export const PLATE_FINISH_WORDS =
   "It falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor. The guide's set and its stand-in people are not in that pass: under a roof or inside a hall his shadow is still drawn, so leave it off there. " +
   "The plate's own light is whatever the generator drew: his shadow can point another way than the plate's own shadows, so look at it. Nothing of the plate casts onto him and he takes no light from it. " +
   "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+
+const SKY = MASK_IN_SKY as { top: number; least: number };
+/**
+ * What the five sky numbers of the finish do, said beside their inputs: the plate's sky only, never him, only
+ * when asked, what is measured, its limits (it shifts colour and draws no clouds), and a test until he judges it.
+ */
+export const SKY_FINISH_WORDS =
+  "Sky r, sky g and sky b bring the plate's sky toward a colour you give (red, green and blue, each 0 to 1): give all three, or none. Use them to bring one plate's sky to the sky colour of the other shots. Left empty the sky is as the plate has it. " +
+  "Sky amount is how much of the shift is applied: left empty it is 1 when a colour is given, the whole shift, and 0 when none is; 0 leaves the sky as it is. Sky reach is how far from the plate's own sky colour the shift reaches: a wider reach takes in more of the plate. " +
+  `The plate's own sky colour is measured once for the render, from the smooth part of the top ${SKY.top * 100}% of the plate, and the same measured colour and the same target are used on every frame. Each pixel of the plate is moved by how near its colour is to the measured sky colour, before the scene gain, before his shadow and before he is laid over it: with a scene gain on, the finished sky is the colour given times the gain, not the colour given. ` +
+  "It shifts colour. It does not draw clouds, and it does not change the shape of the sky. The sky is found by its colour, not by its shape: water, a reflection or pale blue cloth of a near colour is shifted with it, and with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it, so look at the stills and lower the reach if something else moved. " +
+  "Parts of the sky further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band can show: look at the sky from top to horizon. The report warns when the shift is large enough for that, and when the plate's sky is pale. " +
+  `The ground and the walls keep the plate's own light, which can disagree with the new sky. A plate with almost no smooth area at its top (under ${SKY.least * 100}%) has no sky to read: nothing is changed and the report says so. A plate with a smooth wall or ceiling there and no sky would have that read as its sky, so leave this off for a shot with no sky. ` +
+  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+
+const SKY_KEYS: readonly string[] = ["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"];
+/**
+ * What a finish input shows in grey when it is empty: the number the render uses. A sky colour has no resting
+ * number (left empty, no sky shift is asked), and the amount's is 1 once a colour is given.
+ */
+export function finishPlaceholder(key: string, typed: Record<string, string | undefined> = {}): string {
+  if (key === "sky_r" || key === "sky_g" || key === "sky_b") return "none";
+  // left empty the amount is 1 when a colour is given and 0 when none is: the grey number follows what is typed
+  if (key === "sky_amount") return ["sky_r", "sky_g", "sky_b"].every((k) => String(typed[k] ?? "").trim() !== "") ? "1" : "0";
+  return String(FINISH_DEFAULTS[key]);
+}
+
+/**
+ * The finish numbers of a render, as one line. A render that asked for no sky colour says so in words instead of
+ * the sky's resting numbers (a "sky r 0" would read as black); a report from before the sky numbers says nothing of it.
+ */
+export function finishRunWords(finish: Readonly<Record<string, number>>): string {
+  const word = ([key, value]: [string, number]) => `${key.replace(/_/g, " ")} ${value}`;
+  const skyAsked = (finish.sky_amount ?? 0) > 0;
+  const said = Object.entries(finish).filter(([key]) => skyAsked || !SKY_KEYS.includes(key)).map(word);
+  if (!skyAsked && "sky_amount" in finish) said.push("the plate's sky as it is");
+  return said.join(", ");
+}
 
 /**
  * What hand-given shapes on his matte are, said beside the finish: they change the matte only, they are not
@@ -240,7 +279,7 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
     // which matte, said only when this render firmed its soft edge or laid shapes on it: left alone, the matte is as it came
     ...(rec(rec(report.matte)?.firmed)?.applied === true || rec(rec(report.matte)?.shapes)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
     // what was done to the plate, said only when this render changed it: left alone, the plate is as it was decoded
-    ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
+    ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true || rec(report.sky)?.asked === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
     ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),
   ];
   const scale = rec(rec(report.card_resample)?.shown_px_per_take_px);

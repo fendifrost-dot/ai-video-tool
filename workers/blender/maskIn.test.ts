@@ -35,7 +35,9 @@ describe("the outline finish's numbers", () => {
     // docs/videos/meditate/build/01_THE_CHAIN.md step 11
     // the two matte numbers rest at 0 and 1: the matte is used as it came unless a render asks otherwise
     // the plate's three gains rest at 1 and the shadow at 0: the plate is laid as it was decoded unless a render asks otherwise
-    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4 });
+    // the sky's amount rests at 0, where its three colour numbers say nothing: the plate's sky is left as it is unless a render asks otherwise
+    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 });
+    expect(worker.maskInSkyOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInGainOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInShadowOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInMatteFirmed(worker.MASK_IN_FINISH)).toBe(false);
@@ -46,7 +48,7 @@ describe("the outline finish's numbers", () => {
   });
 
   it("has no choke of the matte to ask for, and the wrap stops at 0.15", () => {
-    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft"]);
+    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"]);
     expect(worker.validateMaskInOptions({ finish: { edge_choke: 0.15 } }).errors[0]).toContain("options.finish.edge_choke is not a number of the outline finish");
     expect(worker.validateMaskInOptions({ finish: { wrap: 0.5 } }).errors).toEqual(["options.finish.wrap must be between 0 and 0.15"]);
   });
@@ -161,6 +163,141 @@ describe("the outline finish's numbers", () => {
     }
     expect(readFileSync("workers/blender/mask_in_comp.py", "utf8").replace(/"\s*\n\s*"/g, "")).toContain(worker.MASK_IN_PLATE_EDGE);
     expect(JSON.stringify([words, worker.maskInGainWords({ scene_gain_r: 0.8 }), worker.MASK_IN_SHADOW_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D/i);
+  });
+
+  it("brings the plate's sky to a colour only when a render asks: a colour is all three numbers or none, and a colour alone is the whole shift", () => {
+    for (const key of ["sky_r", "sky_g", "sky_b", "sky_amount"]) expect(worker.MASK_IN_BOUNDS[key]).toEqual([0, 1]);
+    expect(worker.MASK_IN_BOUNDS.sky_reach).toEqual([8, 60]);
+    const haze = { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 };
+    // a colour alone: the amount is 1 and the reach its resting 26
+    const asked = worker.validateMaskInOptions({ finish: haze });
+    expect(asked.ok).toBe(true);
+    expect(asked.options.finish).toEqual({ ...worker.MASK_IN_FINISH, ...haze, sky_amount: 1, sky_reach: 26 });
+    expect(worker.maskInSkyOn(asked.options.finish)).toBe(true);
+    expect(worker.maskInSkyOf(asked.options.finish)).toEqual([0.748, 0.782, 0.821]);
+    // an amount and a reach given are kept; a colour written down at amount 0 is off
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 0.5, sky_reach: 40 } }).options.finish).toMatchObject({ sky_amount: 0.5, sky_reach: 40 });
+    const written = worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 0 } });
+    expect(written.ok).toBe(true);
+    expect(worker.maskInSkyOn(written.options.finish)).toBe(false);
+    // black is a colour like any other
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0, sky_g: 0, sky_b: 0 } }).options.finish.sky_amount).toBe(1);
+    // a filled-in finish reads the same when it is checked again: the resting one stays off, an asked one stays as asked
+    expect(worker.validateMaskInOptions({ finish: { ...worker.MASK_IN_FINISH } }).options.finish).toEqual({ ...worker.MASK_IN_FINISH });
+    expect(worker.validateMaskInOptions({ finish: asked.options.finish }).options.finish).toEqual(asked.options.finish);
+    expect(worker.validateMaskInOptions({ finish: written.options.finish }).options.finish).toEqual(written.options.finish);
+    // one or two of the three, an amount with no colour, and numbers out of bounds are refused in words
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0.7 } }).errors).toEqual(["options.finish.sky_r, sky_g and sky_b are one colour (the colour the plate's sky is brought to): give all three, or none"]);
+    expect(worker.validateMaskInOptions({ finish: { sky_r: 0.7, sky_b: 0.8 } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ finish: { sky_amount: 0.5 } }).errors).toEqual(["options.finish.sky_amount is given and no sky colour is: give sky_r, sky_g and sky_b (each 0 to 1) with it, or leave it out"]);
+    expect(worker.validateMaskInOptions({ finish: { sky_amount: 0 } }).ok).toBe(true);
+    expect(worker.validateMaskInOptions({ finish: { sky_reach: 30 } }).options.finish).toMatchObject({ sky_reach: 30, sky_amount: 0 });
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_g: 1.1 } }).errors).toEqual(["options.finish.sky_g must be between 0 and 1"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_amount: 1.5 } }).errors).toEqual(["options.finish.sky_amount must be between 0 and 1"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_reach: 7 } }).errors).toEqual(["options.finish.sky_reach must be between 8 and 60"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_reach: 61 } }).errors).toEqual(["options.finish.sky_reach must be between 8 and 60"]);
+    expect(worker.validateMaskInOptions({ finish: { ...haze, sky_b: "0.8" } }).errors).toEqual(["options.finish.sky_b must be a number"]);
+  });
+
+  it("says in words what the sky shift is and is not: a colour shift on the plate, found by colour, no clouds drawn", () => {
+    expect(worker.maskInSkyWords(worker.MASK_IN_FINISH)).toEqual({ asked: false, line: "the plate's sky is left as it is" });
+    expect(worker.maskInSkyWords({})).toMatchObject({ asked: false });
+    const words = worker.maskInSkyWords({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+    expect(words).toMatchObject({ asked: true, rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, colour: "red 0.748, green 0.782, blue 0.821", numbers: "red 0.748, green 0.782, blue 0.821; amount 1, reach 26" });
+    expect(words.line).toBe("the plate's sky was brought toward the colour asked (red 0.748, green 0.782, blue 0.821; amount 1, reach 26), a colour shift on the plate and a test until the owner judges it");
+    expect(words.order).toBe("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate");
+    expect(words.what).toMatch(/keyed pixels moved by key x amount x \(target - measured sky colour\), before anything else was done to the plate and before he was laid over it\. It changes the plate\. Nothing is done to his take's pixels inside the core of his matte \(the proof\)/);
+    expect(worker.MASK_IN_SKY_LIMITS).toHaveLength(7);
+    expect(worker.MASK_IN_SKY_LIMITS[0]).toBe("it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.");
+    expect(worker.MASK_IN_SKY_LIMITS[1]).toMatch(/anything else in the plate whose colour is within the reach of the sky's own \(water, a reflection, pale blue cloth or paint\) is shifted with it/);
+    // a pale or grey sky takes in neutral things, and a sky with its own gradient can show a band: both are said
+    expect(worker.MASK_IN_SKY_LIMITS[1]).toMatch(/With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it\. Look at the stills\.$/);
+    expect(worker.MASK_IN_SKY_LIMITS[2]).toBe("parts of the sky further than the reach from its middle colour are not moved: a sky that grades from a deep colour to a pale horizon is shifted near its middle colour and left as it is beyond the reach. Where the sky grades out of the reach a band can show, and with a large shift its tones can reverse there. Look at the sky from top to horizon.");
+    expect(worker.MASK_IN_SKY_LIMITS[3]).toMatch(/leave this off for a shot with no sky\.$/);
+    expect(worker.MASK_IN_SKY_LIMITS[6]).toMatch(/a test until the owner judges it/);
+    // what it does to his pixels, said from a report: only when asked, and then whether the plate had a sky to read
+    const settings = { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 };
+    expect(worker.maskInHisPixels({ finish: { settings: {} } }).plate).toBe("the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    expect(worker.maskInHisPixels({ finish: { settings }, sky: { asked: true, applied: true } }).plate).toBe(`${words.line}; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate. ${worker.MASK_IN_PLATE_EDGE}`);
+    expect(worker.maskInHisPixels({ finish: { settings }, sky: { asked: true, applied: false } }).plate).toBe("a sky colour was asked for and the plate has no sky to read: its sky is left as it is; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate");
+    expect(JSON.stringify([words, worker.MASK_IN_SKY_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|not touched|Reinhard/i);
+  });
+
+  it("warns of a band when the shift is large beside the key's falloff, and of a pale sky when its colour is nearer grey than the reach", () => {
+    // a deep blue sky brought to a pale haze at reach 26: the shift is 32.5 in the key's own distance, the falloff 15.6 wide
+    const blue = { applied: true, measured_lab: [49.72, 0.45, -34.75], shift_lab: [30.29, -1.48, 28.77], reach: 26 };
+    const band = worker.maskInSkyBand(blue.shift_lab, blue.reach);
+    expect(band.far).toBeCloseTo(Math.sqrt(1.48 ** 2 + 28.77 ** 2 + 0.25 * 30.29 ** 2), 10);
+    expect(band.width).toBeCloseTo(15.6, 10);
+    expect(band.ratio).toBeCloseTo((1.5 * band.far) / 15.6, 10);
+    expect(worker.maskInSkyCautions(blue)).toEqual([
+      "The sky's shift is large beside the key's falloff: the keyed colour moves 32.5 (in the key's own colour distance, the amount included) while the key falls from whole to nothing over 15.6, 3.1 times the most that keeps the sky's tones in order. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon. A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate.",
+    ]);
+    // the same sky moved a little: no band is warned of. The line is 1.5 x far / (0.6 x reach) over 1, not at it
+    expect(worker.maskInSkyCautions({ ...blue, shift_lab: [4, -1, 6] })).toEqual([]);
+    expect(worker.maskInSkyBand([0, 0, 10.4], 26).ratio).toBeCloseTo(1, 12);
+    expect(worker.maskInSkyCautions({ ...blue, shift_lab: [0, 0, 10.3] })).toEqual([]);
+    expect(worker.maskInSkyCautions({ ...blue, shift_lab: [0, 0, 10.5] })).toHaveLength(1);
+    // a difference in lightness counts a quarter, as it does in the key: 20.8 of lightness alone is the line
+    expect(worker.maskInSkyBand([20.8, 0, 0], 26).ratio).toBeCloseTo(1, 12);
+    // a wider reach or a smaller amount (a smaller shift) is gentler
+    expect(worker.maskInSkyBand(blue.shift_lab, 60).ratio).toBeLessThan(worker.maskInSkyBand(blue.shift_lab, 26).ratio);
+    // a pale haze sky: its colour is 6.1 from grey, well inside a reach of 26
+    const haze = { applied: true, measured_lab: [80, -1, -6], shift_lab: [-2, 0.5, -3], reach: 26 };
+    expect(worker.maskInSkyChroma(haze.measured_lab)).toBeCloseTo(Math.sqrt(37), 12);
+    expect(worker.maskInSkyCautions(haze)).toEqual(["The plate's sky is pale (its colour is 6.1 from grey, and the reach is 26): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it. Look at the stills."]);
+    // the line is the reach itself: a sky as far from grey as the reach is not called pale
+    expect(worker.maskInSkyCautions({ ...haze, measured_lab: [80, 0, -26] })).toEqual([]);
+    expect(worker.maskInSkyCautions({ ...haze, measured_lab: [80, 0, -25.9] })).toHaveLength(1);
+    expect(worker.maskInSkyCautions({ ...haze, reach: 8, shift_lab: [-1, 0, -1], measured_lab: [80, -1, -8.5] })).toEqual([]);
+    // both at once, the band first; and nothing for a report that says no sky was shifted
+    expect(worker.maskInSkyCautions({ ...haze, shift_lab: [-30, 3, -30] }).map((l: string) => l.slice(0, 22))).toEqual(["The sky's shift is lar", "The plate's sky is pal"]);
+    expect(worker.maskInSkyCautions({ ...blue, applied: false })).toEqual([]);
+    expect(worker.maskInSkyCautions(null)).toEqual([]);
+    // the verdict says them after the sky's own line, as things to know
+    const lines = worker.maskInVerdict({ frames: 6, finish: { settings: { ...worker.MASK_IN_FINISH } }, sky: { asked: true, applied: true, target_rgb: [0.748, 0.782, 0.821], amount: 1, reach: 26, measured_lab: [80, -1, -6], target_lab: [50, 2, -36], shift_lab: [-30, 3, -30], smooth_share: 0.9, sampled_plate_frames: [1, 3, 6], touched: { share_at: { first: 0.4, middle: 0.4, last: 0.4 }, share_least: 0.4, share_most: 0.4 } } }).lines as string[];
+    const at = lines.findIndex((l) => l.startsWith("The plate's sky was brought toward the colour asked"));
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(lines[at + 1]).toMatch(/^The sky's shift is large beside the key's falloff/);
+    expect(lines[at + 2]).toMatch(/^The plate's sky is pale \(its colour is 6\.1 from grey, and the reach is 26\)/);
+    // the Python words them the same, less the capital
+    const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+    expect(comp).toContain("(in the key's own colour distance, the amount included) while the key falls from whole to nothing over {width:.1f}, ");
+    expect(comp).toContain("times the most that keeps the sky's tones in order. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon. ");
+    expect(comp).toContain('"A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate."');
+    expect(comp).toContain("stone, white cloth and cloud of about its lightness are within the reach and were shifted with it. Look at the stills.");
+    expect(comp).toContain("far = math.sqrt(shift_lab[1] * shift_lab[1] + shift_lab[2] * shift_lab[2] + SKY_LIGHTNESS * (shift_lab[0] * shift_lab[0]))");
+    expect(comp).toContain("return far, width, SKY_STEEPEST * far / width");
+    expect(comp).toContain("if ratio > 1.0:");
+    expect(comp).toContain('if chroma < sky_said["reach"]:');
+  });
+
+  it("holds the Python to the same sky numbers and the same seven sentences, and works the target out the way the Python does", () => {
+    const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+    const py = (name: string) => Number((comp.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+    expect([py("SKY_TOP"), py("SKY_LEAST"), py("SKY_INNER"), py("SKY_LIGHTNESS"), py("SKY_BLUR"), py("SKY_TOUCHED"), py("SKY_FRAMES"), py("SKY_STEEPEST")]).toEqual([worker.MASK_IN_SKY.top, worker.MASK_IN_SKY.least, worker.MASK_IN_SKY.inner, worker.MASK_IN_SKY.lightness, worker.MASK_IN_SKY.blur, worker.MASK_IN_SKY.touched, worker.MASK_IN_SKY.frames, worker.MASK_IN_SKY.steepest]);
+    for (const key of ["sky_r", "sky_g", "sky_b", "sky_amount"]) expect(comp).toContain(`"${key}": (0.0, 1.0),`);
+    expect(comp).toContain('"sky_reach": (8.0, 60.0),');
+    const at = comp.indexOf("\nSKY_LIMITS = [");
+    const block = comp.slice(at, comp.indexOf("\n]", at));
+    for (const limit of worker.MASK_IN_SKY_LIMITS) expect(block).toContain(JSON.stringify(limit));
+    // the frames the sky is read on: five spread evenly, the first, the middle and the last among them
+    expect(worker.maskInSkyFrames(1)).toEqual([1]);
+    expect(worker.maskInSkyFrames(2)).toEqual([1, 2]);
+    expect(worker.maskInSkyFrames(6)).toEqual([1, 2, 3, 4, 6]);
+    expect(worker.maskInSkyFrames(144)).toEqual([1, 36, 72, 108, 144]);
+    expect(worker.maskInSkyFrames(144)).toContain(worker.maskInStills(144)[1].frame);
+    // CIE Lab of a few colours, to the numbers the Python's own conversion gave on this machine
+    const lab = (rgb: number[]) => worker.maskInLabOf(rgb).map((v: number) => Number(v.toFixed(2)) + 0);
+    expect(lab([1, 1, 1])).toEqual([100, 0, 0]);
+    expect(lab([0, 0, 0])).toEqual([0, 0, 0]);
+    expect(lab([0.5, 0.5, 0.5])).toEqual([53.39, 0, 0]);
+    expect(lab([1, 0, 0])).toEqual([53.24, 80.09, 67.2]);
+    const haze = worker.maskInLabOf([0.748, 0.782, 0.821]);
+    expect(Math.abs(haze[0] - 80.01)).toBeLessThan(0.02);
+    expect(Math.abs(haze[1] + 1.03)).toBeLessThan(0.02);
+    expect(Math.abs(haze[2] + 5.98)).toBeLessThan(0.02);
+    expect(worker.maskInLabWords([49.72, 0.45, -34.75])).toBe("lightness 49.72 of 100, green-to-red +0.45, blue-to-yellow -34.75");
   });
 
   it("refuses what is not a plain number in bounds, an unknown option, and options that are not a small record", () => {
@@ -590,7 +727,7 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
     // the door as the newest migration leaves it
-    const sql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });
