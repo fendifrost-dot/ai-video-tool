@@ -148,12 +148,12 @@ describe("job handlers", () => {
     }) as { id: string; status: string; audit_id: string };
     expect(live.status).toBe("queued");
     expect(live.audit_id).toBe("audit-job");
-    const status = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_status", { job_id: live.id }) as { progress: number };
-    expect(status.progress).toBe(0);
-    const logs = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_logs", { job_id: live.id }) as { log_text: string };
-    expect(logs.log_text).toBe("");
-    const outputs = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_outputs", { job_id: live.id }) as { output_asset_ids: unknown[] };
-    expect(outputs.output_asset_ids).toEqual([]);
+    const status = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_status", { job_id: live.id });
+    expect(status).toMatchObject({ progress: 0 });
+    const logs = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_logs", { job_id: live.id });
+    expect(logs).toMatchObject({ log_text: "" });
+    const outputs = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_outputs", { job_id: live.id });
+    expect(outputs).toMatchObject({ output_asset_ids: [] });
     const list = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_list", { project_id: PROJECT, status: "queued" }) as { jobs: unknown[] };
     expect(list.jobs).toHaveLength(1);
     const cancelled = await runJobTool(mem.client(), OWNER, "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "avt_job_cancel", { job_id: live.id }) as { status: string };

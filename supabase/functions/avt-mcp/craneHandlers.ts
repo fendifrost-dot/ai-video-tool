@@ -150,7 +150,7 @@ async function craneRefusal(user: any, projectId: string, shotId: string, inputs
   if (!pins.length) return null;
   const skills = await user.from("production_skills").select("id, slug");
   const versions = await user.from("production_skill_versions").select("id, parameter_schema");
-  const slugOf = new Map((Array.isArray(skills?.data) ? skills.data : []).map((row: { id: string; slug: string }) => [row.id, row.slug]));
+  const slugOf = new Map<string, string>((Array.isArray(skills?.data) ? skills.data : []).map((row: { id: string; slug: string }) => [row.id, row.slug]));
   const schemaOf = new Map((Array.isArray(versions?.data) ? versions.data : []).map((row: { id: string; parameter_schema: unknown }) => [row.id, row.parameter_schema]));
   const loaded: SkillPin[] = pins.map((pin) => {
     const slug = slugOf.get(pin.skill_id) ?? "";

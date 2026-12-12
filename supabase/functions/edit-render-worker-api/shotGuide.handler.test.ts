@@ -39,7 +39,7 @@ const READ_TOKEN = "READTOKEN-7f3a";
 const UP_TOKEN = "UPTOKEN-55c1";
 const A = "a".repeat(64);
 const plan = JSON.parse(readFileSync("workers/blender/__fixtures__/meditate_terrace_plan.json", "utf8")) as Row;
-const spec = guideSpec() as Row;
+const spec = guideSpec() as ReturnType<typeof guideSpec> & Row;
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 /** Tables in memory, behind the calls the handler makes of its database client. */
@@ -353,7 +353,7 @@ describe("a shot guide is claimed", () => {
   });
 
   it("is handed a guide that leaves objects of its set out, with the whole plan, when the worker knows the field", async () => {
-    const less = leavingOut(["cushion", "rack_L"], copy(spec)) as Row;
+    const less = leavingOut(["cushion", "rack_L"], copy(spec));
     const db = fakeDb(world({ shot_guides: [guideRow({ spec: less })] }));
     const got = await claim(db, ["shot_guide", "shot_guide_leave_out"]);
     expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, guide: { id: GUIDE, spec: less }, set: { id: SET_ID, plan, planRevision: 3 } });
@@ -514,7 +514,7 @@ describe("a shot guide's render is completed", () => {
   });
 
   it("keeps what a guide left out of its set on the guide's report and says it in the job's log", async () => {
-    const less = leavingOut(["cushion"], copy(spec)) as Row;
+    const less = leavingOut(["cushion"], copy(spec));
     const db = claimed({ shot_guides: [guideRow({ status: "rendering", spec: less })] });
     const report = copy(guideReport(less)) as Row;
     const got = await complete(db, { guide: { report, files: files(), takes: guideTakes(less) } });

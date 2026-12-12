@@ -135,17 +135,17 @@ describe("catalog rules", () => {
       body_sha: "sha",
       evidence: { render_ids: ["cccccccc-cccc-4ccc-8ccc-cccccccccccc"], job_ids: [], asset_ids: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] },
     };
-    expect(planPublish(draft, [{ result: "fail" }]).error).toMatch(/passing validation/);
-    expect(planPublish(draft, [{ result: "pass", effect_preset_id: null }]).error).toMatch(/passing method audit/);
-    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }]).error).toMatch(/Fendi's approval/);
+    expect(planPublish(draft, [{ result: "fail" }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing validation/) });
+    expect(planPublish(draft, [{ result: "pass", effect_preset_id: null }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing method audit/) });
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }])).toMatchObject({ ok: false, error: expect.stringMatching(/Fendi's approval/) });
     expect(planPublish(
       draft,
       [{ result: "pass" }],
       [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }],
       [{ approver_id: "fendi", body_sha: "sha", audit_id: "audit" }],
     ).ok).toBe(true);
-    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "other" }]).error).toMatch(/passing method audit/);
-    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "fail", auditor_id: "auditor", body_sha: "sha", created_at: "2" }, { id: "older", result: "pass", auditor_id: "auditor", body_sha: "sha", created_at: "1" }]).error).toMatch(/passing method audit/);
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "other" }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing method audit/) });
+    expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "fail", auditor_id: "auditor", body_sha: "sha", created_at: "2" }, { id: "older", result: "pass", auditor_id: "auditor", body_sha: "sha", created_at: "1" }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing method audit/) });
     expect(planPublish({ id: "v", status: "published", is_current: true, published_before_audit: true }, []).ok).toBe(true);
   });
   it("demotes without deleting and blocks a locked delete", () => {
@@ -241,7 +241,8 @@ describe("catalog rules", () => {
   });
   it("keeps a lock when the save omits it", () => {
     const prior = { id: "s", locked: true, clips: [{ id: "c", locked: true }] };
-    expect(preserveLocks(prior, { id: "s", clips: [{ id: "c", sourceIn: 1 }] }, false).ok).toBe(true);
+    const next = { id: "s", clips: [{ id: "c", sourceIn: 1 }] };
+    expect(preserveLocks(prior, next, false).ok).toBe(true);
     const cleared = preserveLocks(prior, { id: "s", locked: false, clips: [{ id: "c", locked: false }] }, false);
     expect(cleared.ok).toBe(false);
     expect(planEditLock({ sequence_id: PROJECT, locked: false }).ok).toBe(false);

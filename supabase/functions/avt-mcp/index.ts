@@ -253,7 +253,7 @@ async function uploadOwnedBytes(ctx: Ctx, bucket: string, path: string, bytes: U
       "x-upsert": String(upsert),
       "x-metadata": storageMetadataHeader(sha256),
     }),
-    body: bytes,
+    body: bytes as Uint8Array<ArrayBuffer>,
   });
   if (res.ok) return;
   const text = await res.text();

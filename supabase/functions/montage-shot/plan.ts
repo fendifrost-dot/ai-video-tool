@@ -39,6 +39,8 @@ import {
 import { CONTINUOUS_LINE_MAX, CONTINUOUS_VERSION, continuousPrompt, continuousSeconds, continuousSongStart, type TakeLyric } from "../_shared/continuousPrompt.ts";
 import { GUIDE_LABEL, GUIDE_METHOD_ID, GUIDE_VERSION, guidePrompt } from "../_shared/guidePrompt.ts";
 
+export type { MontageFace } from "../_shared/montagePrompt.ts";
+
 /** The run every storyboard button files under (src/lib/storyboard/generate.ts STORYBOARD_RUN). */
 export const STORYBOARD_RUN = "storyboard";
 export const MONTAGE_ID_SUFFIX = "montage";
