@@ -244,7 +244,7 @@ class Relit(Folder):
         self.assertEqual(record["pass_size"], [CROP_W, CROP_H])
         self.assertEqual(record["passes"], passes)
         self.assertEqual(record["warnings"][0], f"The crop's size ({CROP_W} by {CROP_H}) was taken from the pass's own picture: his take was relit from x {CROP_X}, y {CROP_Y} to x {CROP_X + CROP_W}, y {CROP_Y + CROP_H}. "
-                         "Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.")
+                         "Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.")
 
     def test_a_camera_off_his_cards_front_is_measured_and_warned_of(self):
         write_inputs(self.folder, [1, 2, 3])

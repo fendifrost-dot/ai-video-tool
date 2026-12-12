@@ -1814,7 +1814,7 @@ class HisTakesLightInTheReport(Folder):
         self.assertIn(grade, plain["finish"]["not_done"])
 
     def test_the_relights_own_things_to_know_are_carried_into_the_reports(self):
-        lines = ["The crop's size (100 by 200) was taken from the pass's own picture: his take was relit from x 10, y 20 to x 110, y 220. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.",
+        lines = ["The crop's size (100 by 200) was taken from the pass's own picture: his take was relit from x 10, y 20 to x 110, y 220. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.",
                  "The ratio's mean on him changes by 4.09% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion."]
         report, _said = run(self.job("known", warnings=lines), CHAIN)
         for line in lines:

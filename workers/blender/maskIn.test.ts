@@ -443,7 +443,7 @@ describe("the contact shadow, the relight and the match to the scene: each only 
   it("warns, from the relight's own numbers, of a camera off his card's front, passes that flicker and highlights it clipped; and always says where the crop's size came from", () => {
     const quiet = { applied: true, crop: [40, 30, 200, 440], sun: { camera: { card_angle: 5, tilt: 9, roll: 0 } }, frames: { largest_change_pct: 3, largest_change_take_frames: [4, 5] }, clipped: { pixels: 5, solid_pixels: 1000, share_pct: 0.5 } };
     // at the numbers themselves nothing is warned of: only the crop line, which is always said
-    expect(worker.maskInRelightWarnings(quiet)).toEqual(["The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell."]);
+    expect(worker.maskInRelightWarnings(quiet)).toEqual(["The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell."]);
     const loud = { ...quiet, sun: { camera: { card_angle: 64.8 } }, frames: { largest_change_pct: 4.09, largest_change_take_frames: [1, 2] }, clipped: { pixels: 1863, solid_pixels: 229701, share_pct: 0.811 } };
     expect(worker.maskInRelightWarnings(loud).slice(1)).toEqual([
       "The sun was placed with a camera 64.8 degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.",

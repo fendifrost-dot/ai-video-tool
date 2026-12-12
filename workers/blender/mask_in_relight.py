@@ -106,7 +106,7 @@ def relight_warnings(record):
     lines = []
     x, y, w, h = record["crop"]
     lines.append(f"The crop's size ({w} by {h}) was taken from the pass's own picture: his take was relit from x {x}, y {y} to x {x + w}, y {y + h}. "
-                 "Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.")
+                 "Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.")
     camera = (record.get("sun") or {}).get("camera") or {}
     if float(camera.get("card_angle") or 0) > CARD_ANGLE_WARN:
         lines.append(f"The sun was placed with a camera {short(camera['card_angle'])} degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.")

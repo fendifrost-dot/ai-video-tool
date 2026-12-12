@@ -1369,7 +1369,7 @@ describe.skipIf(!hasAll)("a mask-in matched to the scene with his take relit, fo
     expect(relight.pass_size).toEqual([200, 440]);
     for (const pass of ["normal", "base_colour"]) expect((relight.passes as Rec)[pass]).toMatchObject({ frames: 10, fps: 24, width: 200, height: 440 });
     const things = relight.warnings as string[];
-    expect(things[0]).toBe("The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.");
+    expect(things[0]).toBe("The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.");
     // the guide's camera on camera_frame against his card's front: measured, and under the warning's 5 degrees here
     const stood = sun.camera as Rec;
     expect(stood.card_angle as number).toBeGreaterThanOrEqual(0);
@@ -1459,7 +1459,7 @@ describe.skipIf(!hasAll)("a mask-in matched to the scene with his take relit, fo
     expect(edited((r) => void (((r.stats as Rec[])[0]).face_from = "somewhere else"))).toMatchObject({ ok: false, error: expect.stringMatching(/stats/) });
     expect(edited((r) => void ((((r.room as Rec).light as unknown[][])[0])[1] = "0.3"))).toMatchObject({ ok: false, error: expect.stringMatching(/his room's light as numbers/) });
     // and the new numbers are held: a mean that is not a number, a largest change the means do not give, a clipped count over his solid pixels, no camera angle
-    expect(edited((r) => void (((r.frames as Rec).mean as unknown[])[0] = "1"))).toMatchObject({ ok: false, error: expect.stringMatching(/the ratio's mean on him for every take frame/) });
+    expect(edited((r) => void (((r.frames as Rec).mean as unknown[])[0] = "1"))).toMatchObject({ ok: false, error: expect.stringMatching(/the ratio's mean on him for the take frame/) });
     expect(edited((r) => void ((r.frames as Rec).largest_change_pct = 0.5 + Number((r.frames as Rec).largest_change_pct)))).toMatchObject({ ok: false, error: expect.stringMatching(/its own per-frame means do not give/) });
     expect(edited((r) => void ((r.clipped as Rec).pixels = 1 + Number((r.clipped as Rec).solid_pixels)))).toMatchObject({ ok: false, error: expect.stringMatching(/full white/) });
     expect(edited((r) => void delete (r.sun as Rec).camera)).toMatchObject({ ok: false, error: expect.stringMatching(/how the camera on its camera frame stood to his card/) });

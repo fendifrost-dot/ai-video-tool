@@ -816,7 +816,7 @@ describe("a mask-in that asks to match the scene, with his take relit", () => {
       [(m: Row) => void (stat(m).face_from = "wherever the worker says"), /stats/],
       [(m: Row) => void (stat(m).mean_after = null), /stats/],
       [(m: Row) => void ((((m.report as Row).relight as Row).room as Row).light[0][1] = "0.3"), /his room's light as numbers/],
-      [(m: Row) => void ((((m.report as Row).relight as Row).frames as Row).mean[0] = "0.86"), /the ratio's mean on him for every take frame/],
+      [(m: Row) => void ((((m.report as Row).relight as Row).frames as Row).mean[0] = "0.86"), /the ratio's mean on him for the take frames/],
       [(m: Row) => void ((((m.report as Row).relight as Row).frames as Row).largest_change_pct = 9), /its own per-frame means do not give/],
       [(m: Row) => void ((((m.report as Row).relight as Row).clipped as Row).pixels = -1), /full white/],
       [(m: Row) => void ((((m.report as Row).relight as Row).sun as Row).camera.card_angle = "square-on"), /how the camera on its camera frame stood to his card/],

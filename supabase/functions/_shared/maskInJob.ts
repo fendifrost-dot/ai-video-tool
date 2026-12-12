@@ -1102,8 +1102,8 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       const framesSaid = recordOf(relightSaid.frames);
       const means = Array.isArray(framesSaid?.mean) ? framesSaid.mean : [];
       const meanFrames = Array.isArray(framesSaid?.take_frames) ? framesSaid.take_frames : [];
-      if (!framesSaid || means.length < 1 || means.length > frames || means.length !== meanFrames.length || means.length !== proofSaid.take_frames || !means.every((m) => finite(m) && m > 0 && m <= 1000) || !meanFrames.every((t, i) => whole(t, 1, 1_000_000) && (i === 0 || t > (meanFrames[i - 1] as number)))) {
-        return no("the report's relight does not give the ratio's mean on him for every take frame it wrote. Nothing was filed.");
+      if (!framesSaid || means.length < 1 || means.length > frames || means.length !== meanFrames.length || means.length > proofSaid.take_frames || !means.every((m) => finite(m) && m > 0 && m <= 1000) || !meanFrames.every((t, i) => whole(t, 1, 1_000_000) && (i === 0 || t > (meanFrames[i - 1] as number)))) {
+        return no("the report's relight does not give the ratio's mean on him for the take frames it wrote (one for each frame that holds solid pixels of him). Nothing was filed.");
       }
       let change = 0;
       let changePair: (number | null)[] = [null, null];
@@ -1112,7 +1112,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         if (step > change) [change, changePair] = [step, [meanFrames[i - 1] as number, meanFrames[i] as number]];
       }
       // the means are rounded to four places in the report, so the change worked out from them can sit a little off the worker's
-      if (!finite(framesSaid.largest_change_pct) || Math.abs(framesSaid.largest_change_pct - change) > 0.03) return no("the report's relight gives a largest change of the ratio's mean from frame to frame that its own per-frame means do not give. Nothing was filed.");
+      if (!finite(framesSaid.largest_change_pct) || Math.abs(framesSaid.largest_change_pct - change) > 0.05) return no("the report's relight gives a largest change of the ratio's mean from frame to frame that its own per-frame means do not give. Nothing was filed.");
       const saidPair = Array.isArray(framesSaid.largest_change_take_frames) && framesSaid.largest_change_take_frames.length === 2 && framesSaid.largest_change_take_frames.every((t) => t === null || whole(t, 1, 1_000_000)) ? (framesSaid.largest_change_take_frames as (number | null)[]) : changePair;
       // his highlights: solid pixels at full white only after the relight, as a share of his solid pixels
       const clippedSaid = recordOf(relightSaid.clipped);

@@ -1381,7 +1381,7 @@ export function maskInRelightWarnings(relight) {
   const crop = Array.isArray(relight.crop) ? relight.crop.map(Number) : [];
   if (crop.length === 4 && crop.every(Number.isFinite)) {
     const [x, y, w, h] = crop;
-    lines.push(`The crop's size (${w} by ${h}) was taken from the pass's own picture: his take was relit from x ${x}, y ${y} to x ${x + w}, y ${y + h}. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.`);
+    lines.push(`The crop's size (${w} by ${h}) was taken from the pass's own picture: his take was relit from x ${x}, y ${y} to x ${x + w}, y ${y + h}. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.`);
   }
   const camera = isRecord(relight.sun) && isRecord(relight.sun.camera) ? relight.sun.camera : {};
   if (Number(camera.card_angle) > MASK_IN_RELIGHT_WARN.cardAngle) {
