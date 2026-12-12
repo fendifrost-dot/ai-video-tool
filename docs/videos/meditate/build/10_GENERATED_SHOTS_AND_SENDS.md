@@ -102,14 +102,16 @@ his cushion with a lit strip between. His matte is not the cause of either.
    slab with a yellow stripe in B1's.
    **The fix is in the tool:** a plate's guide names what his take brings in `set.leave_out` (for example
    `["cushion"]`), and that guide's render leaves it out. Merged 12 Dec 2026
-   ([PR 666](https://github.com/fendifrost-dot/ai-video-tool/pull/666)). Not known yet: whether Seedance then
-   leaves the floor bare where he sits. No plate has been generated from such a guide. Run sheet:
+   ([PR 666](https://github.com/fendifrost-dot/ai-video-tool/pull/666)), live the same night. OBSERVED on the first
+   plate made this way (camera 6550, job `b7b43f32`, asset `5155cbfa`): the paving is bare where he sits on every frame
+   checked. The action text must not describe a cushion either: the old text did, and Seedance drew one from the words
+   alone. Write the empty spot as bare flagstones. Run sheet:
    [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_SEEDANCE.md), "The order", step 1.
 2. **His shadow starts on a level line.** The bottom edge of his cushion slants in the take (its left end sits 67
    rows higher than its right on C3), and the shadow pass starts his shadow on one level line, so a lit strip shows
    under the higher end. **The fix is a new finish number, `shadow_base`,** that carries his shadow up to his base
    column by column, never inside his matte ([PR 665](https://github.com/fendifrost-dot/ai-video-tool/pull/665):
-   open, not live, when this was written). It has not been run on his footage.
+   review fixes pushed, not yet merged or live, when this was written). It has not been run on his footage.
 
 The agent's fault on this post: both faults were seen before posting and listed as notes. A fault that can be seen
 is fixed before the post, or the clip is not posted.

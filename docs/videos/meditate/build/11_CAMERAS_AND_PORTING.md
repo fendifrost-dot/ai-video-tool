@@ -131,4 +131,10 @@ method to copy onto a new camera without saying so.
 (asset `c087adc4`, 97 frames): C6's part on plate frames 1 to 54, and C3's on frames 44 to 97, cut into their own
 clip (asset `266f318a`) because a mask-in has no plate start offset (page 10). The guide's camera is keyed one key
 a frame to that plate's measured floor (page 10). Guides `9d260904` (C6) and `2c4f645a` (C3); mask-ins `6b8774a2`
-and `2dae7fa2` were queued on 12 Dec and had not finished when this was written. Nothing here has been seen by him.
+and `2dae7fa2` were run on 12 Dec: proof 0 and the cushion within 2 px of the plate's floor, but that plate's own
+cushion showed beside his knee on C6, so both were run again on a new plate whose guide left the set's cushion out
+(asset `5155cbfa`; C3's frames 44 to 97 cut into clip `7ef71dd0`). That plate pushes in further than the old one, so
+the guides were re-keyed to its floor: keys every frame to frame 16 (the plate's own wobble, a strong measurement),
+then from a floor fit averaged over 11 frames, because the measured point leaves the frame after about frame 26 and
+its readings get noisy (a raw key there jumped 1.3 mm a frame). The C3 run on the old plate was posted to him as a
+draft; nothing here has been judged by him.
