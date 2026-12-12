@@ -40,6 +40,7 @@ never only a flat 2D zoom over a picture.
 |---|---|---|
 | C1 = shot 1 c16 | LOCKED 3 Dec | crane: rise 0.30, push 0.22, side 0.05, tilt -6, pan 0.6, sine ease, 192 frames, 4K (T7H:1782-1783, 2154) |
 | B6 = S05 | LOCKED 3 Dec | lens zoom 1.12 to 1.07, sine ease, 60 frames, hard cut to c16 at 1.0 (T7H:2549) |
+| B6 and C1 as one shot | preview: "I like it" 11 Dec (the full-size file is not judged) | the T1 move of 9 Dec stretched to 202 frames: push 1.3 m, lens zoom 1 to 2, rise peaking at 0.099 m, 65 keys, aim lock off, front-view relief `8bfd443f`; scene `terrace/layers_B6C1`, his frames `rap/B6C1/static_fg`; saved on shot `4b012985`; jobs `e0469a28` (preview), `6be49520` (full size). The two locked files above are kept; this replaces the cut between them ([`../../../rules/NEVER_SMALL_IN_FRAME.md`](../../../rules/NEVER_SMALL_IN_FRAME.md)) |
 | Z1 (ending) | "It's perfect" 4 Dec | push 0.08, side 0.025, `--ease linear` (T7H:3056, 3141) |
 | Z2 (ending) | locked ending | lens zoom 2.00 to 2.03 about plate row 1280, col 500, no travel; the drift version tore at 2x: "do not use it" (T7H:3063) |
 | A1 d3 (A1s) | draft, not locked | even pull-out 6.0x to 2.6x, sine in-out, 38 keys (`RAP/A1s/log/keys.txt`) |
