@@ -610,6 +610,163 @@ class ReportsTheCameraTheSceneHeld(unittest.TestCase):
         self.assertAlmostEqual(camera["worst_key_error"]["at"], 0.5, places=4)
 
 
+def leaving(guide, *names):
+    """The same guide, leaving the named top-level objects of the plan out of its own render."""
+    return dict(guide, set=dict(guide["set"], leave_out=list(names)))
+
+
+def without_left_out(report):
+    """A report with what only a leave_out adds or changes taken off: the rest has to be the report of a plan that never had the objects."""
+    out = strip_times(report)
+    out["set"] = {k: v for k, v in out["set"].items() if k not in ("left_out", "planned")}
+    return out
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the guide test is skipped")
+class LeavesOutWhatTheGuideNames(unittest.TestCase):
+    """A plan with a magenta screen and a magenta cushion (a group of two) hung in front of a camera that looks past the
+    floor's edge at nothing. Rendered three ways: as it is, with the guide leaving both out, and from a plan that
+    never had them. Leaving them out has to give the third render: its picture, its void and its report."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-leave-out-")
+        bare = tiny_plan()
+        # a colour no sky, ground or crate has
+        bare["materials"]["magenta"] = {"kind": "plain", "colour": [0.9, 0.03, 0.9], "roughness": 0.9}
+        cls.bare = bare
+        # in front of the camera (which looks toward -Y from 80 m up), over part of the nothing it sees
+        cls.screen_at, cls.pad_at = (-3.0, -20.0, 80.0), (3.0, -20.0, 78.0)
+        screen = {"name": "screen", "kind": "box", "at": [cls.screen_at[0], cls.screen_at[1], cls.screen_at[2] - 3.0], "size": [4, 0.5, 6], "material": "magenta"}
+        cushion = {"name": "cushion", "kind": "group", "at": [cls.pad_at[0], cls.pad_at[1], cls.pad_at[2] - 2.0], "children": [
+            {"name": "cushion_pad", "kind": "box", "at": [0, 0, 0], "size": [4, 0.5, 4], "material": "magenta"},
+            {"name": "cushion_roll", "kind": "cylinder", "at": [0, 0, 4], "radius": 0.6, "height": 1.0, "material": "magenta"}]}
+        cls.full = dict(bare, objects=[*bare["objects"], screen, cushion])
+        keys = [{"frame": 1, "at": [0, 0, 80], "heading": 0, "tilt": 10, "focal": 36}, {"frame": 2, "at": [0, 0, 80], "heading": 0, "tilt": 12, "focal": 36}]
+        cls.guide = base_guide(frames=2, camera={"keys": keys}, people=[])
+        cls.as_it_is = run_guide(os.path.join(cls.folder, "a"), cls.full, cls.guide)
+        cls.left_out = run_guide(os.path.join(cls.folder, "b"), cls.full, leaving(cls.guide, "cushion", "screen"))
+        cls.never_had = run_guide(os.path.join(cls.folder, "c"), cls.bare, cls.guide)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        for ran, _out, _report in (self.as_it_is, self.left_out, self.never_had):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+
+    def test_a_guide_that_leaves_nothing_out_draws_everything_and_its_report_does_not_mention_it(self):
+        report = self.as_it_is[2]
+        self.assertNotIn("left_out", report["set"])
+        image = picture(self.as_it_is[1], 1)
+        for point in (self.screen_at, self.pad_at):
+            self.assertTrue(all(is_magenta(p) for p in patch(image, where(self.guide, 1, point))), f"{point}: {patch(image, where(self.guide, 1, point))[0]}")
+
+    def test_the_picture_is_the_picture_of_a_plan_that_never_had_them(self):
+        worst = max(int(abs(picture(self.left_out[1], n) - picture(self.never_had[1], n)).max()) for n in (1, 2))
+        self.assertLessEqual(worst, 1)
+        image = picture(self.left_out[1], 1)
+        for point in (self.screen_at, self.pad_at):
+            self.assertFalse(any(is_magenta(p) for p in patch(image, where(self.guide, 1, point))), f"{point}: {patch(image, where(self.guide, 1, point))[0]}")
+        # and they were in the picture when the guide did not leave them out: a lot of it changed
+        changed = int((abs(picture(self.as_it_is[1], 1) - image).max(axis=2) > 20).sum())
+        self.assertGreater(changed, 5000)
+        MEASURES.setdefault("leave_out", {}).update({"worst_pixel_difference_of_255_from_a_plan_without_them": worst, "pixels_they_covered_on_frame_1": changed})
+
+    def test_the_void_is_counted_on_the_set_without_them(self):
+        hidden, shown, bare = self.as_it_is[2]["void"], self.left_out[2]["void"], self.never_had[2]["void"]
+        self.assertEqual(shown, bare)
+        self.assertEqual([f["frame"] for f in shown["frames"]], [1, 2])
+        # they stood over part of the nothing: with them drawn, less void was counted on every frame
+        for with_them, without_them in zip(hidden["frames"], shown["frames"]):
+            self.assertLess(with_them["void"], without_them["void"] - 5000)
+        MEASURES.setdefault("leave_out", {})["void_pixels"] = {"drawn": hidden["void_pixels"], "left_out": shown["void_pixels"], "a_plan_without_them": bare["void_pixels"]}
+
+    def test_the_report_names_them_and_counts_the_drawn_objects_they_were(self):
+        full, left, bare = self.as_it_is[2]["set"], self.left_out[2]["set"], self.never_had[2]["set"]
+        self.assertEqual(left["left_out"], {"names": ["cushion", "screen"], "objects": 3,
+                                            "words": "Left out of this render, as the guide asks: cushion, screen. That is 3 drawn objects fewer than the plan lays out. The plan is not changed."})
+        # the scene's own count of the set fell by exactly that many, to the count of a plan that never had them
+        self.assertEqual(full["objects"] - left["objects"], left["left_out"]["objects"])
+        self.assertEqual(left["objects"], bare["objects"])
+        # what the plan lays out is still said whole: the plan is not changed
+        self.assertEqual(left["planned"], full["planned"])
+        self.assertEqual(left["planned"]["instances"], bare["planned"]["instances"] + 3)
+        # and everything else in the report is the report of a plan that never had them
+        self.assertEqual(without_left_out(self.left_out[2]), without_left_out(self.never_had[2]))
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the guide test is skipped")
+class LeavesOutWithoutRendering(unittest.TestCase):
+    """--no-render: what a leave_out does to the checks that need no picture, and what stops the job."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-leave-out-dry-")
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def dry(self, name, plan, guide):
+        return run_guide(os.path.join(self.folder, name), plan, guide, extra=["--no-render"])
+
+    def test_a_camera_inside_a_left_out_object_is_inside_nothing(self):
+        # through the crate (x 5 to 7), as ReportsWithoutRendering goes
+        keys = [{"frame": 1, "at": [3, 0, 1], "heading": 90, "tilt": 0, "focal": 30}, {"frame": 9, "at": [7.5, 0, 1], "heading": 90, "tilt": 0, "focal": 30}]
+        guide = base_guide(frames=9, camera={"keys": keys}, people=[])
+        ran, _out, report = self.dry("in", tiny_plan(), guide)
+        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        self.assertIn("crate", {f["object"] for f in report["inside_frames"]})
+        ran, _out, report = self.dry("out", tiny_plan(), leaving(guide, "crate"))
+        self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        self.assertEqual(report["inside_frames"], [])
+        self.assertEqual(report["set"]["left_out"]["names"], ["crate"])
+        self.assertEqual(report["set"]["left_out"]["objects"], 1)
+
+    def test_an_empty_list_is_no_list(self):
+        guide = base_guide(people=[])
+        plain, empty = self.dry("plain", tiny_plan(), guide), self.dry("empty", tiny_plan(), leaving(guide))
+        for ran, _out, _report in (plain, empty):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        self.assertEqual(strip_times(empty[2]), strip_times(plain[2]))
+        self.assertNotIn("left_out", empty[2]["set"])
+
+    def test_the_count_is_the_scenes_own_on_the_meditate_plan(self):
+        # a floor with its bed, a line of pennants, a repeat and two groups: every kind whose count is not one
+        with open(FIXTURE) as fh:
+            plan = json.load(fh)
+        keys = [{"frame": 1, "at": [0, 3.8, 0.5], "look_at": [0, 0.38, 0.7], "focal": 24}]
+        guide = base_guide(frames=1, camera={"keys": keys}, people=[])
+        names = ["cushion", "terrace_floor", "flags_back", "windows", "rack_L"]
+        whole, less = self.dry("whole", plan, guide), self.dry("less", plan, leaving(guide, *names))
+        for ran, _out, _report in (whole, less):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+        left = less[2]["set"]["left_out"]
+        self.assertEqual(left["names"], names)
+        self.assertEqual(left["objects"], 2 + 2 + 15 + 8 + 19)
+        self.assertEqual(whole[2]["set"]["objects"] - less[2]["set"]["objects"], left["objects"])
+        self.assertNotIn("left_out", whole[2]["set"])
+        MEASURES["leave_out_meditate"] = {"objects_drawn": whole[2]["set"]["objects"], "objects_drawn_with_the_list": less[2]["set"]["objects"], "left_out": left}
+
+    def refused(self, name, guide, words, plan=None):
+        ran, out, _report = self.dry(name, plan or tiny_plan(), guide)
+        self.assertEqual(ran.returncode, 1, f"{name}: {ran.stdout[-500:]}")
+        said = [line for line in ran.stderr.splitlines() if line.startswith("The guide was not rendered:")]
+        self.assertEqual(len(said), 1, ran.stderr[-1500:])
+        self.assertIn(words, said[0])
+        self.assertFalse(os.path.exists(os.path.join(out, "report.json")))
+
+    def test_a_name_the_plan_does_not_have_stops_the_job_and_is_listed(self):
+        guide = base_guide(people=[])
+        self.refused("unknown", leaving(guide, "crate", "cushion"), """the guide leaves out "cushion", and the set's plan has no top-level object of that name""")
+        self.refused("two_unknown", leaving(guide, "throne", "post", "Crate"), """the guide leaves out "throne", "Crate", and the set's plan has no top-level object of those names""")
+        self.refused("everything", leaving(guide, "crate", "post"), "leaves out every object of the set's plan")
+        self.refused("not_names", dict(guide, set=dict(guide["set"], leave_out="crate")), "set.leave_out is not a list of at most 20 names")
+        self.refused("twice", leaving(guide, "crate", "crate"), """set.leave_out names "crate" twice""")
+
+
 def node_json(expression):
     """What an expression on the worker's allowlist module comes to, as JSON: the worker's own command, not a copy of it."""
     source = f"import({json.dumps(os.path.join(HERE, 'allowlist.mjs'))}).then((m) => console.log(JSON.stringify({expression})))"
@@ -696,6 +853,10 @@ class ATakeFromItsTwoVideos(unittest.TestCase):
 
 def is_red(p):
     return int(p[0]) > 2 * int(p[1]) + 20 and int(p[0]) > 2 * int(p[2]) + 20
+
+
+def is_magenta(p):
+    return int(p[0]) > 2 * int(p[1]) + 20 and int(p[2]) > 2 * int(p[1]) + 20
 
 
 def is_green(p):

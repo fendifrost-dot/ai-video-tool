@@ -1440,6 +1440,30 @@ def count_nodes(objects, depth=1, mult=1, heavy=None):
     return nodes, instances
 
 
+def drawn_objects(node):
+    """How many objects a build draws for one node of a checked plan, everything under it counted.
+
+    A group is its children and a repeat its child at every place. A paving with a joint_material is two
+    (its flags, and the bed that shows in its joints), a flagline is its line and each of its pennants, and
+    a mesh is none: the build does not load one yet. Every other kind is one. This is the count
+    set_build.py's builder places (SetBuilder.parts_of), worked out from the plan alone: a shot guide uses
+    it to say how many drawn objects a leave_out removed, with nothing built to count.
+    """
+    kind = node.get("kind")
+    if kind == "group":
+        return sum(drawn_objects(child) for child in node.get("children") or [])
+    if kind == "repeat":
+        times, _ = repeat_layout(node.get("from"), node.get("to"), node.get("count"), node.get("spacing"), node.get("ends", "both"))
+        return times * drawn_objects(node.get("child"))
+    if kind == "paving":
+        return 2 if node.get("joint_material") is not None else 1
+    if kind == "flagline":
+        return 1 + max(0, int(node.get("pennants") or 0))
+    if kind == "mesh":
+        return 0
+    return 1
+
+
 def check_plan(plan):
     """The plan's shape, checked before anything is built. Returns (nodes, instances)."""
     if not isinstance(plan, dict):

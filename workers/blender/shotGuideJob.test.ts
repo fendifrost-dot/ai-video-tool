@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SHOT_GUIDE_SAMPLES, readTakeProbe, shotGuideCommand, shotGuideScriptPath, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
 import { GUIDE_FPS } from "./shotGuide.mjs";
-import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_METHOD, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, decodeTakeCard, guideReason, readGuideReport, runShotGuide, shotGuideInputs, takeCardInputs } from "./shotGuideJob.mjs";
+import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, decodeTakeCard, guideReason, readGuideReport, runShotGuide, shotGuideInputs, takeCardInputs } from "./shotGuideJob.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
-import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideLeftOut, guideReport, guideSpec, leavingOut } from "./__fixtures__/shotGuideReport.mjs";
 import * as edge from "../../supabase/functions/_shared/shotGuideJob.ts";
 
 type Rec = Record<string, unknown>;
@@ -208,6 +208,28 @@ describe("what a claim hands a shot guide", () => {
     expect(shotGuideInputs(claimOf(guideSpec(), { id: SET_ID.toUpperCase() }), HOST)).toMatchObject({ ok: true });
     expect(shotGuideInputs(claimOf(guideSpec(), { planRevision: 4 }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/written for revision 3 of the set's plan and the claim handed revision 4/) });
     expect(shotGuideInputs(claimOf(guideSpec(), { planRevision: "3" }), HOST)).toMatchObject({ ok: false });
+  });
+
+  it("is refused when the guide leaves out an object the set's plan does not have, and the name is listed", () => {
+    // the Meditate plan has a top-level cushion and a top-level rack_L
+    expect(shotGuideInputs(claimOf(leavingOut(["cushion"])), HOST)).toMatchObject({ ok: true, guide: { set: { leave_out: ["cushion"] } } });
+    expect(shotGuideInputs(claimOf(leavingOut(["rack_L", "cushion"])), HOST)).toMatchObject({ ok: true });
+    expect(shotGuideInputs(claimOf(leavingOut([])), HOST)).toMatchObject({ ok: true });
+    expect(shotGuideInputs(claimOf(leavingOut(["cushion", "cushon"])), HOST)).toEqual({
+      ok: false,
+      error: 'the guide leaves out "cushon", and the set\'s plan has no top-level object of that name. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    });
+    expect(shotGuideInputs(claimOf(leavingOut(["Cushion", "throne"])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide leaves out "Cushion", "throne", and the set's plan has no top-level object of those names\./) });
+    // a part of the cushion is not a top-level object
+    const inner = (plan.objects as Rec[]).find((node) => node.name === "cushion")!.children as Rec[];
+    expect(shotGuideInputs(claimOf(leavingOut([inner[0].name])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/has no top-level object of that name/) });
+    // every object named: nothing would be left to draw
+    const every = (plan.objects as Rec[]).map((node) => node.name as string);
+    expect(every.length).toBeGreaterThan(20);
+    const small = { ...plan, objects: (plan.objects as Rec[]).slice(0, 3) };
+    expect(shotGuideInputs(claimOf(leavingOut(every.slice(0, 3)), { plan: small }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide leaves out every object of the set's plan: there would be no set to draw\./) });
+    // a list the guide's own check refuses is refused as the guide, before the plan is asked
+    expect(shotGuideInputs(claimOf(leavingOut(["cushion", "cushion"])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide does not pass its check: set\.leave_out\[1\] is "cushion", and the list already names it/) });
   });
 
   it("is refused when an upload link is not https on this project's Storage, for every file and in order", () => {
@@ -529,6 +551,32 @@ describe("a shot guide on the worker", () => {
     ]);
   });
 
+  it("hands Blender the whole plan and the guide's leave_out, and says what was left out after the warnings", async () => {
+    const { base, said } = setup();
+    const seen: Seen = {};
+    const spec = leavingOut(["cushion"]);
+    const body = await runShotGuide(claimOf(spec), { ...base, spawnImpl: blender({}, seen) as never });
+    // the plan is not changed on its way to the script: the script is what leaves the objects out
+    expect(seen.plan).toEqual(plan);
+    expect((seen.guide as Rec).set).toEqual({ id: SET_ID, plan_revision: 3, leave_out: ["cushion"] });
+    expect(body.guide.report.set.left_out).toEqual(guideLeftOut(spec));
+    const lines = said.filter((s) => s.event === "guide").map((s) => s.detail);
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe("Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed.");
+    // a guide that leaves nothing out says nothing of it
+    const plain = setup();
+    await runShotGuide(claimOf(leavingOut([])), { ...plain.base, spawnImpl: blender() as never });
+    expect(plain.said.filter((s) => s.event === "guide").map((s) => s.detail).join(" ")).not.toMatch(/Left out/);
+  });
+
+  it("stops before a take is fetched or Blender starts when the guide leaves out an object the plan does not have", async () => {
+    const { base, fetchOne } = setup();
+    const spawnImpl = vi.fn();
+    await expect(runShotGuide(claimOf(leavingOut(["cushon"])) as never, { ...base, spawnImpl: spawnImpl as never })).rejects.toThrow(/^the guide leaves out "cushon", and the set's plan has no top-level object of that name\./);
+    expect(spawnImpl).not.toHaveBeenCalled();
+    expect(fetchOne).not.toHaveBeenCalled();
+  });
+
   it("fetches a take into the job's own folder when the worker has no cache folder set", async () => {
     const { base, fetched } = setup();
     const seen: Seen = {};
@@ -659,6 +707,20 @@ describe("the worker and AVT name a shot guide the same way", () => {
     expect(SHOT_GUIDE_CAN).toBe(edge.SHOT_GUIDE_CAN);
     expect(WORKER_CAN).toContain(SHOT_GUIDE_CAN);
     expect(GUIDE_REPORT_MAX_BYTES).toBe(edge.GUIDE_REPORT_FILE_MAX_BYTES);
+    // and one more for a guide that leaves objects of its set out: an older worker's check refuses the field
+    expect(SHOT_GUIDE_LEAVE_OUT_CAN).toBe("shot_guide_leave_out");
+    expect(SHOT_GUIDE_LEAVE_OUT_CAN).toBe(edge.SHOT_GUIDE_LEAVE_OUT_CAN);
+    expect(WORKER_CAN).toContain(SHOT_GUIDE_LEAVE_OUT_CAN);
+  });
+
+  it("a report of a guide that leaves objects out is one the edge function accepts, and it keeps the names and the count", async () => {
+    const { base } = setup();
+    const spec = leavingOut(["cushion", "rack_L"]);
+    const body = await runShotGuide(claimOf(spec), { ...base, spawnImpl: blender() as never });
+    const accepted = edge.acceptShotGuide(body.guide, spec) as { ok: boolean; value: { report: { set: Rec } } };
+    expect(accepted.ok).toBe(true);
+    expect(accepted.value.report.set.left_out).toEqual({ names: ["cushion", "rack_L"], objects: 4, words: "Left out of this render, as the guide asks: cushion, rack_L. That is 4 drawn objects fewer than the plan lays out. The plan is not changed." });
+    expect(accepted.value.report.set.objects).toBe(340);
   });
 
   it("a report the worker's runner takes from a faked render is one the edge function accepts", async () => {

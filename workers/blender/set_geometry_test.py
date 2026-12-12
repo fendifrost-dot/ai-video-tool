@@ -919,6 +919,37 @@ class Plan(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no ground"):
             G.check_plan({"version": 1, "objects": [box], "materials": {}})
 
+    def test_the_objects_a_build_draws_for_a_node_are_counted_from_the_plan_alone(self):
+        box = {"name": "b", "kind": "box", "size": [1, 1, 1]}
+        self.assertEqual(G.drawn_objects(box), 1)
+        for kind in ("cylinder", "sphere", "lathe", "extrude", "terrain"):
+            self.assertEqual(G.drawn_objects({"name": "x", "kind": kind}), 1, kind)
+        # a paving is its flags, and with a joint_material the bed that shows in its joints as well
+        self.assertEqual(G.drawn_objects({"name": "floor", "kind": "paving"}), 1)
+        self.assertEqual(G.drawn_objects({"name": "floor", "kind": "paving", "joint_material": "mortar"}), 2)
+        # a flagline is its line and each pennant; a mesh is not loaded by the build yet, so it draws nothing
+        self.assertEqual(G.drawn_objects({"name": "flags", "kind": "flagline", "pennants": 25}), 26)
+        self.assertEqual(G.drawn_objects({"name": "flags", "kind": "flagline"}), 1)
+        self.assertEqual(G.drawn_objects({"name": "rock", "kind": "mesh", "path": "u/p/rock.glb"}), 0)
+        # a group is its children, and a repeat its child at every place
+        group = {"name": "cushion", "kind": "group", "children": [box, dict(box, name="c"), {"name": "rock", "kind": "mesh"}]}
+        self.assertEqual(G.drawn_objects(group), 2)
+        self.assertEqual(G.drawn_objects({"name": "empty", "kind": "group", "children": []}), 0)
+        row = {"name": "row", "kind": "repeat", "from": [0, 0, 0], "to": [6, 0, 0], "spacing": 0.6, "child": group}
+        self.assertEqual(G.drawn_objects(row), 11 * 2)
+        self.assertEqual(G.drawn_objects(dict(row, ends="none")), 9 * 2)
+        self.assertEqual(G.drawn_objects({"name": "outer", "kind": "repeat", "from": [0, 0, 0], "to": [0, 2, 0], "count": 3, "child": row}), 3 * 11 * 2)
+
+    def test_the_meditate_plan_draws_the_count_its_build_reads_back_from_the_scene(self):
+        # set_build_test (in Blender) holds the scene's own count of this plan to the planned instances plus one,
+        # the floor's bed. The same number comes from the plan alone, and the cushion is two of them.
+        with open(FIXTURE) as fh:
+            plan = json.load(fh)
+        _nodes, instances = G.check_plan(plan)
+        self.assertEqual(sum(G.drawn_objects(node) for node in plan["objects"]), instances + 1)
+        cushion = next(node for node in plan["objects"] if node["name"] == "cushion")
+        self.assertEqual((cushion["kind"], G.drawn_objects(cushion)), ("group", 2))
+
     def test_a_repeat_is_counted_by_arithmetic_and_refused_before_any_list_is_built(self):
         # found in review, 10 Dec 2026: the count used to be the length of a list of every place
         with self.assertRaisesRegex(ValueError, "more than 6000 places"):

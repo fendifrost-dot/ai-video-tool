@@ -122,6 +122,23 @@ describe("the guide a mask-in goes through", () => {
     expect(errorOf(guideForMaskIn(guide({ spec: guideSpec({ people: people.slice(1) }) }), want))).toMatch(/take card/);
     expect(errorOf(guideForMaskIn(guide({ spec: guideSpec({ people: [people[0], { ...people[0], name: "him2", at: [1, 0.38, 0.11] }] }) }), want))).toMatch(/one take card/);
   });
+
+  it("may leave objects of its set out of its own render (set.leave_out): a mask-in draws no set, takes the guide and does not read the list", () => {
+    const leaving = (leave_out: unknown) => guide({ spec: { ...guideSpec(), set: { ...(guideSpec().set as Rec), leave_out } } });
+    const plain = guideForMaskIn(guide(), want) as { ok: true; name: string; spec: Rec; person: Rec };
+    // a name no plan has is taken too: there is no plan here to hold it to
+    for (const names of [["cushion"], ["cushion", "rack_L"], ["no_such_object"], []]) {
+      const got = guideForMaskIn(leaving(names), want) as { ok: true; name: string; spec: Rec; person: Rec };
+      expect([names, got.ok]).toEqual([names, true]);
+      expect(got.person).toEqual(plain.person);
+      expect(got.name).toBe(plain.name);
+      // the spec is handed on as it is stored: the worker checks the same guide
+      expect((got.spec.set as Rec).leave_out).toEqual(names);
+    }
+    // a list the guide's own check refuses is still a guide that does not pass
+    expect(errorOf(guideForMaskIn(leaving("cushion"), want))).toMatch(/does not pass its check: set\.leave_out must be a list of names/);
+    expect(errorOf(guideForMaskIn(leaving(["cushion", "cushion"]), want))).toMatch(/does not pass its check: set\.leave_out\[1\] is "cushion", and the list already names it/);
+  });
 });
 
 describe("the three files of a mask-in, located in the project's own Storage", () => {
@@ -186,6 +203,13 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
     expect(value.headline).toMatch(/^He is laid over the plate on 6 frames\. Proof: deep inside his matte \(alpha 1, eroded \d+ to \d+ px, past the outline finish's reach; \d+ pixels on 6 of 6 frames\) the pre-grain frames read back from disk differ from the card pass's frames by 0 of 255 levels; the card pass sized and positioned his take to follow the camera, which resamples it once, the outline finish changed up to \d+ of 255 levels in a band [\d.]+ px inside his outline, and one grain and one encode follow\./);
     // the headline says what was compared and nothing more
     expect(value.headline).not.toMatch(/his own take|the picture|the frames it wrote|his card to the level/i);
+  });
+
+  it("is the same result through a guide that leaves objects of its set out: the list is not read, kept or said", () => {
+    const less = { ...kept.spec, set: { ...(kept.spec.set as Rec), leave_out: ["cushion", "no_such_object"] } };
+    const got = acceptMaskIn(kept.maskIn, less, bound);
+    expect(got).toEqual(accepted);
+    expect(JSON.stringify((got as { value: MaskInResult }).value)).not.toMatch(/leave_out|no_such_object|cushion/);
   });
 
   it("keeps the proof as exactly what was measured: where, how deep, against what, and what it does not cover (B1)", () => {

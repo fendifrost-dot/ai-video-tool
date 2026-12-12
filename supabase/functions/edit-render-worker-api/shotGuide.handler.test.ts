@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes, leavingOut } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 import { SIGN_TTL_SECONDS } from "../_shared/editMedia.ts";
 import { songCopyPath } from "../_shared/craneSong.ts";
 import { shotGuidePaths } from "../_shared/shotGuideJob.ts";
@@ -352,6 +352,51 @@ describe("a shot guide is claimed", () => {
     expect([db.signedReads, db.signedUploads]).toEqual([[], []]);
   });
 
+  it("is handed a guide that leaves objects of its set out, with the whole plan, when the worker knows the field", async () => {
+    const less = leavingOut(["cushion", "rack_L"], copy(spec)) as Row;
+    const db = fakeDb(world({ shot_guides: [guideRow({ spec: less })] }));
+    const got = await claim(db, ["shot_guide", "shot_guide_leave_out"]);
+    expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, guide: { id: GUIDE, spec: less }, set: { id: SET_ID, plan, planRevision: 3 } });
+    expect(got.body.guide.spec.set.leave_out).toEqual(["cushion", "rack_L"]);
+    // the plan is handed whole: the render is what leaves the objects out, and the stored plan is not touched
+    expect(got.body.set.plan.objects.map((node: Row) => node.name)).toContain("cushion");
+    expect(db.tables.built_sets[0].plan).toEqual(plan);
+    expect(guide(db)).toMatchObject({ status: "rendering", error: null });
+    // an empty list asks for nothing, and a worker that knows the field takes it and is handed the spec as stored
+    const empty = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut([], copy(spec)) })] }));
+    const none = await claim(empty, ["shot_guide", "shot_guide_leave_out"]);
+    expect(none.body).toMatchObject({ ok: true, render: { id: JOB } });
+    expect(none.body.guide.spec.set.leave_out).toEqual([]);
+    // a guide with no list goes to any worker that renders guides, as before
+    expect((await claim(fakeDb(world()))).body).toMatchObject({ ok: true, render: { id: JOB } });
+  });
+
+  it("is stopped when the guide leaves out an object the plan does not have: the name is listed and nothing is signed", async () => {
+    const db = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(["cushion", "cushon"], copy(spec)) })] }));
+    expectStopped(
+      db,
+      await claim(db, ["shot_guide", "shot_guide_leave_out"]),
+      'the guide leaves out "cushon", and the set\'s plan has no top-level object of that name. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    );
+    expect([db.signedReads, db.signedUploads]).toEqual([[], []]);
+    expect(db.log.some((c) => c.table === "project_assets")).toBe(false);
+    // the name is checked before the worker's age is: an older worker is told the same thing
+    const old = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(["throne"], copy(spec)) })] }));
+    expect((await claim(old)).body).toEqual({ ok: true, render: null, skipped: JOB });
+    expect(job(old).error).toMatch(/^the guide leaves out "throne"/);
+  });
+
+  it("is not handed, when its spec carries the list, to a worker that does not say it knows the field", async () => {
+    // an empty list too: an older worker's own check refuses a spec that carries the field, whatever it holds
+    for (const names of [["cushion"], []]) {
+      for (const can of [["shot_guide"], ["shot_guide", "song_copy", "mask_in"]]) {
+        const db = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(names, copy(spec)) })] }));
+        expectStopped(db, await claim(db, can), "This guide carries a list of set objects to leave out (set.leave_out) and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the guide again.");
+        expect([db.signedReads, db.signedUploads]).toEqual([[], []]);
+      }
+    }
+  });
+
   it("signs no take that is another account's, another project's, outside the project's folder, or not a video", async () => {
     const ends = "A take card's take and its matte are each a video asset of this project.";
     const cases: [string, Row[], string][] = [
@@ -452,6 +497,27 @@ describe("a shot guide's render is completed", () => {
     expect(job(db)).toMatchObject({ status: "complete", progress: 1, output_path: paths.clip, output_asset_id: made[0].id, error: null });
     expect(job(db).log_text).toMatch(/^Shot guide B1 push in: 12 frames at 720 by 1280\./);
     expect(stored(db)).not.toMatch(/token=|READTOKEN|UPTOKEN|\/object\/sign\//);
+  });
+
+  it("keeps what a guide left out of its set on the guide's report and says it in the job's log", async () => {
+    const less = leavingOut(["cushion"], copy(spec)) as Row;
+    const db = claimed({ shot_guides: [guideRow({ status: "rendering", spec: less })] });
+    const report = copy(guideReport(less)) as Row;
+    const got = await complete(db, { guide: { report, files: files(), takes: guideTakes(less) } });
+    expect(got.body).toMatchObject({ ok: true, guideId: GUIDE, status: "complete" });
+    expect(guide(db).report.set.left_out).toEqual({ names: ["cushion"], objects: 2, words: "Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed." });
+    expect(job(db).log_text).toMatch(/Left out of this render, as the guide asks: cushion\. That is 2 drawn objects fewer than the plan lays out\. The plan is not changed\.$/);
+    // a render that drew the whole set is not a render of this guide: nothing is filed
+    const whole = claimed({ shot_guides: [guideRow({ status: "rendering", spec: less })] });
+    const drewAll = await complete(whole, { guide: { report: copy(guideReport(spec)), files: files(), takes: guideTakes(less) } });
+    expect([drewAll.status, drewAll.body.error]).toEqual([400, "guide_not_accepted"]);
+    expect(drewAll.body.message).toMatch(/^the report does not say the render left out what the guide names \("cushion"\)/);
+    expect(assetsMade(whole)).toEqual([]);
+    // and a guide that leaves nothing out keeps a report with no word of it
+    const plain = claimed();
+    await complete(plain);
+    expect("left_out" in guide(plain).report.set).toBe(false);
+    expect(job(plain).log_text).not.toMatch(/Left out/);
   });
 
   it("is refused, and nothing is filed, when the report is not of this guide", async () => {

@@ -4,7 +4,7 @@ import { KNOWN_TABLES } from "./catalog.generated.ts";
 import { SHOT_GUIDE_TOOLS, SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
 import { acceptShotGuide } from "../_shared/shotGuideJob.ts";
 // the spec and the report a render of it would write, shared with the worker's own tests
-import { MATTE_ID, SET_ID, SHOT_ID, TAKE_ID, guideReport, guideSpec, guideTakes } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, SET_ID, SHOT_ID, TAKE_ID, guideReport, guideSpec, guideTakes, leavingOut } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 
 const PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
 const OTHER_PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc4";
@@ -132,6 +132,15 @@ describe("shot guide mcp tools", () => {
     expect(save.description).toMatch(/a side of at most 3840 pixels/);
     expect(save.description).not.toMatch(/frames_dir|on the Studio, named|\/Volumes/);
     expect(save.description).toMatch(/Those are warnings and change nothing/);
+    // a guide may leave objects of its set out of its own render: the field, what it is for, and that nothing is baked
+    expect(save.description).toMatch(/set \{id, plan_revision, leave_out\}/);
+    expect(save.description).toMatch(/set\.leave_out is optional: a list of at most 20 names, each the name of a top-level object of the set's plan/);
+    expect(save.description).toMatch(/a plate guide for a shot where the performer is masked in leaves out the set's own copy of what his take brings \(his cushion\)/);
+    expect(save.description).toMatch(/Nothing is left out unless a guide names it\. It changes only this guide's render: the plan is not changed, and no other guide, set build or mask-in reads the list/);
+    expect(save.description).toMatch(/a name the plan does not have stops the job and is listed/);
+    expect(queue.description).toMatch(/without the top-level objects the guide names in set\.leave_out when it names any/);
+    expect(queue.description).toMatch(/a name the plan does not have stops the job and is listed, and a worker older than that field is not handed the job/);
+    expect(get.description).toMatch(/render\.set\.left_out names them and counts the drawn objects that removed/);
     expect(get.inputSchema.required).toEqual(["project_id"]);
     expect(get.description).toMatch(/Read only/);
     expect(queue.inputSchema.required).toEqual(["project_id", "guide_id"]);
@@ -169,6 +178,44 @@ describe("shot guide mcp tools", () => {
     const fresh = fakeUser(tables());
     await runShotGuideTool(fresh, "shot_guide_save", { project_id: PID, name: "B2", guide: spec });
     expect(fresh.calls[0].args.p_guide_id).toBeNull();
+  });
+
+  it("stores a guide that leaves objects of its set out, says where the names are checked, and reads no plan for it", async () => {
+    const less = leavingOut(["cushion", "no_such_object"], spec);
+    const user = fakeUser({ ...tables(), shot_guides: [{ ...guideRow, status: "draft", spec_revision: 3 }] });
+    const out = (await runShotGuideTool(user, "shot_guide_save", { project_id: PID, name: "B1 plate", guide: less, guide_id: GUIDE })) as Row;
+    // the guide goes through the door as it was given, list and all
+    expect(user.calls).toEqual([{ fn: "save_shot_guide", args: { p_project_id: PID, p_guide_id: GUIDE, p_name: "B1 plate", p_spec: less } }]);
+    expect(out.leaves_out).toEqual({ names: ["cushion", "no_such_object"], checked: "not yet: the names are held to the set's plan when the render is claimed. A name the plan does not have stops that job and is listed. Nothing else reads this list, and the plan is not changed." });
+    // the save reads the set's id, name and revision as before: no plan is read here, so a wrong name is not known here
+    const setRead = user.selects.find((sel) => sel.table === "built_sets")!;
+    expect(setRead.columns).toBe("id, name, plan_revision");
+    expect(user.selects.filter((sel) => sel.table === "built_sets")).toHaveLength(1);
+    // a guide that names none, or an empty list, says nothing of it
+    for (const plain of [spec, leavingOut([], spec)]) {
+      const again = (await runShotGuideTool(fakeUser(tables()), "shot_guide_save", { project_id: PID, name: "B1", guide: plain })) as Row;
+      expect("leaves_out" in again).toBe(false);
+    }
+    // a list that is not a list of distinct names is refused before the database is asked
+    const refused = fakeUser(tables());
+    await expect(runShotGuideTool(refused, "shot_guide_save", { project_id: PID, name: "B1", guide: leavingOut(["cushion", "cushion"], spec) })).rejects.toThrow(/^The guide was not stored\. set\.leave_out\[1\] is "cushion", and the list already names it\.$/);
+    await expect(runShotGuideTool(refused, "shot_guide_save", { project_id: PID, name: "B1", guide: leavingOut("cushion" as never, spec) })).rejects.toThrow(/^The guide was not stored\. set\.leave_out must be a list of names/);
+    expect([refused.calls, refused.selects]).toEqual([[], []]);
+  });
+
+  it("reads what a render left out of its set with the rest of the report", async () => {
+    const less = leavingOut(["cushion"], spec);
+    const kept = acceptShotGuide({ report: guideReport(less), files, takes: guideTakes(less) }, less);
+    if (!kept.ok) throw new Error(kept.error);
+    const row = { ...guideRow, spec: less, report: { ...kept.value.report, outputs: report.outputs } };
+    const out = (await runShotGuideTool(fakeUser({ ...tables(), shot_guides: [row] }), "shot_guide_get", { project_id: PID, guide_id: GUIDE })) as { guide: any };
+    expect(out.guide.render.set.left_out).toEqual({ names: ["cushion"], objects: 2, words: "Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed." });
+    expect(out.guide.guide.set.leave_out).toEqual(["cushion"]);
+    // it is not a warning: the things to know are the same three
+    expect(out.guide.render.warnings).toHaveLength(3);
+    // and a guide that left nothing out has no such entry
+    const plain = (await runShotGuideTool(fakeUser(tables()), "shot_guide_get", { project_id: PID, guide_id: GUIDE })) as { guide: any };
+    expect("left_out" in plain.guide.render.set).toBe(false);
   });
 
   it("refuses a guide that does not pass, naming each field, before the database is asked", async () => {

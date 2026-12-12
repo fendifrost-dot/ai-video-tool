@@ -11,6 +11,8 @@ module turns a guide spec (version 1) into numbers for every frame:
   card_angle      how far the camera is from square-on to a card
   head_box        an estimate of where the head is in a take frame's matte
   face_width_px   how wide a face comes out in the rendered frame
+  leave_out_of    the top-level objects of the set's plan a guide leaves out of its own render
+  plan_without    the plan with those objects left out, and how many drawn objects that removed
 
 Metres, Z up. A heading is degrees about Z: 0 looks toward -Y and a positive heading turns toward +X, the
 same as a built set's views. Frames count from 1, at 24 a second.
@@ -45,6 +47,8 @@ INTERPOLATIONS = ("linear", "smooth")
 SEATED_TOP = 0.52            # a seated figure's crown is this share of its standing height above where it sits
 CARD_WARN_DEGREES = 20.0     # past this the report warns that a flat card is seen from the side
 FACE_MIN_PX = 96             # under this the report warns that the face is small in the frame
+MAX_LEAVE_OUT = 20           # top-level objects of the set's plan one guide leaves out of its own render
+LEAVE_OUT_NAME = 80          # characters in one of those names
 FACE_OF_HEAD = 0.8           # a face is taken as this share of the head's outline in the matte
 HEAD_NECK = 0.85             # the neck is where the outline narrows to this share of the head's widest row
 HEAD_SEARCH = 0.5            # the neck is looked for in this share of the outline, from its top
@@ -144,7 +148,73 @@ def check_guide(guide):
         names.add(person["name"].lower())
         if len(person.get("path") or []) > MAX_PATH_KEYS:
             raise ValueError(f"{person['name']}: its path has more than {MAX_PATH_KEYS} keys")
+    leave_out_of(guide)
     return frames, len(people)
+
+
+# ---- what a guide leaves out of its set -----------------------------------------------------
+
+def leave_out_of(guide):
+    """The names a guide leaves out of its set (set.leave_out), in the guide's order: () when it names none.
+
+    They are top-level objects of the set's plan, left out of this guide's own render and of nothing else.
+    The list is at most MAX_LEAVE_OUT names, each text of 1 to LEAVE_OUT_NAME characters, each once. Only
+    the list's shape is checked here: whether the plan has an object of each name is asked where there is a
+    plan (plan_without). A mask-in reads a guide's camera and its take card and draws no set, so it checks
+    the shape with the rest of the guide and never reads the names.
+    """
+    named = guide.get("set")
+    if not isinstance(named, dict) or "leave_out" not in named:
+        return ()
+    names = named["leave_out"]
+    if not isinstance(names, list) or len(names) > MAX_LEAVE_OUT:
+        raise ValueError(f"set.leave_out is not a list of at most {MAX_LEAVE_OUT} names")
+    out = []
+    for name in names:
+        if not isinstance(name, str) or not 1 <= len(name) <= LEAVE_OUT_NAME:
+            raise ValueError(f"set.leave_out holds a name that is not text of 1 to {LEAVE_OUT_NAME} characters")
+        if name in out:
+            raise ValueError(f"set.leave_out names {_quoted(name)} twice")
+        out.append(name)
+    return tuple(out)
+
+
+def _quoted(name):
+    return '"' + "".join(c if c.isprintable() and c != '"' else "?" for c in str(name)) + '"'
+
+
+def plan_without(plan, names):
+    """A checked plan with the named top-level objects left out: (the plan to draw, what was left out).
+
+    Each name is the `name` of a top-level object of the plan, and a group or a repeat goes with everything
+    it makes. Only this render draws the set without them: the plan it was handed is not changed, and with
+    no names the very same plan comes back. A name no top-level object has stops the job, and every such
+    name is listed: it is never passed over. Leaving out every object stops it too.
+
+    What was left out is {"names": [...], "objects": n}: `objects` is how many drawn objects that removed
+    (set_geometry.drawn_objects), the number the scene's own count of the set falls by. With no names it is
+    None.
+    """
+    if not names:
+        return plan, None
+    top = plan["objects"]
+    missing = [name for name in names if not any(node.get("name") == name for node in top)]
+    if missing:
+        raise ValueError(f"the guide leaves out {', '.join(_quoted(name) for name in missing)}, and the set's plan has no top-level object of "
+                         f"{'that name' if len(missing) == 1 else 'those names'}. set.leave_out names top-level objects of the plan, each by its name")
+    kept = [node for node in top if node.get("name") not in names]
+    if not kept:
+        raise ValueError("the guide leaves out every object of the set's plan: there would be no set to draw")
+    out = dict(plan)
+    out["objects"] = kept
+    removed = sum(G.drawn_objects(node) for node in top if node.get("name") in names)
+    return out, {"names": list(names), "objects": removed}
+
+
+def left_out_words(left):
+    """What a render says of the objects it left out, in one sentence (shotGuide.mjs leftOutWords)."""
+    count = left["objects"]
+    return f"Left out of this render, as the guide asks: {', '.join(left['names'])}. That is {count} drawn object{'' if count == 1 else 's'} fewer than the plan lays out. The plan is not changed."
 
 
 # ---- values along keys ----------------------------------------------------------------------

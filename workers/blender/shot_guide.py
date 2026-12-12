@@ -12,7 +12,10 @@ read), and no material, sky or look option is added.
 
 What it does, in order:
 
-  1. builds the set from the plan through set_build.build_set (the same builder a set build uses);
+  1. builds the set from the plan through set_build.build_set (the same builder a set build uses). When the
+     guide names top-level objects of the plan to leave out (set.leave_out), the set is built without them,
+     for this render only: the picture, the void count and the camera-inside-an-object check all see the
+     set without them. A name the plan does not have stops the job. Nothing is left out unless the guide asks;
   2. puts the people in: a stand_in is a plain figure of closed solids, a take_card is the performer's
      own take frames on an upright flat card;
   3. renders every frame through a camera that follows the guide's keys: the picture, then the same frame
@@ -22,8 +25,9 @@ What it does, in order:
      it is rendered as emission under the Standard view, so the take's pixels reach the guide through one
      resampling and nothing else. No depth of field and no motion blur are on in this scene;
   5. writes report.json: the camera as the scene held it on every frame, every person's place, the void,
-     the frames the camera stood inside something, and for a card the take frame shown on each guide
-     frame, the angle the camera saw it from and the width of the face in pixels.
+     the frames the camera stood inside something, for a card the take frame shown on each guide
+     frame, the angle the camera saw it from and the width of the face in pixels, and, when the guide left
+     objects out, their names and how many drawn objects that removed.
 
 --cards is the record the worker wrote: a take_card's name to the folder of this job the worker decoded
 its frames into (f_####.png, straight RGBA, each named for its take frame). The worker makes them from
@@ -365,6 +369,8 @@ def run(args):
         raise ValueError("the list of take folders is not a record of name to folder")
     nodes, instances = S.check_whole_plan(plan)
     frames, _count = GG.check_guide(guide)
+    # the set as this guide draws it: the plan, less the top-level objects the guide leaves out (none unless it asks)
+    set_plan, left_objects = GG.plan_without(plan, GG.leave_out_of(guide))
     width, height = GG.size_of(guide)
     if not 1 <= args.samples <= 64:
         raise ValueError("--samples must be between 1 and 64")
@@ -375,8 +381,8 @@ def run(args):
     frames_dir = os.path.join(args.out, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
-    say(0.01, f"building {instances} objects from {nodes} in the plan")
-    drawn, left_out = flat_plan(plan)
+    say(0.01, f"building {instances} objects from {nodes} in the plan" + (f", without the {len(left_objects['names'])} named in the guide's leave_out" if left_objects else ""))
+    drawn, left_out = flat_plan(set_plan)
     builder, _hazed = S.build_set(drawn, S.Pictures({}), args.out, lambda share, words: say(0.01 + share, words))
     scene = bpy.context.scene
     people_collection, cards_collection = new_collection("Guide people"), new_collection("Guide cards")
@@ -579,7 +585,9 @@ def run(args):
         "scene": {"motion_blur": bool(scene.render.use_motion_blur), "depth_of_field": bool(camera.data.dof.use_dof), "fps": scene.render.fps},
         "set": {"planned": {"objects": nodes, "instances": instances}, "objects": record["objects"], "bounds": record["bounds"], "ground_level": record["ground_level"],
                 "skipped": builder.skipped, "flat_materials": [m["name"] for m in builder.flat_materials], "textures_left_out": left_out,
-                "drawn": "from the plan, every pbr material as its flat colour: a guide reads no texture file"},
+                "drawn": "from the plan, every pbr material as its flat colour: a guide reads no texture file",
+                # only when the guide left objects out: a guide that leaves nothing out writes the report it always wrote
+                **({"left_out": dict(left_objects, words=GG.left_out_words(left_objects))} if left_objects else {})},
         "camera": {
             "interpolation": guide["camera"].get("interpolation", "linear"),
             "sensor": GG.SENSOR,

@@ -15,19 +15,32 @@
 // is this number that is kept. What the report means (which frames warn) is worked out here from its numbers
 // (shotGuide.ts guideVerdict), and none of the worker's sentences is kept.
 //
+// A GUIDE MAY LEAVE OUT top-level objects of the set's plan, by name (spec.set.leave_out), from its own render only.
+// The names are held to the plan when the job is claimed (guideLeavesOut): one the plan does not have stops the job
+// and is listed. The kept report says which objects were left out, from the spec, and how many drawn objects that
+// removed, from the worker's count. Nothing is left out unless the guide names it. A mask-in reads a guide's camera
+// and its take card and draws no set: it never calls guideLeavesOut, and the list means nothing to it.
+//
 // A TAKE CARD names two assets of the project: the take and its matte. When the job is claimed, each is checked
 // the way every worker job's take is (takeSync.ts syncInputOf: the job's own user, the job's own project, a path
 // inside that project's folder, a bucket a worker is handed) and has to be a video; guideTakeInputs does that and
 // the API signs a read link for each. A guide names no folder, file or link.
 // No network. Used by edit-render-worker-api and tested in shotGuideJob.test.ts.
 import { validatePlan } from "./setPlan.ts";
-import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, takeCardsOf, takeFramesOf, validateGuide } from "./shotGuide.ts";
+import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, leaveOutFromPlan, leaveOutOf, leftOutWords, takeCardsOf, takeFramesOf, validateGuide } from "./shotGuide.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "./subject3d.ts";
 import { type SyncInput, type SyncInputRow, syncInputOf } from "./takeSync.ts";
 
 export const SHOT_GUIDE_METHOD = "shot-guide";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
 export const SHOT_GUIDE_CAN = "shot_guide";
+/**
+ * What a worker says in `can` when its code reads a guide's set.leave_out. A guide that carries the field, and a
+ * mask-in through such a guide, is handed only to a worker that says it: an older worker's check refuses the field.
+ */
+export const SHOT_GUIDE_LEAVE_OUT_CAN = "shot_guide_leave_out";
+/** How many drawn objects a render may say its leave_out removed: far above any plan (set_geometry.py MAX_INSTANCES). */
+const LEFT_OUT_OBJECTS_MAX = 10_000_000;
 export const GUIDE_REPORT_MAX_CHARS = 700_000;
 export const GUIDE_CLIP_MAX_BYTES = 512 * 1024 * 1024;
 export const GUIDE_STILL_MAX_BYTES = 64 * 1024 * 1024;
@@ -141,6 +154,27 @@ export function setForGuide(set: { id?: unknown; name?: unknown; plan?: unknown;
   const checked = validatePlan(plan);
   if (!checked.ok) return no(`the set's plan does not pass its check: ${checked.errors.slice(0, 3).join("; ")}. Change the plan on Setup and save it, then save the guide for the new plan.`);
   return { ok: true, name: typeof set.name === "string" ? set.name : "", plan, planRevision: set.plan_revision };
+}
+
+/**
+ * What a guide leaves out of its set, held to the plan it is rendered from (setForGuide's plan): every name in
+ * spec.set.leave_out has to be the name of a top-level object of that plan, and something has to be left to draw.
+ * A name the plan does not have stops the job, and the sentence lists it. A guide that names nothing passes with no
+ * names. Only a guide's own render asks this: a mask-in draws no set and does not.
+ */
+export function guideLeavesOut(plan: Rec, spec: Rec): { ok: true; names: string[] } | Fail {
+  const held = leaveOutFromPlan(spec, plan) as { ok: boolean; names?: string[]; error?: string };
+  return held.ok ? { ok: true, names: held.names ?? [] } : no(held.error ?? "the guide's leave_out does not fit the set's plan");
+}
+
+/**
+ * Whether a guide's spec carries the set.leave_out field at all, an empty list included. A worker older than the
+ * field refuses a spec that carries it (an unknown field of `set`), whatever the list holds: so a guide that carries
+ * it, and a mask-in through such a guide, is handed only to a worker that says SHOT_GUIDE_LEAVE_OUT_CAN.
+ */
+export function guideCarriesLeaveOut(spec: Rec): boolean {
+  const set = recordOf(spec.set);
+  return set !== null && set.leave_out !== undefined;
 }
 
 // the role is the card's own, not the take sync's "take" | "song": intersected, the two leave no "matte"
@@ -610,6 +644,19 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
   }
 
   const set = recordOf(report.set);
+  // ---- what the guide leaves out of its set: the names are the spec's own, and the report has to say the same
+  const leftAsked = leaveOutOf(spec) as string[];
+  const leftSaid = recordOf(set?.left_out);
+  const leftNames = Array.isArray(leftSaid?.names) ? leftSaid.names : [];
+  if (leftNames.length !== leftAsked.length || leftNames.some((name, i) => name !== leftAsked[i])) {
+    return no(
+      leftAsked.length
+        ? `the report does not say the render left out what the guide names (${leftAsked.map((name) => JSON.stringify(name)).join(", ")}): this is not a render of this guide. Update the worker on the Studio (pull and restart), then queue the guide again.`
+        : "the report says objects were left out of the set and the guide leaves none out: this is not a render of this guide",
+    );
+  }
+  if (leftAsked.length > 0 && !whole(leftSaid?.objects, 0, LEFT_OUT_OBJECTS_MAX)) return no("the report does not count the drawn objects the guide's leave_out removed");
+  const leftOut = leftAsked.length > 0 ? { names: leftAsked, objects: leftSaid?.objects as number, words: leftOutWords(leftAsked, leftSaid?.objects) as string } : null;
   const timings = recordOf(report.timings);
   const names = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 80).map((n) => plain(n, 40).replace(/[^A-Za-z0-9_.-]/g, "")).filter(Boolean);
   const kept: Rec = {
@@ -629,6 +676,8 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
       objects: whole(set?.objects, 0, 10_000_000) ? set.objects : null,
       drawn: "from the plan, every pbr material as its flat colour: a guide reads no texture file",
       textures_left_out: names(set?.textures_left_out),
+      // only when the guide left objects out: a guide that leaves nothing out keeps the report it always kept
+      ...(leftOut ? { left_out: leftOut } : {}),
     },
     camera: {
       interpolation: specCamera.interpolation ?? "linear",
@@ -654,7 +703,9 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
 /** One line for the job's log: what was rendered and what there is to know about it. */
 export function shotGuideSummary(name: string, result: ShotGuideResult): string {
   const who = plain(name, 80) || "the guide";
-  return `Shot guide ${who}: ${result.frames} frames at ${result.width} by ${result.height}. ${result.warnings.length ? result.warnings.slice(0, 4).join(" ") : "Nothing to warn about."}`.slice(0, 1500);
+  const left = recordOf(recordOf(result.report.set)?.left_out);
+  const leftWords = left && typeof left.words === "string" ? ` ${plain(left.words, 400)}` : "";
+  return `Shot guide ${who}: ${result.frames} frames at ${result.width} by ${result.height}. ${result.warnings.length ? result.warnings.slice(0, 4).join(" ") : "Nothing to warn about."}${leftWords}`.slice(0, 1500);
 }
 
 /** The note on a guide's asset rows: what it is, and what it is not. */
