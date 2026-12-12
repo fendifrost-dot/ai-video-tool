@@ -67,6 +67,15 @@ For a shot he is not in. One call, `avt_call` `montage-shot`:
 
 No audio is sent. The request is `mode: "reference_to_video"`, `generate_audio: false`, the project's frame.
 
+**The guide camera's focal is on the frame's HEIGHT.** A guide's `focal` is millimetres on a 36 mm sensor fitted
+to the frame's height (`workers/blender/shot_guide.py`, sensor fit vertical), also for a 9:16 frame. A take
+camera's own lens in guide terms is `focal_px / take_height_px x 36`: camera 6547 is 29.3 mm and camera 6550 is
+14.67 mm (from the focals in [`../videos/meditate/build/11_CAMERAS_AND_PORTING.md`](../videos/meditate/build/11_CAMERAS_AND_PORTING.md)).
+A lens zoom of z times a take's own lens is z times that. OBSERVED, 11 Dec 2026: A2's first guides were saved
+with the width in that sum (16/9 too long) and rendered almost twice as tight as meant; the mask-in report's
+`shown_px_per_take_px` (1.32 where 0.72 was meant) showed it on a $0 render, before anything paid was sent from
+them. Read that number on the first $0 render of a new guide.
+
 ### The prompt
 
 Built by `supabase/functions/_shared/guidePrompt.ts` (`guide-v1-2026-12-10`). For a 6 s shot of the terrace:
@@ -189,6 +198,13 @@ Tick each line in the chat with its evidence. A line that cannot be ticked: stop
    `options.take_frame_map` is `"index"`, which pairs them by frame number as they are and changes his speed
    against the song. Use the original take where there is one: a take that is already a placed or derived copy is
    resampled once more by this job, and the report warns when the asset's row says so.
+   **The take keeps its own colour outside his outline** (his room, or the placement's own edge colour): the matte
+   does the cut. A take already cut or multiplied to black by a soft matte carries black in his soft edge, the
+   mask-in multiplies it by the matte once more, and a dark hairline shows round him on a bright plate. OBSERVED on
+   Meditate A2, 11 Dec 2026: jobs `38222bb3` and `578f85e3` (take `851b599a`, cut to black) drew the line round his
+   scalp, shoulder and robe; `c751cbb1`, `1d5c3754` and `0ed8bd3d` (take `82d76603`, his room kept, same matte) did
+   not. The report's `matte.cut_to_black` count read 0 on both: it finds a hard cut to black, not a take darkened in
+   proportion to a soft matte, so it does not catch this. Look at the head still.
    (`avt_upload_asset` / `avt_file_asset`; the matte from `matte-video-proxy`, as delivered). The card's
    `start_frame` and `count` put the right take frames on the guide's frames: his mouth on the song is the take's own
    sync, so the card's first take frame is the take frame at the shot's song time (`performance_syncs`).
@@ -328,8 +344,17 @@ matte".
 - **What the report says.** For each shape: the op, points, feather and frames, the matte pixels over alpha 0.5
   before and after it on the first, middle and last frame it covers, and the most it changed on any frame. A shape
   that changes nothing is a warning, not a refusal.
-- **Run on his footage:** none yet. It has run on synthetic takes only (`maskInBodyShapes.json`, and the Blender
-  tests in `mask_in_test.py`).
+- **Run on his footage:** once. OBSERVED, 11 Dec 2026, not judged by him. Meditate A2's take on camera 6550
+  (take `851b599a`, matte `d085c79f`, 27 frames at 2160 by 3840). The 7 Dec matte ran past his cushion by a
+  median 10 px under it and up to about 30 px at its lower-left corner, the same on every frame (the cushion does
+  not move in that take). One cut of 27 points, feather 1, traced from the cushion's own red edge over all 27
+  frames. Job `4ff004d8` with the cut, job `f335adad` with the matte as it came, on a guide made only for the
+  check (`0fbdba2a`, "A2 matte check, cushion (not a shot)"; the picture behind is B1's plate, used as a real
+  background). With the cut: proof 0 on 32,181,743 pixels; the cut changed 20,113 to 20,143 matte pixels a frame;
+  pixels over alpha 0.5 on frame 1 went from 1,312,531 to 1,299,794. The step took 6.52 s for the 27 frames at 4K.
+  On the last still, at 2.56 times his take's size, the pale strip of his room under the cushion's corner is gone.
+  A thin pale edge is left along the cushion's side nearest the corner. Every mask-in on that matte (A2, B4/B5)
+  carries this cut.
 
 The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Hand-given shapes on his
 matte".
@@ -417,6 +442,21 @@ The job in full: [`../../workers/blender/README.md`](../../workers/blender/READM
   been run on his footage.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
+  OBSERVED, 11 Dec 2026, Meditate B4/B5 (plate `c087adc4`, a lens push with a tilt up, camera not travelling): by
+  frame 45 the plate had zoomed 1.3125 against its own frame 1 where the guide has 1.4252, and its frame centre had
+  moved 112 px down where the guide's moves 251 (1080 by 1920). Measured outside the job, by a similarity fitted to
+  matched features against frame 1. Three re-keys of the mask-in's guide were tried, each a $0 render, his cushion
+  measured against the plate's floor under it (frames 6 to 28):
+  1. Keyed to the whole frame's zoom and tilt (focal = the first key's focal times the zoom; the tilt from the
+     centre's shift over the focal in pixels). His cushion drifted 11 px down the floor by frame 23. A tilt up
+     magnifies the bottom of the frame more than its centre, so the whole-frame number is wrong at his contact.
+  2. Keyed to the plate's floor at his contact: a box on the floor round his cushion, fitted on the plate alone
+     (frames 2 to 44), and each key solved so the front of his cushion lands where that floor goes and at its size.
+     Place held to 4 px; his cushion ran 2% narrower than the floor (one scale for across and down).
+  3. As 2, with the floor's across scale used for his width. Place within 3 px, width within 0.8% (job `4395e1fd`).
+  So his card follows the plate's floor where he touches it, and not the move that was asked for. That only works
+  for a camera that does not travel. The measurement and the re-key are done outside AVT, by hand; they are not in
+  the tool yet. He has not judged the result.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.
 - How his light and colour sit on a generated plate with no relight and no grade.
 
