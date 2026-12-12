@@ -381,6 +381,89 @@ describe("the contact shadow, the relight and the match to the scene: each only 
     expect(worker.MASK_IN_RELIGHT_LIMITS.join(" ")).toMatch(/does not shade himself|his own shade/);
   });
 
+  it("says what a plate step does to him for the job it is in: with a relight run, that the relight changed his pixels, before the card pass", () => {
+    const finish = { scene_gain_r: 0.8, shadow: 0.5, contact: 0.5, sky_r: 0.7, sky_g: 0.8, sky_b: 0.9, sky_amount: 1 };
+    const plain = "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+    const relit = "It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+    expect([worker.MASK_IN_PLATE_EDGE, worker.MASK_IN_PLATE_EDGE_RELIT]).toEqual([plain, relit]);
+    for (const words of [worker.maskInGainWords, worker.maskInShadowWords, worker.maskInSkyWords, worker.maskInContactWords]) {
+      // no relight in the job (and no second argument): the sentence as it always was
+      expect(words(finish).what.endsWith(plain)).toBe(true);
+      expect(words(finish, false).what.endsWith(plain)).toBe(true);
+      // a relight ran: the same step says it did nothing to his pixels, and that the relight did
+      expect(words(finish, true).what.endsWith(relit)).toBe(true);
+      expect(words(finish, true).what).not.toContain("Nothing is done to his take's pixels");
+    }
+    const settings = { finish: { settings: finish }, sky: { asked: true, applied: true } };
+    expect(worker.maskInHisPixels(settings).plate.endsWith(plain)).toBe(true);
+    expect(worker.maskInHisPixels({ ...settings, relight: { asked: true, applied: true, look: { saturation: 1 } } }).plate.endsWith(relit)).toBe(true);
+    // a relight that was asked and did not run changed nothing of him: the first wording stands
+    expect(worker.maskInHisPixels({ ...settings, relight: { asked: true, applied: false } }).plate.endsWith(plain)).toBe(true);
+    // the composite says the same two sentences
+    expect(comp).toContain(`PLATE_EDGE_RELIT = ("It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band "`);
+    // the verdict's lines follow the job too
+    const said = (relight: unknown) => worker.maskInVerdict({ frames: 6, finish: { settings: finish }, scene_gain: { applied: true, rgb: [0.8, 1, 1] }, relight }).lines.join(" ");
+    expect(said(undefined)).toContain(plain);
+    expect(said({ asked: true, applied: true })).toContain(relit);
+    expect(said({ asked: true, applied: true })).not.toContain("Nothing is done to his take's pixels");
+  });
+
+  it("says a saturation other than 1 where the relight is said, and then does not list a grade of him as not done", () => {
+    expect(worker.maskInRelitLine()).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.maskInRelitLine(1)).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.MASK_IN_RELIT_LINE).not.toMatch(/saturation|colour's strength/);
+    expect(worker.maskInRelitLine(1.2)).toBe("his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light, and his colour's strength was scaled by 1.2 about each pixel's own brightness (saturation), before the card pass: nothing of him was generated and nothing was drawn. A test until the owner judges it");
+    expect(worker.maskInHisPixels({ relight: { asked: true, applied: true, look: { saturation: 0.8 } } }).light).toBe(worker.maskInRelitLine(0.8));
+    expect(worker.maskInHisPixels({ relight: { asked: true, applied: true, look: { saturation: 1 } } }).light).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.maskInRelitSaturated({ applied: true, look: { saturation: 1.2 } })).toBe(true);
+    expect(worker.maskInRelitSaturated({ applied: true, look: { saturation: 1 } })).toBe(false);
+    expect(worker.maskInRelitSaturated({ applied: false, look: { saturation: 1.2 } })).toBe(false);
+    expect(worker.maskInVerdict({ frames: 6, relight: { asked: true, applied: true, look: { saturation: 1.2 } } }).lines.join(" ")).toMatch(/the scene's sun, and his colour's strength was scaled by 1\.2 about each pixel's own brightness \(saturation\)\. Nothing of him was generated/);
+    // the same clause in the two Python files that say it
+    const relightPy = readFileSync("workers/blender/mask_in_relight.py", "utf8");
+    for (const text of [comp, relightPy]) expect(text).toContain(`, and his colour's strength was scaled by {`);
+    expect(relightPy).toContain("about each pixel's own brightness (saturation)");
+  });
+
+  it("holds a relight pass to his take, the way his matte is held: the same count of frames and the same frame rate", () => {
+    const take = { frames: 120, fps: 24 };
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 24 }, take })).toEqual({ ok: true, frames: 120, fps: 24 });
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 23.976 }, take })).toMatchObject({ ok: true });
+    const short = worker.maskInPassHeld({ what: "normal", pass: { frames: 119, fps: 24 }, take });
+    expect(short.error).toMatch(/^the relight's normal pass has 119 frames and his take has 120\. A pass is paired to its take frame by frame, as his matte is, so the two must be the same cut\./);
+    expect(short.error).toMatch(/Nothing was rendered\.$/);
+    const fast = worker.maskInPassHeld({ what: "base colour", pass: { frames: 120, fps: 30 }, take });
+    expect(fast.error).toMatch(/^the relight's base colour pass is 30 frames a second and his take is 24 frames a second\./);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: null }, take }).error).toMatch(/gives no frame rate that reads/);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: null, fps: 24 }, take }).ok).toBe(false);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 24 }, take: { frames: null, fps: 24 } }).ok).toBe(false);
+    expect(worker.maskInPassHeld().ok).toBe(false);
+  });
+
+  it("warns, from the relight's own numbers, of a camera off his card's front, passes that flicker and highlights it clipped; and always says where the crop's size came from", () => {
+    const quiet = { applied: true, crop: [40, 30, 200, 440], sun: { camera: { card_angle: 5, tilt: 9, roll: 0 } }, frames: { largest_change_pct: 3, largest_change_take_frames: [4, 5] }, clipped: { pixels: 5, solid_pixels: 1000, share_pct: 0.5 } };
+    // at the numbers themselves nothing is warned of: only the crop line, which is always said
+    expect(worker.maskInRelightWarnings(quiet)).toEqual(["The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell."]);
+    const loud = { ...quiet, sun: { camera: { card_angle: 64.8 } }, frames: { largest_change_pct: 4.09, largest_change_take_frames: [1, 2] }, clipped: { pixels: 1863, solid_pixels: 229701, share_pct: 0.811 } };
+    expect(worker.maskInRelightWarnings(loud).slice(1)).toEqual([
+      "The sun was placed with a camera 64.8 degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.",
+      "The ratio's mean on him changes by 4.09% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion.",
+      "0.811% of his solid pixels reached full white after the relight and were not there before (1863 of 229701): his highlights are clipped. Lower face_level or ratio.",
+    ]);
+    expect(worker.maskInRelightWarnings({ ...loud, applied: false })).toEqual([]);
+    expect(worker.maskInRelightWarnings(null)).toEqual([]);
+    // the verdict carries them as things to know
+    const lines = worker.maskInVerdict({ frames: 6, relight: { asked: true, ...loud } }).lines;
+    for (const line of worker.maskInRelightWarnings(loud)) expect(lines).toContain(line);
+    // the three numbers past which it warns are the Python's
+    const relightPy = readFileSync("workers/blender/mask_in_relight.py", "utf8");
+    const num = (name: string) => Number((relightPy.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+    expect([num("FRAME_CHANGE_WARN"), num("CLIPPED_WARN"), num("CARD_ANGLE_WARN")]).toEqual([worker.MASK_IN_RELIGHT_WARN.frameChangePct, worker.MASK_IN_RELIGHT_WARN.clippedPct, worker.MASK_IN_RELIGHT_WARN.cardAngle]);
+    // and the limits say the passes' decode and the contact band's matte
+    expect(worker.MASK_IN_RELIGHT_LIMITS.join(" ")).toMatch(/decoded as limited-range BT\.709 whatever their own tags say/);
+    expect(worker.MASK_IN_CONTACT_LIMITS.join(" ")).toMatch(/the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band\./);
+  });
+
   it("says the sun in words from the two directions the take's camera sees: behind him, in front, to a side, overhead", () => {
     const up = [0, 1, 0];
     const at = (deg: number, high: number) => {

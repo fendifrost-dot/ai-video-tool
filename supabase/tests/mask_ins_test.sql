@@ -261,6 +261,88 @@ begin
   if (select count(*) from public.mask_ins) <> 0 then raise exception 'deleting a guide left its mask-ins'; end if;
 end $$;
 
+-- The set's light record (set_light_save, 20261212000000_mask_in_relight_match.sql). NOT YET RUN (11 Dec 2026): written
+-- on a machine with no Postgres, like the rest of this file. The owner saves it and reads it back; a field given as
+-- null is left out; an unknown key and a number outside its bounds are refused in words and leave the record as it
+-- was; null clears it. Another account, an anonymous session and nobody signed in save nothing.
+create function pg_temp.light_refused(p_what text, p_like text, p_set uuid, p_light jsonb) returns void language plpgsql as $$
+begin
+  begin
+    perform public.set_light_save(p_set, p_light);
+  exception when others then
+    if sqlerrm not like '%' || p_like || '%' then raise exception '%: refused with other words: %', p_what, sqlerrm; end if;
+    return;
+  end;
+  raise exception '%', p_what;
+end $$;
+grant execute on function pg_temp.light_refused(text, text, uuid, jsonb) to authenticated;
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000a1';
+do $$
+declare
+  v_saved jsonb;
+  v_read jsonb;
+  v_want jsonb := '{"ratio": 6.7, "face_level": 0.85, "sky_rgb": [0.748, 0.782, 0.821], "sky_reach": 26, "shadow": 0.6, "contact": 0.35, "note": "read off one plate"}'::jsonb;
+begin
+  -- the owner saves and reads back; a field given as null is left out of what is stored
+  v_saved := public.set_light_save('20000000-0000-0000-0000-0000000000a1', v_want || '{"shadow_soft": null}'::jsonb);
+  if v_saved <> v_want then raise exception 'the owner''s light record came back other than it was given: %', v_saved; end if;
+  select light_match into v_read from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1';
+  if v_read is distinct from v_want then raise exception 'the owner could not read back the light record they saved: %', v_read; end if;
+end $$;
+-- an unknown key, a number outside its bounds, a number given as text, a colour that is not three numbers, a colour
+-- outside its bounds, a note that is too long and a record that is not a record: each refused in words
+select pg_temp.light_refused('a light record with an unknown key was saved', 'the light record has no "sun_elevation"', '20000000-0000-0000-0000-0000000000a1', '{"ratio": 6.7, "sun_elevation": 45}');
+select pg_temp.light_refused('a shadow over its bound was saved', 'shadow has to be a number from 0 to 0.9', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.95}');
+select pg_temp.light_refused('a ratio under its bound was saved', 'ratio has to be a number from 1 to 40', '20000000-0000-0000-0000-0000000000a1', '{"ratio": 0.5}');
+select pg_temp.light_refused('a number given as text was saved', 'contact has to be a number from 0 to 1', '20000000-0000-0000-0000-0000000000a1', '{"contact": "0.3"}');
+select pg_temp.light_refused('a sky colour of two numbers was saved', 'sky_rgb has to be three numbers', '20000000-0000-0000-0000-0000000000a1', '{"sky_rgb": [0.7, 0.8]}');
+select pg_temp.light_refused('a sky colour over its bound was saved', 'sky_rgb has to be three numbers', '20000000-0000-0000-0000-0000000000a1', '{"sky_rgb": [0.7, 0.8, 1.2]}');
+select pg_temp.light_refused('a note of 401 characters was saved', 'note has to be text of 400 characters or fewer', '20000000-0000-0000-0000-0000000000a1', jsonb_build_object('note', repeat('n', 401)));
+select pg_temp.light_refused('a light record that is a list was saved', 'has to be a JSON record, or null to clear it', '20000000-0000-0000-0000-0000000000a1', '[1, 2, 3]');
+select pg_temp.light_refused('a light record was saved on a set that does not exist', 'built set not found', '20000000-0000-0000-0000-0000000000ff', '{"shadow": 0.5}');
+do $$
+begin
+  -- a refused save leaves the record as it was
+  if (select light_match ->> 'shadow' from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is distinct from '0.6' then
+    raise exception 'a refused save changed the owner''s light record';
+  end if;
+end $$;
+
+-- another account: reads nothing of the owner's set and saves nothing on it; it saves its own
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000b2';
+do $$
+begin
+  if (select count(*) from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') <> 0 then raise exception 'another account read the owner''s built set'; end if;
+  if public.set_light_save('20000000-0000-0000-0000-0000000000b2', '{"shadow": 0.4}'::jsonb) <> '{"shadow": 0.4}'::jsonb then raise exception 'an account could not save a light record on its own set'; end if;
+end $$;
+select pg_temp.light_refused('another account saved a light record on the owner''s set', 'built set not found', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.1}');
+select pg_temp.light_refused('another account cleared the owner''s light record', 'built set not found', '20000000-0000-0000-0000-0000000000a1', null);
+
+-- an anonymous session owns a set and still cannot save a light record on it
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000c3';
+select pg_temp.light_refused('an anonymous session saved a light record', 'anonymous session', '20000000-0000-0000-0000-0000000000c3', '{"shadow": 0.5}');
+
+-- with nobody signed in, nothing is saved
+set local "request.jwt.claim.sub" = '';
+select pg_temp.light_refused('a light record was saved with nobody signed in', 'not signed in', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.5}');
+
+-- the owner's record is still the one they saved; null clears it, and so does a JSON null
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000a1';
+do $$
+begin
+  if (select light_match ->> 'shadow' from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is distinct from '0.6' then
+    raise exception 'another account, an anonymous session or nobody changed the owner''s light record';
+  end if;
+  if public.set_light_save('20000000-0000-0000-0000-0000000000a1', null) is not null then raise exception 'clearing the light record answered with a record'; end if;
+  if (select light_match from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is not null then raise exception 'null did not clear the owner''s light record'; end if;
+  perform public.set_light_save('20000000-0000-0000-0000-0000000000a1', '{"contact": 0.2}'::jsonb);
+  if public.set_light_save('20000000-0000-0000-0000-0000000000a1', 'null'::jsonb) is not null then raise exception 'a JSON null did not clear the light record'; end if;
+  if (select light_match from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is not null then raise exception 'a JSON null did not clear the owner''s light record'; end if;
+end $$;
+reset role;
+
 rollback;
 
 \echo 'mask_ins: all assertions hold'

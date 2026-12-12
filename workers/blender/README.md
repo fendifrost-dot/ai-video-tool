@@ -1485,8 +1485,10 @@ with the same camera move.
 **What it is, and its limit.** One flat view of his take. It reads only while the camera stays near the card's
 front. It is not a 3D figure and is never called one. The report lists the frames seen from more than 20 degrees off
 the card's front. Nothing of the set is drawn in front of him: where the plate has something in front of where his
-card stands, he is laid over it. His take is laid as its asset holds it: this job does not relight or grade him to
-the plate (the relight and grade steps of `docs/videos/meditate/build/01_THE_CHAIN.md` are not in it).
+card stands, he is laid over it. Unless a render asks for a relight (`options.relight`, off by default: "Contact
+shadow, relight and match to the scene" below), his take is laid as its asset holds it. With a relight on, his own
+pixels are multiplied by a light ratio before the card pass and the report says so. The job never grades him to the
+plate (the grade step of `docs/videos/meditate/build/01_THE_CHAIN.md` is not in it).
 
 **What goes in.**
 
@@ -1728,8 +1730,9 @@ before he is laid over the plate. All three at 1: the plate is the very array th
 the frames this job wrote before these numbers existed (tested byte for byte, against `origin/main`'s own
 `mask_in_comp.py` on the same synthetic job, with the finish off, at the chain's numbers, and firmed).
 
-**What the plate numbers do to him, said exactly.** They change the plate. Nothing is done to his take's pixels
-inside the core of his matte: that is the proof, taken as before. At his soft edge (matte under 1) the plate as
+**What the plate numbers do to him, said exactly.** They change the plate. They do nothing to his take's pixels
+inside the core of his matte: that is the proof, taken as before. (When a relight ran in the same job, the report
+says it this way instead: "This step does nothing to his pixels; the relight did, before the card pass.") At his soft edge (matte under 1) the plate as
 finished shows through, and the light wrap blends a blurred copy of it into his edge band, so there the picture is
 a mix of him and the plate as finished, as it always is. A darker or warmer plate makes that band darker or warmer.
 
@@ -1999,8 +2002,20 @@ byte for byte.
   `sun_colour`, `bounce_colour`, colours as red, green, blue). **The sun is never typed.** It is the sun of the
   guide's set plan (`sky.sun`), turned into the take camera's view with the guide's camera on `camera_frame`
   and the ray through the middle of the crop; the report gives it as numbers and in words ("from behind him, 45
-  degrees up, a little to screen right"). The room's light is fitted once per clip and so are the two constants
-  that set his brightness, so it cannot pump from frame to frame. The proof: the written take frames read back
+  degrees up, a little to screen right"). That turn treats the guide's camera on `camera_frame` as the take's
+  camera: the report's `relight.sun.camera` gives the angle between that camera and his card's front, its tilt
+  and its roll, and warns over 5 degrees (the sun is then that far wrong around him; pick a `camera_frame` where
+  the camera faces him). The room's light is fitted once per clip, and the white hold and the exposure are set
+  once for the clip. The ratio itself still follows the passes on each frame: the report's `relight.frames` gives
+  its mean on him for every take frame and the largest change from one frame to the next, and warns over 3%
+  (the passes flicker, so his shading can boil). `relight.clipped` counts his solid pixels that reached full
+  white only after the relight, and warns over 0.5%. A `saturation` other than 1 also scales his colour's
+  strength, and the report says so where it says the relight (and then no longer lists "a grade of him" under
+  what was not done). Each pass is probed before it is decoded: one whose frame count or frame rate is not his
+  take's stops the job in words, the way a matte of another length does. The crop's corner is `crop_x`, `crop_y`;
+  its size is the passes' own picture size (`relight.pass_size`), and a warning line says so, because passes made
+  at another crop than the corner given cannot be told apart by this job. The passes are decoded as
+  limited-range BT.709 whatever their own tags say. The proof: the written take frames read back
   equal what was computed (0 levels), and equal his take times the ratio worked out a second way (at most 1 of
   255). Limits, as the report says them: his own shade is an outline rule, not geometry (look at his lap, his
   hands, his shoulders); the scene's light is a model and does not read the plate; only his pixels inside the
@@ -2017,13 +2032,17 @@ byte for byte.
   - *The sky.* The record's sky colour is applied only when the plate's measured sky is further than 12 from it
     (the sky key's measure) AND the measured sky's strength of colour is at least the reach. Otherwise the sky is
     left as the plate has it and the report says why (within 12; or pale, where a shift would also move pale
-    stone and white cloth). A sky given on the render is always applied as asked.
+    stone and white cloth). A sky given on the render is always applied as asked. The sky numbers come as a
+    set: with no sky colour on the render the sky is taken from the record whole, and a `sky_amount` on the
+    render other than 0 is then not used (0 leaves the sky as it is; a `sky_reach` on the render is kept).
   - *The gain.* Not copied: worked out for each plate. One number on all three channels, the brightness (CIE Y,
     linear light) of the record's sky over the brightness of the plate's own sky after any sky shift, kept
-    between 0.6 and 1 (a plate is never brightened). Measured on the first real runs, 11 Dec 2026: with the
-    approved shot's finished sky at lightness 74.3, a plate whose sky reads 85.3 gets about 0.71 and one that
-    reads 71 is left at 1. A plate with no sky to read uses the record's three gains, or none. A gain given on
-    the render wins. Order: sky shift, gain, shadow, contact.
+    between 0.6 and 1 (a plate is never brightened). By the rule's arithmetic, not a run on footage (the tests
+    use synthetic pictures only): with the record's sky at lightness 74.3, a plate whose sky reads 85.3 gets
+    about 0.71 and one that reads 71 is left at 1. A plate with no sky to read uses the record's three gains, or
+    none. A gain given on the render wins, and the three gains come as a set: one of them given counts as the
+    gain given, nothing is worked out from the plate, and the other two come from the record (or 1). Order: sky
+    shift, gain, shadow, contact.
   - *The report's `match`* lists each number, its value and where it came from (given on this render, the set's
     light record, measured on the plate, computed from the plate's sky and the scene's, the tool's default), the
     gain's working, the sun in words, and warnings in plain words. No warning stops the job.
@@ -2108,8 +2127,9 @@ only. No picture from this job has been judged by him.
   WORKER-MASKIN-1). The ground plane for his shadow is not live until the Studio worker is pulled and restarted and
   `edit-render-worker-api` and `avt-mcp` are redeployed, in one window (above). Merging does none of these. The
   worker needs `AVT_BLENDER_PYTHON` set (numpy, OpenCV).
-- He is not relit or graded to the plate. The rule page reads "masked in" as the whole chain; this job is the
-  placing and the outline. Relight and grade of his pixels to the plate are the next step, not in this job.
+- He is not graded to the plate, and he is relit only when a render asks (`options.relight`, off by default, a
+  test until the owner judges it). The rule page reads "masked in" as the whole chain; this job is the placing,
+  the outline and, when asked, the relight. A grade of his pixels to the plate is not in this job.
 - Nothing of the plate can stand in front of him. A railing, a guard or smoke the plate shows in front of where he
   sits is covered by him.
 - The card takes no light from the plate. His shadow is a test option (`shadow`, above): it falls on one flat

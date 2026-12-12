@@ -582,8 +582,8 @@ def clip_constants(samples, room, up, sun, head_box, params=RelightParams()):
            (his room's colour is already in the room light).
     The clip's kA is the median of those. Then, with the clip's kA and the scene's colours in:
       g = face_level / the median brightness of the ratio on his face in shade (face_in_shade).
-    The clip's g is the median of those. Every frame is then multiplied by the same two numbers, so his
-    brightness cannot pump from frame to frame the way a hold worked out on each frame can.
+    The clip's g is the median of those. Every frame is then multiplied by the same two numbers: the white
+    hold and the exposure are set once for the clip. The ratio itself still follows the passes on each frame.
     """
     if not samples:
         raise ValueError("the clip's white hold and exposure cannot be set: no frames were given.")

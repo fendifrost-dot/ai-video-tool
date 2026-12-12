@@ -175,9 +175,9 @@ class Relit(Folder):
         for word in ("redraw", "repaint", "rebuil", " 3D"):
             self.assertNotIn(word, json.dumps(record))
         said = [line for line in out.splitlines() if line.startswith("MASKIN relight: ")]
-        self.assertEqual(len(said), 1)
-        self.assertIn("nothing drawn", said[0])
-        self.assertIn("A test until the owner judges it", said[0])
+        self.assertEqual(said[:-1], [f"MASKIN relight: {line}" for line in record["warnings"]])   # the things to know first, then what was done
+        self.assertIn("nothing drawn", said[-1])
+        self.assertIn("A test until the owner judges it", said[-1])
 
     def test_the_ratio_is_said_as_numbers_and_it_is_smooth(self):
         write_inputs(self.folder, [1, 2, 3])
@@ -186,6 +186,20 @@ class Relit(Folder):
         self.assertTrue(0.3 < ratio["min"] < ratio["mean"] < ratio["max"] < 2.7)
         self.assertTrue(0 < ratio["largest_step"] <= ratio["max"] - ratio["min"])     # said, with the take frame it is on
         self.assertIn(ratio["largest_step_take_frame"], (1, 2, 3))
+        # smooth, as a number: half of all neighbouring solid pixels differ by under half a hundredth here
+        self.assertLess(ratio["step_median"], 0.005)
+        self.assertIn("how smooth the ratio is", ratio["step_median_what"])
+        # and the same number on a rough ratio (a noisy normal pass) is many times that: the line above fails on it
+        rough = tempfile.mkdtemp(prefix="avt-maskin-relight-rough-")
+        self.addCleanup(shutil.rmtree, rough, True)
+        write_inputs(rough, [1, 2, 3])
+        for n in (1, 2, 3):
+            path = os.path.join(rough, "normal", M.FRAME_PATTERN % n)
+            noise = np.random.default_rng(40 + n).integers(-10, 11, (CROP_H, CROP_W, 3))
+            cv2.imwrite(path, np.clip(cv2.imread(path).astype(np.int16) + noise, 0, 255).astype(np.uint8))
+        _code, _out, _err, noisy = relight(rough, guide(), request())
+        self.assertGreater(noisy["ratio"]["step_median"], 0.01)
+        self.assertGreater(noisy["ratio"]["step_median"], 5 * ratio["step_median"])
         self.assertIn("his solid pixels", ratio["on"])
         self.assertEqual(len(record["stats"]), 3)
         self.assertAlmostEqual(record["stats"][0]["face_ratio"], 0.85, delta=0.03)   # his face in shade sits at the face level
@@ -194,6 +208,99 @@ class Relit(Folder):
         self.assertEqual(record["self_shade"]["strength"], 1)
         self.assertEqual(record["self_shade"]["limit"], R.SELF_SHADE_LIMIT)
         self.assertEqual(record["limits"], M.LIMITS)
+
+    def test_the_ratios_mean_is_said_for_every_frame_and_passes_that_flicker_are_warned_of(self):
+        write_inputs(self.folder, [1, 2, 3])
+        _code, out, _err, record = relight(self.folder, guide(), request())
+        frames = record["frames"]
+        self.assertEqual(frames["take_frames"], [1, 2, 3])
+        self.assertEqual(len(frames["mean"]), 3)
+        self.assertEqual(len(set(frames["mean"])), 1)                    # the same passes on every frame: the same mean
+        self.assertAlmostEqual(frames["mean"][0], record["ratio"]["mean"], delta=1e-3)
+        self.assertEqual((frames["largest_change_pct"], frames["largest_change_take_frames"]), (0.0, [None, None]))
+        self.assertFalse(any("flicker" in line for line in record["warnings"]))
+        self.assertIn("set once for the clip", record["constants"]["what"])
+        self.assertNotIn("pump", json.dumps(record))
+        # a normal pass that leans on one frame: the ratio's mean moves on that frame, and it is said
+        again = tempfile.mkdtemp(prefix="avt-maskin-relight-flicker-")
+        self.addCleanup(shutil.rmtree, again, True)
+        write_inputs(again, [1, 2, 3])
+        path = os.path.join(again, "normal", M.FRAME_PATTERN % 2)
+        leaning = cv2.imread(path).astype(np.float32)
+        leaning[..., 2] = np.clip(leaning[..., 2] + 40, 0, 255)         # the red channel is x: every normal leans to the right
+        cv2.imwrite(path, leaning.astype(np.uint8))
+        _code, out, _err, moved = relight(again, guide(), request())
+        self.assertGreater(moved["frames"]["largest_change_pct"], M.FRAME_CHANGE_WARN)
+        self.assertEqual(moved["frames"]["largest_change_take_frames"], [1, 2])
+        line = f"The ratio's mean on him changes by {M.short(moved['frames']['largest_change_pct'])}% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion."
+        self.assertIn(line, moved["warnings"])
+        self.assertIn(f"MASKIN relight: {line}", out)
+
+    def test_the_crop_used_and_the_passes_size_are_said_and_that_the_size_came_from_the_pass(self):
+        write_inputs(self.folder, [1, 2, 3])
+        passes = {"normal": {"asset_id": "n", "sha256": "a" * 64, "frames": 3, "fps": 24, "width": CROP_W, "height": CROP_H}, "base_colour": {"asset_id": "b", "sha256": "b" * 64, "frames": 3, "fps": 24, "width": CROP_W, "height": CROP_H}}
+        _code, _out, _err, record = relight(self.folder, guide(), request(passes=passes))
+        self.assertEqual(record["crop"], [CROP_X, CROP_Y, CROP_W, CROP_H])
+        self.assertEqual(record["pass_size"], [CROP_W, CROP_H])
+        self.assertEqual(record["passes"], passes)
+        self.assertEqual(record["warnings"][0], f"The crop's size ({CROP_W} by {CROP_H}) was taken from the pass's own picture: his take was relit from x {CROP_X}, y {CROP_Y} to x {CROP_X + CROP_W}, y {CROP_Y + CROP_H}. "
+                         "Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.")
+
+    def test_a_camera_off_his_cards_front_is_measured_and_warned_of(self):
+        write_inputs(self.folder, [1, 2, 3])
+        _code, _out, _err, record = relight(self.folder, guide(), request())
+        camera = record["sun"]["camera"]
+        self.assertLess(camera["card_angle"], M.CARD_ANGLE_WARN)            # the guide's first camera stands in front of him
+        self.assertEqual((abs(camera["tilt"]), abs(camera["roll"])), (0.0, 0.0))
+        self.assertFalse(any("off his card's front" in line for line in record["warnings"]))
+        # the guide's last camera stands well to his side and above him
+        aside = tempfile.mkdtemp(prefix="avt-maskin-relight-aside-")
+        self.addCleanup(shutil.rmtree, aside, True)
+        write_inputs(aside, [1, 2, 3])
+        the_guide = guide()
+        _code, _out, _err, turned = relight(aside, the_guide, request(camera_frame=4))
+        camera = turned["sun"]["camera"]
+        track = GG.camera_track(the_guide)[3]
+        card = GG.card_corners((0, 0.44, 0), 180, 1.4, TAKE_W / TAKE_H)
+        self.assertAlmostEqual(camera["card_angle"], GG.card_angle(track["at"], card), delta=0.06)
+        self.assertGreater(camera["card_angle"], 45)
+        self.assertGreater(camera["tilt"], 5)                               # it looks down at him
+        self.assertIn(f"The sun was placed with a camera {M.short(camera['card_angle'])} degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.", turned["warnings"])
+
+    def test_highlights_the_relight_clips_are_counted_and_warned_of(self):
+        write_inputs(self.folder, [1, 2, 3])
+        before = {n: read(self.folder, n) for n in (1, 2, 3)}
+        _code, _out, _err, record = relight(self.folder, guide(), request(look=dict(LOOK, face_level=2.0)))
+        crop = (slice(CROP_Y, CROP_Y + CROP_H), slice(CROP_X, CROP_X + CROP_W))
+        pixels = solid_px = 0
+        for n in (1, 2, 3):
+            solid = before[n][crop][..., 3] >= 250
+            was, now = before[n][crop][..., :3][solid].max(-1), read(self.folder, n)[crop][..., :3][solid].max(-1)
+            pixels, solid_px = pixels + int(((now >= 255) & (was < 255)).sum()), solid_px + int(solid.sum())
+        clipped = record["clipped"]
+        self.assertEqual((clipped["pixels"], clipped["solid_pixels"]), (pixels, solid_px))
+        self.assertAlmostEqual(clipped["share_pct"], pixels / solid_px * 100, delta=0.001)
+        self.assertGreater(clipped["share_pct"], 5)
+        self.assertIn(f"{M.short(clipped['share_pct'])}% of his solid pixels reached full white after the relight and were not there before ({pixels} of {solid_px}): his highlights are clipped. Lower face_level or ratio.", record["warnings"])
+        # a lower face level clips next to nothing, and nothing is warned of
+        low = tempfile.mkdtemp(prefix="avt-maskin-relight-low-")
+        self.addCleanup(shutil.rmtree, low, True)
+        write_inputs(low, [1, 2, 3])
+        _code, _out, _err, gentle = relight(low, guide(), request(look=dict(LOOK, face_level=0.5)))
+        self.assertLess(gentle["clipped"]["share_pct"], M.CLIPPED_WARN)
+        self.assertFalse(any("clipped" in line for line in gentle["warnings"]))
+
+    def test_a_saturation_other_than_one_is_said_where_the_relight_is_said(self):
+        write_inputs(self.folder, [1, 2, 3])
+        _code, out, _err, record = relight(self.folder, guide(), request(look=dict(LOOK, saturation=1.3)))
+        self.assertIn("(his room's light on his surface), and his colour's strength was scaled by 1.3 about each pixel's own brightness (saturation). Nothing of him was generated", record["what"])
+        self.assertIn("and his colour's strength was scaled by 1.3", [l for l in out.splitlines() if "his own pixels multiplied" in l][0])
+        plain = tempfile.mkdtemp(prefix="avt-maskin-relight-plain-")
+        self.addCleanup(shutil.rmtree, plain, True)
+        write_inputs(plain, [1, 2, 3])
+        _code, _out, _err, one = relight(plain, guide(), request())
+        self.assertNotIn("colour's strength", one["what"])
+        self.assertIn("(his room's light on his surface). Nothing of him was generated", one["what"])
 
     def test_the_two_numbers_are_the_clips_so_a_brighter_frame_stays_brighter_by_as_much(self):
         write_inputs(self.folder, [1, 2, 3], brighten={2: 1.3})

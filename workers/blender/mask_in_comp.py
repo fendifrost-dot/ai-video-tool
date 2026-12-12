@@ -225,6 +225,7 @@ CONTACT_LIMITS = [
     "it is an outline rule: a soft dark band on the plate directly under the lower outline of his matte, where that outline lies in the lowest 12% of his matte's height. It does not know where the ground is, what the plate drew there, or where the light comes from.",
     "it does not know whether his lower outline is where he meets the ground or where the take's frame cut him off: leave it off for a take that cuts him at the waist or the knees.",
     "anything of him that hangs into that lowest band without touching the ground (a sleeve, a hand, the hem of a robe) gets the band under it too.",
+    "the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band.",
     "it is a draft step: a test until the owner judges it.",
 ]
 # Match to the scene (maskIn.mjs MASK_IN_MATCH, MASK_IN_FROM): how far the plate's sky may be from the scene's and be left alone
@@ -235,12 +236,33 @@ FROM_COMPUTED = "computed from the plate's sky and the scene's"
 FROM_RECORD = "the set's light record"
 FROM_PLATE = "measured on the plate"
 # What a relight leaves this job saying about his take's light (maskIn.mjs MASK_IN_RELIT_LINE, MASK_IN_NOT_RELIT_LINE)
-RELIT_LINE = ("his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light, before the card pass: "
-              "nothing of him was generated and nothing was drawn. A test until the owner judges it")
+def relit_line(saturation=1.0):
+    """What a relight did to his take, in one sentence. A saturation other than 1 mixes his channels, so it is said
+    (maskIn.mjs maskInRelitLine; mask_in_relight.py saturation_words)."""
+    scaled = "" if float(saturation) == 1.0 else f", and his colour's strength was scaled by {float(saturation):.10g} about each pixel's own brightness (saturation)"
+    return (f"his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light{scaled}, before the card pass: "
+            "nothing of him was generated and nothing was drawn. A test until the owner judges it")
+
+
+RELIT_LINE = relit_line(1.0)
 NOT_RELIT_LINE = "a relight was asked for and was not run: his head held too few usable pixels to read his room's light from. His take is laid with the light it was filmed in"
 # What the plate numbers do to him, said exactly (maskIn.mjs MASK_IN_PLATE_EDGE): the proof covers the deep core only.
 PLATE_EDGE = ("It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band "
               "the picture is a mix of him and the plate as finished, as it always is.")
+# The same when a relight ran in this job: the core of his matte then holds the relit take, so "nothing is done to his
+# take's pixels" would not be true of the job (maskIn.mjs MASK_IN_PLATE_EDGE_RELIT).
+PLATE_EDGE_RELIT = ("It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band "
+                    "the picture is a mix of him and the plate as finished, as it always is.")
+
+
+def plate_edge(relit):
+    """What a plate step does to him, said for this job: `relit` is whether a relight ran in it."""
+    return PLATE_EDGE_RELIT if relit else PLATE_EDGE
+
+
+def saturated(relight):
+    """Whether a relight that ran also scaled his colour's strength (a saturation other than 1)."""
+    return bool(relight and relight.get("applied") and float((relight.get("look") or {}).get("saturation", 1)) != 1.0)
 MATTE_AS_IT_CAME = "as it came with the take: no temporal step, no choke, median, hold, freeze or re-key"
 # what the matte shapes are not (maskIn.mjs MASK_IN_SHAPES_NOT_TRACKED; mask_in_shapes.py NOT_TRACKED)
 SHAPES_NOT_TRACKED = ("the shapes are not tracked: each is the same polygon, in pixels of his take's own picture, on every frame it names. It suits a thing that does not move in the take, "
@@ -954,7 +976,7 @@ def lab_words(lab):
     return f"lightness {lab[0]:g} of 100, green-to-red {lab[1]:+g}, blue-to-yellow {lab[2]:+g}"
 
 
-def sky_record(settings, measure, sky, touched_px, full_px, frames, width, height, left=None):
+def sky_record(settings, measure, sky, touched_px, full_px, frames, width, height, left=None, relit=False):
     """What the report keeps of the plate's sky: whether it was asked, whether the plate had a sky to read, the
     colour measured, the target, the reach and the amount, and how much of the plate the key touched. `left` is
     match_sky's answer when a matched render left the plate's sky as it is: the record then says why, in numbers."""
@@ -984,7 +1006,7 @@ def sky_record(settings, measure, sky, touched_px, full_px, frames, width, heigh
                     "share": share, "share_full": [round(v / pixels, 5) for v in full_px],
                     "share_at": {"first": share[0], "middle": share[middle - 1], "last": share[-1]}, "share_least": min(share), "share_most": max(share)},
         "what": (f"the plate's sky was brought toward the colour asked ({asked_words}; amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}): keyed pixels moved by key x amount x (target - measured sky colour), "
-                 f"before anything else was done to the plate and before he was laid over it. {PLATE_EDGE}"),
+                 f"before anything else was done to the plate and before he was laid over it. {plate_edge(relit)}"),
         "limits": SKY_LIMITS,
     })
     return said
@@ -1060,7 +1082,7 @@ def his_pixels(settings, change, grain_on, shapes=None, sky_said=None, relight=N
     return {
         "model": ("no model runs in this job and nothing of him is generated; the relight read two passes a separate tool made from his take before the job" if relit and relit.get("applied")
                   else "no model touches him and nothing of him is generated"),
-        **({"light": RELIT_LINE if relit.get("applied") else NOT_RELIT_LINE} if relit else {}),
+        **({"light": relit_line((relit.get("look") or {}).get("saturation", 1)) if relit.get("applied") else NOT_RELIT_LINE} if relit else {}),
         "resampled_times": 1,
         "resampled_by": "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
         "matte": "; ".join(([shapes_line(shapes)[1]] if shapes else []) + [
@@ -1069,7 +1091,7 @@ def his_pixels(settings, change, grain_on, shapes=None, sky_said=None, relight=N
         "plate": "; ".join(([sky_line(settings, sky_said)] if sky_on(settings) else []) + [
             (f"the plate was brought to his white (red {short(settings['scene_gain_r'])}, green {short(settings['scene_gain_g'])}, blue {short(settings['scene_gain_b'])}, in linear light)" if gain_on(settings) else "the plate is laid as it was decoded: no gain"),
             (f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), a test until the owner judges it" if shadow_on(settings) else "no shadow of him is laid on the plate"),
-        ] + contact_line) + (". " + PLATE_EDGE if gain_on(settings) or shadow_on(settings) or contact_on(settings) or bool(sky_said and sky_said.get("applied")) else ""),
+        ] + contact_line) + (". " + plate_edge(bool(relit and relit.get("applied"))) if gain_on(settings) or shadow_on(settings) or contact_on(settings) or bool(sky_said and sky_said.get("applied")) else ""),
         "outline": "; ".join(outline) if outline else "the outline step is off",
         "changed_by_the_finish": band,
         "then": ("one film grain over the whole frame, then one encode" if grain_on else "one encode, with no grain") + ". The encode stores colour at half resolution (4:2:0), as a delivery file does.",
@@ -1109,6 +1131,7 @@ def run(args):
     shapes_record = read_shapes(args.shapes, inputs)
     shape_list = shapes_record["shapes"] if shapes_record else []
     relight = read_relight(getattr(args, "relight", ""), inputs)
+    edge_words = plate_edge(relight.get("applied") is True)      # what a plate step does to him, said for this job
     match = read_match(getattr(args, "match", ""), inputs)
     if card_report.get("rendered") is not True or card_report.get("pass") != "card":
         raise ValueError("the card pass was not rendered")
@@ -1326,7 +1349,7 @@ def run(args):
         firmed = {"applied": False, "floor": floor, "ceiling": ceiling, "what": "matte_floor 0 and matte_ceiling 1: the matte is used as it came"}
 
     # the plate's sky, said as numbers and in words: asked or not, found or not, and what the key touched
-    sky_said = sky_record(settings, sky_measure, sky, sky_px, sky_full, frames, width, height, sky_left)
+    sky_said = sky_record(settings, sky_measure, sky, sky_px, sky_full, frames, width, height, sky_left, relight.get("applied") is True)
     if sky_said["applied"]:
         at = sky_said["touched"]["share_at"]
         print(f"MASKIN sky: the plate's sky brought toward red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])} (amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}). "
@@ -1344,7 +1367,7 @@ def run(args):
     if gain is not None:
         gw = f"red {short(gain[0])}, green {short(gain[1])}, blue {short(gain[2])}"
         scene_gain.update({
-            "what": f"the plate was brought to his white: each of its channels multiplied in linear light ({gw}), before {'his shadow and before ' if shadow_report else ''}he was laid over it. {PLATE_EDGE}",
+            "what": f"the plate was brought to his white: each of its channels multiplied in linear light ({gw}), before {'his shadow and before ' if shadow_report else ''}he was laid over it. {edge_words}",
             "chain": f"the chain's step 1 of the finish (the scene to his white), moved onto the plate. The chain's own numbers ({', '.join(f'{v:g}' for v in CHAIN_SCENE_GAIN)}) were read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it.",
             "chain_numbers": list(CHAIN_SCENE_GAIN),
             "transfer": "sRGB to linear light, times the gain, back to sRGB, as crane_finish.py scene_to_his_white; kept in floating point until the frame is written",
@@ -1356,7 +1379,7 @@ def run(args):
         middle = (frames + 1) // 2
         shadow = {
             "applied": True, "strength": settings["shadow"], "soft_degrees": settings["shadow_soft"],
-            "what": f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide): the plate multiplied in linear light by 1 - shadow x (1 - factor), before he was laid over it. {PLATE_EDGE}",
+            "what": f"his shadow was laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide): the plate multiplied in linear light by 1 - shadow x (1 - factor), before he was laid over it. {edge_words}",
             "sun": {"elevation": sun.get("elevation"), "azimuth": sun.get("azimuth"), "direction": sun.get("direction"), "from": sun.get("from")},
             "ground": shadow_report.get("ground"),
             "set_in_pass": shadow_report.get("set_in_pass"),
@@ -1380,7 +1403,7 @@ def run(args):
         contact = {
             "applied": bool(on), "asked": True, "strength": settings["contact"],
             "what": (f"a contact shadow was laid on the plate under him (contact {short(settings['contact'])}): a soft dark band directly under the lower outline of his matte, whole at the outline and gone within "
-                     f"{CONTACT_REACH * 100:g}% of his shown width. The plate is multiplied in linear light by 1 - contact x band, after his shadow and before he is laid over it. {PLATE_EDGE}"
+                     f"{CONTACT_REACH * 100:g}% of his shown width. The plate is multiplied in linear light by 1 - contact x band, after his shadow and before he is laid over it. {edge_words}"
                      if on else f"a contact shadow was asked for (contact {short(settings['contact'])}) and his lower outline is on no frame: it leaves the picture at the bottom, or he is not in it. Nothing of the plate was changed for it."),
             "rule": {"low_share": CONTACT_LOW, "reach_share": CONTACT_REACH, "least_px": CONTACT_LEAST,
                      "what": "in every column the lowest pixel of his matte (alpha 0.5 and up), where it lies in the lowest 12% of his matte's height and not on the frame's last row"},
@@ -1469,13 +1492,13 @@ def run(args):
         at = sky_said["touched"]["share_at"]
         warnings.append(f"the plate's sky was brought toward the colour asked (red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])}; amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}), before anything else was done to the plate. "
                         f"The plate's own sky measured as {lab_words(sky_said['measured_lab'])}, read {sky_said['how']} ({sky_said['smooth_share'] * 100:.1f}% of the pixels looked at were smooth); the target is {lab_words(sky_said['target_lab'])}. "
-                        f"The key touched {at['first'] * 100:.1f}% of the plate's pixels on the first frame, {at['middle'] * 100:.1f}% on the middle and {at['last'] * 100:.1f}% on the last (from {sky_said['touched']['share_least'] * 100:.1f}% to {sky_said['touched']['share_most'] * 100:.1f}% over the shot). {PLATE_EDGE} "
+                        f"The key touched {at['first'] * 100:.1f}% of the plate's pixels on the first frame, {at['middle'] * 100:.1f}% on the middle and {at['last'] * 100:.1f}% on the last (from {sky_said['touched']['share_least'] * 100:.1f}% to {sky_said['touched']['share_most'] * 100:.1f}% over the shot). {edge_words} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SKY_LIMITS)))
         warnings.extend(whole for _short, whole in sky_cautions(sky_said))
     elif sky_said["asked"]:
         warnings.append(sky_said["what"][0].upper() + sky_said["what"][1:])
     if contact["applied"]:
-        warnings.append(f"a contact shadow was laid on the plate under him (contact {short(settings['contact'])}), on {contact['frames']} of {frames} frames, gone within {contact['reach_px']['least']} to {contact['reach_px']['most']} pixels of his lower outline. {PLATE_EDGE} "
+        warnings.append(f"a contact shadow was laid on the plate under him (contact {short(settings['contact'])}), on {contact['frames']} of {frames} frames, gone within {contact['reach_px']['least']} to {contact['reach_px']['most']} pixels of his lower outline. {edge_words} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(CONTACT_LIMITS)))
     elif contact["asked"]:
         warnings.append(contact["what"])
@@ -1484,10 +1507,12 @@ def run(args):
         beyond = relight.get("outside_crop") or {}
         if relight.get("applied") and beyond.get("most_px"):
             warnings.append(f"part of him lies outside the passes' crop and keeps the take's light: up to {beyond['most_px']} pixels of his matte on take frame {beyond.get('most_take_frame')}. Make the passes from a crop that holds all of him.")
+        if relight.get("applied"):
+            warnings.extend(str(line) for line in (relight.get("warnings") or []))
     if match is not None:
         warnings.extend(match_said["warnings"])
     if gain is not None:
-        warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {PLATE_EDGE} "
+        warnings.append(f"the plate was brought to his white ({scene_gain['rgb'][0]:g}, {scene_gain['rgb'][1]:g}, {scene_gain['rgb'][2]:g} on red, green and blue, in linear light) before he was laid over it. {edge_words} "
                         f"That is {scene_gain['chain']} It is a test until the owner judges it.")
     if shadow_report:
         ground = shadow_report.get("ground") or {}
@@ -1496,7 +1521,7 @@ def run(args):
                         f"It is in the picture on {shadow['in_shadow']['frames']} of {frames} frames ({shadow['in_shadow']['px_at']['first']}, {shadow['in_shadow']['px_at']['middle']} and {shadow['in_shadow']['px_at']['last']} pixels on the first, middle and last frame). "
                         f"It falls on one flat ground plane at {float(ground.get('z') or 0):.3f} m, the height of his contact (the lowest solid row of his matte on his card). "
                         + (f"{low[:1].upper()}{low[1:]}. " if ground.get("low_sun") and low else "")
-                        + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. {PLATE_EDGE} "
+                        + f"His caster was turned {abs(float((shadow_report.get('caster') or {}).get('turn_degrees') or 0)):.1f} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. {edge_words} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SHADOW_LIMITS)))
     if most_scale is not None and most_scale > LARGER_THAN_TAKE and settings["edge_colour"] > 0:
         band = (f"a band about {soft_edge['px_at_most']} pixels wide round his outline (his soft edge is about {soft_edge['take_px']:g} take pixels wide at his head on frame {near})" if soft_edge["px_at_most"] is not None
@@ -1641,7 +1666,7 @@ def run(args):
                             "frames": change["frames"], "pixels_all": change["pixels_all"]},
             "grain": grain if grain else {"applied": False},
             "not_done": (["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] if firm_on
-                         else ["a choke of the matte", "a firming of the soft edge of his matte (matte_floor 0, matte_ceiling 1: the matte is used as it came)"]) + (["a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"] if relight.get("applied") else ["a relight or a grade of him"]) + ["the scene's lens blur (the plate is a picture with its own lens)", "any step across time"],
+                         else ["a choke of the matte", "a firming of the soft edge of his matte (matte_floor 0, matte_ceiling 1: the matte is used as it came)"]) + (([] if saturated(relight) else ["a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"]) if relight.get("applied") else ["a relight or a grade of him"]) + ["the scene's lens blur (the plate is a picture with its own lens)", "any step across time"],
         },
         "left_out": card_report.get("left_out") or [],
         "stills": stills,

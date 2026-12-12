@@ -98,7 +98,7 @@ describe("the form, checked before the door is asked", () => {
     expect(SKY_FINISH_WORDS).toMatch(/It shifts colour\. It does not draw clouds, and it does not change the shape of the sky\. The sky is found by its colour, not by its shape/);
     expect(SKY_FINISH_WORDS).toMatch(/\(under 2%\) has no sky to read: nothing is changed and the report says so/);
     expect(SKY_FINISH_WORDS).toMatch(/leave this off for a shot with no sky/);
-    expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. They do nothing to his take's pixels inside the core of his matte \(when a relight is asked, the relight changes his pixels, before the card pass\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
     expect(SKY_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|Reinhard|Lab\b|segment/i);
     // a pale sky and a graded sky are said: what else moves, and where a band can show
     expect(SKY_FINISH_WORDS).toMatch(/with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it/);
@@ -124,7 +124,7 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", { shadow: "0.95" })).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "", { shadow_soft: "13" })).toMatchObject({ ok: false });
     expect(PLATE_FINISH_WORDS).toMatch(/his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
-    expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. They do nothing to his take's pixels inside the core of his matte \(when a relight is asked, the relight changes his pixels, before the card pass\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
     expect(PLATE_FINISH_WORDS).toMatch(/It falls on one flat ground plane at the height of his contact, seen through the guide's camera\. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor\./);
     expect(PLATE_FINISH_WORDS).toMatch(/so it can sit slightly off the plate's floor/);
     expect(PLATE_FINISH_WORDS).not.toMatch(/plain set/);

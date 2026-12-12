@@ -57,7 +57,7 @@ export const PLATE_FINISH_WORDS =
   "The shadow is cast by the sun of the set's plan, from his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline, turned at most 90 degrees so his left stays his left. " +
   "It falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor. The guide's set and its stand-in people are not in that pass: under a roof or inside a hall his shadow is still drawn, so leave it off there. " +
   "The plate's own light is whatever the generator drew: his shadow can point another way than the plate's own shadows, so look at it. Nothing of the plate casts onto him and he takes no light from it. " +
-  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+  "These numbers change the plate. They do nothing to his take's pixels inside the core of his matte (when a relight is asked, the relight changes his pixels, before the card pass); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
 const SKY = MASK_IN_SKY as { top: number; least: number };
 /**
@@ -71,7 +71,7 @@ export const SKY_FINISH_WORDS =
   "It shifts colour. It does not draw clouds, and it does not change the shape of the sky. The sky is found by its colour, not by its shape: water, a reflection or pale blue cloth of a near colour is shifted with it, and with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it, so look at the stills and lower the reach if something else moved. " +
   "Parts of the sky further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band can show: look at the sky from top to horizon. The report warns when the shift is large enough for that, and when the plate's sky is pale. " +
   `The ground and the walls keep the plate's own light, which can disagree with the new sky. A plate with almost no smooth area at its top (under ${SKY.least * 100}%) has no sky to read: nothing is changed and the report says so. A plate with a smooth wall or ceiling there and no sky would have that read as its sky, so leave this off for a shot with no sky. ` +
-  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+  "These numbers change the plate. They do nothing to his take's pixels inside the core of his matte (when a relight is asked, the relight changes his pixels, before the card pass); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
 const SKY_KEYS: readonly string[] = ["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"];
 /**

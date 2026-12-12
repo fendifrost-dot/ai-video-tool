@@ -40,7 +40,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInRelightCommand, maskInShadowCommand, maskInShapesCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe, relightPassDecodeCommand } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInMatched, maskInRelightLook, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInMatched, maskInPassHeld, maskInRelightLook, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -455,6 +455,18 @@ async function layHim(
       } catch (e) {
         throw new Error(`the relight's ${what} pass: ${plain(noLinks(e instanceof Error ? e.message : String(e)), 300)}`);
       }
+      // a pass is paired to his take frame by frame, as his matte is: one of another length or another rate would
+      // lay the light off him in silence, so it is read as its own file and held to the take's before a frame is decoded
+      let read = null;
+      try {
+        const ran = await runCommand(plateProbeCommand({ ffprobe, file: file.path }), { spawnImpl });
+        read = readPlateProbe(ran?.stdout);
+      } catch {
+        read = null;
+      }
+      if (!read) throw new Error(`the relight's ${what} pass is not a video whose frames could be counted. A pass is a video asset of this project with one picture for each frame of the take. Check AVT_FFPROBE on the Studio worker if the asset plays. ${AGAIN}`);
+      const held = maskInPassHeld({ what, pass: read, take: { frames: made.source.frames, fps: made.source.fps } });
+      if (!held.ok) throw new Error(held.error);
       mkdirSync(passDirs[key], { recursive: true });
       try {
         await runCommand(relightPassDecodeCommand({ ffmpeg, passFile: file.path, outDir: passDirs[key], first: need.first, count: need.count }), { spawnImpl });
@@ -464,7 +476,7 @@ async function layHim(
       let got = 0;
       while (got < need.count && exists(join(passDirs[key], PLATE_PATTERN(need.first + got)))) got++;
       if (got < need.count) throw new Error(`the relight's ${what} pass has no picture for take frames ${need.first + got} to ${need.last}: the card shows take frames ${need.first} to ${need.last} and only ${got} of them decoded. A pass has the take's own frame count: make it from the whole take, add it to the project and queue the mask-in on it. ${AGAIN}`);
-      passSaid[key === "normal" ? "normal" : "base_colour"] = { asset_id: passes[key].assetId.toLowerCase(), sha256: file.sha256, verified: file.verified === true };
+      passSaid[key === "normal" ? "normal" : "base_colour"] = { asset_id: passes[key].assetId.toLowerCase(), sha256: file.sha256, verified: file.verified === true, frames: read.frames, fps: read.fps, width: read.width, height: read.height };
     }
     const asked = options.relight;
     const handedRelight = join(job, "relight.json");

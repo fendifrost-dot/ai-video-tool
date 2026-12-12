@@ -103,6 +103,11 @@ describe("mask-in mcp tools", () => {
     const [queue, get] = MASK_IN_TOOLS;
     expect(queue.inputSchema.required).toEqual(["project_id", "guide_id", "plate_asset_id"]);
     expect(queue.description).toMatch(/\$0, no generation, no paid call\. No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
+    // the sky numbers and the three gains each come as a set on a matched render, and a relight's new report lines are said
+    expect(queue.description).toMatch(/The sky numbers come as a set: with no sky colour on the render the sky is taken from the record whole/);
+    expect(queue.description).toMatch(/The three gains come as a set too: one of them given on the render counts as the gain given, nothing is worked out from the plate, and the other two come from the record \(or 1\)\./);
+    expect(queue.description).toMatch(/A pass whose frame count or frame rate is not his take's stops the job in words\./);
+    expect(queue.description).not.toMatch(/cannot pump/);
     // what the outline step and the card pass do, in the words a person reads; the measured numbers with them
     expect(queue.description).toMatch(/edge pixels take the colour of his own neighbouring pixels/);
     expect(queue.description).toMatch(/His take is sized and positioned to follow the camera, which resamples it once \(linear\)\. Measured on stripes at 1:1: on the pixel grid his pixels come through to within 1 of 255 levels \(it keeps 99% of detail 1 pixel wide\); half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. Shown between 0\.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1\. The picture is the guide's size and no larger\./);
@@ -312,12 +317,19 @@ describe("mask-in mcp tools", () => {
     const stored = { ...maskRow, options: run.given, report: { ...kept2.value.report, outputs: report.outputs } };
     const one = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
     const render = one.mask_in.render;
-    expect(render.what_it_is).toMatch(/No model touches him and nothing of him is generated: his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun \(a test until the owner judges it\)/);
+    expect(render.what_it_is).not.toMatch(/No model touches him/);
+    expect(render.what_it_is).toMatch(/No model runs in this job and nothing of him is generated: his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun \(a test until the owner judges it\)/);
     expect(render.match).toMatchObject({ asked: true, gain: { rule: "computed", found: true } });
     expect(render.match.numbers.find((n: Row) => n.name === "scene_gain_r")).toMatchObject({ from: "computed from the plate's sky and the scene's" });
     expect(render.contact).toMatchObject({ applied: true, strength: 0.5 });
     expect(render.relight).toMatchObject({ asked: true, applied: true, sun: { words: "from behind him, 45 degrees up, a little to screen right" } });
     expect(render.relight).not.toHaveProperty("stats");
+    // the short read keeps the ratio's largest change from frame to frame and leaves the per-frame means to with_frames
+    expect(render.relight.frames).toHaveProperty("largest_change_pct");
+    expect(render.relight.frames).not.toHaveProperty("mean");
+    expect(render.relight.clipped).toHaveProperty("share_pct");
+    expect(render.relight.sun.camera).toHaveProperty("card_angle");
+    expect(render.relight.warnings[0]).toMatch(/^The crop's size \(200 by 440\) was taken from the pass's own picture/);
     // the things to know say the match in one line: where the numbers came from, the sun in words, what is not measured
     const lines = (render.warnings as string[]).join(" ");
     expect(lines).toMatch(/This render was matched to the scene\. From the set's light record: [^.]*shadow 0\.5/);
@@ -327,6 +339,7 @@ describe("mask-in mcp tools", () => {
     expect(JSON.stringify(render)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
     const full = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK, with_frames: true })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
     expect(full.mask_in.render.relight).toHaveProperty("stats");
+    expect(full.mask_in.render.relight.frames).toHaveProperty("mean");
   });
 
   it("reads the project's mask-ins newest first, with the proof and the warnings and without the per-frame rows", async () => {

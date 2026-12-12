@@ -1777,6 +1777,55 @@ class HisTakesLightInTheReport(Folder):
         self.assertEqual(report["proof"]["levels"], 0)
         self.assertNotRegex(json.dumps(report), r"(?i)redraw|repaint|rebuil|re-creat|recreat")
 
+    def test_a_plate_step_says_what_it_does_to_him_for_the_job_it_is_in(self):
+        """With no relight a plate step says nothing is done to his take's pixels in the core of his matte. With a
+        relight run in the same job that is not true of the job, so the step says it did nothing to his pixels
+        and that the relight did, before the card pass."""
+        settings = {**CHAIN, "scene_gain_r": 0.8, "scene_gain_g": 0.85, "scene_gain_b": 0.8}
+        plain = "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is."
+        relit = "It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is."
+        self.assertEqual((M.PLATE_EDGE, M.PLATE_EDGE_RELIT), (plain, relit))
+        self.assertEqual((M.plate_edge(False), M.plate_edge(True)), (plain, relit))
+        without, _said = run(make_job(os.path.join(self.folder, "edge_off")), settings)
+        self.assertIn(plain, without["scene_gain"]["what"])
+        self.assertTrue(without["his_pixels"]["plate"].endswith(plain))
+        self.assertNotIn("the relight did", json.dumps(without))
+        with_one, _said = run(self.job("edge_on"), settings)
+        self.assertIn(relit, with_one["scene_gain"]["what"])
+        self.assertTrue(with_one["his_pixels"]["plate"].endswith(relit))
+        self.assertNotIn("Nothing is done to his take's pixels", json.dumps(with_one))
+        # a relight that was asked for and did not run changed nothing of him: the first wording stands
+        not_run, _said = run(self.job("edge_not", applied=False), settings)
+        self.assertIn(plain, not_run["scene_gain"]["what"])
+
+    def test_a_saturation_other_than_one_is_said_and_a_grade_of_him_is_then_not_listed_as_not_done(self):
+        """Saturation mixes his channels: with it off 1 the relit line says his colour's strength was scaled, and
+        "a grade of him" is no longer listed among the things this job did not do."""
+        grade = "a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"
+        report, _said = run(self.job("sat", look={"saturation": 1.2}), CHAIN)
+        self.assertEqual(report["his_pixels"]["light"], M.relit_line(1.2))
+        self.assertIn(", in linear light, and his colour's strength was scaled by 1.2 about each pixel's own brightness (saturation), before the card pass", report["his_pixels"]["light"])
+        self.assertNotIn(grade, report["finish"]["not_done"])
+        self.assertNotIn("a relight or a grade of him", report["finish"]["not_done"])
+        plain, _said = run(self.job("sat_one", look={"saturation": 1.0}), CHAIN)
+        self.assertEqual(plain["his_pixels"]["light"], M.RELIT_LINE)
+        self.assertEqual(M.relit_line(1), M.RELIT_LINE)
+        self.assertNotIn("colour's strength", M.RELIT_LINE)
+        self.assertIn(grade, plain["finish"]["not_done"])
+
+    def test_the_relights_own_things_to_know_are_carried_into_the_reports(self):
+        lines = ["The crop's size (100 by 200) was taken from the pass's own picture: his take was relit from x 10, y 20 to x 110, y 220. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.",
+                 "The ratio's mean on him changes by 4.09% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion."]
+        report, _said = run(self.job("known", warnings=lines), CHAIN)
+        for line in lines:
+            self.assertIn(line, report["warnings"])
+        # a relight that did not run has none to carry
+        not_run, _said = run(self.job("known_not", applied=False, warnings=lines), CHAIN)
+        self.assertFalse(any("his shading can boil" in w for w in not_run["warnings"]))
+
+    def test_the_contact_bands_limits_say_it_follows_the_matte_frame_by_frame(self):
+        self.assertIn("the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band.", M.CONTACT_LIMITS)
+
     def test_without_one_the_report_says_what_it_always_said(self):
         report, _said = run(make_job(os.path.join(self.folder, "off")), CHAIN)
         self.assertEqual(report["relight"], {"asked": False, "applied": False})

@@ -177,6 +177,16 @@ export const MASK_IN_CHAIN_SCENE_GAIN = Object.freeze([0.701, 0.724, 0.679]);
  */
 export const MASK_IN_PLATE_EDGE =
   "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+/**
+ * The same when a relight ran in the job: the core of his matte then holds the relit take, so "nothing is done to
+ * his take's pixels" would not be true of the job (mask_in_comp.py PLATE_EDGE_RELIT).
+ */
+export const MASK_IN_PLATE_EDGE_RELIT =
+  "It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+/** What a plate step does to him, said for one job: `relit` is whether a relight ran in it. Pure. */
+export function maskInPlateEdge(relit) {
+  return relit === true ? MASK_IN_PLATE_EDGE_RELIT : MASK_IN_PLATE_EDGE;
+}
 /** Whether a finish brings the plate to his white: any of the three gains off 1. Pure. */
 export function maskInGainOn(finish) {
   return ["scene_gain_r", "scene_gain_g", "scene_gain_b"].some((k) => finish?.[k] !== undefined && finish?.[k] !== null && Number(finish[k]) !== 1);
@@ -185,8 +195,8 @@ export function maskInGainOn(finish) {
 export function maskInGainOf(finish) {
   return ["scene_gain_r", "scene_gain_g", "scene_gain_b"].map((k) => (finish?.[k] === undefined || finish?.[k] === null ? 1 : Number(finish[k])));
 }
-/** What bringing the plate to his white is, in words, from the three numbers alone. Pure. */
-export function maskInGainWords(finish) {
+/** What bringing the plate to his white is, in words, from the three numbers alone (`relit`: a relight ran in the job). Pure. */
+export function maskInGainWords(finish, relit = false) {
   const rgb = maskInGainOf(finish);
   const numbers = `red ${trim(rgb[0], 3)}, green ${trim(rgb[1], 3)}, blue ${trim(rgb[2], 3)}`;
   if (!maskInGainOn(finish)) return { applied: false, rgb: [1, 1, 1], numbers, line: "the plate is laid as it was decoded: no gain" };
@@ -194,7 +204,7 @@ export function maskInGainWords(finish) {
     applied: true,
     rgb,
     numbers,
-    what: `the plate was brought to his white: each of its channels multiplied in linear light (${numbers}), before ${maskInShadowOn(finish) ? "his shadow and before " : ""}he was laid over it. ${MASK_IN_PLATE_EDGE}`,
+    what: `the plate was brought to his white: each of its channels multiplied in linear light (${numbers}), before ${maskInShadowOn(finish) ? "his shadow and before " : ""}he was laid over it. ${maskInPlateEdge(relit)}`,
     chain: `the chain's step 1 of the finish (the scene to his white), moved onto the plate. The chain's own numbers (${MASK_IN_CHAIN_SCENE_GAIN.join(", ")}) were read off the Blender terrace plate, not off this plate: no number is a rule, and the step is off unless a render asks for it.`,
     line: `the plate was brought to his white (${numbers}, in linear light)`,
   };
@@ -217,7 +227,7 @@ export const MASK_IN_SHADOW_LIMITS = Object.freeze([
   "it is a draft step: a test until the owner judges it.",
 ]);
 /** What laying his shadow on the plate is, in words, from the finish alone. Pure. */
-export function maskInShadowWords(finish) {
+export function maskInShadowWords(finish, relit = false) {
   const strength = Number(finish?.shadow) || 0;
   const soft = finish?.shadow_soft === undefined || finish?.shadow_soft === null ? 4 : Number(finish.shadow_soft);
   if (!(strength > 0)) return { applied: false, strength: 0, soft, line: "no shadow of him is laid on the plate" };
@@ -227,7 +237,7 @@ export function maskInShadowWords(finish) {
     strength,
     soft,
     numbers,
-    what: `his shadow was laid on the plate (${numbers}): where his outline takes all of the sun's light the plate keeps ${trim(1 - strength, 3)} of its light. The plate is multiplied in linear light by 1 - shadow x (1 - factor), before he is laid over it. ${MASK_IN_PLATE_EDGE}`,
+    what: `his shadow was laid on the plate (${numbers}): where his outline takes all of the sun's light the plate keeps ${trim(1 - strength, 3)} of its light. The plate is multiplied in linear light by 1 - shadow x (1 - factor), before he is laid over it. ${maskInPlateEdge(relit)}`,
     line: `his shadow was laid on the plate (${numbers}), a test until the owner judges it`,
   };
 }
@@ -335,7 +345,7 @@ export function maskInSkyCautions(sky) {
   return out;
 }
 /** What bringing the plate's sky to a colour is, in words, from the finish alone. Pure. */
-export function maskInSkyWords(finish) {
+export function maskInSkyWords(finish, relit = false) {
   if (!maskInSkyOn(finish)) return { asked: false, line: "the plate's sky is left as it is" };
   const rgb = maskInSkyOf(finish);
   const amount = Number(finish.sky_amount);
@@ -349,7 +359,7 @@ export function maskInSkyWords(finish) {
     reach,
     colour,
     numbers,
-    what: `the plate's sky was brought toward the colour asked (${numbers}): keyed pixels moved by key x amount x (target - measured sky colour), before anything else was done to the plate and before he was laid over it. ${MASK_IN_PLATE_EDGE}`,
+    what: `the plate's sky was brought toward the colour asked (${numbers}): keyed pixels moved by key x amount x (target - measured sky colour), before anything else was done to the plate and before he was laid over it. ${maskInPlateEdge(relit)}`,
     order: `the plate's sky brought toward ${colour} (amount ${trim(amount, 3)}, reach ${trim(reach, 3)}), a colour key on the plate`,
     line: `the plate's sky was brought toward the colour asked (${numbers}), a colour shift on the plate and a test until the owner judges it`,
     none: "a sky colour was asked for and the plate has no sky to read: its sky is left as it is",
@@ -573,16 +583,17 @@ export const MASK_IN_CONTACT_LIMITS = Object.freeze([
   "it is an outline rule: a soft dark band on the plate directly under the lower outline of his matte, where that outline lies in the lowest 12% of his matte's height. It does not know where the ground is, what the plate drew there, or where the light comes from.",
   "it does not know whether his lower outline is where he meets the ground or where the take's frame cut him off: leave it off for a take that cuts him at the waist or the knees.",
   "anything of him that hangs into that lowest band without touching the ground (a sleeve, a hand, the hem of a robe) gets the band under it too.",
+  "the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band.",
   "it is a draft step: a test until the owner judges it.",
 ]);
 /** What the contact shadow is, in words, from the finish alone. Pure. */
-export function maskInContactWords(finish) {
+export function maskInContactWords(finish, relit = false) {
   const strength = Number(finish?.contact) || 0;
   if (!(strength > 0)) return { applied: false, strength: 0, line: "no contact shadow is laid under him" };
   return {
     applied: true,
     strength,
-    what: `a contact shadow was laid on the plate under him (contact ${trim(strength, 3)}): a soft dark band directly under the lower outline of his matte, strongest at the outline (the plate keeps ${trim(1 - strength, 3)} of its light there) and gone within ${trim(MASK_IN_CONTACT.reach * 100, 1)}% of his shown width. The plate is multiplied in linear light, after his shadow and before he is laid over it. ${MASK_IN_PLATE_EDGE}`,
+    what: `a contact shadow was laid on the plate under him (contact ${trim(strength, 3)}): a soft dark band directly under the lower outline of his matte, strongest at the outline (the plate keeps ${trim(1 - strength, 3)} of its light there) and gone within ${trim(MASK_IN_CONTACT.reach * 100, 1)}% of his shown width. The plate is multiplied in linear light, after his shadow and before he is laid over it. ${maskInPlateEdge(relit)}`,
     order: `a contact shadow under his lower outline (contact ${trim(strength, 3)}), on the plate`,
     line: `a contact shadow was laid on the plate under his lower outline (contact ${trim(strength, 3)}), a test until the owner judges it`,
   };
@@ -637,6 +648,7 @@ export const MASK_IN_RELIGHT_LIMITS = Object.freeze([
   "his own shade is an outline rule, not geometry: a pixel of him loses the sun when his matte goes on toward the sun across the screen. Look at his lap, his hands and his shoulders.",
   "the take's camera is taken as the guide's camera on one frame, and the lens's axis as the middle of the take's frame.",
   "only his pixels inside the passes' crop are relit: a part of him outside it keeps the take's light.",
+  "the two passes are decoded as limited-range BT.709 whatever their own tags say: a pass written full range or with another matrix reads slightly off.",
   "it is a draft step: a test until the owner judges it.",
 ]);
 
@@ -1239,6 +1251,28 @@ export function maskInTakeRate({ fps, takeFrameMap = null } = {}) {
 }
 
 /**
+ * A relight pass held to his take, the way his matte is: the same count of frames and the same frame rate. A pass
+ * of another length or another rate is another cut or another export of the take, and pairing it by frame number
+ * would lay the light off him in silence. `what` is "normal" or "base colour"; `pass` and `take` are each
+ * { frames, fps } as the files were probed. Returns { ok, frames, fps } or { ok: false, error } in words. Pure.
+ */
+export function maskInPassHeld({ what = "normal", pass, take } = {}) {
+  const count = (v) => (Number.isInteger(v) && v >= 1 ? v : null);
+  const rate = (v) => (strict(v) !== null && v >= 1 && v <= 1000 ? v : null);
+  const [passFrames, takeFrames] = [count(pass?.frames), count(take?.frames)];
+  const remedy = "Make the pass from this very take file, whole, add it to the project and queue the mask-in on it. Nothing was rendered.";
+  if (passFrames === null || takeFrames === null || passFrames !== takeFrames) {
+    return { ok: false, error: `the relight's ${what} pass has ${passFrames ?? "no countable"} frames and his take has ${takeFrames ?? "none that could be counted"}. A pass is paired to its take frame by frame, as his matte is, so the two must be the same cut. ${remedy}` };
+  }
+  const [passRate, takeRate] = [rate(pass?.fps), rate(take?.fps)];
+  if ((passRate === null) !== (takeRate === null) || (passRate !== null && Math.abs(passRate - takeRate) > PLATE_FPS_TOLERANCE)) {
+    const said = (v) => (v === null ? "gives no frame rate that reads" : `is ${trim(v)} frames a second`);
+    return { ok: false, error: `the relight's ${what} pass ${said(passRate)} and his take ${said(takeRate)}. A pass made from this very take file has the take's frame rate: one at another rate is another export, and its frames are not the take's frames. ${remedy}` };
+  }
+  return { ok: true, frames: passFrames, fps: passRate };
+}
+
+/**
  * How a file's colour is read when it is decoded to RGB. A file that names its colour matrix is read with it.
  * One that names none is read as BT.709 when it is 720 pixels high or more, the way a browser plays such a file
  * (measured, 9 Dec 2026: worker.mjs REVIEW_COLOUR_FILTER), and with ffmpeg's own reading of an untagged file
@@ -1322,8 +1356,50 @@ function shapedLine(report, settings) {
 }
 
 /** What a report's his_pixels says of his take's light when a relight ran, and when it was asked for and did not. */
-export const MASK_IN_RELIT_LINE =
-  "his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light, before the card pass: nothing of him was generated and nothing was drawn. A test until the owner judges it";
+/** What a saturation other than 1 adds where the relight is said: it mixes his channels, so it is not left out. Pure. */
+export function maskInSaturationWords(saturation) {
+  const s = Number(saturation);
+  return !Number.isFinite(s) || s === 1 ? "" : `, and his colour's strength was scaled by ${Number(s.toPrecision(10))} about each pixel's own brightness (saturation)`;
+}
+/** What a relight did to his take, in one sentence (mask_in_comp.py relit_line). Pure. */
+export function maskInRelitLine(saturation = 1) {
+  return `his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light${maskInSaturationWords(saturation)}, before the card pass: nothing of him was generated and nothing was drawn. A test until the owner judges it`;
+}
+export const MASK_IN_RELIT_LINE = maskInRelitLine(1);
+/** A relight that ran also scaled his colour's strength: a saturation other than 1 in its look. Pure. */
+export function maskInRelitSaturated(relight) {
+  return isRecord(relight) && relight.applied === true && isRecord(relight.look) && Number.isFinite(Number(relight.look.saturation)) && Number(relight.look.saturation) !== 1;
+}
+/** The numbers past which a relight's record warns (mask_in_relight.py FRAME_CHANGE_WARN, CLIPPED_WARN, CARD_ANGLE_WARN). */
+export const MASK_IN_RELIGHT_WARN = Object.freeze({ frameChangePct: 3, clippedPct: 0.5, cardAngle: 5 });
+/**
+ * The things to know about a relight that ran, from its record's numbers alone (mask_in_relight.py relight_warnings
+ * says the same sentences from the same numbers). Pure. Always the crop line; then, each only past its number: a
+ * camera off his card's front, passes that flicker, highlights the relight clipped.
+ */
+export function maskInRelightWarnings(relight) {
+  if (!isRecord(relight) || relight.applied !== true) return [];
+  const lines = [];
+  const crop = Array.isArray(relight.crop) ? relight.crop.map(Number) : [];
+  if (crop.length === 4 && crop.every(Number.isFinite)) {
+    const [x, y, w, h] = crop;
+    lines.push(`The crop's size (${w} by ${h}) was taken from the pass's own picture: his take was relit from x ${x}, y ${y} to x ${x + w}, y ${y + h}. Passes made at another crop than crop_x and crop_y say lay the light off him, and this job cannot tell.`);
+  }
+  const camera = isRecord(relight.sun) && isRecord(relight.sun.camera) ? relight.sun.camera : {};
+  if (Number(camera.card_angle) > MASK_IN_RELIGHT_WARN.cardAngle) {
+    lines.push(`The sun was placed with a camera ${Number(camera.card_angle)} degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.`);
+  }
+  const frames = isRecord(relight.frames) ? relight.frames : {};
+  if (Number(frames.largest_change_pct) > MASK_IN_RELIGHT_WARN.frameChangePct) {
+    const pair = Array.isArray(frames.largest_change_take_frames) ? frames.largest_change_take_frames : [];
+    lines.push(`The ratio's mean on him changes by ${Number(frames.largest_change_pct)}% between take frames ${pair[0] ?? "?"} and ${pair[1] ?? "?"}: the passes flicker, so his shading can boil. Watch it in motion.`);
+  }
+  const clipped = isRecord(relight.clipped) ? relight.clipped : {};
+  if (Number(clipped.share_pct) > MASK_IN_RELIGHT_WARN.clippedPct) {
+    lines.push(`${Number(clipped.share_pct)}% of his solid pixels reached full white after the relight and were not there before (${clipped.pixels} of ${clipped.solid_pixels}): his highlights are clipped. Lower face_level or ratio.`);
+  }
+  return lines;
+}
 export const MASK_IN_NOT_RELIT_LINE = "a relight was asked for and was not run: his head held too few usable pixels to read his room's light from. His take is laid with the light it was filmed in";
 /** The plate's sky left as it is by a matched render, in one phrase: `left` is "within" or "pale" (maskInMatchSky). Pure. */
 export function maskInSkyLeftLine(left) {
@@ -1356,13 +1432,13 @@ export function maskInHisPixels(report) {
   const contact = maskInContactWords(settings);
   return {
     model: relit?.applied === true ? "no model runs in this job and nothing of him is generated; the relight read two passes a separate tool made from his take before the job" : "no model touches him and nothing of him is generated",
-    ...(relit ? { light: relit.applied === true ? MASK_IN_RELIT_LINE : MASK_IN_NOT_RELIT_LINE } : {}),
+    ...(relit ? { light: relit.applied === true ? maskInRelitLine(isRecord(relit.look) ? relit.look.saturation : 1) : MASK_IN_NOT_RELIT_LINE } : {}),
     resampled_times: 1,
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
     matte: shapedLine(report, settings),
     plate:
       [...skyLine, maskInGainWords(settings).line, maskInShadowWords(settings).line, ...(contact.applied ? [contact.line] : [])].join("; ") +
-      (maskInGainOn(settings) || maskInShadowOn(settings) || contact.applied || skyDone ? `. ${MASK_IN_PLATE_EDGE}` : ""),
+      (maskInGainOn(settings) || maskInShadowOn(settings) || contact.applied || skyDone ? `. ${maskInPlateEdge(relit?.applied === true)}` : ""),
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
       ? `the outline step changed his pixels by up to ${levels} of 255 levels in a band reaching ${trim(Number(change.depth_px) || 0, 1)} px inside his outline (${Number(change.pixels) || 0} of ${Number(change.core_px) || 0} pixels of the 3 px solid core on frame ${change.frame}); deeper than that the written frames hold the card pass's pixels to the level (the proof)`
@@ -1398,6 +1474,8 @@ export function maskInVerdict(report) {
   if (!isRecord(report)) return { tone: "none", headline: "This mask-in has not been rendered.", lines: [] };
   const frames = Number(report.frames) || 0;
   const lines = [];
+  // what a plate step does to him, said for this job: with a relight on, the core of his matte holds the relit take
+  const edgeWords = maskInPlateEdge(isRecord(report.relight) && report.relight.applied === true);
   const plate = isRecord(report.plate) ? report.plate : {};
   if (plate.map === "nearest") lines.push(`The plate was paired by the nearest frame in time: ${Number(plate.dropped_count) || 0} plate frames dropped, ${Number(plate.repeated_count) || 0} guide frames repeat the frame before.`);
   if (typeof plate.speed === "number" && plate.speed !== 1) lines.push(`The plate was paired by frame number and plays at ${trim(plate.speed, 2)} of its own speed.`);
@@ -1475,7 +1553,7 @@ export function maskInVerdict(report) {
       lines.push(
         `The plate's sky was brought toward the colour asked (${words.numbers}), before anything else was done to the plate. ` +
           `The plate's own sky measured as ${maskInLabWords(skySaid.measured_lab)}, read once for the render from the smooth part of ${where} (${smooth} of the pixels looked at were smooth); the target is ${maskInLabWords(skySaid.target_lab)}. ` +
-          `The key touched ${share(at.first)} of the plate's pixels on the first frame, ${share(at.middle)} on the middle and ${share(at.last)} on the last (from ${share(touched.share_least)} to ${share(touched.share_most)} over the shot). ${MASK_IN_PLATE_EDGE} ` +
+          `The key touched ${share(at.first)} of the plate's pixels on the first frame, ${share(at.middle)} on the middle and ${share(at.last)} on the last (from ${share(touched.share_least)} to ${share(touched.share_most)} over the shot). ${edgeWords} ` +
           `Its limits: ${MASK_IN_SKY_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
       );
       lines.push(...maskInSkyCautions(skySaid));
@@ -1493,7 +1571,7 @@ export function maskInVerdict(report) {
     const rgb = Array.isArray(gainSaid.rgb) ? gainSaid.rgb : [];
     const words = maskInGainWords({ scene_gain_r: rgb[0], scene_gain_g: rgb[1], scene_gain_b: rgb[2] });
     const withShadow = isRecord(report.shadow) && report.shadow.applied === true;
-    lines.push(`The plate was brought to his white (${words.numbers}): each plate channel multiplied in linear light before ${withShadow ? "his shadow and before " : ""}he was laid over it. ${MASK_IN_PLATE_EDGE} This is ${words.chain} It is a test until the owner judges it.`);
+    lines.push(`The plate was brought to his white (${words.numbers}): each plate channel multiplied in linear light before ${withShadow ? "his shadow and before " : ""}he was laid over it. ${edgeWords} This is ${words.chain} It is a test until the owner judges it.`);
   }
   const shadowSaid = isRecord(report.shadow) && report.shadow.applied === true ? report.shadow : null;
   if (shadowSaid) {
@@ -1509,7 +1587,7 @@ export function maskInVerdict(report) {
         `It is in the picture on ${Number(inShadow.frames) || 0} of ${frames} frames (pixels where it takes more than half the sun's light: ${px.first ?? "?"} on the first frame, ${px.middle ?? "?"} on the middle, ${px.last ?? "?"} on the last). ` +
         `${ground && Number.isFinite(Number(ground.z)) && ground.z !== null ? `It falls on one flat ground plane at ${Number(ground.z).toFixed(3)} m, the height of his contact (the lowest solid row of his matte on his card). ` : ""}` +
         `${low ? `${low.slice(0, 1).toUpperCase()}${low.slice(1)}. ` : ""}` +
-        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. ` : ""}${MASK_IN_PLATE_EDGE} ` +
+        `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. ` : ""}${edgeWords} ` +
         `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
   }
@@ -1517,7 +1595,7 @@ export function maskInVerdict(report) {
   if (contactSaid) {
     const reach = isRecord(contactSaid.reach_px) ? contactSaid.reach_px : {};
     lines.push(
-      `A contact shadow was laid on the plate under him (contact ${trim(Number(contactSaid.strength), 3)}): a soft dark band directly under the lower outline of his matte, on ${Number(contactSaid.frames) || 0} of ${frames} frames, gone within ${reach.least ?? "?"} to ${reach.most ?? "?"} pixels of the outline (${trim(MASK_IN_CONTACT.reach * 100, 1)}% of his shown width). ${MASK_IN_PLATE_EDGE} ` +
+      `A contact shadow was laid on the plate under him (contact ${trim(Number(contactSaid.strength), 3)}): a soft dark band directly under the lower outline of his matte, on ${Number(contactSaid.frames) || 0} of ${frames} frames, gone within ${reach.least ?? "?"} to ${reach.most ?? "?"} pixels of the outline (${trim(MASK_IN_CONTACT.reach * 100, 1)}% of his shown width). ${edgeWords} ` +
         `Its limits: ${MASK_IN_CONTACT_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
   }
@@ -1529,9 +1607,9 @@ export function maskInVerdict(report) {
     const proof = isRecord(relitSaid.proof) ? relitSaid.proof : {};
     const shade = isRecord(relitSaid.self_shade) ? Number(relitSaid.self_shade.strength) : NaN;
     lines.push(
-      `His take's light was brought to the scene's before the card pass: his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun. Nothing of him was generated and nothing was drawn. ` +
+      `His take's light was brought to the scene's before the card pass: his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun${maskInSaturationWords(isRecord(relitSaid.look) ? relitSaid.look.saturation : 1)}. Nothing of him was generated and nothing was drawn. ` +
         `The sun comes ${typeof sun.words === "string" ? sun.words : "?"} as his take sees it (the set plan's sun at elevation ${trim(Number(sun.elevation), 2)} and azimuth ${trim(Number(sun.azimuth), 2)} degrees, through the guide's camera on guide frame ${relitSaid.camera_frame ?? "?"} and the middle of the passes' crop: computed, not typed). ` +
-        `On his solid pixels the ratio runs from ${trim(Number(ratio.min), 3)} to ${trim(Number(ratio.max), 3)} (mean ${trim(Number(ratio.mean), 3)}), and the most it changes between two neighbouring pixels is ${trim(Number(ratio.largest_step), 3)}. ` +
+        `On his solid pixels the ratio runs from ${trim(Number(ratio.min), 3)} to ${trim(Number(ratio.max), 3)} (mean ${trim(Number(ratio.mean), 3)}); half of all neighbouring pixels differ by under ${trim(Number(ratio.step_median), 4)}, and the most it changes between two is ${trim(Number(ratio.largest_step), 3)}. ` +
         `His room's light was read once off his head (the box ${head.from === MASK_IN_FROM.given ? "given on this render" : "read off his matte: the top fifth of its height"}), and the white hold and the exposure were set once for the clip. ` +
         `His own shade ${shade > 0 ? `takes ${trim(shade, 3)} of the sun where his matte goes on toward the sun: an outline rule, not geometry` : "is off: he does not shade himself"}. ` +
         `Proof of the multiply: the relit take frames read back from disk are the computed ones (${proof.written_levels ?? "?"} of 255 levels) and his take times the ratio on his solid pixels (within ${proof.multiply_levels ?? "?"} of 255, rounding), on ${Number(proof.pixels) || 0} pixels of ${Number(proof.take_frames) || 0} take frames; the mask-in's own proof then holds the composite to that relit take. ` +
@@ -1539,6 +1617,7 @@ export function maskInVerdict(report) {
     );
     const beyond = isRecord(relitSaid.outside_crop) ? relitSaid.outside_crop : {};
     if (Number(beyond.most_px) > 0) lines.push(`Part of him lies outside the passes' crop and keeps the take's light: up to ${beyond.most_px} pixels of his matte on take frame ${beyond.most_take_frame ?? "?"} (${Number(beyond.take_frames) || 0} take frames in all). Make the passes from a crop that holds all of him.`);
+    for (const line of maskInRelightWarnings(relitSaid)) lines.push(line);
   } else if (relitSaid) {
     lines.push(`A relight was asked for and was NOT run: ${typeof relitSaid.why === "string" ? relitSaid.why : "his head held too few usable pixels to read his room's light from."} His take is laid with the light it was filmed in, and the job went on. Give a head box that lies on his head (options.relight.head_box, in pixels of his take's picture), or check the passes are of this take.`);
   }

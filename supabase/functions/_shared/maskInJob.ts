@@ -73,7 +73,9 @@ import {
   MASK_IN_MATCH,
   MASK_IN_NOT_RELIT_LINE,
   MASK_IN_RELIGHT_LIMITS,
-  MASK_IN_RELIT_LINE,
+  maskInRelightWarnings,
+  maskInRelitLine,
+  maskInRelitSaturated,
   maskInContactOn,
   maskInContactWords,
   maskInMatchGain,
@@ -458,6 +460,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   const report = recordOf(rec.report);
   if (!report) return no("the mask-in has no report");
   if (!isJsonValue(report)) return no("the report holds something that is not plain data");
+  // whether a relight ran in this job, for the words of the plate steps (the relight's own record is held further down:
+  // a report that says one ran when this mask-in asked for none, or does not carry its proof, is refused there)
+  const relitRun = !!bound.options.relight && recordOf(report.relight)?.applied === true;
   const reportText = JSON.stringify(report);
   if (reportText.length > MASK_IN_REPORT_MAX_CHARS) return no(`the report is ${reportText.length} characters; it may be ${MASK_IN_REPORT_MAX_CHARS}`);
   if (report.kind !== "mask-in" || report.rendered !== true) return no("the mask-in was not rendered");
@@ -795,7 +800,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   let skyMeasured: number[] | null = null;
   let skyLeft = false;
   if (skyAsked) {
-    const skyWords = (maskInSkyWords as (finish: Rec) => Rec)(asked);
+    const skyWords = (maskInSkyWords as (finish: Rec, relit?: boolean) => Rec)(asked, relitRun);
     const skyRgb = (maskInSkyOf as (finish: Rec) => number[])(asked);
     const saidSky = Array.isArray(skySaid.target_rgb) ? skySaid.target_rgb : [];
     if (saidSky.length !== 3 || saidSky.some((v, i) => !finite(v) || Math.abs(v - skyRgb[i]) > 1e-9)) return no("the report's sky colour is not the one this mask-in asked for. Nothing was filed.");
@@ -912,7 +917,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   const gainRgb = (maskInGainOf as (finish: Rec) => number[])(asked);
   const saidRgb = Array.isArray(gainSaid.rgb) ? gainSaid.rgb : [];
   if (saidRgb.length !== 3 || saidRgb.some((v, i) => !finite(v) || Math.abs(v - gainRgb[i]) > 1e-9)) return no("the report's gains on the plate are not the three this mask-in asked for. Nothing was filed.");
-  const gainWords = (maskInGainWords as (finish: Rec) => Rec)(asked);
+  const gainWords = (maskInGainWords as (finish: Rec, relit?: boolean) => Rec)(asked, relitRun);
   const shadowAsked = (maskInShadowOn as (finish: Rec) => boolean)(asked);
   const shadowSaid = recordOf(report.shadow);
   if (!shadowSaid || typeof shadowSaid.applied !== "boolean") return no("the report does not say whether his shadow was laid on the plate. Nothing was filed.");
@@ -949,7 +954,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const present = shadowPx.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
     const middle = Math.floor((frames + 1) / 2);
     const seconds = finite(shadowSaid.seconds) && shadowSaid.seconds >= 0 ? shadowSaid.seconds : null;
-    const shadowWords = (maskInShadowWords as (finish: Rec) => Rec)(asked);
+    const shadowWords = (maskInShadowWords as (finish: Rec, relit?: boolean) => Rec)(asked, relitRun);
     shadowKept = {
       applied: true,
       strength: asked.shadow,
@@ -1002,7 +1007,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   let contactKept: Rec = { asked: false, applied: false, strength: 0 };
   let contactOrder: string[] = [];
   if (contactAsked) {
-    const contactWords = (maskInContactWords as (finish: Rec) => Rec)(asked);
+    const contactWords = (maskInContactWords as (finish: Rec, relit?: boolean) => Rec)(asked, relitRun);
     if (contactSaid.asked !== true || contactSaid.strength !== asked.contact) return no("the report's contact shadow is not the strength this mask-in asked for. Nothing was filed.");
     const contactPx = perFrame(contactSaid.px, frames, (v): v is number => whole(v, 0, width * height));
     const reachSaid = recordOf(contactSaid.reach_px);
@@ -1037,15 +1042,22 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const passes = recordOf(relightSaid.passes);
     const passOf = (v: unknown, id: string) => {
       const f = recordOf(v);
-      return f && typeof f.asset_id === "string" && lower(f.asset_id) === lower(id) && typeof f.sha256 === "string" && SHA256.test(f.sha256) ? { asset_id: lower(id), sha256: f.sha256 } : null;
+      if (!f || typeof f.asset_id !== "string" || lower(f.asset_id) !== lower(id) || typeof f.sha256 !== "string" || !SHA256.test(f.sha256)) return null;
+      // what the worker probed of the pass's file: its frame count, its rate and its picture size (the worker holds the count and the rate to his take's)
+      if (!whole(f.frames, 1, 1_000_000) || !whole(f.width, 2, 16384) || !whole(f.height, 2, 16384) || !(f.fps === null || (finite(f.fps) && f.fps >= 1 && f.fps <= 1000))) return null;
+      return { asset_id: lower(id), sha256: f.sha256, frames: f.frames, fps: f.fps as number | null, width: f.width, height: f.height };
     };
     const normalSaid = passOf(passes?.normal, relightAsked.normal_asset_id);
     const baseSaid = passOf(passes?.base_colour, relightAsked.base_colour_asset_id);
-    if (!normalSaid || !baseSaid) return no("the worker did not say it read the two relight passes this mask-in names. Nothing was filed.");
+    if (!normalSaid || !baseSaid) return no("the worker did not say it read the two relight passes this mask-in names, with each pass's frame count, frame rate and picture size as it probed them. Nothing was filed.");
+    if (normalSaid.frames !== baseSaid.frames || normalSaid.width !== baseSaid.width || normalSaid.height !== baseSaid.height) return no("the report's two relight passes are not the same length and size: they are one crop of one take. Nothing was filed.");
     const crop = Array.isArray(relightSaid.crop) ? relightSaid.crop : [];
     if (crop.length !== 4 || crop[0] !== relightAsked.crop_x || crop[1] !== relightAsked.crop_y || !whole(crop[2], 2, 16384) || !whole(crop[3], 2, 16384)) return no("the report's relight is not of the crop this mask-in gave. Nothing was filed.");
+    // the crop's size is the passes' own picture size, and the report says so
+    const passSize = Array.isArray(relightSaid.pass_size) ? relightSaid.pass_size : [];
+    if (passSize.length !== 2 || passSize[0] !== crop[2] || passSize[1] !== crop[3] || normalSaid.width !== crop[2] || normalSaid.height !== crop[3]) return no("the report's relight does not give the passes' picture size as the size of the crop it used. Nothing was filed.");
     if (!finite(relightSaid.take_focal_px) || Math.abs(relightSaid.take_focal_px - relightAsked.take_focal_px) > 1e-9 || relightSaid.camera_frame !== relightAsked.camera_frame) return no("the report's relight was not worked out with the lens and the camera frame this mask-in gave. Nothing was filed.");
-    const said = { passes: { normal: normalSaid, base_colour: baseSaid, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" }, crop: crop as number[], take_focal_px: relightAsked.take_focal_px, camera_frame: relightAsked.camera_frame };
+    const said = { passes: { normal: normalSaid, base_colour: baseSaid, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" }, crop: crop as number[], pass_size: [crop[2], crop[3]] as number[], crop_from: "the corner (x, y) is the render's crop_x and crop_y; the size (w, h) is the passes' own picture size", take_focal_px: relightAsked.take_focal_px, camera_frame: relightAsked.camera_frame };
     if (relightSaid.applied !== true) {
       if (relightSaid.reason !== "too_few_pixels") return no("the report says the relight was not run and does not say it was for too few usable pixels on his head. Nothing was filed.");
       relightKept = { asked: true, applied: false, ...said, reason: "too_few_pixels", why: plain(relightSaid.why, 400), what: MASK_IN_NOT_RELIT_LINE, take_frames_written: 0 };
@@ -1072,14 +1084,40 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       if (Math.abs(height - Math.sin((wantSun.elevation * Math.PI) / 180)) > 4e-3) return no("the report's sun, as the take sees it, is not at the plan's elevation over the take's own up. Nothing was filed.");
       const sunWords = (maskInSunWords as (up: number[], sun: number[]) => string | null)(upView, view);
       if (!sunWords) return no("the report's sun, as the take sees it, does not read as a direction. Nothing was filed.");
+      // how the camera on camera_frame stood to his card: three angles in degrees, measured by the worker
+      const cameraSaid = recordOf(sunSaid.camera);
+      const degrees = (v: unknown, most: number) => finite(v) && Math.abs(v) <= most;
+      if (!cameraSaid || !degrees(cameraSaid.card_angle, 180) || (cameraSaid.card_angle as number) < 0 || !degrees(cameraSaid.tilt, 90) || !degrees(cameraSaid.roll, 90)) {
+        return no("the report's relight does not say how the camera on its camera frame stood to his card (the angle off the card's front, the tilt and the roll). Nothing was filed.");
+      }
       const proofSaid = recordOf(relightSaid.proof);
       if (!proofSaid || proofSaid.written_levels !== 0 || !whole(proofSaid.multiply_levels, 0, 1) || !whole(proofSaid.pixels, 1, 2_000_000_000) || !whole(proofSaid.take_frames, 1, frames)) {
         return no("the report's relight does not carry its proof: the relit take frames read back from disk 0 levels from the computed ones, and his take times the ratio on his solid pixels within 1 of 255. Nothing was filed.");
       }
       const ratioSaid = recordOf(relightSaid.ratio);
-      if (!ratioSaid || !["min", "max", "mean", "largest_step"].every((k) => finite(ratioSaid[k]) && (ratioSaid[k] as number) >= 0 && (ratioSaid[k] as number) <= 1000) || (ratioSaid.min as number) > (ratioSaid.mean as number) + 1e-6 || (ratioSaid.mean as number) > (ratioSaid.max as number) + 1e-6) {
-        return no("the report's relight does not give the ratio's least, most and mean on his solid pixels and its largest step between neighbouring pixels. Nothing was filed.");
+      if (!ratioSaid || !["min", "max", "mean", "largest_step", "step_median"].every((k) => finite(ratioSaid[k]) && (ratioSaid[k] as number) >= 0 && (ratioSaid[k] as number) <= 1000) || (ratioSaid.min as number) > (ratioSaid.mean as number) + 1e-6 || (ratioSaid.mean as number) > (ratioSaid.max as number) + 1e-6) {
+        return no("the report's relight does not give the ratio's least, most and mean on his solid pixels, its largest step between neighbouring pixels and the step half of them stay under. Nothing was filed.");
       }
+      // the ratio's mean on him on every take frame: the largest change from one frame to the next is worked out again here
+      const framesSaid = recordOf(relightSaid.frames);
+      const means = Array.isArray(framesSaid?.mean) ? framesSaid.mean : [];
+      const meanFrames = Array.isArray(framesSaid?.take_frames) ? framesSaid.take_frames : [];
+      if (!framesSaid || means.length < 1 || means.length > frames || means.length !== meanFrames.length || means.length !== proofSaid.take_frames || !means.every((m) => finite(m) && m > 0 && m <= 1000) || !meanFrames.every((t, i) => whole(t, 1, 1_000_000) && (i === 0 || t > (meanFrames[i - 1] as number)))) {
+        return no("the report's relight does not give the ratio's mean on him for every take frame it wrote. Nothing was filed.");
+      }
+      let change = 0;
+      let changePair: (number | null)[] = [null, null];
+      for (let i = 1; i < means.length; i++) {
+        const step = (Math.abs((means[i] as number) - (means[i - 1] as number)) / (means[i - 1] as number)) * 100;
+        if (step > change) [change, changePair] = [step, [meanFrames[i - 1] as number, meanFrames[i] as number]];
+      }
+      // the means are rounded to four places in the report, so the change worked out from them can sit a little off the worker's
+      if (!finite(framesSaid.largest_change_pct) || Math.abs(framesSaid.largest_change_pct - change) > 0.03) return no("the report's relight gives a largest change of the ratio's mean from frame to frame that its own per-frame means do not give. Nothing was filed.");
+      const saidPair = Array.isArray(framesSaid.largest_change_take_frames) && framesSaid.largest_change_take_frames.length === 2 && framesSaid.largest_change_take_frames.every((t) => t === null || whole(t, 1, 1_000_000)) ? (framesSaid.largest_change_take_frames as (number | null)[]) : changePair;
+      // his highlights: solid pixels at full white only after the relight, as a share of his solid pixels
+      const clippedSaid = recordOf(relightSaid.clipped);
+      if (!clippedSaid || !whole(clippedSaid.pixels, 0, 2_000_000_000) || clippedSaid.solid_pixels !== proofSaid.pixels || clippedSaid.pixels > clippedSaid.solid_pixels) return no("the report's relight does not count the solid pixels it brought to full white. Nothing was filed.");
+      const clippedPct = Math.round((clippedSaid.pixels / (clippedSaid.solid_pixels as number)) * 100_000) / 1000;
       const headSaid = recordOf(relightSaid.head_box);
       // one box for each sampled take frame (x0, y0, x1, y1 in pixels of his take's picture); a box this render gave is the same on each
       const boxOk = (b: unknown): b is number[] => Array.isArray(b) && b.length === 4 && b.every((v) => typeof v === "number" && Number.isFinite(v) && v >= -16384 && v <= 16384);
@@ -1093,12 +1131,28 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       const three = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) ? (v as number[]) : null);
       if (!constants || !three(constants.white) || !finite(constants.exposure)) return no("the report's relight does not give the white hold and the exposure it set once for the clip. Nothing was filed.");
       if (!whole(relightSaid.take_frames_written, 1, 100_000)) return no("the report's relight does not say how many take frames it wrote. Nothing was filed.");
-      const small = (v: unknown, max: number) => (v !== undefined && v !== null && JSON.stringify(v).length <= max ? v : null);
+      // the sampled frames' numbers and his room's light: numbers only, with the two strings a frame's numbers may carry
+      const STAT_NUMBERS = ["face_ratio", "face_px", "ratio_p01", "ratio_p10", "ratio_p50", "ratio_p90", "ratio_p99", "sun_reaches", "rolled_high", "rolled_low", "mean_before", "mean_after"];
+      const FACE_FROM = ["his face in shade", "his head box out of the sun"];
+      const statsSaid = Array.isArray(relightSaid.stats) ? relightSaid.stats : null;
+      const statOk = (v: unknown) => {
+        const row = recordOf(v);
+        if (!row || !whole(row.take_frame, 1, 1_000_000) || !FACE_FROM.includes(row.face_from as string)) return false;
+        const keys = Object.keys(row);
+        return keys.length === STAT_NUMBERS.length + 2 && STAT_NUMBERS.every((k) => (k === "face_ratio" && row[k] === null) || (finite(row[k]) && Math.abs(row[k] as number) <= 1e9));
+      };
+      if (!statsSaid || statsSaid.length < 1 || statsSaid.length > 8 || !statsSaid.every(statOk)) return no("the report's relight carries something in its sampled frames' numbers (stats) that is not one of its numbers. Nothing was filed.");
+      const stats = statsSaid.map((v) => {
+        const row = v as Rec;
+        return { take_frame: row.take_frame, face_from: row.face_from, ...Object.fromEntries(STAT_NUMBERS.map((k) => [k, row[k]])) };
+      });
+      const roomLight = Array.isArray(room?.light) && room.light.length === 3 && room.light.every((r) => Array.isArray(r) && r.length === 4 && r.every((v) => finite(v) && Math.abs(v) <= 1000)) ? (room.light as number[][]) : null;
+      if (!room || !roomLight || !three(room.explained) || !three(room.kept_px)) return no("the report's relight does not give his room's light as numbers: three rows of four, with the share explained and the pixels kept. Nothing was filed.");
       relightKept = {
         asked: true,
         applied: true,
         ...said,
-        what: MASK_IN_RELIT_LINE,
+        what: (maskInRelitLine as (saturation: unknown) => string)(look.saturation),
         sun: {
           elevation: wantSun.elevation,
           azimuth: wantSun.azimuth,
@@ -1107,14 +1161,28 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
           up_view: upView,
           words: sunWords,
           computed_from: "the set plan's sun as a world direction, the guide's camera on the camera frame, and the ray through the middle of the passes' crop: computed, never typed",
+          camera: {
+            what: "the guide's camera on camera_frame, which stands for the take's camera: the angle between his card's front and the line from the card's middle to that camera (0 is square-on), how far it looks down (tilt; negative looks up) and how far it is rolled, in degrees. Measured by the worker.",
+            card_angle: cameraSaid.card_angle,
+            tilt: cameraSaid.tilt,
+            roll: cameraSaid.roll,
+          },
         },
         head_box: { from: headGiven ? (MASK_IN_FROM as unknown as Rec).given : "his matte", take_px: headPx, take_frames: headFrames, rule: headGiven ? "the box this render gave, in pixels of his take's picture" : "read off his matte inside the crop on each sampled frame: the top fifth of the matte's height, and the columns the matte holds there" },
         look,
         self_shade: { strength: relightAsked.self_shade, rule: "a pixel of him loses the sun when, stepping from it across the screen toward the sun, his matte goes on past a short gap; soft at its edge; on the sun's part of the light only", limit: MASK_IN_RELIGHT_LIMITS[2] },
-        room: { explained: three(room?.explained), kept_px: three(room?.kept_px), light: small(room?.light, 600) },
-        constants: { white: three(constants.white), exposure: constants.exposure, what: "the white hold (red, green, blue) and the exposure, set once for the clip, so his brightness cannot pump from frame to frame" },
-        ratio: { on: "his solid pixels, over the take frames the guide shows", min: ratioSaid.min, max: ratioSaid.max, mean: ratioSaid.mean, largest_step: ratioSaid.largest_step, largest_step_take_frame: whole(ratioSaid.largest_step_take_frame, 1, 100_000) ? ratioSaid.largest_step_take_frame : null },
-        stats: small(relightSaid.stats, 12_000),
+        room: { explained: three(room.explained), kept_px: three(room.kept_px), light: roomLight },
+        constants: { white: three(constants.white), exposure: constants.exposure, what: "the white hold (red, green, blue) and the exposure are set once for the clip" },
+        ratio: { on: "his solid pixels, over the take frames the guide shows", min: ratioSaid.min, max: ratioSaid.max, mean: ratioSaid.mean, largest_step: ratioSaid.largest_step, largest_step_take_frame: whole(ratioSaid.largest_step_take_frame, 1, 100_000) ? ratioSaid.largest_step_take_frame : null, step_median: ratioSaid.step_median, step_median_what: "the change between two neighbouring solid pixels that half of the pairs stay under, on the worst take frame: how smooth the ratio is across him" },
+        frames: {
+          what: "the ratio's mean on his solid pixels on every take frame the guide shows, and the largest change from one take frame to the next, as a percentage of the earlier one (worked out by AVT from the means). The white hold and the exposure are the clip's; the ratio still follows the passes on each frame",
+          take_frames: meanFrames as number[],
+          mean: means as number[],
+          largest_change_pct: Math.round(change * 100) / 100,
+          largest_change_take_frames: change > 0 ? changePair : saidPair,
+        },
+        clipped: { what: "his solid pixels with a channel at full white after the relight that had none there before, over every take frame the guide shows, as a share of his solid pixels. Counted by the worker.", pixels: clippedSaid.pixels, solid_pixels: clippedSaid.solid_pixels, share_pct: clippedPct },
+        stats,
         proof: {
           what: "on every take frame the guide shows: the relit file read back from disk against the picture that was computed (written_levels, has to be 0), and on his solid pixels against his take times the ratio worked out a second way (multiply_levels, at most 1 of 255: rounding). Measured by the worker; AVT holds the numbers and reads no pixel. The mask-in's own proof then holds the composite to this relit take.",
           written_levels: 0,
@@ -1127,6 +1195,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         take_frames_written: relightSaid.take_frames_written,
         limits: [...MASK_IN_RELIGHT_LIMITS],
       };
+      relightKept.warnings = (maskInRelightWarnings as (relight: Rec) => string[])(relightKept);
     }
   }
   const relit = relightKept.applied === true;
@@ -1306,7 +1375,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         pixels_most_frame: changed && whole(coreChange.pixels_most_frame, 1, frames) ? coreChange.pixels_most_frame : null,
       },
       grain: grainOn ? { applied: true, strength: asked.grain, size_px_at_3840: asked.grain_size, size_px_here: finite(grain?.size_px_here) ? grain.size_px_here : null, vignette: asked.vignette, once: true, last: true } : { applied: false },
-      not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), relit ? "a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)" : "a relight or a grade of him", "the scene's lens blur", "any step across time"],
+      not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), ...(relit ? ((maskInRelitSaturated as (relight: Rec) => boolean)(relightKept) ? [] : ["a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"]) : ["a relight or a grade of him"]), "the scene's lens blur", "any step across time"],
     },
     left_out: names(others),
     stills: stills.map((s) => ({ label: s.label, frame: s.frame })),
