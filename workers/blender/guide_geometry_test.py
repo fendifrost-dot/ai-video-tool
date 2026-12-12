@@ -645,6 +645,9 @@ def small_plan():
     ]}
 
 
+NOT_A_NAME = "holds a name that is not an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit"
+
+
 def leaving(*names, **more):
     return guide(set=dict({"id": SET, "plan_revision": 1, "leave_out": list(names)}, **more))
 
@@ -661,14 +664,19 @@ class LeavesOut(unittest.TestCase):
     def test_the_names_come_back_in_the_guides_order(self):
         self.assertEqual(GG.leave_out_of(leaving("wall", "cushion")), ("wall", "cushion"))
         self.assertEqual(GG.leave_out_of(leaving(*[f"n{i}" for i in range(GG.MAX_LEAVE_OUT)])), tuple(f"n{i}" for i in range(GG.MAX_LEAVE_OUT)))
-        self.assertEqual(GG.leave_out_of(leaving("x" * GG.LEAVE_OUT_NAME)), ("x" * GG.LEAVE_OUT_NAME,))
+        # a name is held to the pattern a plan object's name is held to: 40 characters is the longest
+        self.assertEqual(GG.LEAVE_OUT_NAME, "[A-Za-z0-9][A-Za-z0-9_.-]{0,39}")
+        self.assertEqual(GG.leave_out_of(leaving("x" * 40, "9.post-a", "rack_L")), ("x" * 40, "9.post-a", "rack_L"))
 
     def test_a_list_that_is_not_names_is_refused_in_words(self):
         # a list given as null is not a list: the worker's and the edge's check refuse it too (shotGuide.mjs readLeaveOut)
         for bad, words in (("cushion", "not a list of at most 20 names"), ({"cushion": True}, "not a list of at most 20 names"), ([f"n{i}" for i in range(21)], "not a list of at most 20 names"),
                            (None, "not a list of at most 20 names"),
-                           ([""], "not text of 1 to 80 characters"), (["x" * 81], "not text of 1 to 80 characters"), ([7], "not text of 1 to 80 characters"), ([None], "not text of 1 to 80 characters"),
-                           ([True], "not text of 1 to 80 characters"), ([["cushion"]], "not text of 1 to 80 characters"), (["cushion", "wall", "cushion"], 'names "cushion" twice')):
+                           ([""], NOT_A_NAME), (["x" * 41], NOT_A_NAME), ([7], NOT_A_NAME), ([None], NOT_A_NAME), ([True], NOT_A_NAME), ([["cushion"]], NOT_A_NAME),
+                           # a line break (in it, and at its end, which `$` alone would pass), an angle bracket, a NUL, a space, a first character that is no letter or digit, a letter that is not ASCII
+                           (["a\nb"], NOT_A_NAME), (["cushion\n"], NOT_A_NAME), (["<cushion>"], NOT_A_NAME), (["a\x00b"], NOT_A_NAME), (["rack L"], NOT_A_NAME), (["cushion "], NOT_A_NAME),
+                           (["_cushion"], NOT_A_NAME), ([".cushion"], NOT_A_NAME), (["coussin\u00e9"], NOT_A_NAME), (["\u0663"], NOT_A_NAME),
+                           (["cushion", "wall", "cushion"], 'names "cushion" twice')):
             with self.assertRaisesRegex(ValueError, words, msg=repr(bad)):
                 GG.leave_out_of(guide(set={"id": SET, "plan_revision": 1, "leave_out": bad}))
             # and the guide's own check says the same, so a render and a mask-in both stop on it
@@ -708,10 +716,17 @@ class LeavesOut(unittest.TestCase):
             GG.plan_without(plan, ("cushion", "cushon"))
         with self.assertRaisesRegex(ValueError, r"""leaves out "Cushion", "throne", and the set's plan has no top-level object of those names"""):
             GG.plan_without(plan, ("Cushion", "wall", "throne"))
-        # an object inside a group is not a top-level object: its group is what a guide names
-        for inner in ("seat", "pad", "tassels", "tassel", "post"):
-            with self.assertRaisesRegex(ValueError, f'leaves out "{inner}"'):
+        # an object inside a group or a repeat is not a top-level object: its top-level one is what a guide names, and the words say which
+        for inner, holder in (("seat", "cushion"), ("pad", "cushion"), ("tassels", "cushion"), ("tassel", "cushion"), ("post", "rail")):
+            with self.assertRaises(ValueError) as caught:
                 GG.plan_without(plan, (inner,))
+            self.assertEqual(str(caught.exception), f'the guide leaves out "{inner}", and the set\'s plan has no top-level object of that name. "{inner}" is inside "{holder}": name that. '
+                                                    "set.leave_out names top-level objects of the plan, each by its name")
+        # each missing name that is inside something gets its own line; one that is nowhere in the plan gets none
+        with self.assertRaises(ValueError) as caught:
+            GG.plan_without(plan, ("tassel", "throne", "wall", "post"))
+        self.assertEqual(str(caught.exception), 'the guide leaves out "tassel", "throne", "post", and the set\'s plan has no top-level object of those names. "tassel" is inside "cushion": name that. '
+                                                '"post" is inside "rail": name that. set.leave_out names top-level objects of the plan, each by its name')
         # a name that would break a line of the job's log is shown with nothing in it that could
         with self.assertRaises(ValueError) as caught:
             GG.plan_without(plan, ('a\nb"c',))

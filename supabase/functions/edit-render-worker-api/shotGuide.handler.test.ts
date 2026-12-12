@@ -380,6 +380,20 @@ describe("a shot guide is claimed", () => {
     );
     expect([db.signedReads, db.signedUploads]).toEqual([[], []]);
     expect(db.log.some((c) => c.table === "project_assets")).toBe(false);
+    // a part of the cushion is not a top-level object: the words say which one to name
+    const part = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(["cushion_piping"], copy(spec)) })] }));
+    expectStopped(
+      part,
+      await claim(part, ["shot_guide", "shot_guide_leave_out"]),
+      'the guide leaves out "cushion_piping", and the set\'s plan has no top-level object of that name. "cushion_piping" is inside "cushion": name that. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    );
+    // a stored spec with a name no plan object could have does not pass the guide's own check at the claim
+    for (const name of ["cushion\n", "<b>", "c".repeat(41)]) {
+      const odd = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut([name], copy(spec)) })] }));
+      expect((await claim(odd, ["shot_guide", "shot_guide_leave_out"])).body).toEqual({ ok: true, render: null, skipped: JOB });
+      expect([name, job(odd).error]).toEqual([name, expect.stringMatching(/set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores/)]);
+      expect([odd.signedReads, odd.signedUploads]).toEqual([[], []]);
+    }
     // the name is checked before the worker's age is: an older worker is told the same thing
     const old = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(["throne"], copy(spec)) })] }));
     expect((await claim(old)).body).toEqual({ ok: true, render: null, skipped: JOB });

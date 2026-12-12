@@ -222,7 +222,14 @@ describe("what a claim hands a shot guide", () => {
     expect(shotGuideInputs(claimOf(leavingOut(["Cushion", "throne"])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide leaves out "Cushion", "throne", and the set's plan has no top-level object of those names\./) });
     // a part of the cushion is not a top-level object
     const inner = (plan.objects as Rec[]).find((node) => node.name === "cushion")!.children as Rec[];
-    expect(shotGuideInputs(claimOf(leavingOut([inner[0].name])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/has no top-level object of that name/) });
+    expect(inner[0].name).toBe("cushion_body");
+    // and the words say which top-level object to name instead
+    expect(shotGuideInputs(claimOf(leavingOut([inner[0].name])), HOST)).toEqual({
+      ok: false,
+      error: 'the guide leaves out "cushion_body", and the set\'s plan has no top-level object of that name. "cushion_body" is inside "cushion": name that. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    });
+    // a name no plan object could have is refused as the guide, before the plan is asked
+    expect(shotGuideInputs(claimOf(leavingOut(["cushion\n"])), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/^the guide does not pass its check: set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores/) });
     // every object named: nothing would be left to draw
     const every = (plan.objects as Rec[]).map((node) => node.name as string);
     expect(every.length).toBeGreaterThan(20);

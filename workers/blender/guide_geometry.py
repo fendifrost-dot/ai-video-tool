@@ -22,6 +22,7 @@ being numbers, and no rule about what it looks at.
 """
 import hashlib
 import math
+import re
 
 import set_geometry as G
 
@@ -48,7 +49,8 @@ SEATED_TOP = 0.52            # a seated figure's crown is this share of its stan
 CARD_WARN_DEGREES = 20.0     # past this the report warns that a flat card is seen from the side
 FACE_MIN_PX = 96             # under this the report warns that the face is small in the frame
 MAX_LEAVE_OUT = 20           # top-level objects of the set's plan one guide leaves out of its own render
-LEAVE_OUT_NAME = 80          # characters in one of those names
+# one of those names: the pattern a plan object's own name is held to (setPlan.mjs NAME, shotGuide.mjs NAME)
+LEAVE_OUT_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}"
 FACE_OF_HEAD = 0.8           # a face is taken as this share of the head's outline in the matte
 HEAD_NECK = 0.85             # the neck is where the outline narrows to this share of the head's widest row
 HEAD_SEARCH = 0.5            # the neck is looked for in this share of the outline, from its top
@@ -158,7 +160,9 @@ def leave_out_of(guide):
     """The names a guide leaves out of its set (set.leave_out), in the guide's order: () when it names none.
 
     They are top-level objects of the set's plan, left out of this guide's own render and of nothing else.
-    The list is at most MAX_LEAVE_OUT names, each text of 1 to LEAVE_OUT_NAME characters, each once. Only
+    The list is at most MAX_LEAVE_OUT names, each once, each held to the pattern a plan object's own name is
+    held to (LEAVE_OUT_NAME: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a
+    digit), so a name no plan could have is refused before a plan is read. Only
     the list's shape is checked here: whether the plan has an object of each name is asked where there is a
     plan (plan_without). A mask-in reads a guide's camera and its take card and draws no set, so it checks
     the shape with the rest of the guide and never reads the names.
@@ -171,8 +175,9 @@ def leave_out_of(guide):
         raise ValueError(f"set.leave_out is not a list of at most {MAX_LEAVE_OUT} names")
     out = []
     for name in names:
-        if not isinstance(name, str) or not 1 <= len(name) <= LEAVE_OUT_NAME:
-            raise ValueError(f"set.leave_out holds a name that is not text of 1 to {LEAVE_OUT_NAME} characters")
+        # fullmatch: `$` alone would pass a name that ends in a line break
+        if not isinstance(name, str) or not re.fullmatch(LEAVE_OUT_NAME, name, re.ASCII):
+            raise ValueError("set.leave_out holds a name that is not an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit")
         if name in out:
             raise ValueError(f"set.leave_out names {_quoted(name)} twice")
         out.append(name)
@@ -183,13 +188,23 @@ def _quoted(name):
     return '"' + "".join(c if c.isprintable() and c != '"' else "?" for c in str(name)) + '"'
 
 
+def _holds_named(node, name, depth=0):
+    """Whether an object of this name is somewhere under a plan node: in a group's children or a repeat's child."""
+    if not isinstance(node, dict) or depth > 12:
+        return False
+    children = node.get("children")
+    under = [*(children if isinstance(children, list) else []), node.get("child")]
+    return any(isinstance(inner, dict) and (inner.get("name") == name or _holds_named(inner, name, depth + 1)) for inner in under)
+
+
 def plan_without(plan, names):
     """A checked plan with the named top-level objects left out: (the plan to draw, what was left out).
 
     Each name is the `name` of a top-level object of the plan, and a group or a repeat goes with everything
     it makes. Only this render draws the set without them: the plan it was handed is not changed, and with
     no names the very same plan comes back. A name no top-level object has stops the job, and every such
-    name is listed: it is never passed over. Leaving out every object stops it too.
+    name is listed: it is never passed over. When the name is an object inside a top-level one, the words say
+    which to name instead. Leaving out every object stops it too.
 
     What was left out is {"names": [...], "objects": n}: `objects` is how many drawn objects that removed
     (set_geometry.drawn_objects), the number the scene's own count of the set falls by. With no names it is
@@ -200,8 +215,13 @@ def plan_without(plan, names):
     top = plan["objects"]
     missing = [name for name in names if not any(node.get("name") == name for node in top)]
     if missing:
+        inside = ""
+        for name in missing:
+            holder = next((node for node in top if isinstance(node.get("name"), str) and _holds_named(node, name)), None)
+            if holder is not None:
+                inside += f" {_quoted(name)} is inside {_quoted(holder['name'])}: name that."
         raise ValueError(f"the guide leaves out {', '.join(_quoted(name) for name in missing)}, and the set's plan has no top-level object of "
-                         f"{'that name' if len(missing) == 1 else 'those names'}. set.leave_out names top-level objects of the plan, each by its name")
+                         f"{'that name' if len(missing) == 1 else 'those names'}.{inside} set.leave_out names top-level objects of the plan, each by its name")
     kept = [node for node in top if node.get("name") not in names]
     if not kept:
         raise ValueError("the guide leaves out every object of the set's plan: there would be no set to draw")

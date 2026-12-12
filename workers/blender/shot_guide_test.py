@@ -748,6 +748,15 @@ class LeavesOutWithoutRendering(unittest.TestCase):
         self.assertEqual(left["objects"], 2 + 2 + 15 + 8 + 19)
         self.assertEqual(whole[2]["set"]["objects"] - less[2]["set"]["objects"], left["objects"])
         self.assertNotIn("left_out", whole[2]["set"])
+        # the progress line says the number this render builds, not the whole plan's: the plan's count less what the names lay out
+        import set_geometry as G
+        nodes, planned = G.count_nodes(plan["objects"])
+        built_nodes, built = G.count_nodes([node for node in plan["objects"] if node["name"] not in names])
+        self.assertEqual(whole[2]["set"]["planned"], {"objects": nodes, "instances": planned})
+        self.assertLess(built, planned)
+        self.assertIn(f"PROGRESS 0.010 building {planned} objects from {nodes} in the plan\n", whole[0].stdout)
+        self.assertIn(f"PROGRESS 0.010 building {built} objects from {built_nodes} in the plan, without the {planned - built} that the 5 named in the guide's leave_out lay out\n", less[0].stdout)
+        self.assertNotIn(f"building {planned} objects", less[0].stdout)
         MEASURES["leave_out_meditate"] = {"objects_drawn": whole[2]["set"]["objects"], "objects_drawn_with_the_list": less[2]["set"]["objects"], "left_out": left}
 
     def refused(self, name, guide, words, plan=None):
@@ -763,6 +772,14 @@ class LeavesOutWithoutRendering(unittest.TestCase):
         self.refused("unknown", leaving(guide, "crate", "cushion"), """the guide leaves out "cushion", and the set's plan has no top-level object of that name""")
         self.refused("two_unknown", leaving(guide, "throne", "post", "Crate"), """the guide leaves out "throne", "Crate", and the set's plan has no top-level object of those names""")
         self.refused("everything", leaving(guide, "crate", "post"), "leaves out every object of the set's plan")
+        # a part of a group is not a top-level object: the words say which one to name
+        with open(FIXTURE) as fh:
+            meditate = json.load(fh)
+        keys = [{"frame": 1, "at": [0, 3.8, 0.5], "look_at": [0, 0.38, 0.7], "focal": 24}]
+        self.refused("inside", leaving(base_guide(frames=1, camera={"keys": keys}, people=[]), "cushion_body"),
+                     """the guide leaves out "cushion_body", and the set's plan has no top-level object of that name. "cushion_body" is inside "cushion": name that. set.leave_out names""", plan=meditate)
+        # a name no plan object could have is refused as the list, before the plan is asked
+        self.refused("line_break", leaving(guide, "crate\n"), "set.leave_out holds a name that is not an object's name: 1 to 40 letters, digits, dots, dashes or underscores")
         self.refused("not_names", dict(guide, set=dict(guide["set"], leave_out="crate")), "set.leave_out is not a list of at most 20 names")
         self.refused("twice", leaving(guide, "crate", "crate"), """set.leave_out names "crate" twice""")
 

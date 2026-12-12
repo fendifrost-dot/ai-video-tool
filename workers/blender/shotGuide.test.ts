@@ -52,7 +52,7 @@ sys.path.insert(0, "workers/blender")
 import guide_geometry as GG
 print(json.dumps(dict(version=GG.VERSION, fps=GG.FPS, frames=GG.MAX_FRAMES, keys=GG.MAX_KEYS, people=GG.MAX_PEOPLE, pathKeys=GG.MAX_PATH_KEYS, sizes=GG.SIZES, default=GG.DEFAULT_SIZE,
   sensor=GG.SENSOR, focal=list(GG.FOCAL), reach=GG.REACH, height=list(GG.HEIGHT), cardHeight=list(GG.CARD_HEIGHT), shake=GG.SHAKE_MAX, poses=sorted(GG.POSES), kinds=sorted(GG.KINDS),
-  interpolations=sorted(GG.INTERPOLATIONS), cardWarnDegrees=GG.CARD_WARN_DEGREES, faceMinPx=GG.FACE_MIN_PX, leaveOut=GG.MAX_LEAVE_OUT, nameChars=GG.LEAVE_OUT_NAME)))
+  interpolations=sorted(GG.INTERPOLATIONS), cardWarnDegrees=GG.CARD_WARN_DEGREES, faceMinPx=GG.FACE_MIN_PX, leaveOut=GG.MAX_LEAVE_OUT, leaveOutName=GG.LEAVE_OUT_NAME)))
 `], { encoding: "utf8" }),
     );
     expect(got.version).toBe(worker.GUIDE_VERSION);
@@ -62,9 +62,16 @@ print(json.dumps(dict(version=GG.VERSION, fps=GG.FPS, frames=GG.MAX_FRAMES, keys
     expect(got.poses).toEqual([...worker.STAND_IN_POSES].sort());
     expect(got.kinds).toEqual([...worker.PERSON_KINDS].sort());
     expect(got.interpolations).toEqual([...worker.GUIDE_INTERPOLATIONS].sort());
-    for (const k of ["frames", "keys", "people", "pathKeys", "sensor", "focal", "reach", "height", "cardHeight", "shake", "cardWarnDegrees", "faceMinPx", "leaveOut", "nameChars"]) {
+    for (const k of ["frames", "keys", "people", "pathKeys", "sensor", "focal", "reach", "height", "cardHeight", "shake", "cardWarnDegrees", "faceMinPx", "leaveOut"]) {
       expect([k, (worker.GUIDE_LIMITS as Rec)[k]]).toEqual([k, got[k]]);
     }
+    // a name a guide leaves out is held to the pattern a plan object's own name is held to: one pattern in the
+    // plan's check (both copies), the guide's check (both copies) and the Python render
+    const nameRule = (file: string) => /^const NAME = \/\^(.+)\$\/;$/m.exec(readFileSync(file, "utf8"))?.[1];
+    const planRule = nameRule("supabase/functions/_shared/setPlan.ts");
+    expect(planRule).toBe("[A-Za-z0-9][A-Za-z0-9_.-]{0,39}");
+    for (const file of ["workers/blender/setPlan.mjs", "workers/blender/shotGuide.mjs", "supabase/functions/_shared/shotGuide.ts"]) expect([file, nameRule(file)]).toEqual([file, planRule]);
+    expect(got.leaveOutName).toBe(planRule);
   });
 
   it("a guide that passes here is one the Python render takes, and it gives a card the same take frames", () => {
@@ -201,9 +208,15 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["a leave_out that is null", guide({ set: { id: SET, plan_revision: 7, leave_out: null } }), /^set\.leave_out must be a list of names/],
     ["a leave_out that is a record", guide({ set: { id: SET, plan_revision: 7, leave_out: { cushion: true } } }), /^set\.leave_out must be a list of names/],
     ["too many names to leave out", guide({ set: { id: SET, plan_revision: 7, leave_out: Array.from({ length: 21 }, (_, i) => `n${i}`) } }), /^set\.leave_out has 21 names; 20 is the most$/],
-    ["a name to leave out that is not text", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion", 7] } }), /^set\.leave_out\[1\] must be a name: text of 1 to 80 characters$/],
-    ["an empty name to leave out", guide({ set: { id: SET, plan_revision: 7, leave_out: [""] } }), /^set\.leave_out\[0\] must be a name: text of 1 to 80 characters$/],
-    ["a name to leave out of 81 characters", guide({ set: { id: SET, plan_revision: 7, leave_out: ["c".repeat(81)] } }), /^set\.leave_out\[0\] must be a name: text of 1 to 80 characters$/],
+    ["a name to leave out that is not text", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion", 7] } }), /^set\.leave_out\[1\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["an empty name to leave out", guide({ set: { id: SET, plan_revision: 7, leave_out: [""] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out of 41 characters", guide({ set: { id: SET, plan_revision: 7, leave_out: ["c".repeat(41)] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out with a line break in it", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion\nrack_L"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out that ends in a line break", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion\n"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out with an angle bracket in it", guide({ set: { id: SET, plan_revision: 7, leave_out: ["<cushion>"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out with a NUL in it", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion\u0000"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out with a space in it", guide({ set: { id: SET, plan_revision: 7, leave_out: ["rack L"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
+    ["a name to leave out that starts with an underscore", guide({ set: { id: SET, plan_revision: 7, leave_out: ["_cushion"] } }), /^set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit$/],
     ["a name left out twice", guide({ set: { id: SET, plan_revision: 7, leave_out: ["cushion", "rack_L", "cushion"] } }), /^set\.leave_out\[2\] is "cushion", and the list already names it$/],
   ];
   for (const [what, value, want] of cases) {
@@ -432,22 +445,30 @@ describe("a guide may leave top-level objects of the set's plan out of its own r
     for (const odd of [null, undefined, 5, "x", [], { set: 7 }, { set: { leave_out: "cushion" } }]) expect(worker.leaveOutOf(odd)).toEqual([]);
   });
 
-  it("takes up to 20 names of up to 80 characters, in the guide's order", () => {
+  it("takes up to 20 names, each a name a plan object could have, in the guide's order", () => {
     const twenty = Array.from({ length: 20 }, (_, i) => `object_${i}`);
     expect(both(leaving(twenty)).errors).toEqual([]);
     expect(worker.leaveOutOf(leaving(twenty))).toEqual(twenty);
-    expect(both(leaving(["c".repeat(80), "rack L", "Cushion", "cushion"])).errors).toEqual([]);
+    // 40 characters, a digit first, dots, dashes and underscores: all names a plan can give an object
+    expect(both(leaving(["c".repeat(40), "rack_L", "Cushion", "cushion", "9.post-a"])).errors).toEqual([]);
     expect(edge.leaveOutOf(leaving(["wall", "cushion"]))).toEqual(["wall", "cushion"]);
-    // a name is not tidied: a space at its end makes it another name, and it is refused only if the plan has no such object
-    expect(both(leaving(["cushion", "cushion "])).errors).toEqual([]);
+  });
+
+  it("refuses, at the save, a name no plan object could have: nothing but letters, digits, dots, dashes and underscores gets through", () => {
+    const words = "must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit";
+    // a name is not tidied: a space at its end is not trimmed away, it is refused
+    const bad = ["cushion ", " cushion", "rack L", "cushion\n", "a\nb", "a\tb", "<cushion>", "a\u0000b", 'cu"shion', "cushion/seat", "c".repeat(41), "", ".cushion", "-cushion", "_cushion", "coussin\u00e9", "\u5ea7"];
+    for (const name of bad) expect([name, both(leaving([name])).errors]).toEqual([name, [`set.leave_out[0] ${words}`]]);
+    // and every plan the plan's own check passes has only names this check passes: the two hold one pattern
+    for (const name of ["a", "A1", "cushion", "rack_L", "wall.2", "post-3", "c".repeat(40)]) expect([name, both(leaving([name])).errors]).toEqual([name, []]);
   });
 
   it("names every bad entry of the list at once", () => {
     expect(both(leaving(["cushion", 5, "", "cushion", null])).errors).toEqual([
-      "set.leave_out[1] must be a name: text of 1 to 80 characters",
-      "set.leave_out[2] must be a name: text of 1 to 80 characters",
+      "set.leave_out[1] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit",
+      "set.leave_out[2] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit",
       'set.leave_out[3] is "cushion", and the list already names it',
-      "set.leave_out[4] must be a name: text of 1 to 80 characters",
+      "set.leave_out[4] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit",
     ]);
   });
 
@@ -470,11 +491,31 @@ describe("a guide may leave top-level objects of the set's plan out of its own r
     const two = worker.leaveOutFromPlan(leaving(["Cushion", "wall", "throne"]), plan());
     expect(two.missing).toEqual(["Cushion", "throne"]);
     expect(two.error).toMatch(/^the guide leaves out "Cushion", "throne", and the set's plan has no top-level object of those names\./);
-    // an object inside a group or a repeat is not a top-level object: its group is what a guide names
-    for (const inner of ["seat", "pad", "post"]) expect(worker.leaveOutFromPlan(leaving([inner]), plan())).toMatchObject({ ok: false, missing: [inner] });
+    // an object inside a group or a repeat is not a top-level object: its group is what a guide names, and the words say which
+    for (const [inner, holder] of [["seat", "cushion"], ["pad", "cushion"], ["post", "posts"]]) {
+      for (const side of [worker, edge]) {
+        expect(side.leaveOutFromPlan(leaving([inner]), plan())).toEqual({
+          ok: false,
+          missing: [inner],
+          error: `the guide leaves out "${inner}", and the set's plan has no top-level object of that name. "${inner}" is inside "${holder}": name that. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.`,
+        });
+      }
+    }
+    // each missing name that is inside something gets its own line; one that is nowhere in the plan gets none
+    expect(worker.leaveOutFromPlan(leaving(["pad", "throne", "wall", "post"]), plan()).error).toBe(
+      'the guide leaves out "pad", "throne", "post", and the set\'s plan has no top-level object of those names. "pad" is inside "cushion": name that. "post" is inside "posts": name that. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.',
+    );
+    // found however deep it sits: a box in a group in a repeat in a group
+    const deep = { version: 1, objects: [{ name: "floor", kind: "plane" }, { name: "hall", kind: "group", children: [{ name: "row", kind: "repeat", child: { name: "bay", kind: "group", children: [{ name: "lamp", kind: "box" }] } }] }] };
+    for (const inner of ["row", "bay", "lamp"]) expect(worker.leaveOutFromPlan(leaving([inner]), deep).error).toContain(` "${inner}" is inside "hall": name that.`);
+    // a name that is both a top-level object and inside another is the top-level one: nothing to correct
+    expect(worker.leaveOutFromPlan(leaving(["hall"]), deep)).toEqual({ ok: true, names: ["hall"] });
+    // a plan that is not a checked plan is read without a throw: odd children, a child that is no record
+    const odd = { objects: [{ name: "a", kind: "group", children: "x", child: 7 }, { name: "b", kind: "group", children: [null, 5, { name: "c" }] }] };
+    expect(worker.leaveOutFromPlan(leaving(["c", "zz"]), odd).error).toMatch(/those names\. "c" is inside "b": name that\. set\.leave_out names/);
     // a plan with no objects, or none at all, has no object of any name
     for (const none of [{}, { objects: [] }, { objects: "x" }, null, undefined]) expect(worker.leaveOutFromPlan(leaving(["cushion"]), none)).toMatchObject({ ok: false, missing: ["cushion"] });
-    // a name that would break a line is shown as JSON shows it: one line, quoted
+    // the check refuses a name that would break a line; should one reach here anyway, it is shown as JSON shows it: one line, quoted
     expect(worker.leaveOutFromPlan(leaving(['a\nb"c']), plan()).error).toMatch(/^the guide leaves out "a\\nb\\"c", and/);
     expect(edge.leaveOutFromPlan(leaving(["cushion", "cushon"]), plan())).toEqual(one);
   });
@@ -517,16 +558,21 @@ except ValueError as e:
     expect(got).toMatchObject({ ok: true, names: ["wall", "cushion"], kept: ["floor", "posts"], left: { names: ["wall", "cushion"], objects: 3 } });
     expect(got.words).toBe(worker.leftOutWords(["wall", "cushion"], 3));
     // the same list is refused by both, and the first sentence of the worker's is the Python's whole sentence
-    for (const names of [["cushon"], ["Cushion", "wall", "throne"], ["floor", "cushion", "posts", "wall"]]) {
+    for (const names of [["cushon"], ["Cushion", "wall", "throne"], ["floor", "cushion", "posts", "wall"], ["seat"], ["post", "throne", "pad"]]) {
       const js = worker.leaveOutFromPlan(small(names), plan());
       const py = python(small(names), plan());
       expect([names, js.ok, py.ok]).toEqual([names, false, false]);
       expect(js.error.startsWith(py.error)).toBe(true);
     }
     // and a list this check refuses is one the Python refuses too, should it ever be handed one
-    for (const bad of ["cushion", ["cushion", "cushion"], [""], [7], Array.from({ length: 21 }, (_, i) => `n${i}`)]) {
+    for (const bad of ["cushion", null, ["cushion", "cushion"], [""], [7], Array.from({ length: 21 }, (_, i) => `n${i}`), ["cushion\n"], ["a\nb"], ["<cushion>"], ["a\u0000b"], ["c".repeat(41)], ["rack L"], ["_cushion"], ["coussin\u00e9"]]) {
       expect([bad, worker.validateGuide(small(bad)).ok]).toEqual([bad, false]);
       expect(python(small(bad), plan())).toMatchObject({ ok: false, error: expect.stringMatching(/^set\.leave_out /) });
+    }
+    // and the names this check takes are names the Python takes
+    for (const good of [["c".repeat(40)], ["9.post-a", "rack_L"]]) {
+      expect([good, worker.validateGuide(small(good)).ok]).toEqual([good, true]);
+      expect(python(small(good), plan()).error).toMatch(/^the guide leaves out /);
     }
   });
 });

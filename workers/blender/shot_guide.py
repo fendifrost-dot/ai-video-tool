@@ -381,7 +381,10 @@ def run(args):
     frames_dir = os.path.join(args.out, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
-    say(0.01, f"building {instances} objects from {nodes} in the plan" + (f", without the {len(left_objects['names'])} named in the guide's leave_out" if left_objects else ""))
+    # the numbers said are of the set this render builds: with a leave_out, the plan's count less what the names lay out
+    built_nodes, built = G.count_nodes(set_plan["objects"]) if left_objects else (nodes, instances)
+    say(0.01, f"building {built} objects from {built_nodes} in the plan"
+        + (f", without the {instances - built} that the {len(left_objects['names'])} named in the guide's leave_out lay out" if left_objects else ""))
     drawn, left_out = flat_plan(set_plan)
     builder, _hazed = S.build_set(drawn, S.Pictures({}), args.out, lambda share, words: say(0.01 + share, words))
     scene = bpy.context.scene

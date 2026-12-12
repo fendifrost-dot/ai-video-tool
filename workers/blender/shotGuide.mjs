@@ -209,8 +209,10 @@ function readPerson(person, where, frames, r) {
 }
 
 /**
- * set.leave_out, checked: a list of at most GUIDE_LIMITS.leaveOut names, each text of 1 to 80 characters, each
- * once. Whether the plan has an object of each name is not asked here: this check has no plan (leaveOutFromPlan).
+ * set.leave_out, checked: a list of at most GUIDE_LIMITS.leaveOut names, each once, each held to the pattern a
+ * plan object's own name is held to (NAME: setPlan.mjs holds its objects to the same one), so a name no plan could
+ * have is refused at the save. Whether the plan has an object of each name is not asked here: this check has no
+ * plan (leaveOutFromPlan).
  */
 function readLeaveOut(list, r) {
   if (list === undefined) return;
@@ -218,7 +220,7 @@ function readLeaveOut(list, r) {
   if (list.length > GUIDE_LIMITS.leaveOut) return r.fail("set.leave_out", `has ${list.length} names; ${GUIDE_LIMITS.leaveOut} is the most`);
   const seen = new Set();
   list.forEach((name, i) => {
-    if (typeof name !== "string" || name.length < 1 || name.length > GUIDE_LIMITS.nameChars) return r.fail(`set.leave_out[${i}]`, `must be a name: text of 1 to ${GUIDE_LIMITS.nameChars} characters`);
+    if (typeof name !== "string" || !NAME.test(name)) return r.fail(`set.leave_out[${i}]`, "must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit");
     if (seen.has(name)) r.fail(`set.leave_out[${i}]`, `is ${JSON.stringify(name)}, and the list already names it`);
     seen.add(name);
   });
@@ -325,11 +327,18 @@ export function leaveOutOf(guide) {
   return Array.isArray(list) ? list.filter((name) => typeof name === "string") : [];
 }
 
+/** Whether an object of this name is somewhere under a plan node: in a group's children or a repeat's child. */
+function holdsNamed(node, name, depth = 0) {
+  if (!isRecord(node) || depth > 12) return false;
+  const under = [...(Array.isArray(node.children) ? node.children : []), node.child];
+  return under.some((inner) => isRecord(inner) && (inner.name === name || holdsNamed(inner, name, depth + 1)));
+}
+
 /**
  * A guide's leave_out, held to the plan the guide is rendered from. Every name has to be the name of a top-level
  * object of that plan (a group or a repeat goes with everything it makes), and something has to be left to draw.
- * A name the plan does not have is never passed over: the answer lists it. Pure. Returns { ok: true, names } or
- * { ok: false, missing, error }.
+ * A name the plan does not have is never passed over: the answer lists it, and when the name is an object inside
+ * a top-level one, says which to name instead. Pure. Returns { ok: true, names } or { ok: false, missing, error }.
  */
 export function leaveOutFromPlan(guide, plan) {
   const names = leaveOutOf(guide);
@@ -338,10 +347,15 @@ export function leaveOutFromPlan(guide, plan) {
   const missing = names.filter((name) => !top.some((node) => node.name === name));
   if (missing.length > 0) {
     const one = missing.length === 1;
+    const inside = missing
+      .map((name) => [name, top.find((node) => typeof node.name === "string" && holdsNamed(node, name))])
+      .filter(([, holder]) => holder)
+      .map(([name, holder]) => ` ${JSON.stringify(name)} is inside ${JSON.stringify(holder.name)}: name that.`)
+      .join("");
     return {
       ok: false,
       missing,
-      error: `the guide leaves out ${missing.map((name) => JSON.stringify(name)).join(", ")}, and the set's plan has no top-level object of ${one ? "that name" : "those names"}. set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.`,
+      error: `the guide leaves out ${missing.map((name) => JSON.stringify(name)).join(", ")}, and the set's plan has no top-level object of ${one ? "that name" : "those names"}.${inside} set.leave_out names top-level objects of the plan, each by its name. Read the plan as it is now, correct the list, save the guide and queue it again.`,
     };
   }
   if (!top.some((node) => !names.includes(node.name))) {

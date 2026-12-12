@@ -200,6 +200,12 @@ describe("shot guide mcp tools", () => {
     const refused = fakeUser(tables());
     await expect(runShotGuideTool(refused, "shot_guide_save", { project_id: PID, name: "B1", guide: leavingOut(["cushion", "cushion"], spec) })).rejects.toThrow(/^The guide was not stored\. set\.leave_out\[1\] is "cushion", and the list already names it\.$/);
     await expect(runShotGuideTool(refused, "shot_guide_save", { project_id: PID, name: "B1", guide: leavingOut("cushion" as never, spec) })).rejects.toThrow(/^The guide was not stored\. set\.leave_out must be a list of names/);
+    // a name no plan object could have is refused at the save: a line break, an angle bracket, a NUL, 41 characters
+    for (const name of ["cushion\nrack_L", "cushion\n", "<cushion>", "cushion\u0000", "c".repeat(41), "rack L", ""]) {
+      await expect(runShotGuideTool(refused, "shot_guide_save", { project_id: PID, name: "B1", guide: leavingOut([name], spec) })).rejects.toThrow(
+        /^The guide was not stored\. set\.leave_out\[0\] must be an object's name: 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit\.$/,
+      );
+    }
     expect([refused.calls, refused.selects]).toEqual([[], []]);
   });
 

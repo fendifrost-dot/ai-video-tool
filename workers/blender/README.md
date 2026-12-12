@@ -1111,9 +1111,13 @@ JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y
 | `people` | at most 12, each a `stand_in` or a `take_card` |
 
 **Leaving objects of the set out (`set.leave_out`, built 12 Dec 2026; not run live, not judged by him).** Optional:
-a list of at most 20 names, each text of 1 to 80 characters, each once. A name is the `name` of a **top-level** object
-of the set's plan, written exactly as the plan writes it (capitals count). A `group` or a `repeat` goes with
-everything it makes. An object inside a group is not a top-level object: name its group.
+a list of at most 20 names, each once. A name is the `name` of a **top-level** object of the set's plan, written
+exactly as the plan writes it (capitals count). It is held to the rule a plan holds its own objects' names to: 1 to
+40 letters, digits, dots, dashes or underscores, starting with a letter or a digit. Anything else (a space, a line
+break, a bracket) is refused at the save, since no plan object could have that name. A `group` or a `repeat` goes
+with everything it makes. An object inside a group is not a top-level object: name its group. A guide that names
+an inner object is stopped, and the words say which top-level object to name ("cushion_body" is inside "cushion":
+name that).
 
 ```json
 "set": { "id": "<set id>", "plan_revision": 16, "leave_out": ["cushion"] }
@@ -1312,7 +1316,10 @@ checked; none of the worker's sentences is kept, and the frames that warn are wo
   is refused as not a render of this guide. It is not a warning, and it is said apart from the warnings: in the
   job's log, in `shot_guide_get` (`render.set.left_out`) and under the warnings on the Setup card. A guide that
   leaves nothing out has no `left_out`: its report is the report it always was. `set.planned` still counts the
-  whole plan.
+  whole plan. Three fields share the words and are three things: `report.set.left_out` is the set's objects a guide
+  left out of its render; `report.set.textures_left_out` is the plan's materials whose texture files a guide does
+  not read; and a mask-in's card record has its own `left_out`, the guide's other people, which a mask-in does not
+  draw.
 
 AVT refuses a report that is not of the stored spec: another frame count or size; the camera more than 2 mm, 0.02 mm
 of lens or 0.1 degree of aim (plus 1.42 times the shake's amplitude) from where the spec's keys and interpolation
@@ -1449,8 +1456,11 @@ NOT been run (no Postgres where it was written).
 footage.
 
 - `shotGuide.test.ts`: the list's shape and each refusal sentence, in the worker's and the edge's copy; the limit
-  of 20 held to Python's; `leaveOutFromPlan` (a top-level name passes, an inner name, a wrong capital and a name
-  of no object are each listed, every object named is refused); the same lists through `guide_geometry.py`.
+  of 20 held to Python's; the name rule held to one pattern in the plan's check, the guide's check (two copies
+  each) and Python's (a line break, a name that ends in one, an angle bracket, a NUL, a space and 41 characters
+  are each refused); `leaveOutFromPlan` (a top-level name passes, an inner name, a wrong capital and a name of no
+  object are each listed, an inner name is told its top-level object however deep it sits, every object named is
+  refused); the same lists through `guide_geometry.py`.
 - `guide_geometry_test.py` and `set_geometry_test.py` (no Blender): `leave_out_of`, `plan_without`, and
   `drawn_objects`, the count of objects a build draws for a node (a paving with a joint material is 2, a flagline
   is 1 and its pennants, a group and a repeat are what they make).
