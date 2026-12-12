@@ -72,3 +72,74 @@ Run sheet: [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_S
    `docs/LEDGER_MEDITATE_2026-11-26.md` when committing).
 5. Post the result inline with the check-off; at most two re-rolls per clip before telling him.
 6. Free work ($0, Beeble credits) needs no permission: do it and post it.
+
+## Scene 2 sends, 11 and 12 Dec 2026: his words and the lessons
+
+Every row of these sends is in the ledger (`docs/LEDGER_MEDITATE_2026-11-26.md`, 11 Dec 22:51 onward). Costs there
+are list estimates; no job row reports a final charge. Nothing here is approved beyond the words quoted.
+
+### His words (VERIFIED, chat with Claude)
+
+| Shot | His words | When | What followed |
+|---|---|---|---|
+| C4 roll 1 (asset `1370de70`) | "That last clip needs to be redone the sliding looks fake" | 11 Dec 2026, late evening CT | marked rejected; re-rolled with real strides written out |
+| every generated clip | "Make sure you're checking the generations for realism" | 11 Dec 2026, late evening CT | [`../../../rules/CHECK_GENERATIONS_FOR_REALISM.md`](../../../rules/CHECK_GENERATIONS_FOR_REALISM.md) |
+| C2 roll 2 (asset `3e5ee9a1`) | "The arrow in the back shot looks good but it does leave a question. Where did the arrow come from? Since the intruders are stealing the building there would have to be intruders already inside which is believable, but you just never cut to that so it leaves The Question but the scene does look good. It would be a lot better if we could have a quick pan around to where the arrow came from and see the intruder, shooting him or with his boat out that would seal the deal on that shot extending it maybe another two seconds before we chat to the next shot, but it's not necessary." | 12 Dec 2026, about 12:00 AM CT | the archer reveal: a guide with a whip pan back along the lookout walk, a place still on his Gemini plan, one Seedance send (job `f2daa0b9`, asset `2f6874ce`). Not judged by him |
+| C4 roll 2 (asset `5db2de57`) and C3 run 2 (asset `19bf7233`) | "C4 roll 2 is solid c3 run2 has masking issues" (with a crop of C3's lower left) | 12 Dec 2026, about 12:00 AM CT | C4 roll 2 recorded as C4's clip; C3 run 2 marked not accepted |
+
+The agent's reading of the C2 sentence, not his words: "his boat out" is read as "his bow out", and "before we chat
+to the next shot" as "before we cut to the next shot". He called the reveal "not necessary"; the agent built it on
+"It would be a lot better". Whether it stays in the cut is his call.
+
+### C3 run 2: the two causes (OBSERVED, 12 Dec 2026)
+
+His crop shows a large rose cushion with a gold band under and beside his own cushion, and his shadow starting below
+his cushion with a lit strip between. His matte is not the cause of either.
+
+1. **A second cushion.** The plate's guide drew the set plan's `cushion`. The action text named it as his empty
+   cushion, and Seedance drew one in the plate (job `f3334a92`, asset `55055746`). His take brings his own cushion,
+   so the plate's shows under and beside it. The set's cushion is drawn in the C5 and C6 plates too, and as a stone
+   slab with a yellow stripe in B1's.
+   **The fix is in the tool:** a plate's guide names what his take brings in `set.leave_out` (for example
+   `["cushion"]`), and that guide's render leaves it out. Merged 12 Dec 2026
+   ([PR 666](https://github.com/fendifrost-dot/ai-video-tool/pull/666)). Not known yet: whether Seedance then
+   leaves the floor bare where he sits. No plate has been generated from such a guide. Run sheet:
+   [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_SEEDANCE.md), "The order", step 1.
+2. **His shadow starts on a level line.** The bottom edge of his cushion slants in the take (its left end sits 67
+   rows higher than its right on C3), and the shadow pass starts his shadow on one level line, so a lit strip shows
+   under the higher end. **The fix is a new finish number, `shadow_base`,** that carries his shadow up to his base
+   column by column, never inside his matte ([PR 665](https://github.com/fendifrost-dot/ai-video-tool/pull/665):
+   open, not live, when this was written). It has not been run on his footage.
+
+The agent's fault on this post: both faults were seen before posting and listed as notes. A fault that can be seen
+is fixed before the post, or the clip is not posted.
+
+### Lessons from these sends (OBSERVED unless marked)
+
+- **Which still a guided send uses.** The send looks the place still up in two steps. First the scene: the still
+  whose `scene_title` equals the name of the scene row that covers the shot's start, letter for letter (C8's first
+  dry run was refused with `no_plate` until the two matched). Then the shot: a plate reference assigned to the shot
+  (`shot_asset_assignments`, role reference) with the lowest `sort_order` **overrides** the scene's still. On the
+  archer send the dry run named the old east-wall still, because it was linked on C2; a link to the new still
+  sorted first fixed it. Read `@Image1`'s path in every dry run.
+- **A mask-in has no plate start offset.** `queue_mask_in` pairs plate frame n with guide frame n, and a plate
+  longer than the guide gives its first frames. To use a later stretch of a plate, cut those frames into their own
+  clip, file it in the project as an asset whose note names the plate and the frame range, and name that asset as
+  the plate. Done for C3's camera 6550 part: frames 44 to 97 of the B4/B5 plate `c087adc4`, filed as asset
+  `266f318a`. A start-frame option on the mask-in would remove the hand step; it does not exist yet.
+- **A plate's push is uneven from frame to frame.** Measured on the B4/B5 plate (`c087adc4`, 97 frames, read at
+  1080 by 1920): the floor at his contact moves a median 7.3 px a frame, with single steps from -4.8 px (frame 96) to 17.6 px
+  (frame 14). A smooth curve through those positions was off by up to 7.7 px (frame 13). So for a mask-in with
+  floor contact the guide's camera is keyed **one key a frame**, each solved from the plate's measured floor on
+  that frame; where the floor has left the frame, from a 7-frame average. A guide takes up to 120 camera keys and a
+  camera note of at most 400 characters.
+- **A clip can fade up from dark.** C8 (job `b58d2361`) rises from a mean level of 39 to 102 over its first 16
+  frames. The slot uses frames 17 to 121. Read the first frames' brightness before choosing a slot window.
+- **A struck figure, a hanging rope, a twisted pier** (C2): say "no red, no stain, no blood, no wound" where someone
+  is struck; say "No rope hangs from above or from the sky" when a rope is in the shot; name plain masonry when a
+  pier or arch comes back carved.
+- **A failed send for lack of credit is not charged, as far as the job row shows.** C7 (`5341e2a8`) and C9
+  (`dbc4cb52`) came back failed within a minute: "Your credit balance is too low to complete this request. Please
+  top up your balance and try again." Nothing checks the balance before a send. A top-up is his.
+- **A file for a browser upload sits in a folder the session may read.** The upload tool refused a clip under
+  `STUDIO`; the same clip copied to the session's scratch folder went through (Beeble, 12 Dec).
