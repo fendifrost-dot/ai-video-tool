@@ -445,10 +445,18 @@ The job in full: [`../../workers/blender/README.md`](../../workers/blender/READM
   OBSERVED, 11 Dec 2026, Meditate B4/B5 (plate `c087adc4`, a lens push with a tilt up, camera not travelling): by
   frame 45 the plate had zoomed 1.3125 against its own frame 1 where the guide has 1.4252, and its frame centre had
   moved 112 px down where the guide's moves 251 (1080 by 1920). Measured outside the job, by a similarity fitted to
-  matched features against frame 1. The fix used: the mask-in's guide was saved again with its camera keyed to the
-  plate's measured zoom and tilt (focal = the first key's focal times the zoom; the tilt from the centre's shift over
-  the focal in pixels), so his card follows the plate and not the move that was asked for. That only works for a
-  camera that does not travel. The measurement and the re-key are not in AVT yet.
+  matched features against frame 1. Three re-keys of the mask-in's guide were tried, each a $0 render, his cushion
+  measured against the plate's floor under it (frames 6 to 28):
+  1. Keyed to the whole frame's zoom and tilt (focal = the first key's focal times the zoom; the tilt from the
+     centre's shift over the focal in pixels). His cushion drifted 11 px down the floor by frame 23. A tilt up
+     magnifies the bottom of the frame more than its centre, so the whole-frame number is wrong at his contact.
+  2. Keyed to the plate's floor at his contact: a box on the floor round his cushion, fitted on the plate alone
+     (frames 2 to 44), and each key solved so the front of his cushion lands where that floor goes and at its size.
+     Place held to 4 px; his cushion ran 2% narrower than the floor (one scale for across and down).
+  3. As 2, with the floor's across scale used for his width. Place within 3 px, width within 0.8% (job `4395e1fd`).
+  So his card follows the plate's floor where he touches it, and not the move that was asked for. That only works
+  for a camera that does not travel. The measurement and the re-key are done outside AVT, by hand; they are not in
+  the tool yet. He has not judged the result.
 - Whether the chain's outline numbers suit a 720p or 1080p plate. They were approved at 4K on the built Blender set.
 - How his light and colour sit on a generated plate with no relight and no grade.
 
