@@ -478,9 +478,23 @@ the sky part of that, on the plate only.
   the reach and check what else it takes in), and a plate whose own sky is pale (stone, white cloth and cloud of
   about its lightness are then within the reach: lower the reach, or expect them to move).
   Watch the clip in motion with the song before posting.
-- **Not live yet.** The migration `20261211220000_mask_in_sky.sql`, the two edge functions and the Studio worker go
-  up in one window ([`../../workers/blender/README.md`](../../workers/blender/README.md), "Bringing the sky numbers
-  live"). It has run on synthetic pictures only.
+- **Live since 11 Dec 2026** (PR 659: the migration `20261211220000_mask_in_sky.sql`, `edit-render-worker-api`,
+  `avt-mcp`, the Studio worker and the Setup page went up in one window).
+- **The first runs on his footage (Meditate scene 1, 11 Dec 2026). OBSERVED, not judged by him.** The scene's
+  reference is the ending he approved (job `6be49520`): its sky in the finished frame reads Lab 74.3, -2.9, -6.4.
+  - **A large shift on a graded sky does not hold.** B3's first plate had a deep blue sky that grades lighter
+    toward the horizon. The shift (job `2812ea61`, reach 26, amount 1) brought the top of the sky from a distance
+    of 40.0 to 0.6, and left a green tint at the horizon and on the snow peaks; the report's band warning fired
+    (shift 33.4 against a falloff of 15.6). That render is not usable. The fix that worked was a new plate from
+    a place still with the right sky (the still remade on his Gemini plan, linked as the shot's reference, the
+    guided send repeated: job `7f6530c1`, 2.219 USD list). So: the sky step is for a small shift on an even sky.
+    A plate whose sky is far off and graded is re-plated from a corrected still.
+  - **One fixed scene gain does not fit every plate.** The ending's gain (0.701, 0.724, 0.679) put A2's plate
+    (own sky lightness 85) at 74.4, right; B4/B5's (81) at 70.5; and the second B3 plate (71) at 61.0, 13 too dark.
+    B3 was re-run with the plate as it came (job `fc667619`: 70.1, -0.7, -10.4, distance 6.2). The gain has to be
+    worked out per plate from its own sky against the scene's. That is what the match step does (in build).
+  - Sky distances from the ending after the pass: B1 3.9, A2 6.8, B4/B5 5.7, B3 6.2. Before it: A2 12.2, B4/B5
+    7.1, B3 40.0.
 
 ### What is not known
 
