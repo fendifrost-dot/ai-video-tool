@@ -40,8 +40,8 @@ was that not used like it was for the other How can we get a consistent scene if
 | 07 | [`07_CONTINUITY.md`](07_CONTINUITY.md) | him, the set, the cast, the light: what never changes between shots |
 | 08 | [`08_FINISH.md`](08_FINISH.md) | lens (f/11), edges, wrap, grain once, perfmatch, encodes |
 | 09 | [`09_CHECKS_AND_POSTING.md`](09_CHECKS_AND_POSTING.md) | the checks, the post template, filing the preview |
-| 10 | [`10_GENERATED_SHOTS_AND_SENDS.md`](10_GENERATED_SHOTS_AND_SENDS.md) | Gemini stills, Seedance sends, prompts, the dusk line, ledger |
-| 11 | [`11_CAMERAS_AND_PORTING.md`](11_CAMERAS_AND_PORTING.md) | what exists per camera (6547-6550) and what must be ported |
+| 10 | [`10_GENERATED_SHOTS_AND_SENDS.md`](10_GENERATED_SHOTS_AND_SENDS.md) | Gemini stills, Seedance sends, prompts, the dusk line, ledger; the scene 2 sends, his words on them and the lessons |
+| 11 | [`11_CAMERAS_AND_PORTING.md`](11_CAMERAS_AND_PORTING.md) | what exists per camera (6547-6550) and what must be ported; the shot list's camera for each rap slot; a camera 6550 window step by step |
 | 12 | [`12_SCENE1_STATUS.md`](12_SCENE1_STATUS.md) | scene 1 slots A1 to C1, what is locked, what must be rebuilt |
 
 Every stage: check [`docs/avt-toolset/`](../../../avt-toolset/README.md) for an AVT tool before building anything by hand.

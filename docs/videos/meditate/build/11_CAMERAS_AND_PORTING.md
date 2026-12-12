@@ -58,3 +58,77 @@ registered residual 0.74 px; `T7/terrace/plate_video/T6550_try1_raw.mp4`); a Bee
 7. Then the whole of `01_THE_CHAIN.md`, posted with the differences named.
 
 Each port step is $0. Post the first placed frame (4K) before rendering a move.
+
+## The shot list in AVT names the camera for every rap slot (read it before building)
+
+**The rule.** Before a rap slot is built, its camera is read from the shot list stored in AVT (`avt_shot_list_get`
+on the project). A slot is built from the camera or cameras the list names. The agent's own notes and a shot row's
+`source` note are not the plan.
+
+**His words** (VERIFIED, 12 Dec 2026, shortly after midnight CT, chat with Claude): "Also are you following groks
+performance shot selection? I believe they placed it in AVT. I only see my performance from the front and none from
+the other angles I shot". Then: "You should be working inside and from AVT".
+
+**What had gone wrong** (OBSERVED, 12 Dec 2026). The agent planned scene 2 from its own notes. C3 and C6 were built
+from camera 6547 alone. The shot list gives each of them two cameras:
+
+| Slot | Song (s) | The shot list's `camera` | Built before his note |
+|---|---|---|---|
+| C3 | 25.58 to 29.96 | 6547 1.4x to 1.46x, medium, slow push-in / 6550 1.15x to 1.25x, medium, slow lean | 6547 only |
+| C6 | 34.33 to 38.71 | 6550 1.25x to 1.32x, medium, slow push-in / 6547 1.55x to 1.45x, medium, slow lean | 6547 only |
+| C11, C16 | see the list | 6549 | not built |
+| C13 | see the list | 6547 and 6548 | not built |
+| C15 | see the list | 6550 | not built |
+
+The list calls its zoom numbers "not fixed". Camera 6549's song offset is still not known (find it before use).
+Some shot rows carry a `source` note that disagrees with the list's `camera`; the list is what he pointed to.
+
+The agent's reading, not his words: where the list gives a slot two cameras, the one named first comes first, each
+takes about half the slot, and the change falls on a bar line (C3's middle bar line is song 27.77 s, frame 666). He
+has not said where the change falls.
+
+## A camera 6550 window, step by step (as run 12 Dec 2026; OBSERVED, no result judged by him)
+
+Run for three windows: C3's 6550 part (song frames 666 to 719, take frames 969 to 1022, 54 frames), C6's 6550 part
+(song frames 824 to 877, take frames 1127 to 1180, 54 frames) and C15 (take frames 1755 to 1781, 27 frames). Take
+frame K = song frame + 303.
+
+Steps 1 to 5 prepare the inputs by hand on the Studio. AVT has no tool for them yet; that is a gap to close, not a
+method to copy onto a new camera without saying so.
+
+1. **Cut the frames from the original** `IMG_6550.MOV` (HEVC, 3840 by 2160 stored with a -90 rotation, 24 fps,
+   4,728 frames). A plain ffmpeg decode gives take frame K as frame n = K, counted from 0. VERIFIED: frames 603 and
+   604 against the earlier B4/B5 extraction (`RAP/B45c50/take_raw/k_0603.png`, `k_0604.png`): largest difference 0;
+   one frame off, 52 to 79 levels. This ffmpeg build has no `-vsync`: use `-fps_mode passthrough`.
+2. **Decorate the cushion** with the 7 Dec script and picture (`RAP/A2c50/pillow/decorate_6550.py`,
+   `pillow_decorated_reg_6550.png`). It must print "pixels changed outside the cushion's fixed outline: 0"; it did
+   on all three windows. Look at one decorated frame per window.
+3. **Beeble passes** in his Chrome on his Creator plan (page 02): the native-size crop 1536 by 2048 at x 460,
+   y 700, encoded at crf 13 so it is under the upload limit. Run, "Review Required" (frame 1's alpha, free),
+   "Generate all frames", then download Alpha, BaseColor and Normal as PNG. The zips are named `Alpha.zip`,
+   `BaseColor.zip` and `Normal.zip` every time: move each window's three out of Downloads before the next download.
+   The upload tool reads only a folder the session may read (page 10). 24 credits for the three windows (135
+   frames).
+4. **Build the matte** with `RAP/B45c50/build_matte_6550.py <shot folder> <Alpha folder> <frames>`: Beeble's alpha,
+   blurred 1.2 px, joined with the cushion's fixed outline. Frame-to-frame mean change on the three windows: 0.013
+   to 0.017 of 255 levels.
+5. **One encode of each input**: the take as the whole frame with his room (libx264 crf 10, BT.709, limited range;
+   the matte does the cut, so the take is not cut to black); the matte as a grey picture (full range, crf 6); the
+   Normal and BaseColor crops (4:4:4, crf 10; B4/B5's were crf 6).
+6. **Into AVT**: `avt_upload_asset` to `project-clips/<user>/<project>/guide_inputs/<shot>/`, finalize with the
+   hash read back, then one `project_assets` row per file (take: `footage_role` performance, `guide_input` "take";
+   matte: `guide_input` "matte"; the two passes: `relight_pass`, with the crop in the metadata). C3's and C6's
+   eight files are filed (ledger, 12 Dec 00:45). C15's four are encoded and not uploaded.
+7. **The mask-in carries the cushion cut.** A matte built this way runs past the cushion's bottom edge (a pale
+   strip of floor, the fault he marked on A2 on 11 Dec: "The mask isn't correct"). The cut shape made for B4/B5
+   goes in `matte_shapes` unchanged. Checked on C3 frames 1 and 54 and C15 frame 14: the strip is gone and a small
+   sliver stays at the cushion's right end, as on B4/B5. Not checked on C6.
+8. **The guide**: camera 6550's place on the palace is the one A2 and B4/B5 use (camera at 0.178, 1.197, 0.271;
+   its own lens is 14.67 mm on the frame height; his take card at 0.1368, 0.4291, -0.6634, height 1.8876, heading
+   176.93). The relight options name the crop (460, 700) and the take's focal in pixels, 1564.45.
+
+**The plate.** No new plate was sent for these two parts. Both reuse the camera 6550 terrace plate made for B4/B5
+(asset `c087adc4`, 97 frames): C6's part on plate frames 1 to 54, and C3's on frames 44 to 97, cut into their own
+clip (asset `266f318a`) because a mask-in has no plate start offset (page 10). The guide's camera is keyed one key
+a frame to that plate's measured floor (page 10). Guides `9d260904` (C6) and `2c4f645a` (C3); mask-ins `6b8774a2`
+and `2dae7fa2` were queued on 12 Dec and had not finished when this was written. Nothing here has been seen by him.
