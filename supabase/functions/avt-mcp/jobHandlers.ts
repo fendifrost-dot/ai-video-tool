@@ -154,7 +154,7 @@ async function check(ctx: Ctx, args: Record<string, unknown>) {
   const worker = workers.find((row) => row.id === args.worker_id);
   if (!worker) throw new Error("worker not found");
   const plan = planJobSubmit(
-    { job_kind: "vfx", project_id: "00000000-0000-4000-8000-000000000001", dry_run: true, skill_version_id: version.id },
+    { job_kind: "vfx", project_id: "00000000-0000-4000-8000-000000000001", dry_run: true, skill_version_id: version.id, settings: { effect: "flash_frame" }, input_asset_ids: ["00000000-0000-4000-8000-000000000002"] },
     version.dependencies ?? [],
     (worker.tool_versions as Record<string, string>) ?? {},
   );
@@ -187,7 +187,9 @@ export async function runJobTool(db: Db, userId: string, credentialId: string, n
     if (row.job_kind === "putback") {
       return { id: row.id, status: row.status, job_kind: "putback", preset: row.preset ?? null, attempts: row.attempts ?? 0, error: row.error ?? null, output_asset_id: row.output_asset_id ?? null, worker_id: row.worker_id ?? null, created_at: row.created_at ?? null, finished_at: row.finished_at ?? null };
     }
-    return { id: row.id, status: row.status, progress: row.progress ?? 0, job_kind: row.job_kind };
+    const settings = row.settings && typeof row.settings === "object" && !Array.isArray(row.settings) ? (row.settings as Record<string, unknown>) : {};
+    const result = settings.result;
+    return { id: row.id, status: row.status, progress: row.progress ?? 0, job_kind: row.job_kind, ...(result !== undefined ? { result } : {}) };
   }
   if (name === "avt_job_logs") {
     const row = await job(ctx, args.job_id);

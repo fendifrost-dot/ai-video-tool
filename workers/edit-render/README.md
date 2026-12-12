@@ -52,3 +52,18 @@ what is and is not proven: `docs/design/DRESS_AND_PLACE_PIPELINE_2026-11.md`.
   its conformed dress-clip output]` (`dry_run` first). Read it: `avt_job_status`.
 - Container: `Dockerfile.putback` (never built; see its header).
 
+## vfx, beat_cut, lens_look, and qc
+
+These four kinds run on this same worker, from `scripts/jobs/native_dispatch.py`. `edit` and `putback` are unchanged. A host takes a kind only when `AVT_WORKER_KINDS` lists it (the default is still `edit`) and python can import numpy.
+
+```bash
+AVT_WORKER_KINDS=edit,vfx,beat_cut,lens_look,qc node --experimental-strip-types workers/edit-render/worker.mjs --once
+```
+
+- **vfx** — one effect from `scripts/vfx/library.py`, one recipe from `scripts/style/recipes.py`, or one chain from `scripts/vfx/chain.py`. The shot's `settings.params` are the only numbers used.
+- **beat_cut** — `scripts/vfx/beat_to_cut.py` writes an edit document. A locked slot keeps the timeline it already has. `transitionSeconds` stays 0. The song audio is not muxed and not moved. A named transition comes from `config/transition_presets.json`.
+- **lens_look** — the published `lens-look` skill. `scripts/edit/lens_look.py`, `shoot_guide.py`, `grade_to_bank.py`, `match_grade.py`, then `workers/blender/film_grain.py` only when the shot sets `grain`, and only as the last pass. A lens look and a film-grain pass are not stacked. A window (`start` / `duration`) is refused so the song audio is not seeked.
+- **qc** — `scripts/qa/realism_gate.py` (never `--judge`), `hero_gate.py`, `native_media_qa.py`, `composite_verify.py`, `construction_score.py`, `look_consistency.py`, and `scripts/vfx/qc.py` when the shot sets a probe. Framing drift and a soft close-up are notes on the job, not failures.
+
+`effect_presets` is filled by migration `20261212180000_native_job_runners.sql` (the `effect_catalog` table) and `sync_effect_presets`, or MCP `avt_effect_sync` with a skill version you own. Running it again inserts nothing new. Preset defaults stay empty. Check the catalog with `python3 scripts/vfx/sync_effect_presets.py --check`.
+

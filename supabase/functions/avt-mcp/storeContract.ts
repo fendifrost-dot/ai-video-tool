@@ -700,6 +700,7 @@ export const STORE_WRITE_TOOLS = [
   "avt_skill_audit_record",
   "avt_skill_approve",
   "avt_skill_pin",
+  "avt_effect_sync",
   "avt_effect_draft",
   "avt_effect_publish",
   "avt_validation_record",

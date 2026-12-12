@@ -14,7 +14,7 @@ const WORKER = "22222222-2222-4222-8222-222222222222";
 
 describe("job plans", () => {
   it("defaults to dry run and costs nothing", () => {
-    const plan = planJobSubmit({ job_kind: "vfx", project_id: PROJECT }, null, null);
+    const plan = planJobSubmit({ job_kind: "vfx", project_id: PROJECT, settings: { effect: "flash_frame" }, input_asset_ids: [SKILL] }, null, null);
     expect(plan.ok).toBe(true);
     if (plan.ok) {
       expect(plan.value.dryRun).toBe(true);
@@ -134,6 +134,7 @@ describe("job handlers", () => {
       job_kind: "qc",
       project_id: PROJECT,
       skill_version_id: SKILL,
+      settings: { gates: ["realism"] },
       input_asset_ids: [SKILL],
     });
     expect(dry).toMatchObject({ dryRun: true, inserted: false, costUsd: 0 });
@@ -142,6 +143,7 @@ describe("job handlers", () => {
       job_kind: "qc",
       project_id: PROJECT,
       skill_version_id: SKILL,
+      settings: { gates: ["realism"] },
       assigned_worker: "box",
       dry_run: false,
       input_asset_ids: [SKILL],
@@ -204,6 +206,11 @@ describe("vfx scripts", () => {
   it("passes the synthetic library, QC, chain, and beat-to-cut checks", () => {
     const out = execFileSync("python3", ["scripts/vfx/test_vfx.py"], { encoding: "utf8" });
     expect(out).toMatch(/vfx synthetic checks passed/);
+  });
+
+  it("passes the native runner checks", () => {
+    const out = execFileSync("python3", ["scripts/jobs/test_native_dispatch.py"], { encoding: "utf8" });
+    expect(out).toMatch(/native dispatch checks passed/);
   });
 });
 

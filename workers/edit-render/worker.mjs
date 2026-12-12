@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { encodePlan } from "../../scripts/edit-render/encode.mjs";
 import { capabilityManifest } from "./blenderProbe.mjs";
 import { mayClearScratch } from "./cache.mjs";
+import { nativeCapability, runNative } from "./native.mjs";
 import { putbackCapability, runPutback, stopChildren } from "./putback.mjs";
 import { verifyMp4 } from "./verify.mjs";
 
@@ -127,6 +128,24 @@ export async function runOnce({
       if (!check.ok) throw new Error(`output check failed: ${check.problems.join(", ")}`);
       summary = check.summary;
     }
+    if (summary.reportOnly) {
+      if (typeof summary.sha256 !== "string") throw new Error("the report has no sha256");
+      const done = await api({
+        action: "complete",
+        workerId,
+        renderId: render.id,
+        durationSeconds: summary.durationSeconds ?? null,
+        bytes: summary.bytes ?? null,
+        probe: summary.probe ?? summary,
+        sha256: summary.sha256,
+        ...(summary.qc ? { qc: summary.qc } : {}),
+        ...(summary.document ? { document: summary.document } : {}),
+        ...(summary.report ? { report: summary.report } : {}),
+      });
+      clearScratch = mayClearScratch({ uploaded: true, sha256Match: done.sha256_match === true, jobComplete: done.ok !== false });
+      log("complete", { renderId: render.id, reportOnly: true, sha256_match: done.sha256_match === true, scratch_cleared: clearScratch });
+      return render.id;
+    }
     const sha256 = summary.sha256 ?? (await hashFile(out));
     // a put-back's object is one per attempt and is never overwritten
     await upload(claim.upload.signedUrl, out, undefined, sha256, { upsert: jobKind === "edit" });
@@ -192,10 +211,12 @@ async function main() {
   const tools = await capabilityManifest();
   // a put-back needs Python with numpy, OpenCV and MediaPipe, and the two model files with the right hashes
   const putback = await putbackCapability();
+  // vfx, beat_cut, lens_look, and qc need python with numpy. A host that cannot import it still runs edits.
+  const native = await nativeCapability();
   // What this host asks for is SAID, never assumed (AVT_WORKER_KINDS, default "edit"). An edit job's plan can carry
   // a command line from its row, so a host takes edit jobs only on purpose; Fendi's Mac asks for put-backs alone
   // (run-once-putback.sh). A kind the host cannot run is dropped.
-  const can = ["edit", ...(putback.ok ? ["putback"] : [])];
+  const can = ["edit", ...(putback.ok ? ["putback"] : []), ...native.kinds];
   const asked = (process.env.AVT_WORKER_KINDS ?? "edit").split(",").map((k) => k.trim()).filter(Boolean);
   const kinds = can.filter((k) => asked.includes(k));
   if (kinds.length === 0) {
@@ -205,6 +226,8 @@ async function main() {
   const runJob = (render, dir, ctx) => {
     if (render.job_kind === "putback")
       return runPutback(render, dir, { ...ctx, versions: putback.versions, log: (line) => log("putback", { renderId: render.id, line }) });
+    if (render.job_kind === "vfx" || render.job_kind === "beat_cut" || render.job_kind === "lens_look" || render.job_kind === "qc")
+      return runNative(render, dir, { ...ctx, log: (line) => log(render.job_kind, { renderId: render.id, line }) });
     throw new Error(`no runner for ${render.job_kind}`);
   };
   log("start", {
@@ -212,6 +235,7 @@ async function main() {
     once,
     kinds,
     putback: putback.ok ? putback.versions : putback.problems,
+    native: native.ok ? native.kinds : native.problems,
     blender: tools.tool_versions.blender ?? null,
     blender_bin: tools.blender_bin,
     blender_dependency: tools.skill_dependency.constraint,

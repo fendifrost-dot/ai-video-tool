@@ -1,0 +1,567 @@
+[
+  {
+    "slug": "smoke_ember_burst",
+    "name": "smoke ember burst",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:smoke_ember_burst",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "frames": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "page_turn",
+    "name": "page turn",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:page_turn",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "progress": {
+          "type": "number"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "seam_tick",
+    "name": "seam tick",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:seam_tick",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "downbeat_punch",
+    "name": "downbeat punch",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "scale": {
+          "type": "number"
+        },
+        "frames": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "zoom_slam_in",
+    "name": "zoom slam in",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "zoom_snap_out",
+    "name": "zoom snap out",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "zoom_pull_out_crash",
+    "name": "zoom pull out crash",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "zoom_turn",
+    "name": "zoom turn",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "zoom_double_pump",
+    "name": "zoom double pump",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:apply_zoom",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "envelope": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "light_wrap",
+    "name": "light wrap",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:light_wrap",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "side": {
+          "type": "string"
+        },
+        "color": {
+          "type": "array"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "contact_shadow",
+    "name": "contact shadow",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:contact_shadow",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "floor_row": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "ambient_occlusion",
+    "name": "ambient occlusion",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:ambient_occlusion",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "fog_haze",
+    "name": "fog haze",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:fog_between",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "density": {
+          "type": "number"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "grain_match",
+    "name": "grain match",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:grain_match",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "sigma": {
+          "type": "integer"
+        },
+        "seed": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "black_level_match",
+    "name": "black level match",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:match_black",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "plate_black": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "whip_smear",
+    "name": "whip smear",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:whip_smear",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "amount": {
+          "type": "integer"
+        },
+        "direction": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "luma_wipe",
+    "name": "luma wipe",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:luma_wipe",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "threshold": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "mask_reveal",
+    "name": "mask reveal",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:mask_reveal",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "split_screen",
+    "name": "split screen",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:split_screen",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "freeze_shatter",
+    "name": "freeze shatter",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:freeze_shatter",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "pieces": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "light_leak",
+    "name": "light leak",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:light_leak",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "strength": {
+          "type": "integer"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "flash_frame",
+    "name": "flash frame",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:flash_frame",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "speed_ramp",
+    "name": "speed ramp",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:speed_ramp_indexes",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {
+        "subject": {
+          "type": "string"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "match_cut",
+    "name": "match cut",
+    "family": "effect",
+    "code_ref": "scripts/vfx/library.py:match_cut_shift",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "pixel_sort",
+    "name": "pixel sort",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:pixel_sort",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "row_glitch",
+    "name": "row glitch",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:row_glitch",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "chromatic",
+    "name": "chromatic",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:chromatic",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "mirror",
+    "name": "mirror",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:mirror",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "kaleidoscope",
+    "name": "kaleidoscope",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:kaleidoscope",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "trails",
+    "name": "trails",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:trails",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "halation",
+    "name": "halation",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:halation",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "recipe_light_leak",
+    "name": "light leak",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:light_leak",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "vhs",
+    "name": "vhs",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:vhs",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "lens",
+    "name": "lens",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:lens",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "motion_blur",
+    "name": "motion blur",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:motion_blur",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "freeze",
+    "name": "freeze",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:freeze",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  },
+  {
+    "slug": "signal_replay",
+    "name": "signal replay",
+    "family": "recipe",
+    "code_ref": "scripts/style/recipes.py:signal_replay",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [],
+      "properties": {}
+    },
+    "params_defaults": {}
+  }
+]
