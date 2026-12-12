@@ -1,5 +1,5 @@
 -- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql,
--- 20261211180000_mask_in_shadow.sql, 20261211200000_mask_in_matte_shapes.sql, 20261211220000_mask_in_sky.sql and then 20261212000000_mask_in_relight_match.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
+-- 20261211180000_mask_in_shadow.sql, 20261211200000_mask_in_matte_shapes.sql, 20261211220000_mask_in_sky.sql, 20261212000000_mask_in_relight_match.sql and then 20261212120000_mask_in_shadow_base.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -157,6 +157,11 @@ select pg_temp.refused('a relight colour of two numbers was stored', 'relight.sk
 select pg_temp.refused('a relight pass of another project was stored', 'relight.base_colour_asset_id was not found in this project', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000ff", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000}}');
 select pg_temp.refused('a match that is not true or false was stored', 'match has to be true or false', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"match": "yes"}');
 select pg_temp.refused('a match on a set with no light record was stored', 'asks to match the scene', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"match": true}');
+-- his shadow carried up to his base (20261212120000_mask_in_shadow_base.sql): one number of the finish in its bounds.
+-- Refusals only, NOT YET RUN (12 Dec 2026): these rows were added on a machine with no Postgres, and a refusal stores nothing, so the counts below stand.
+select pg_temp.refused('a shadow_base past its bound was stored', 'finish.shadow_base has to be a number from 0 to 0.25', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.5, "shadow_base": 0.3}}');
+select pg_temp.refused('a shadow_base under 0 was stored', 'finish.shadow_base has to be a number from 0 to 0.25', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.5, "shadow_base": -0.01}}');
+select pg_temp.refused('a shadow_base that is text was stored', 'finish.shadow_base has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"shadow": 0.5, "shadow_base": "0.1"}}');
 -- hand-given shapes on his matte (20261211200000_mask_in_matte_shapes.sql): every field held, in words
 select pg_temp.refused('shapes that are not a list were stored', 'matte_shapes has to be a list of shapes', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": {"op": "cut"}}');
 select pg_temp.refused('nine shapes were stored', 'matte_shapes holds 9 shapes; 8 is the most', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',

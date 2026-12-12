@@ -427,7 +427,7 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
 }
 
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
-const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "contact"];
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "contact", "shadow_base"];
 /** The samples of the shadow pass (mask_in_shadow.py SAMPLES): measured, at 8 its soft edge was stippled and would shimmer as the camera moves; at 32 with 4 shadow rays it is smooth. Fixed here, never taken from a job. */
 export const MASK_IN_SHADOW_SAMPLES = 32;
 /** The widest sun the shadow pass takes, in degrees (maskIn.mjs MASK_IN_BOUNDS.shadow_soft). */
@@ -472,7 +472,7 @@ export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, sof
 
 /**
  * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
- * own. The finish is written here as JSON from nineteen plain numbers, which the caller has already held to their
+ * own. The finish is written here as JSON from twenty plain numbers, which the caller has already held to their
  * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number from 0 to 100 stops the command
  * being built, so no text from a job row reaches the command line. `shadowDir` is the shadow pass's own folder in
  * this job, given only when the finish asks for a shadow. `relightFile` is the relight step's own record and

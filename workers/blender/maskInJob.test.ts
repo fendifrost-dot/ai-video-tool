@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInRelightCommand, maskInRelightScriptPath, maskInShadowCommand, maskInShadowScriptPath, maskInShapesCommand, maskInShapesScriptPath, relightPassDecodeCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
-import { MASK_IN_FINISH, maskInColourRule, maskInProofErode, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_FINISH, MASK_IN_SHADOW_BASE_LIMITS, MASK_IN_SHADOW_BASE_RULE, maskInColourRule, maskInProofErode, maskInShadowBaseSaid, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInPlain, maskInReason, maskInSaid, readMaskInReport, runMaskIn, takeDerivedOf } from "./maskInJob.mjs";
 import { WORKER_CAN, pollOnce, resolveBlenderBin, silentReviewArgv, spawnCommand } from "./worker.mjs";
 import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideSpec } from "./__fixtures__/shotGuideReport.mjs";
@@ -246,7 +246,7 @@ describe("the commands a mask-in runs", () => {
     for (const key of ["relightFile", "matchFile"]) {
       expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, [key]: "x.json" })).toThrow(/absolute/);
     }
-    // a finish that is not nineteen plain numbers never reaches a command line
+    // a finish that is not twenty plain numbers never reaches a command line
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, wrap: "0.15; rm -rf /" } })).toThrow();
   });
 
@@ -1224,6 +1224,103 @@ describe.skipIf(!hasAll)("a mask-in with the plate's sky brought to a colour, fo
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_b: 0.9 }) })).toMatchObject({ ok: false });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_reach: 30 }) })).toMatchObject({ ok: false });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_amount: 0.5 }) })).toMatchObject({ ok: false });
+  });
+});
+
+describe.skipIf(!hasAll)("a mask-in with his shadow carried up to his base, for real: the same synthetic take and plate, his base cut on a slant so it is not level", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  const spec = spec6();
+  // the take is 270 by 480 and his body runs to its bottom row. One cut on a slant leaves his base 20 rows higher at
+  // the picture's left edge than at its right (a wide seat seen from one side), so the shadow pass's plane, at his
+  // lowest row, leaves lit floor under the higher part. shadow_base 0.2: a test of the option, not a rule.
+  const shapes = [{ op: "cut", polygon: [[-20, 410], [290, 430], [290, 600], [-20, 600]], feather: 0 }];
+  const asked = { finish: { shadow: 0.72, shadow_soft: 4, shadow_base: 0.2, edge_colour: 0, wrap: 0, grain: 0 }, matte_shapes: shapes };
+  const options = (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options;
+  const sun = { elevation: 45, azimuth: 258 };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-shadow-base-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=540x960:r=24", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate]);
+    const files: Record<string, string> = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4") };
+    const claim = claimOf(spec);
+    body = (await runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: asked }, set: shadowSet() }, {
+      workDir: join(dir, "job"),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: files[String(input.role)], sha256: sha(readFileSync(files[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void said.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => ({ sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null })) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    })) as typeof body;
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodyShadowBase.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, options, sun, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("says on how many frames his shadow was carried, how many rows and pixels at the most, inside the most rows the number allows", () => {
+    const base = (body.maskIn.report.shadow as Rec).base as Rec;
+    console.log(`mask-in with shadow_base 0.2, 6 frames at 720x1280: rows ${JSON.stringify(base.rows)}, px ${JSON.stringify(base.px)}, allowed ${JSON.stringify(base.rows_allowed)}, beyond ${JSON.stringify((base.beyond as Rec).columns)}`);
+    expect(base).toMatchObject({ asked: true, applied: true, share: 0.2 });
+    expect((base.rows as number[]).length).toBe(6);
+    expect((base.px as number[]).length).toBe(6);
+    expect(base.frames as number).toBeGreaterThan(0);
+    expect(base.rows_most as number).toBeGreaterThan(3);
+    expect(base.rows_most as number).toBeLessThanOrEqual((base.rows_allowed as Rec).most as number);
+    expect(base.rows_allowed_there as number).toBeGreaterThanOrEqual(base.rows_most as number);
+    // nothing of his base was left out by this number, and no frame was skipped between frames it was carried on
+    expect(base.higher).toMatchObject({ columns: [0, 0, 0, 0, 0, 0], frames: 0, columns_most: 0 });
+    expect(base.gaps).toMatchObject({ frames: 0, frames_list: [] });
+    // the most rows on a frame are the share of his shown width there: his matte's box, from the card pass
+    const boxes = (body.maskIn.report.person as Rec).matte_box_px as number[][];
+    const widest = Math.max(...boxes.map((b) => b[2] - b[0]));
+    expect(Math.abs(((base.rows_allowed as Rec).most as number) - 0.2 * widest)).toBeLessThanOrEqual(1.5);
+    expect(base.limits).toEqual([...MASK_IN_SHADOW_BASE_LIMITS]);
+    expect(base.what).toBe(maskInShadowBaseSaid(options.finish, { rows_most: base.rows_most, rows_most_frame: base.rows_most_frame, rows_allowed_there: base.rows_allowed_there, px_most: base.px_most }));
+    expect((base.rule as Rec).what).toBe(MASK_IN_SHADOW_BASE_RULE);
+    const order = (body.maskIn.report.finish as Rec).order as string[];
+    const at = order.findIndex((line) => /^his shadow carried up to his base \(shadow_base 0\.2\), on its factor$/.test(line));
+    expect(at).toBeGreaterThan(-1);
+    expect(order[at + 1]).toMatch(/^his shadow laid on the plate \(shadow 0\.72, the sun 4 degrees wide\)/);
+    expect(String((body.maskIn.report.his_pixels as Rec).plate)).toContain("his shadow was carried up to his base where his base is not level in his take (shadow_base 0.2), a test until the owner judges it");
+    expect(said.some((l) => l.event === "mask_in" && /^shadow base: his shadow carried up to his base \(shadow_base 0\.2\)/.test(l.detail))).toBe(true);
+  });
+
+  it("still proves the deep core of his matte at 0, and never says his take was redrawn", () => {
+    expect((body.maskIn.report.proof as Rec).levels).toBe(0);
+    expect((body.maskIn.report.proof as Rec).pixels as number).toBeGreaterThan(1000);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is a report AVT accepts for the job that asked for it, keeps the carry's account, and refuses any other account of it", () => {
+    const bound = { plateAssetId: PLATE_ID, options, sun };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, bound);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    const said = (body.maskIn.report.shadow as Rec).base as Rec;
+    const kept = ((value.report as Rec).shadow as Rec).base as Rec;
+    expect(kept).toEqual(said);
+    expect(value.warnings.join(" ")).toMatch(/His shadow was carried up to his base \(shadow_base 0\.2\), on \d of 6 frames: at the most \d+ rows in one column \(frame \d\) and \d+ pixels of one frame\./);
+    expect(((value.report as Rec).finish as Rec).order).toEqual((body.maskIn.report.finish as Rec).order);
+    const other = (finish: Rec) => (validateMaskInOptions({ ...asked, finish: { ...asked.finish, ...finish } }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ shadow_base: 0 }) })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ shadow_base: 0.1 }) })).toMatchObject({ ok: false });
+    // a report that says more rows than the number allows on this frame's width, or rows with no pixel, is refused
+    const twist = (over: Rec) => ({ ...body.maskIn, report: { ...body.maskIn.report, shadow: { ...(body.maskIn.report.shadow as Rec), base: { ...said, ...over } } } });
+    const tall = (said.rows as number[]).map((v, n) => (n === 0 ? 200 : v));
+    expect(edge.acceptMaskIn(twist({ rows: tall }), spec, bound)).toMatchObject({ ok: false, error: expect.stringMatching(/with at most 144 rows \(shadow_base 0\.2 of the frame's width\)/) });
+    expect(edge.acceptMaskIn(twist({ applied: false }), spec, bound)).toMatchObject({ ok: false, error: expect.stringMatching(/carried up to his base where it counts no pixel of it, or the other way/) });
+    expect(edge.acceptMaskIn(twist({ share: 0.25 }), spec, bound)).toMatchObject({ ok: false, error: expect.stringMatching(/is not the share this mask-in asked for/) });
+    const high = (said.rows as number[]).map((v, n) => (n === 0 ? ((said.rows_allowed as Rec).most as number) + 1 : v));
+    expect(edge.acceptMaskIn(twist({ rows: high }), spec, bound)).toMatchObject({ ok: false, error: expect.stringMatching(/carried further up to his base than the most rows it says it may be/) });
   });
 });
 

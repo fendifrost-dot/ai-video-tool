@@ -102,6 +102,10 @@ export const MASK_IN_HIS_PIXELS_LINE =
  * degrees): a factor rendered on one flat ground plane at the height of his contact (the guide's set is not in
  * that pass) and the set plan's own sun, with his matte as the caster's shape, multiplies the plate in linear light by
  * 1 - shadow x (1 - factor), before he is laid over it. A result made with either is a test until the owner judges it.
+ * That plane stands at the lowest row of his matte, so where his base is not level in his take (a wide seat seen in
+ * perspective) lit floor shows between part of his base and his shadow. shadow_base (off at 0) carries his shadow up to
+ * his base there, in the picture, on the shadow's factor: the number is the most rows it is carried, as a share of his
+ * shown width (MASK_IN_SHADOW_BASE, MASK_IN_SHADOW_BASE_LIMITS). It does nothing without a shadow.
  * So is the plate's sky brought to a given colour (sky_r, sky_g, sky_b, sRGB 0 to 1: all three or none; sky_amount,
  * how much of the shift, 1 when a colour is given and no amount is; sky_reach, how far from the plate's own sky
  * colour the key goes). It is off at sky_amount 0, where the three colour numbers say nothing. The plate's own sky
@@ -138,6 +142,7 @@ export const MASK_IN_FINISH = Object.freeze({
   sky_amount: 0,
   sky_reach: 26,
   contact: 0,
+  shadow_base: 0,
 });
 /** The same bounds the crane's finish holds (craneMove.mjs BOUNDS.finish_*): the wrap stops at 0.15, the PROBLEM_INDEX limit. */
 export const MASK_IN_BOUNDS = Object.freeze({
@@ -167,6 +172,9 @@ export const MASK_IN_BOUNDS = Object.freeze({
   sky_reach: [8, 60],
   // the share of the plate's light a contact shadow takes directly under his lower outline; 0 is off
   contact: [0, 1],
+  // the most rows his shadow is carried up to his base where his base is not level, as a share of his shown width (his
+  // whole matte's width on that frame, arms included); 0 is off
+  shadow_base: [0, 0.25],
 });
 /** The chain's own scene-to-his-white numbers (crane finish scene_gain_rgb), read off the Blender terrace plate. Said beside a gain, never used as one. */
 export const MASK_IN_CHAIN_SCENE_GAIN = Object.freeze([0.701, 0.724, 0.679]);
@@ -596,6 +604,107 @@ export function maskInContactWords(finish, relit = false) {
     what: `a contact shadow was laid on the plate under him (contact ${trim(strength, 3)}): a soft dark band directly under the lower outline of his matte, strongest at the outline (the plate keeps ${trim(1 - strength, 3)} of its light there) and gone within ${trim(MASK_IN_CONTACT.reach * 100, 1)}% of his shown width. The plate is multiplied in linear light, after his shadow and before he is laid over it. ${maskInPlateEdge(relit)}`,
     order: `a contact shadow under his lower outline (contact ${trim(strength, 3)}), on the plate`,
     line: `a contact shadow was laid on the plate under his lower outline (contact ${trim(strength, 3)}), a test until the owner judges it`,
+  };
+}
+
+// ---- his shadow carried up to his base ----------------------------------------------------------------------------
+
+/** Whether a finish asks for his shadow to be carried up to his base: shadow_base over 0. It does nothing without a shadow. Pure. */
+export function maskInShadowBaseOn(finish) {
+  return Number(finish?.shadow_base) > 0;
+}
+/**
+ * The numbers his shadow is carried up to his base by (mask_in_comp.py BASE_*; maskIn.test.ts holds the two together).
+ * `start`: in a column his shadow starts on the first row under his base where it takes this share of the frame's
+ * darkest. `fell`: it has reached its own level where it next falls by this share of the frame's darkest. `steep`: his
+ * lower outline is his base where it is nearer level than upright, no more than this many rows a column. `side`: what
+ * is added is eased in at its sides over this share of the most rows it may be carried, `sideLeast` pixels at the
+ * least. `touched`: a pixel counts as changed where this much more of the sun's light is taken.
+ */
+export const MASK_IN_SHADOW_BASE = Object.freeze({ start: 0.5, fell: 0.05, steep: 1, side: 0.0625, sideLeast: 0.75, touched: 0.01 });
+/** What a column of his base is given (mask_in_comp.py BASE_GIVEN): the level the fill reaches. */
+export const MASK_IN_SHADOW_BASE_GIVEN = "the darkest level his shadow reaches under it before it next lightens (looked for within twice the most rows and two more under his base)";
+/** Whose width the most rows are a share of (mask_in_comp.py BASE_WIDTH). */
+export const MASK_IN_SHADOW_BASE_WIDTH = "the width of his whole matte on that frame, arms included";
+/**
+ * Where the factor is never changed (mask_in_comp.py BASE_NOT_HIM). True of the factor, not of the written picture:
+ * there his soft edge and the wrap band mix in the darker plate, and the plate-edge sentence says so.
+ */
+export const MASK_IN_SHADOW_BASE_NOT_HIM = "the factor is changed at no pixel where his matte is 0.5 or more";
+/** What carrying his shadow up to his base is not (mask_in_comp.py BASE_LIMITS). */
+export const MASK_IN_SHADOW_BASE_LIMITS = Object.freeze([
+  `it is a rule in the picture, on the plate, column by column: where his base ends above the row his shadow starts on, the floor between the two is given ${MASK_IN_SHADOW_BASE_GIVEN}, and the first rows of his shadow that are lighter than that level are darkened to it too. It does not move the ground plane or his shadow, and it does not know why his base is not level in his take: a wide seat seen in perspective, or a thing that really is off the floor.`,
+  `his base is taken from his matte alone: where its lower outline is nearer level than upright and ends within the most rows above the lowest row of his matte. The most rows are a share of ${MASK_IN_SHADOW_BASE_WIDTH}, so the number is sized for the frame on which his matte is least wide. A part of his lower outline that ends higher than that is not taken for his base; it is counted where his shadow starts under it, and so is an arm held out over his shadow. A hand, a sleeve or a hem that hangs within the most rows of his lowest row counts as his base, and has the floor under it darkened up to it too, where his shadow starts under it.`,
+  "nothing above his base is changed in any column: light between an arm and his body, and light under an elbow held higher than the most rows, stays as the pass drew it. Where his shadow does not start within the most rows under his base (the sun in front of him, or a base further off the plane than that), nothing is changed. His shadow starts where it takes half of the frame's darkest: under a part of his base where it stays weaker than that (the pale far end of a soft shadow), nothing is changed and nothing is counted.",
+  "it follows his matte on each frame by itself: a lower outline that flickers in the matte flickers what is added, and a solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame. It does not darken the plate under the part of his soft edge that is 0.5 or more (the contact shadow does that); under the part below 0.5, at the bottom of his base, it does.",
+  "it is a draft step: a test until the owner judges it.",
+]);
+/**
+ * What a render says its carry did, from the finish and the numbers the composite counted (mask_in_comp.py writes the
+ * same sentences; maskIn.test.ts holds the two together). `run` is { rows_most, rows_most_frame, rows_allowed_there,
+ * px_most }: the most rows carried in one column, the frame that was on, the most rows allowed on that frame, and the
+ * most pixels changed on one frame. With px_most 0 nothing was carried. Pure.
+ */
+export function maskInShadowBaseSaid(finish, run, relit = false) {
+  const share = Number(finish?.shadow_base) || 0;
+  if (!maskInShadowOn(finish)) return `his shadow was asked to be carried up to his base (shadow_base ${trim(share, 3)}) and no shadow is laid on the plate (shadow 0). Nothing was changed for it.`;
+  if (!(Number(run?.px_most) > 0)) return `his shadow was asked to be carried up to his base (shadow_base ${trim(share, 3)}) and on no frame does it start under his base, within the most rows, without already meeting it. Nothing was changed for it.`;
+  return (
+    `his shadow was carried up to his base (shadow_base ${trim(share, 3)}): in each column of his base where his shadow starts under it, the floor between the two was given ${MASK_IN_SHADOW_BASE_GIVEN}, and the first rows of his shadow lighter than that were darkened to it. ` +
+    `At the most ${run.rows_most} rows in one column (on frame ${run.rows_most_frame}, where the most allowed was ${run.rows_allowed_there} rows: ${trim(share * 100, 3)}% of his shown width, ${MASK_IN_SHADOW_BASE_WIDTH}) and ${run.px_most} pixels of one frame. ` +
+    `It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: ${MASK_IN_SHADOW_BASE_NOT_HIM}. ${maskInPlateEdge(relit)}`
+  );
+}
+/** The frames on which nothing was carried up to his base, between frames on which it was (numbered from 1; mask_in_comp.py base_gaps). Pure. */
+export function maskInShadowBaseGaps(px) {
+  const list = Array.isArray(px) ? px : [];
+  const on = list.map((v, n) => (Number(v) > 0 ? n + 1 : 0)).filter((n) => n > 0);
+  if (!on.length) return [];
+  const out = [];
+  for (let n = on[0]; n < on[on.length - 1]; n += 1) if (!(Number(list[n - 1]) > 0)) out.push(n);
+  return out;
+}
+/**
+ * What carrying his shadow up to his base left undone on a render, in sentences, from its record (report.shadow.base);
+ * "" when nothing (mask_in_comp.py base_left writes the same sentences; maskIn.test.ts holds the two together). Pure.
+ */
+export function maskInShadowBaseLeft(base) {
+  const said = [];
+  const part = (v) => (isRecord(v) ? v : {});
+  const beyond = part(base?.beyond);
+  const higher = part(base?.higher);
+  const gaps = part(base?.gaps);
+  const count = (n) => `${n} frame${n === 1 ? "" : "s"}`;
+  if (Number(beyond.frames) > 0) {
+    said.push(`On ${count(Number(beyond.frames))} his shadow starts further under part of his base than the most rows (in up to ${beyond.columns_most ?? "?"} columns): lit floor is left there, and a larger shadow_base carries further.`);
+  }
+  if (Number(higher.frames) > 0) {
+    said.push(
+      `On ${count(Number(higher.frames))} part of his lower outline ends more than the most rows above his lowest row with his shadow starting under it (in up to ${higher.columns_most ?? "?"} columns): it was not taken for his base. ` +
+        `If it is his base, lit floor is left there and a larger shadow_base takes it; an arm held out over his shadow is counted here too. The most rows are a share of ${MASK_IN_SHADOW_BASE_WIDTH}.`,
+    );
+  }
+  if (Number(gaps.frames) > 0) {
+    said.push(`On ${count(Number(gaps.frames))} (${maskInRangeWords(gaps.frames_list)}) nothing was carried, between frames on which it was: look at them. A solid patch of matte under him on a frame becomes his lowest row there and switches it off for that frame.`);
+  }
+  return said.join(" ");
+}
+/** The rule his shadow is carried by, as the report says it (mask_in_comp.py writes the same sentence). */
+export const MASK_IN_SHADOW_BASE_RULE =
+  "in every column of his base (the lowest pixel of his matte, alpha 0.5 and up, within the most rows of the lowest row of his whole matte, where his lower outline is nearer level than upright and not on the frame's last row): " +
+  "from the first row under it down to where his shadow has reached its own level, the factor is lowered to that level, when his shadow starts within the most rows and not on the very first";
+/** What carrying his shadow up to his base is, in words, from the finish alone. Said only with a shadow. Pure. */
+export function maskInShadowBaseWords(finish, relit = false) {
+  const share = Number(finish?.shadow_base) || 0;
+  if (!(share > 0)) return { asked: false, applied: false, share: 0, line: "his shadow is laid as the pass drew it" };
+  if (!maskInShadowOn(finish)) return { asked: true, applied: false, share, line: "his shadow is not laid, so nothing is carried up to his base" };
+  return {
+    asked: true,
+    applied: true,
+    share,
+    what: `his shadow was carried up to his base (shadow_base ${trim(share, 3)}): the shadow pass lays his shadow on one flat plane at the lowest row of his matte, so where his base is not level in his take lit floor shows between part of his base and his shadow. In each column of his base where his shadow starts under it, within ${trim(share * 100, 1)}% of his shown width of rows (${MASK_IN_SHADOW_BASE_WIDTH}), the floor between the two is given ${MASK_IN_SHADOW_BASE_GIVEN}, and the first rows of his shadow lighter than that are darkened to it. It changes his shadow's factor before the plate is multiplied by it, and only under the lowest pixel of his matte in a column: ${MASK_IN_SHADOW_BASE_NOT_HIM}. ${maskInPlateEdge(relit)}`,
+    order: `his shadow carried up to his base (shadow_base ${trim(share, 3)}), on its factor`,
+    line: `his shadow was carried up to his base where his base is not level in his take (shadow_base ${trim(share, 3)}), a test until the owner judges it`,
   };
 }
 
@@ -1430,6 +1539,9 @@ export function maskInHisPixels(report) {
   // his take's light: said only when this render asked for a relight, and then whether it ran
   const relit = isRecord(report?.relight) && report.relight.asked === true ? report.relight : null;
   const contact = maskInContactWords(settings);
+  // said only when the run carried it on at least one frame, as the order line is
+  const carriedRun = isRecord(report?.shadow) && isRecord(report.shadow.base) && report.shadow.base.applied === true;
+  const carried = maskInShadowBaseWords(settings);
   return {
     model: relit?.applied === true ? "no model runs in this job and nothing of him is generated; the relight read two passes a separate tool made from his take before the job" : "no model touches him and nothing of him is generated",
     ...(relit ? { light: relit.applied === true ? maskInRelitLine(isRecord(relit.look) ? relit.look.saturation : 1) : MASK_IN_NOT_RELIT_LINE } : {}),
@@ -1437,7 +1549,7 @@ export function maskInHisPixels(report) {
     resampled_by: "the card pass: his take is sized and positioned to follow the camera, once (card_resample)",
     matte: shapedLine(report, settings),
     plate:
-      [...skyLine, maskInGainWords(settings).line, maskInShadowWords(settings).line, ...(contact.applied ? [contact.line] : [])].join("; ") +
+      [...skyLine, maskInGainWords(settings).line, maskInShadowWords(settings).line, ...(carried.applied && carriedRun ? [carried.line] : []), ...(contact.applied ? [contact.line] : [])].join("; ") +
       (maskInGainOn(settings) || maskInShadowOn(settings) || contact.applied || skyDone ? `. ${maskInPlateEdge(relit?.applied === true)}` : ""),
     outline: outline.length ? outline.join("; ") : "the outline step is off",
     changed_by_the_finish: levels
@@ -1590,6 +1702,17 @@ export function maskInVerdict(report) {
         `${caster && Number.isFinite(Number(caster.turn_degrees)) ? `His caster was turned ${trim(Math.abs(Number(caster.turn_degrees)), 1)} degrees at the top of his outline, about the upright line through the middle of the lowest band of his matte; the turn grows with height and his base is not turned. ` : ""}${edgeWords} ` +
         `Its limits: ${MASK_IN_SHADOW_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
     );
+  }
+  const baseSaid = isRecord(report.shadow) && isRecord(report.shadow.base) && report.shadow.base.asked === true ? report.shadow.base : null;
+  const baseLeft = baseSaid ? maskInShadowBaseLeft(baseSaid) : "";
+  if (baseSaid && baseSaid.applied === true) {
+    lines.push(
+      `His shadow was carried up to his base (shadow_base ${trim(Number(baseSaid.share), 3)}), on ${Number(baseSaid.frames) || 0} of ${frames} frames: at the most ${baseSaid.rows_most ?? "?"} rows in one column (frame ${baseSaid.rows_most_frame ?? "?"}) and ${baseSaid.px_most ?? "?"} pixels of one frame. ` +
+        `${baseLeft ? `${baseLeft} ` : ""}` +
+        `${edgeWords} Its limits: ${MASK_IN_SHADOW_BASE_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
+    );
+  } else if (baseSaid && typeof baseSaid.what === "string" && baseSaid.what) {
+    lines.push(`${baseSaid.what.slice(0, 1).toUpperCase()}${baseSaid.what.slice(1)}${baseLeft ? ` ${baseLeft}` : ""}`);
   }
   const contactSaid = isRecord(report.contact) && report.contact.applied === true ? report.contact : null;
   if (contactSaid) {

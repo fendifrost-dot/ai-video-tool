@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { CONTACT_FINISH_WORDS, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATCH_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS, RELIGHT_WORDS, SKY_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
+import { CONTACT_FINISH_WORDS, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATCH_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS, RELIGHT_WORDS, SHADOW_BASE_FINISH_WORDS, SKY_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
 import { MaskInPanel } from "./MaskInPanel";
 
 type Row = Record<string, unknown>;
@@ -142,7 +142,7 @@ describe("Mask him in, on a guide's row", () => {
     expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("1");
     for (const key of ["sky_r", "sky_g", "sky_b"]) fireEvent.change(screen.getByTestId(`setup-mask-in-finish-${key}`), { target: { value: "" } });
     expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("0");
-    expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the shadow and the contact shadow are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's\)$/);
+    expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the shadow, the contact shadow and the shadow base are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's\)$/);
     // the matte shapes are said for what they are: not tracked, typed through the tool, no drawing here yet
     expect(screen.getByTestId("setup-mask-in-matte-shapes-help").textContent).toBe(MATTE_SHAPES_WORDS);
     // named for what it is: nothing here is called 3D, and nothing is called approved
@@ -183,6 +183,13 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-match-help").textContent).toBe(MATCH_WORDS);
     expect(screen.getByTestId("setup-mask-in-relight-help").textContent).toBe(RELIGHT_WORDS);
     expect(screen.getByTestId("setup-mask-in-contact-help").textContent).toBe(CONTACT_FINISH_WORDS);
+    // his shadow carried up to his base: its own input with its bounds, and what it does said beside it
+    expect(screen.getByTestId("setup-mask-in-finish-shadow_base").closest("label")?.textContent).toBe("shadow base (0 to 0.25)");
+    expect(screen.getByTestId("setup-mask-in-shadow-base-help").textContent).toBe(SHADOW_BASE_FINISH_WORDS);
+    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/^Shadow base carries his shadow up to his base where his base is not level in his take/);
+    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/as a share of his shown width \(the width of his whole matte on that frame, arms included: size it for the frame on which his matte is least wide\)\. It needs the shadow on\./);
+    expect(SHADOW_BASE_FINISH_WORDS).toMatch(/It changes his shadow only under the lowest pixel of his matte in a column \(the factor is changed at no pixel where his matte is 0\.5 or more; his soft edge and the wrap band show the darker plate, as with his shadow itself\), and is not taken from the set's light record\./);
+    expect(SHADOW_BASE_FINISH_WORDS).not.toMatch(/no pixel inside his matte|darkness his shadow has where it starts/);
     expect((screen.getByTestId("setup-mask-in-finish-shadow") as HTMLInputElement).placeholder).toBe("0");
     // the one-call path: the plate and the switch
     typePlate(PLATE);
@@ -305,7 +312,7 @@ describe("Mask him in, on a guide's row", () => {
     expect(facts[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
     expect(facts.join(" ")).toMatch(/resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
     expect(facts.join(" ")).toMatch(/His face is \d+ px wide on the first frame/);
-    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4, contact 0, the plate's sky as it is.");
+    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4, contact 0, shadow base 0, the plate's sky as it is.");
     // a mask-in of an older revision of the guide, and one whose plate has since been deleted, say so
     expect(within(rows[2]).getByTestId("setup-mask-in-older").textContent).toBe("The guide has been saved since (it is at spec revision 2). This is the move as it was at revision 1.");
     expect(rows[2].textContent).toMatch(/Plate deleted since, guide at spec revision 1/);

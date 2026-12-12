@@ -22,6 +22,10 @@ import {
   MASK_IN_MATCH_NOT_MEASURED,
   MASK_IN_MATCH_NO_PASSES,
   MASK_IN_RELIGHT_LINE,
+  MASK_IN_SHADOW_BASE_GIVEN,
+  MASK_IN_SHADOW_BASE_LIMITS,
+  MASK_IN_SHADOW_BASE_NOT_HIM,
+  MASK_IN_SHADOW_BASE_WIDTH,
   MASK_IN_SHAPES_NOT_TRACKED,
   MASK_IN_SKY,
   maskInCardOf,
@@ -106,6 +110,10 @@ export function finishRunWords(finish: Readonly<Record<string, number>>): string
 /** What the contact number of the finish does, said beside its input: the plate only, an outline rule, only when asked. */
 export const CONTACT_FINISH_WORDS =
   `Contact lays a soft dark band on the plate directly under the lower outline of his matte, so he does not float: 0 is off, 1 is the darkest. It works with the shadow at 0. ${(MASK_IN_CONTACT_LIMITS as readonly string[]).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`).join(" ")}`;
+
+/** What the shadow base number of the finish does, said beside its input: his shadow's factor only, under his base, only when asked. */
+export const SHADOW_BASE_FINISH_WORDS =
+  `Shadow base carries his shadow up to his base where his base is not level in his take (a wide seat seen in perspective), so no lit floor shows between part of his base and his shadow: 0 is off, and the number is the most rows it is carried, as a share of his shown width (${MASK_IN_SHADOW_BASE_WIDTH as string}: size it for the frame on which his matte is least wide). It needs the shadow on. In each column of his base the floor between his base and his shadow is given ${MASK_IN_SHADOW_BASE_GIVEN as string}. It changes his shadow only under the lowest pixel of his matte in a column (${MASK_IN_SHADOW_BASE_NOT_HIM as string}; his soft edge and the wrap band show the darker plate, as with his shadow itself), and is not taken from the set's light record. ${(MASK_IN_SHADOW_BASE_LIMITS as readonly string[]).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`).join(" ")}`;
 
 /** What "match to the scene" does, said beside its switch. */
 export const MATCH_WORDS =

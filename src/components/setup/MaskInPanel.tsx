@@ -16,6 +16,7 @@ import {
   SKY_FINISH_WORDS,
   MATTE_SHAPES_WORDS,
   CONTACT_FINISH_WORDS,
+  SHADOW_BASE_FINISH_WORDS,
   MATCH_WORDS,
   RELIGHT_FIELDS,
   RELIGHT_WORDS,
@@ -336,7 +337,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-relight-help">{RELIGHT_WORDS}</p>
           </details>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">
-            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, the shadow and the contact shadow are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's)</summary>
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, the shadow, the contact shadow and the shadow base are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's)</summary>
             <div className="mt-1 flex flex-wrap gap-2">
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
@@ -350,6 +351,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-plate-finish-help">{PLATE_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-sky-help">{SKY_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-contact-help">{CONTACT_FINISH_WORDS}</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-shadow-base-help">{SHADOW_BASE_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-shapes-help">{MATTE_SHAPES_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">
