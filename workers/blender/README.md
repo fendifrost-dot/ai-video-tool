@@ -2058,6 +2058,12 @@ is safe by itself at any time: it adds one nullable column and one door, and let
 mask-in is refused, as with the sky numbers: the finish now has nineteen numbers. Then the front end is published
 for the panel. Then `set_light_save` on the set. Merging does none of these.
 
+Done on 11 Dec 2026. The migration as first merged would not create `queue_mask_in`: plpgsql reads an `IF`
+condition up to the first `THEN`, so a bare `CASE ... THEN` inside it ends the condition early. The CASE is in
+brackets now. The repo's SQL tests are not run on a Postgres in CI, so a function's text is first proven when it is
+applied: apply it, read `pg_proc` back (one copy, the body's md5 against the file's), and fix the file in the same
+hour if the database refuses it.
+
 ### Tests, and what they do not cover
 
 - `mask_in_comp_test.py` (plain `unittest`, numpy and OpenCV, no Blender): the composite, the proof taken on the
