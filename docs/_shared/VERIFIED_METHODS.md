@@ -248,13 +248,13 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 | Field | Record |
 |---|---|
 | Method id | `subject-3d-on-crane` (the same method, a second shot) |
-| Status | verified on a preview, as a relief, for a move that stays in front of him. The full-size file (job `6be49520`) had not been judged when this was written. |
-| When | 2026-12-11, 7:40 PM CT. |
-| His words | "I like it" |
+| Status | verified, as a relief, for a move that stays in front of him: on the preview, and then on the full-size file (job `6be49520`). |
+| When | 2026-12-11, 7:40 PM CT (the preview). 2026-12-11, 8:39 PM CT (after the full-size file was posted). |
+| His words | "I like it" (the preview). "I said I like it" (after the full-size file was posted and the agent asked again whether it should replace the two wide slots). |
 | Where | Chat with Claude, on the preview posted with the song, alone and inside the scene 1 review cut. Earlier the same evening, on the two locked wide slots: "there shouldn't be two cuts for the same wide shot ... Make it just one shot and use the camera crane to create the movement" ([`../rules/NEVER_SMALL_IN_FRAME.md`](../rules/NEVER_SMALL_IN_FRAME.md)). |
-| Assets | Shot B6 `4b012985` of "Official treatment 2026-12-07", song 14.38 to 22.79 s, 202 frames. Preview job `e0469a28` (silent file asset `0607aead`, song copy `10f98f4d`). Review cut `8aa92a90`. Front-view relief `8bfd443f`. |
+| Assets | Shot B6 `4b012985` of "Official treatment 2026-12-07", song 14.38 to 22.79 s, 202 frames. Preview job `e0469a28` (silent file asset `0607aead`, song copy `10f98f4d`). Review cut `8aa92a90`. Front-view relief `8bfd443f`. Full-size job `6be49520`: silent file asset `632e6a32` (2160 by 3840, 202 frames), song copy `08e45ebe`. In the official cut `c2c518f8` it is the B6 clip, frames 345 to 547; the C1 clip is switched off, not deleted. |
 | Steps and settings | The T1 move above, its 65 keys stretched from 192 to 202 frames, aim lock off, camera row 926. His foreground frames are the locked shots' own (S05 frames 1 to 60, then c16 frames 1 to 142, one continuous take), and the moving scene frames are joined the same way. The move is saved on the shot row. |
-| Don'ts | Do not read this as his verdict on the full-size file: he judged the 540 by 960 preview. The locked files `e712164e` and `51480f42` are kept. Do not copy the move's numbers onto another shot as a rule ([no baked crane rules](#no-baked-crane-rules)). |
+| Don'ts | Do not ask him again once he has approved a draft: the full-size render of the same thing goes into the cut and the record (his second line answers a question that should not have been asked). The agent's notes on the full-size file, which he did not ask to change: his face is soft and his left ear smudged at the close ending (his take shown at about twice its size), a monk's head sits above his on the last frames, and the cushion has a pale gap above its shadow on the first frames. The locked files `e712164e` and `51480f42` are kept. Do not copy the move's numbers onto another shot as a rule ([no baked crane rules](#no-baked-crane-rules)). |
 | Proof | This record, his words in chat on 11 Dec 2026, and the job rows named above. Ledger: [`../LEDGER_MEDITATE_2026-11-26.md`](../LEDGER_MEDITATE_2026-11-26.md), 11 Dec rows. |
 
 <a id="recut"></a>
