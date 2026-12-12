@@ -260,6 +260,10 @@ class TheEdgeLight(unittest.TestCase):
         self.assertEqual(at(6 * reach + 2), 0.0)
         self.assertEqual(float(self.rim[self.far < RADIUS - 6 * reach - 2].max()), 0.0)
         self.assertEqual(float(self.rim[self.cy, self.cx]), 0.0)
+        # a short reach, where the matte's blurred slope still runs deeper than six reaches: the cut is what ends it
+        short = R.edge_light(self.alpha, self.sun_screen, rim_px=1.0)[:, self.cx]
+        self.assertGreater(float(short[self.cy - RADIUS + 1]), 0.5)
+        self.assertEqual(float(short[self.cy - RADIUS + 5]), 0.0)
 
     def test_its_length_follows_the_suns_screen_length_and_its_strength(self):
         doubled = R.edge_light(self.alpha, 2 * self.sun_screen)
