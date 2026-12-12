@@ -22,8 +22,10 @@ one camera in it. Two things differ, on purpose:
   1. the white hold (kA) and the exposure (g) are worked out ONCE FOR THE CLIP (clip_constants: the median over
      a few sampled frames) and handed in. The source worked them out again on every frame, so his brightness
      could pump from frame to frame;
-  2. HE DOES NOT SHADE HIMSELF HERE (see KNOWN_LIMIT). The source put his lap, hands and forearms in the shadow
-     of his own body with that shot's folded card. This step has no shape of him in depth, so it cannot.
+  2. HIS OWN SHADE IS AN OUTLINE RULE HERE, NOT GEOMETRY (self_shade_mask, SELF_SHADE_LIMIT). The source put his
+     lap, hands and forearms in the shadow of his own body with that shot's folded card. This step has no shape
+     of him in depth. With RelightParams.self_shade over 0 a pixel loses the sun when his matte goes on toward
+     the sun across the screen; with it at 0 he does not shade himself at all (KNOWN_LIMIT).
 
 No result of this port has been judged by the owner. The default numbers (RelightParams) are the source's: they
 were read off one plate, the Meditate terrace. No number here is a rule for another scene.
@@ -43,6 +45,7 @@ CONVENTIONS
 
 THE ORDER, for a clip (the caller reads and writes the files):
 
+  0. up, sun = view_vectors(...)                              the world's up and the sun as the passes see them
   1. room = fit_room_light(a few frames, head box).room      his room's light, once for the take
   2. constants = clip_constants(a few frames, room, ...)     the white hold and the exposure, once for the clip
   3. on every frame:
@@ -70,9 +73,22 @@ ROOM_MIN_PX = 2000
 ROOM_LIGHT_FLOOR = 0.02
 CHANNELS = ("blue", "green", "red")
 
+ROOM_CLIPPED = 0.95
+SHADE_GAP_PX = 8.0
+SHADE_RUN_PX = 40.0
+SHADE_REACH_PX = 400.0
+SHADE_REACH_SCALE = (0.35, 3.0)
+HEAD_SHARE = 0.2
+
 KNOWN_LIMIT = (
     "He does not shade himself: a hand or a lap that his own body would put in shadow still takes the sun, "
     "because that needs his shape in depth, which this step does not have."
+)
+SELF_SHADE_LIMIT = (
+    "His own shade is an outline rule, not geometry: a pixel of him loses the sun when his matte goes on toward "
+    "the sun across the screen. It does not know how far in front of his body a hand or a knee is, so a part "
+    "of him that the sun would reach past his body can be left in shade, and a part his body would shade from "
+    "the side can keep the sun. Look at his lap, his hands and his shoulders."
 )
 
 
@@ -90,6 +106,8 @@ class RelightParams:
     rim_direction  the screen direction (x right, y up) the edge light faces. Left out: the sun's own x and y,
                    at their own length (a sun far behind him gives a weaker edge). Given: used at length 1, as
                    the source's --rim-dir was.
+    self_shade     how much of the sun his own shade takes where self_shade_mask finds it, 0 to 1. 0: he does
+                   not shade himself (KNOWN_LIMIT). It is an outline rule, not geometry (SELF_SHADE_LIMIT).
     """
 
     ratio: float = 6.7
@@ -102,6 +120,12 @@ class RelightParams:
     rim: float = 1.0
     rim_px: float = 5.0
     rim_direction: Optional[Tuple[float, float]] = None
+    self_shade: float = 0.0
+
+
+class TooFewPixels(ValueError):
+    """His head holds too few usable pixels to read his room's light from. A caller may go on without the
+    relight and say so; any other ValueError here is a thing to put right."""
 
 
 class RoomFit(NamedTuple):
@@ -230,7 +254,7 @@ def solid_core(alpha):
     return cv2.erode((alpha > 250 / 255).astype(np.uint8), np.ones((size, size), np.uint8)) > 0
 
 
-def fit_room_light(samples, head_box, sigma=2.5, min_base=0.02, min_pixels=ROOM_MIN_PX):
+def fit_room_light(samples, head_box, sigma=2.5, min_base=0.02, min_pixels=ROOM_MIN_PX, max_take=ROOM_CLIPPED):
     """His room's light by direction, read off his head. Returns a RoomFit.
 
     samples   a few frames, each (take_linear, base_colour_linear, normals, solid)
@@ -239,7 +263,9 @@ def fit_room_light(samples, head_box, sigma=2.5, min_base=0.02, min_pixels=ROOM_
               direction of the light.
 
     On the solid pixels inside the box, the shading is take / base colour, per channel (a pixel whose base
-    colour is under `min_base` in a channel is left out of that channel). Each channel's shading is fitted by
+    colour is under `min_base` in a channel is left out of that channel). A pixel whose take is at or over
+    `max_take` in any channel (0.95 of linear light: a clipped highlight, where the camera did not record how
+    bright he was) is left out of every channel; None keeps them. Each channel's shading is fitted by
     least squares on [1, nx, ny, nz], all samples pooled. Then ONE pass against outliers: pixels further than
     `sigma` standard deviations from the fit are dropped and the fit is made again.
 
@@ -253,15 +279,16 @@ def fit_room_light(samples, head_box, sigma=2.5, min_base=0.02, min_pixels=ROOM_
         base_here = base[head].astype(np.float64)
         normals_rows.append(normals[head].astype(np.float64))
         shading_rows.append(take[head].astype(np.float64) / np.maximum(base_here, min_base))
-        usable_rows.append(base_here >= min_base)
+        unclipped = np.ones(len(base_here), bool) if max_take is None else take[head].max(axis=-1) < max_take
+        usable_rows.append((base_here >= min_base) & unclipped[:, None])
     directions, shading, usable = np.concatenate(normals_rows), np.concatenate(shading_rows), np.concatenate(usable_rows)
     basis = np.concatenate([np.ones((len(directions), 1)), directions], axis=1)
 
     def too_few(count, channel):
-        return ValueError(
+        return TooFewPixels(
             f"his room's light cannot be read: only {count:,} usable pixels of his head are left in the {CHANNELS[channel]} "
             f"channel, and {min_pixels:,} are needed. Check that the head box lies on his head, that his matte is solid "
-            "there, and that the base colour pass is not black there."
+            "there, that the base colour pass is not black there and that his head is not clipped to white in the take."
         )
 
     room, explained, kept = np.zeros((3, 4)), np.zeros(3), np.zeros(3, np.int64)
@@ -288,12 +315,14 @@ def room_light(normals, room):
     return np.clip(room[:, 0] + normals @ room[:, 1:].T, ROOM_LIGHT_FLOOR, None)
 
 
-def scene_light(normals, up, sun, rim=0.0, params=RelightParams()):
+def scene_light(normals, up, sun, rim=0.0, params=RelightParams(), shade=None):
     """The scene's light on every pixel's surface: an open sky, one sun, and the lit ground's bounce.
 
     normals  height x width x 3 (or any shape ending in 3)
     up, sun  unit vectors in the normals' space: the world's up, and the direction to the sun
     rim      the least the sun's cosine may be on a pixel (edge_light's picture), or 0
+    shade    the share of the sun taken off each pixel, 0 to 1 (self_shade_mask times its strength), or None.
+             It acts on the sun's part only: the sky and the bounce are not shaded.
 
     With u = n . up:
       sky     = pi (1 + u) / 2
@@ -314,6 +343,8 @@ def scene_light(normals, up, sun, rim=0.0, params=RelightParams()):
     sky = (np.pi * (1 + u) / 2).astype(np.float32)
     bounce = (params.bounce * ground * (1 - u) / 2).astype(np.float32)
     sun_term = (sun_full * np.maximum(np.clip(normals @ sun, 0, None), rim)).astype(np.float32)
+    if shade is not None:
+        sun_term = sun_term * (1 - np.clip(np.asarray(shade, np.float32), 0, 1))
     white = sky + bounce + sun_term
     coloured = (
         sky[..., None] * np.asarray(params.sky_colour, np.float32)
@@ -365,6 +396,150 @@ def _rim(alpha, sun, params):
     return edge_light(alpha, direction, params.rim, params.rim_px)
 
 
+def self_shade_mask(alpha, up, sun, gap_px=SHADE_GAP_PX, run_px=SHADE_RUN_PX, reach_px=SHADE_REACH_PX):
+    """Where he is in his own shade, by his outline alone (height x width, 0 to 1). An outline rule, not geometry.
+
+    From each pixel, step across the screen toward the sun (the sun's x and y in view space). The pixel is in
+    his own shade when his matte (alpha over 0.5) goes on in that direction: past a short gap (`gap_px`, so the
+    band just inside his sun-facing outline keeps the sun), there are at least `run_px` pixels of him within
+    the reach. Fewer than that shade it in part: the value is smooth from 0 (none of him that way) to 1 (a full
+    run), and the picture is blurred a little, so the shade has a soft edge. It is 0 off him.
+
+    The lengths are in pixels at 1152 of frame width. The reach is `reach_px` for a sun 45 degrees up and is
+    scaled by 1 / tan(the sun's height above the horizon as the passes see it), kept between 0.35 and 3 times:
+    a higher sun reaches less far. A sun with no direction across the screen (straight behind him or straight
+    at him, its x and y together under 0.05) shades nothing here.
+
+    What it cannot know is in SELF_SHADE_LIMIT.
+    """
+    alpha = np.asarray(alpha, np.float32)
+    up, sun = _unit(up, "up"), _unit(sun, "sun")
+    across = float(np.hypot(sun[0], sun[1]))
+    inside = alpha > 0.5
+    if across < 0.05 or not inside.any():
+        return np.zeros(alpha.shape, np.float32)
+    height_of_sun = float(np.clip(sun @ up, 1e-3, 0.999))
+    scale = _scale(alpha.shape[1])
+    reach_scale = float(np.clip(np.sqrt(1 - height_of_sun ** 2) / height_of_sun, *SHADE_REACH_SCALE))
+    gap = max(1, int(round(gap_px * scale)))
+    run = max(1.0, run_px * scale)
+    reach = max(gap + 1, int(round(reach_px * scale * reach_scale)))
+    # turn the picture so that the sun's direction across the screen points up the rows, count along columns, turn back
+    dx, dy = float(sun[0]) / across, -float(sun[1]) / across            # picture coordinates: x right, y DOWN
+    rows, columns = alpha.shape
+    side = int(np.ceil(np.hypot(rows, columns))) + 4
+    turn = np.array([[-dy, dx], [-dx, -dy]], np.float64)                 # takes (dx, dy) to (0, -1)
+    middle = np.array([(columns - 1) / 2.0, (rows - 1) / 2.0])
+    there = np.hstack([turn, ((side - 1) / 2.0 - turn @ middle).reshape(2, 1)])
+    turned = cv2.warpAffine(inside.astype(np.float32), there, (side, side), flags=cv2.INTER_LINEAR, borderValue=0)
+    summed = np.vstack([np.zeros((1, side), np.float32), np.cumsum(turned, axis=0, dtype=np.float64).astype(np.float32)])
+    row = np.arange(side)
+    near = np.clip(row - gap + 1, 0, side)                               # the window ends `gap` rows toward the sun
+    far = np.clip(row - gap - reach + 1, 0, side)
+    of_him = summed[near] - summed[far]
+    shade = cv2.warpAffine(_smooth(of_him / run).astype(np.float32), there, (columns, rows), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=0)
+    shade = cv2.GaussianBlur(shade, (0, 0), max(3.0 * scale, 0.5))
+    return (np.clip(shade, 0, 1) * inside).astype(np.float32)
+
+
+def _shade(alpha, up, sun, params):
+    """self_shade_mask times the params' strength; None when his own shade is off."""
+    if params.self_shade <= 0:
+        return None
+    return self_shade_mask(alpha, up, sun) * np.float32(min(float(params.self_shade), 1.0))
+
+
+def head_box_from_matte(alpha):
+    """A head box read off his matte, for when none is given: (x0, y0, x1, y1).
+
+    The rows his matte holds (alpha over 0.5) are found; the box is the top fifth of that height, and the
+    columns his matte holds in those rows. It is an estimate: a hand raised above his head is read as his
+    head, and a wide hat widens it. A box given by a person is better and wins.
+    """
+    inside = np.asarray(alpha) > 0.5
+    rows = np.flatnonzero(inside.any(axis=1))
+    if not len(rows):
+        raise ValueError("a head box cannot be read off his matte: it holds no pixel of him.")
+    y0 = int(rows[0])
+    y1 = min(inside.shape[0], y0 + max(1, int(np.ceil(HEAD_SHARE * (int(rows[-1]) - y0 + 1)))))
+    columns = np.flatnonzero(inside[y0:y1].any(axis=0))
+    return int(columns[0]), y0, int(columns[-1]) + 1, y1
+
+
+def crop_turn(crop_centre, frame_size, focal_px):
+    """The turn from the take camera's view to the view through the middle of a crop of its frame: a 3 x 3
+    matrix whose rows are the crop view's right, up and back axes, written in the take camera's own axes.
+
+    A normal pass made from a crop of the take is measured from the view through the crop's middle, not through
+    the frame's. The frame's middle is taken as the lens's axis. The turn is the smallest one that takes the
+    lens's axis to the ray through the crop's middle (no roll is added).
+
+    crop_centre  the crop's middle in pixels of the take's frame (x right, y down)
+    frame_size   the take frame's (width, height)
+    focal_px     the take lens's focal length in pixels of the take's frame
+    """
+    x = float(crop_centre[0]) - float(frame_size[0]) / 2.0
+    y = float(crop_centre[1]) - float(frame_size[1]) / 2.0
+    if not (np.isfinite(focal_px) and float(focal_px) > 0):
+        raise ValueError("the take's focal length has to be a number of pixels over 0.")
+    ray = np.array([x, -y, -float(focal_px)], np.float64)
+    ray /= np.linalg.norm(ray)
+    axis = np.array([0.0, 0.0, -1.0])
+    spin = np.cross(axis, ray)
+    sine, cosine = float(np.linalg.norm(spin)), float(axis @ ray)
+    if sine < 1e-12:
+        return np.eye(3)
+    k = spin / sine
+    cross = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    turned = np.eye(3) + sine * cross + (1 - cosine) * (cross @ cross)   # takes the lens's axes to the crop view's
+    return turned.T
+
+
+def view_vectors(camera_rotation, sun_world, crop_centre, frame_size, focal_px, world_up=(0.0, 0.0, 1.0)):
+    """The world's up and the direction to the sun, as the normal pass sees them. Returns (up, sun), unit vectors
+    in the normals' space (x right, y up, z toward the camera).
+
+    camera_rotation  the take camera's three axes in the world, as rows: its right, its up and its back (the
+                     way from the scene to the camera). A guide's camera gives exactly this (guide_geometry
+                     camera_track: "rotation").
+    sun_world        the unit direction TO the sun in the world (z up)
+    crop_centre, frame_size, focal_px   as crop_turn takes them
+    Nothing here is typed by a person: the two vectors are computed from the camera, the sun and the crop.
+    """
+    rotation = np.asarray(camera_rotation, np.float64)
+    if rotation.shape != (3, 3) or not np.allclose(rotation @ rotation.T, np.eye(3), atol=1e-4):
+        raise ValueError("the camera's rotation has to be its right, up and back axes as three unit rows at right angles.")
+    to_view = crop_turn(crop_centre, frame_size, focal_px) @ rotation
+    up = to_view @ np.asarray(world_up, np.float64)
+    sun = to_view @ np.asarray(sun_world, np.float64)
+    return (up / np.linalg.norm(up)).astype(np.float32), (sun / np.linalg.norm(sun)).astype(np.float32)
+
+
+def sun_words(up, sun):
+    """Where the sun is, in plain words relative to the take's view: in front of him or behind him, how high,
+    and to which side of the screen. For the report. `up` and `sun` are view_vectors' two."""
+    up, sun = _unit(up, "up").astype(np.float64), _unit(sun, "sun").astype(np.float64)
+    high = float(np.degrees(np.arcsin(np.clip(sun @ up, -1, 1))))
+    level = sun - (sun @ up) * up                       # the sun's direction along the ground
+    back = np.array([0.0, 0.0, 1.0]) - up[2] * up       # toward the camera, along the ground
+    right = np.cross(up, back)
+    if np.linalg.norm(level) < 1e-3 or np.linalg.norm(back) < 1e-3:
+        return f"from straight overhead, {high:.0f} degrees up"
+    level, back, right = level / np.linalg.norm(level), back / np.linalg.norm(back), right / np.linalg.norm(right)
+    toward_camera, to_right = float(level @ back), float(level @ right)
+    side_angle = float(np.degrees(np.arctan2(abs(to_right), abs(toward_camera))))
+    side = "right" if to_right > 0 else "left"
+    if side_angle > 70:
+        where = f"from screen {side}"
+    else:
+        where = "from behind him" if toward_camera < 0 else "from in front of him (the camera's side)"
+        if side_angle > 20:
+            where += f", to screen {side}"
+        elif side_angle > 3:
+            where += f", a little to screen {side}"
+    return where.replace(", ", f", {high:.0f} degrees up, ", 1) if ", " in where else f"{where}, {high:.0f} degrees up"
+
+
 def soft_knee(ratio, low=1.0):
     """The ratio rolled off softly at both ends: above 1.6 it bends toward 2.6; below 0.55 x low it bends
     toward 0.40 x low. Between the two it is untouched."""
@@ -392,7 +567,7 @@ def face_in_shade(solid, normals, head_box, scene):
 
 def _uncorrected(normals, alpha, room, up, sun, params):
     """The scene's white light over his room's light, before any hold, colour, exposure or knee; and the scene."""
-    scene = scene_light(normals, up, sun, _rim(alpha, sun, params), params)
+    scene = scene_light(normals, up, sun, _rim(alpha, sun, params), params, _shade(alpha, up, sun, params))
     return scene.white[..., None] / room_light(normals, room), scene
 
 
@@ -424,7 +599,7 @@ def clip_constants(samples, room, up, sun, head_box, params=RelightParams()):
         worked.append((ratio, scene, solid, normals, hold))
     white = np.median(np.stack([w[4] for w in worked]), axis=0).astype(np.float32)
 
-    frames, notes, exposures = [], [KNOWN_LIMIT], []
+    frames, notes, exposures = [], [SELF_SHADE_LIMIT if params.self_shade > 0 else KNOWN_LIMIT], []
     for number, ((ratio, scene, solid, normals, hold), box) in enumerate(zip(worked, boxes), start=1):
         face, fallback = face_in_shade(solid, normals, box, scene)
         count = int(face.sum())
@@ -550,7 +725,7 @@ def relight_stats(take_linear, normals, alpha, ratio, up, sun, head_box, params=
     rolled_high, rolled_low   the shares of his solid pixels past the knee at the top and at the bottom
     mean_before, mean_after   his mean brightness on the solid core, in linear light, before and after
     """
-    scene = scene_light(normals, up, sun, _rim(alpha, sun, params), params)
+    scene = scene_light(normals, up, sun, _rim(alpha, sun, params), params, _shade(alpha, up, sun, params))
     solid = solid_core(alpha)
     if not solid.any():
         raise ValueError("this frame has no solid pixels of him: his matte is empty or only a soft edge.")

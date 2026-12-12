@@ -405,7 +405,8 @@ class TheRelight(unittest.TestCase):
         self.assertEqual(constants.notes[0], R.KNOWN_LIMIT)
         self.assertIn("He does not shade himself", R.KNOWN_LIMIT)
         self.assertIn("his shape in depth, which this step does not have", R.KNOWN_LIMIT)
-        self.assertIn("HE DOES NOT SHADE HIMSELF HERE", R.__doc__)
+        self.assertIn("HIS OWN SHADE IS AN OUTLINE RULE HERE, NOT GEOMETRY", R.__doc__)
+        self.assertIn("he does not shade himself at all (KNOWN_LIMIT)", R.__doc__)
 
     def test_a_head_box_off_him_and_an_empty_matte_stop_in_words(self):
         scene, room, _constants, _ratio = self.relit()
@@ -607,6 +608,257 @@ class TheMultiply(unittest.TestCase):
         self.assertTrue(np.array_equal(by_ratio[:, 4:], take[:, 4:]))
         # saturation 1 with a weight changes nothing the ratio did not
         self.assertTrue(np.array_equal(R.apply_relight(take, ratio, 1.0, weight), R.apply_relight(take, ratio)))
+
+
+class ClippedHighlights(unittest.TestCase):
+    """A highlight the camera clipped says nothing of how bright he was there: it is left out of the room fit."""
+
+    def scene_with_a_clipped_patch(self):
+        scene = Scene()
+        yy, xx = np.mgrid[:HEIGHT, :WIDTH]
+        patch = (np.hypot(xx - (CENTRE[0] - 60), yy - (CENTRE[1] - 90)) < 70) & scene.solid
+        take = scene.take.copy()
+        take[patch] = 1.0                                  # burnt to white: the shading there is not the room's
+        return scene, take, int(patch.sum())
+
+    def test_a_patch_burnt_to_white_is_left_out_and_the_room_is_still_read_within_2_per_cent(self):
+        scene, take, burnt = self.scene_with_a_clipped_patch()
+        self.assertGreater(burnt, 5000)
+        clean = R.fit_room_light([(scene.take, scene.base_read, scene.normals, scene.solid)], BALL_BOX)
+        fit = R.fit_room_light([(take, scene.base_read, scene.normals, scene.solid)], BALL_BOX)
+        self.assertLess(float(np.abs(fit.room - ROOM).max()), 0.02 * float(np.abs(ROOM).max()))
+        self.assertTrue(np.all(fit.kept < clean.kept - 0.8 * burnt))      # the burnt pixels are not what it stands on
+
+    def test_kept_in_they_pull_the_fit_away_which_is_why_they_are_out_by_default(self):
+        scene, take, _burnt = self.scene_with_a_clipped_patch()
+        kept_in = R.fit_room_light([(take, scene.base_read, scene.normals, scene.solid)], BALL_BOX, max_take=None)
+        left_out = R.fit_room_light([(take, scene.base_read, scene.normals, scene.solid)], BALL_BOX)
+        self.assertGreater(float(np.abs(kept_in.room - ROOM).max()), 3 * float(np.abs(left_out.room - ROOM).max()))
+        self.assertEqual(R.ROOM_CLIPPED, 0.95)
+
+    def test_a_head_that_is_all_clipped_stops_in_words(self):
+        scene = Scene()
+        with self.assertRaises(ValueError) as stop:
+            R.fit_room_light([(np.ones_like(scene.take), scene.base_read, scene.normals, scene.solid)], BALL_BOX)
+        self.assertIn("not clipped to white in the take", str(stop.exception))
+
+
+def block(width=576, height=640, box=(200, 100, 380, 560)):
+    """A matte that is one upright block (x0, y0, x1, y1), hard edged."""
+    alpha = np.zeros((height, width), np.float32)
+    alpha[box[1]:box[3], box[0]:box[2]] = 1.0
+    return alpha
+
+
+class HisOwnShade(unittest.TestCase):
+    """The outline rule: a pixel loses the sun when his matte goes on toward the sun across the screen."""
+
+    BEHIND = np.array([0.0, 0.7071, -0.7071])       # straight behind him, 45 degrees up: up the screen
+
+    def test_the_band_under_his_sun_facing_outline_keeps_the_sun_and_deep_inside_is_shaded(self):
+        shade = R.self_shade_mask(block(), UP, self.BEHIND)
+        self.assertEqual(shade.shape, (640, 576))
+        self.assertLess(float(shade[100:103, 220:360].max()), 0.02)       # the top rows: nothing of him toward the sun
+        self.assertGreater(float(shade[200:540, 220:360].min()), 0.98)    # deep inside: a full run of him above
+        self.assertEqual(float(shade[:, :195].max()), 0.0)                # off him: no shade
+        self.assertEqual(float(shade[:95].max()), 0.0)
+        column = shade[100:200, 290]
+        self.assertTrue(np.all(np.diff(column) >= -1e-4))                 # it deepens smoothly going in from the outline
+        self.assertLess(float(np.abs(np.diff(column)).max()), 0.08)       # a soft edge, no step
+
+    def test_a_thin_part_of_him_toward_the_sun_shades_only_in_part(self):
+        alpha = block(box=(200, 300, 380, 560))
+        alpha[270:280, 200:380] = 1.0                                     # a 10 px bar above a 20 px gap: thinner than a run
+        with_bar = R.self_shade_mask(alpha, UP, self.BEHIND)
+        without = R.self_shade_mask(block(box=(200, 300, 380, 560)), UP, self.BEHIND)
+        top = (slice(300, 302), slice(230, 350))
+        self.assertLess(float(without[top].max()), 0.02)
+        self.assertGreater(float(with_bar[top].min()), 0.05)              # the bar takes some of the sun
+        self.assertLess(float(with_bar[top].max()), 0.6)                  # and not all of it: it is not a full run
+
+    def test_the_sun_from_screen_right_shades_his_left_side_not_his_right(self):
+        from_right = np.array([0.7071, 0.7071 * 0.5, -0.7071 * 0.866])
+        from_right = from_right / np.linalg.norm(from_right)
+        shade = R.self_shade_mask(block(box=(150, 200, 430, 420)), UP, from_right)
+        self.assertLess(float(shade[300, 425]), 0.05)                     # his screen-right edge faces the sun
+        self.assertGreater(float(shade[330, 160]), 0.95)                  # his screen-left side has all of him toward the sun
+
+    def test_a_higher_sun_reaches_less_far(self):
+        alpha = np.zeros((640, 576), np.float32)
+        alpha[40:120, 200:380] = 1.0                                      # a part of him above
+        alpha[250:600, 200:380] = 1.0                                     # and a part 130 px under it
+        low = np.array([0.0, np.sin(np.radians(45)), -np.cos(np.radians(45))])
+        high = np.array([0.0, np.sin(np.radians(75)), -np.cos(np.radians(75))])
+        at = (slice(251, 254), slice(230, 350))
+        self.assertGreater(float(R.self_shade_mask(alpha, UP, low)[at].min()), 0.9)    # 45 degrees: the upper part reaches it (200 px here)
+        self.assertLess(float(R.self_shade_mask(alpha, UP, high)[at].max()), 0.05)     # 75 degrees: it does not (70 px here)
+
+    def test_the_lengths_scale_with_the_width_of_the_picture(self):
+        small = R.self_shade_mask(block(), UP, self.BEHIND)
+        big_alpha = cv2.resize(block(), (1152, 1280), interpolation=cv2.INTER_NEAREST)
+        big = R.self_shade_mask(big_alpha, UP, self.BEHIND)
+        self.assertLess(float(np.abs(cv2.resize(big, (576, 640), interpolation=cv2.INTER_AREA) - small).max()), 0.08)
+
+    def test_a_sun_with_no_direction_across_the_screen_and_an_empty_matte_shade_nothing(self):
+        straight_behind = np.array([0.0, 0.03, -1.0]) / np.linalg.norm([0.0, 0.03, -1.0])
+        level_up = np.array([0.0, 0.0, -1.0])   # so that "up" here is not the screen's: the sun sits on the lens's axis
+        self.assertEqual(float(R.self_shade_mask(block(), np.array([0.0, 1.0, 0.0]), straight_behind).max()), 0.0)
+        self.assertEqual(float(R.self_shade_mask(np.zeros((64, 64), np.float32), UP, self.BEHIND).max()), 0.0)
+        del level_up
+
+    def test_it_takes_the_sun_only_and_leaves_the_sky_and_the_bounce(self):
+        normals = np.zeros((4, 4, 3), np.float32)
+        normals[..., 1] = 1.0                                             # facing straight up: full sky, full sun
+        open_ = R.scene_light(normals, UP, SUN, 0.0, NO_RIM)
+        half = R.scene_light(normals, UP, SUN, 0.0, NO_RIM, shade=np.full((4, 4), 0.5, np.float32))
+        full = R.scene_light(normals, UP, SUN, 0.0, NO_RIM, shade=np.ones((4, 4), np.float32))
+        self.assertTrue(np.allclose(half.sun_term, 0.5 * open_.sun_term, rtol=1e-6))
+        self.assertEqual(float(full.sun_term.max()), 0.0)
+        self.assertTrue(np.allclose(open_.white - open_.sun_term, full.white, rtol=1e-6))   # what is left is sky and bounce
+        self.assertEqual(open_.sun_full, full.sun_full)
+
+    def test_in_the_ratio_his_own_shade_darkens_only_where_the_rule_finds_it_and_only_as_much_as_asked(self):
+        scene = Scene()
+        normals = np.zeros_like(scene.normals)
+        normals[..., 1] = 1.0                                             # every pixel faces up, so the sun reaches all of it
+        room = R.fit_room_light([(scene.take, scene.base_read, scene.normals, scene.solid)], BALL_BOX).room
+        constants = R.ClipConstants(np.ones(3, np.float32), 0.2, [], [])
+        off = R.relight_ratio(normals, scene.alpha, room, UP, SUN, constants, NO_RIM)
+        on = R.relight_ratio(normals, scene.alpha, room, UP, SUN, constants, R.RelightParams(rim=0.0, self_shade=1.0))
+        half = R.relight_ratio(normals, scene.alpha, room, UP, SUN, constants, R.RelightParams(rim=0.0, self_shade=0.5))
+        mask = R.self_shade_mask(scene.alpha, UP, SUN)
+        lit, shaded = (mask < 0.02) & (scene.alpha > 0.5), (mask > 0.99) & scene.solid
+        self.assertGreater(int(lit.sum()), 300)
+        self.assertGreater(int(shaded.sum()), 5000)
+        self.assertTrue(np.all(on[lit] <= off[lit] + 1e-6) and np.all(on[lit] >= 0.97 * off[lit]))   # the band at his sun-facing outline keeps the sun
+        self.assertTrue(np.all(on[shaded] < half[shaded]) and np.all(half[shaded] < off[shaded]))
+
+    def test_the_limit_is_said_as_an_outline_rule_and_goes_in_the_notes_when_it_is_on(self):
+        self.assertIn("an outline rule, not geometry", R.SELF_SHADE_LIMIT)
+        self.assertIn("Look at his lap, his hands and his shoulders", R.SELF_SHADE_LIMIT)
+        scene = Scene()
+        room = R.fit_room_light([(scene.take, scene.base_read, scene.normals, scene.solid)], BALL_BOX).room
+        notes = R.clip_constants([(scene.take, scene.normals, scene.alpha)], room, UP, SUN, BALL_BOX, R.RelightParams(rim=0.0, self_shade=1.0)).notes
+        self.assertEqual(notes[0], R.SELF_SHADE_LIMIT)
+        self.assertNotIn(R.KNOWN_LIMIT, notes)
+        self.assertEqual(R.RelightParams().self_shade, 0.0)               # the module's own default: off
+
+
+class TheHeadBoxFromHisMatte(unittest.TestCase):
+    def figure(self):
+        alpha = np.zeros((600, 400), np.float32)
+        cv2.circle(alpha, (200, 100), 50, 1.0, -1)                        # a head: rows 50 to 150
+        alpha[150:550, 80:320] = 1.0                                      # shoulders and body under it
+        return alpha
+
+    def test_it_is_the_top_fifth_of_his_matte_and_the_columns_it_holds_there(self):
+        x0, y0, x1, y1 = R.head_box_from_matte(self.figure())
+        self.assertEqual((y0, y1), (50, 150))                             # rows 50 to 549: 500 rows, a fifth is 100
+        self.assertTrue(148 <= x0 <= 152 and 249 <= x1 <= 252)            # the head's own width, not the shoulders'
+
+    def test_a_soft_edge_under_a_half_does_not_count_and_an_empty_matte_stops_in_words(self):
+        alpha = self.figure()
+        alpha[20:50, 150:250] = 0.4
+        self.assertEqual(R.head_box_from_matte(alpha)[1], 50)
+        with self.assertRaises(ValueError) as stop:
+            R.head_box_from_matte(np.zeros((40, 40), np.float32))
+        self.assertIn("holds no pixel of him", str(stop.exception))
+
+
+def camera_axes(aim, roll=0.0):
+    """A camera's right, up and back in the world for the way it looks: guide_geometry's own function."""
+    import guide_geometry as GG
+
+    return np.array(GG.axes_of(aim, roll), np.float64)
+
+
+def sun_of(elevation, azimuth):
+    """set_build.sun_direction's rule: (cos e cos a, cos e sin a, sin e), z up."""
+    e, a = np.radians(elevation), np.radians(azimuth)
+    return np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+
+
+class TheSunAsThePassesSeeIt(unittest.TestCase):
+    """up and sun are computed from the camera, the sun and the crop. Checked against the source's own numbers."""
+
+    # camera 6547 as the source used it: a 2160 x 3840 take, the passes cropped at 436,1400 and 1152 x 2048, focal 3128.9 px
+    FRAME, FOCAL = (2160, 3840), 3128.9
+    CROP_CENTRE = (436 + 1152 / 2, 1400 + 2048 / 2)
+    SOURCE_TURN = 0.2026                             # the source's `th`: the passes' view below level, in radians
+    SOURCE_SUN = np.array([0.166, 0.766, -0.621])    # the source's sun in its levelled view (x right, y up, z to the camera)
+
+    def below_level(self, up):
+        return float(np.arctan2(up[2], up[1]))       # how far the view looks below level: the world's up leans toward the camera
+
+    def test_with_the_crop_in_the_middle_and_a_level_camera_up_is_up_the_frame(self):
+        level = camera_axes((0.0, -1.0, 0.0))
+        up, sun = R.view_vectors(level, sun_of(45, 264), (1080, 1920), self.FRAME, self.FOCAL)
+        self.assertTrue(np.allclose(up, [0, 1, 0], atol=1e-6))
+        self.assertTrue(np.allclose(sun, [0.0739, 0.7071, -0.7032], atol=5e-4))
+        self.assertTrue(np.allclose(R.crop_turn((1080, 1920), self.FRAME, self.FOCAL), np.eye(3)))
+
+    def test_camera_6547s_crop_turns_the_view_down_the_same_way_as_the_source_and_most_of_its_size(self):
+        level = camera_axes((0.0, -1.0, 0.0))
+        up, _sun = R.view_vectors(level, sun_of(45, 264), self.CROP_CENTRE, self.FRAME, self.FOCAL)
+        crop_alone = self.below_level(up)
+        # the crop's middle is 504 px under the frame's: atan(504 / 3128.9) = 0.1597 rad, the same sign as the source's 0.2026
+        self.assertAlmostEqual(crop_alone, np.arctan(504 / 3128.9), delta=0.001)
+        self.assertGreater(crop_alone, 0)
+        self.assertGreater(crop_alone / self.SOURCE_TURN, 0.75)
+        # the rest is the camera's own pitch: with the camera 2.46 degrees down the two add up to the source's number
+        own_pitch = self.SOURCE_TURN - np.arctan(504 / 3128.9)
+        self.assertAlmostEqual(np.degrees(own_pitch), 2.46, delta=0.02)
+        pitched = camera_axes((0.0, -np.cos(own_pitch), -np.sin(own_pitch)))
+        up, _sun = R.view_vectors(pitched, sun_of(45, 264), self.CROP_CENTRE, self.FRAME, self.FOCAL)
+        self.assertAlmostEqual(self.below_level(up), self.SOURCE_TURN, delta=0.002)
+        # the crop is also 68 px left of the middle: a turn of 1.2 degrees the source left out
+        self.assertAlmostEqual(abs(float(np.degrees(np.arcsin(up[0])))), 0.0, delta=0.4)
+
+    def test_the_plans_sun_seen_from_the_front_camera_is_the_sources_sun_within_10_degrees(self):
+        # the B1 guide's first camera key stands at (-0.05, 2.03, 0.62) and looks at him near (0, 0.44): he faces +y
+        aim = np.array([0.0, 0.44, 0.62]) - np.array([-0.05, 2.03, 0.62])
+        aim /= np.linalg.norm(aim)
+        up, sun = R.view_vectors(camera_axes(tuple(aim)), sun_of(45, 264), (1080, 1920), self.FRAME, self.FOCAL)
+        self.assertTrue(np.allclose(up, [0, 1, 0], atol=1e-6))            # that key looks level
+        source = self.SOURCE_SUN / np.linalg.norm(self.SOURCE_SUN)
+        apart = float(np.degrees(np.arccos(np.clip(sun @ source, -1, 1))))
+        self.assertLess(apart, 10.0)
+        self.assertEqual([int(np.sign(v)) for v in sun], [1, 1, -1])      # to screen right, up, and behind him: the source's signs
+        self.assertEqual(R.sun_words(up, sun), "from behind him, 45 degrees up, a little to screen right")
+
+    def test_a_sun_at_the_cameras_right_hand_is_at_screen_right(self):
+        looking_north = camera_axes((0.0, 1.0, 0.0))                      # its right hand is the world's +x
+        _up, sun = R.view_vectors(looking_north, sun_of(30, 0), (50, 50), (100, 100), 500.0)
+        self.assertGreater(float(sun[0]), 0.8)
+        self.assertEqual(R.sun_words(_up, sun), "from screen right, 30 degrees up")
+        _up, sun = R.view_vectors(looking_north, sun_of(30, 270), (50, 50), (100, 100), 500.0)
+        self.assertEqual(R.sun_words(_up, sun), "from in front of him (the camera's side), 30 degrees up")
+        _up, sun = R.view_vectors(looking_north, sun_of(60, 135), (50, 50), (100, 100), 500.0)
+        self.assertEqual(R.sun_words(_up, sun), "from behind him, 60 degrees up, to screen left")
+
+    def test_a_relight_through_the_turned_view_is_the_relight_through_the_level_one(self):
+        # the same ball, its normals written as a view pitched 25 degrees down sees them, lit through view_vectors: the same ratio
+        scene = Scene()
+        pitch = 25.0
+        down = camera_axes((0.0, -np.cos(np.radians(pitch)), -np.sin(np.radians(pitch))))
+        level = camera_axes((0.0, -1.0, 0.0))
+        up_l, sun_l = R.view_vectors(level, sun_of(50, 255), (50, 50), (100, 100), 500.0)
+        up_d, sun_d = R.view_vectors(down, sun_of(50, 255), (50, 50), (100, 100), 500.0)
+        to_down = down @ level.T                                          # a vector in the level view, as the pitched view sees it
+        self.assertTrue(np.allclose(to_down @ up_l, up_d, atol=1e-6) and np.allclose(to_down @ sun_l, sun_d, atol=1e-6))
+        normals_d = (scene.true_normals @ to_down.T).astype(np.float32)
+        room_d = np.concatenate([ROOM[:, :1], ROOM[:, 1:] @ to_down.T], axis=1)
+        constants = R.ClipConstants(np.ones(3, np.float32), 0.2, [], [])
+        a = R.relight_ratio(scene.true_normals, scene.alpha, ROOM, up_l, sun_l, constants, NO_RIM)
+        b = R.relight_ratio(normals_d, scene.alpha, room_d, up_d, sun_d, constants, NO_RIM)
+        self.assertLess(float(np.abs(a - b)[scene.solid].max()), 2e-3)
+
+    def test_a_rotation_that_is_not_three_unit_axes_and_a_focal_of_nothing_stop_in_words(self):
+        with self.assertRaises(ValueError) as stop:
+            R.view_vectors(np.eye(3) * 2, sun_of(45, 0), (50, 50), (100, 100), 500.0)
+        self.assertIn("three unit rows at right angles", str(stop.exception))
+        with self.assertRaises(ValueError):
+            R.crop_turn((50, 50), (100, 100), 0.0)
 
 
 if __name__ == "__main__":
