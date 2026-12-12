@@ -362,6 +362,7 @@ export type Database = {
           error: string | null
           id: string
           last_job_id: string | null
+          light_match: Json | null
           name: string
           plan: NonNullable<Json>
           plan_revision: number
@@ -379,6 +380,7 @@ export type Database = {
           error?: string | null
           id?: string
           last_job_id?: string | null
+          light_match?: Json | null
           name: string
           plan: NonNullable<Json>
           plan_revision?: number
@@ -395,6 +397,7 @@ export type Database = {
           error?: string | null
           id?: string
           last_job_id?: string | null
+          light_match?: Json | null
           name?: string
           plan?: NonNullable<Json>
           plan_revision?: number
@@ -5057,6 +5060,10 @@ export type Database = {
           p_spec: Json
         }
         Returns: string
+      }
+      set_light_save: {
+        Args: { p_light: Json; p_set_id: string }
+        Returns: Json
       }
       storage_legacy_folder_access: {
         Args: { bucket: string; object_name: string }
