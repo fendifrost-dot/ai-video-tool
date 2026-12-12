@@ -10,7 +10,7 @@ real movement written into the action text. It is never posted with the fault li
 | In use | A dense strip per moving figure before any post (every second to fourth frame over the stretch where that figure moves, each figure cut out large enough to see its legs). Real movement said in the action text: strides, knees, arms, feet, each man at his own speed. A fake move is re-rolled. At most two re-rolls of a clip before he is told. |
 | His words | "That last clip needs to be redone the sliding looks fake". Then: "Make sure you're checking the generations for realism". |
 | When and where | 11 Dec 2026, late evening CT, chat with Claude, on Meditate C4 roll 1. The first sentence came between that roll's result (11:26 PM) and its re-roll (11:29 PM); the second a minute or two later. The clock time of each sentence was not recorded. |
-| Stored in AVT as | Not saved in the project rules document when this page was written. To do: add it to `standing_rules` with `avt_project_rules_get` and `avt_project_rules_save` (the whole document), on Meditate (`295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`). |
+| Stored in AVT as | `standing_rules` entry `check-generations-for-realism` in the project rules document of Meditate (`295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`), version 7 (read back 12 Dec 2026). Read it with `avt_project_rules_get`. |
 
 ## Evidence
 
