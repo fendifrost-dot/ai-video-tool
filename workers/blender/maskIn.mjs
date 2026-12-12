@@ -231,12 +231,14 @@ export function maskInShadowWords(finish) {
  * `inner`: the key is whole within this share of the reach, and falls smoothly to nothing at the reach.
  * `lightness`: how much a difference in lightness counts in the key beside a difference in colour. `blur`: pixels
  * at 1080 wide the key is blurred by. `touched`: a pixel counts as touched from this weight of the key up.
+ * `steepest`: the steepest the key's smooth falloff gets, as a share of its width per unit of colour distance.
  */
-export const MASK_IN_SKY = Object.freeze({ top: 0.3, least: 0.02, inner: 0.4, lightness: 0.25, blur: 1.5, touched: 0.01, frames: 5 });
+export const MASK_IN_SKY = Object.freeze({ top: 0.3, least: 0.02, inner: 0.4, lightness: 0.25, blur: 1.5, touched: 0.01, frames: 5, steepest: 1.5 });
 /** What bringing the plate's sky to a colour is not (mask_in_comp.py SKY_LIMITS). Said with every sky shift, in the report, the log and the tool's description. */
 export const MASK_IN_SKY_LIMITS = Object.freeze([
   "it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.",
-  "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. Look at the stills.",
+  "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it. Look at the stills.",
+  "parts of the sky further than the reach from its middle colour are not moved: a sky that grades from a deep colour to a pale horizon is shifted near its middle colour and left as it is beyond the reach. Where the sky grades out of the reach a band can show, and with a large shift its tones can reverse there. Look at the sky from top to horizon.",
   "the plate's own sky colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky.",
   "the same measured colour and the same target are used on every frame: a sky that changes through the shot is shifted as if it did not.",
   "only what the key reaches moves. The ground, the walls and the light on them stay as the plate has them, so the light on the place can disagree with the new sky: look at it.",
@@ -283,6 +285,47 @@ export function maskInLabOf(rgb) {
 export function maskInLabWords(lab) {
   const signed = (v) => `${Number(v) < 0 ? "-" : "+"}${Math.abs(trim(v, 2))}`;
   return `lightness ${trim(lab?.[0], 2)} of 100, green-to-red ${signed(lab?.[1])}, blue-to-yellow ${signed(lab?.[2])}`;
+}
+/**
+ * How steep a sky's shift is beside the key's falloff (mask_in_comp.py sky_band, the same arithmetic in the same
+ * order): `far` is the shift in the key's own colour distance (the amount included), `width` the distance over which
+ * the key falls from whole to nothing, and ratio = steepest x far / width. Over 1, tones can reverse where the sky
+ * grades out of the reach, and a band shows. Pure.
+ */
+export function maskInSkyBand(shiftLab, reach) {
+  const [l, a, b] = [0, 1, 2].map((i) => Number(shiftLab?.[i]));
+  const far = Math.sqrt(a * a + b * b + MASK_IN_SKY.lightness * (l * l));
+  const width = Number(reach) * (1 - MASK_IN_SKY.inner);
+  return { far, width, ratio: (MASK_IN_SKY.steepest * far) / width };
+}
+/** How far a CIE Lab colour is from grey: sqrt(a^2 + b^2) (mask_in_comp.py sky_chroma). Pure. */
+export function maskInSkyChroma(lab) {
+  const [a, b] = [Number(lab?.[1]), Number(lab?.[2])];
+  return Math.sqrt(a * a + b * b);
+}
+/**
+ * Two things to know about a sky shift a report says was applied, each only when its numbers call for it
+ * (mask_in_comp.py sky_cautions; neither stops a job). The shift is large beside the key's falloff: a band, with
+ * its tones reversed, can show where the sky grades out of the reach. The plate's own sky is pale: its colour is
+ * nearer grey than the reach, so pale stone, white cloth and cloud of about its lightness are within the reach.
+ * Worked out from the report's own numbers (shift_lab, measured_lab, reach). Returns sentences. Pure.
+ */
+export function maskInSkyCautions(sky) {
+  if (!isRecord(sky) || sky.applied !== true) return [];
+  const out = [];
+  const band = maskInSkyBand(sky.shift_lab, sky.reach);
+  if (band.ratio > 1) {
+    out.push(
+      `The sky's shift is large beside the key's falloff: the keyed colour moves ${band.far.toFixed(1)} (in the key's own colour distance, the amount included) while the key falls from whole to nothing over ${band.width.toFixed(1)}, ` +
+        `${band.ratio.toFixed(1)} times the most that keeps the sky's tones in order. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon. ` +
+        "A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate.",
+    );
+  }
+  const chroma = maskInSkyChroma(sky.measured_lab);
+  if (chroma < Number(sky.reach)) {
+    out.push(`The plate's sky is pale (its colour is ${chroma.toFixed(1)} from grey, and the reach is ${trim(sky.reach, 3)}): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it. Look at the stills.`);
+  }
+  return out;
 }
 /** What bringing the plate's sky to a colour is, in words, from the finish alone. Pure. */
 export function maskInSkyWords(finish) {
@@ -953,6 +996,7 @@ export function maskInVerdict(report) {
           `The key touched ${share(at.first)} of the plate's pixels on the first frame, ${share(at.middle)} on the middle and ${share(at.last)} on the last (from ${share(touched.share_least)} to ${share(touched.share_most)} over the shot). ${MASK_IN_PLATE_EDGE} ` +
           `Its limits: ${MASK_IN_SKY_LIMITS.map((l, i) => `(${i + 1}) ${l}`).join(" ")}`,
       );
+      lines.push(...maskInSkyCautions(skySaid));
     } else if (words.asked) {
       lines.push(`A sky colour was asked for (${words.colour}) and the plate has no sky to read: only ${smooth} of the pixels looked at (${where}) are smooth, and ${trim(MASK_IN_SKY.least * 100, 1)}% is the least. Nothing of the plate was changed for it, and the job went on.`);
     }

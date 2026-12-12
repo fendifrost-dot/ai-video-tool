@@ -60,9 +60,10 @@ const SKY = MASK_IN_SKY as { top: number; least: number };
  */
 export const SKY_FINISH_WORDS =
   "Sky r, sky g and sky b bring the plate's sky toward a colour you give (red, green and blue, each 0 to 1): give all three, or none. Use them to bring one plate's sky to the sky colour of the other shots. Left empty the sky is as the plate has it. " +
-  "Sky amount is how much of the shift is applied: left empty with a colour given it is 1, the whole shift, and 0 leaves the sky as it is. Sky reach is how far from the plate's own sky colour the shift reaches: a wider reach takes in more of the plate. " +
-  `The plate's own sky colour is measured once for the render, from the smooth part of the top ${SKY.top * 100}% of the plate, and the same measured colour and the same target are used on every frame. Each pixel of the plate is moved by how near its colour is to the measured sky colour, before the scene gain, before his shadow and before he is laid over it. ` +
-  "It shifts colour. It does not draw clouds, and it does not change the shape of the sky. The sky is found by its colour, not by its shape: water, a reflection or pale blue cloth of a near colour is shifted with it, so look at the stills and lower the reach if something else moved. " +
+  "Sky amount is how much of the shift is applied: left empty it is 1 when a colour is given, the whole shift, and 0 when none is; 0 leaves the sky as it is. Sky reach is how far from the plate's own sky colour the shift reaches: a wider reach takes in more of the plate. " +
+  `The plate's own sky colour is measured once for the render, from the smooth part of the top ${SKY.top * 100}% of the plate, and the same measured colour and the same target are used on every frame. Each pixel of the plate is moved by how near its colour is to the measured sky colour, before the scene gain, before his shadow and before he is laid over it: with a scene gain on, the finished sky is the colour given times the gain, not the colour given. ` +
+  "It shifts colour. It does not draw clouds, and it does not change the shape of the sky. The sky is found by its colour, not by its shape: water, a reflection or pale blue cloth of a near colour is shifted with it, and with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it, so look at the stills and lower the reach if something else moved. " +
+  "Parts of the sky further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band can show: look at the sky from top to horizon. The report warns when the shift is large enough for that, and when the plate's sky is pale. " +
   `The ground and the walls keep the plate's own light, which can disagree with the new sky. A plate with almost no smooth area at its top (under ${SKY.least * 100}%) has no sky to read: nothing is changed and the report says so. A plate with a smooth wall or ceiling there and no sky would have that read as its sky, so leave this off for a shot with no sky. ` +
   "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
@@ -71,9 +72,10 @@ const SKY_KEYS: readonly string[] = ["sky_r", "sky_g", "sky_b", "sky_amount", "s
  * What a finish input shows in grey when it is empty: the number the render uses. A sky colour has no resting
  * number (left empty, no sky shift is asked), and the amount's is 1 once a colour is given.
  */
-export function finishPlaceholder(key: string): string {
+export function finishPlaceholder(key: string, typed: Record<string, string | undefined> = {}): string {
   if (key === "sky_r" || key === "sky_g" || key === "sky_b") return "none";
-  if (key === "sky_amount") return "1";
+  // left empty the amount is 1 when a colour is given and 0 when none is: the grey number follows what is typed
+  if (key === "sky_amount") return ["sky_r", "sky_g", "sky_b"].every((k) => String(typed[k] ?? "").trim() !== "") ? "1" : "0";
   return String(FINISH_DEFAULTS[key]);
 }
 

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -1014,6 +1015,17 @@ def sky_plate(number, sky=SKY_BLUE, patch=None, drift=0.0):
     return cv2.cvtColor((np.clip(rgb, 0, 1) * 255).round().astype(np.uint8), cv2.COLOR_RGB2BGR)
 
 
+def graded_plate(number):
+    """A plate whose sky has its own gradient: deep blue over its upper part (so the sky's middle colour is the deep
+    blue), then grading evenly to near white at the horizon, over the same noisy stone ground as sky_plate. Its
+    lightness never falls on the way down the sky."""
+    bgr = sky_plate(number)
+    grade = np.clip(np.linspace(-1.2, 1.0, SKY_HORIZON, dtype=np.float32), 0.0, 1.0)[:, None, None]
+    rgb = np.array(SKY_BLUE, np.float32) * (1.0 - grade) + np.array([0.95, 0.96, 0.97], np.float32) * grade
+    bgr[:SKY_HORIZON] = cv2.cvtColor((np.broadcast_to(rgb, (SKY_HORIZON, WIDTH, 3)) * 255).round().astype(np.uint8), cv2.COLOR_RGB2BGR)
+    return bgr
+
+
 def rough_plate(number, patch=None):
     """A plate with no sky: per-pixel noise everywhere, so nothing in it is smooth. `patch` paints a flat blue square."""
     bgr = np.random.default_rng(200 + number).integers(0, 256, (HEIGHT, WIDTH, 3), dtype=np.uint8)
@@ -1223,8 +1235,9 @@ class ThePlatesSkyToAGivenColour(Folder):
         clear = card_frame(1)[..., 3] == 0
         self.assertLessEqual(np.abs(out_frame(job, 1)[clear].astype(np.float64) - want[clear]).max(), 0.51)
         self.assertEqual(report["proof"]["levels"], 0)
-        lines = [l.split(":")[0] for l in said if l.startswith(("MASKIN sky", "MASKIN plate"))]
-        self.assertEqual(lines, ["MASKIN sky", "MASKIN plate"])
+        # the log: the sky's line, then what to know about it (here a large shift), then the gain's line
+        self.assertEqual([l.split(":")[0] for l in said if l.startswith(("MASKIN sky", "MASKIN plate"))], ["MASKIN sky", "MASKIN sky", "MASKIN plate"])
+        self.assertTrue([l for l in said if l.startswith("MASKIN sky")][1].startswith("MASKIN sky: the sky's shift is large beside the key's falloff ("))
 
     def test_left_off_nothing_is_measured_and_the_plate_is_the_very_array_that_was_read(self):
         plate = np.random.default_rng(1).random((8, 8, 3)).astype(np.float32)
@@ -1273,6 +1286,100 @@ class ThePlatesSkyToAGivenColour(Folder):
                     main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in SKY_KEYS}), **theirs))
                 for n in (1, 2, 3):
                     self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
+
+    def test_a_sky_with_its_own_gradient_can_show_a_band_and_the_report_warns_of_it(self):
+        job = make_job(os.path.join(self.folder, "graded"), plate_of=graded_plate)
+        report, said = run(job, SKY_ON)
+        sky = report["sky"]
+        self.assertTrue(sky["applied"])
+        # the fault is real: down the plate's sky the lightness only rises, and in the written frame it falls back
+        # where the sky grades out of the reach (a column clear of the card)
+        self.assertTrue(np.array_equal(card_frame(1)[:SKY_HORIZON, 5:30, 3], np.zeros((SKY_HORIZON, 25), np.uint16)), "the column has to be clear of the card")
+        before = lab_cv(cv2.cvtColor(graded_plate(1), cv2.COLOR_BGR2RGB))[:SKY_HORIZON, 5:30, 0].mean(axis=1)
+        after = lab_cv(out_frame(job, 1))[:SKY_HORIZON, 5:30, 0].mean(axis=1)
+        self.assertGreaterEqual(np.diff(before).min(), -0.5)
+        self.assertLess((after - np.maximum.accumulate(after)).min(), -8.0, "the test plate no longer shows the band")
+        # so the limits say it, and the report warns: from its own numbers, 1.5 x shift / (0.6 x reach) over 1
+        self.assertIn("Where the sky grades out of the reach a band can show, and with a large shift its tones can reverse there. Look at the sky from top to horizon.", sky["limits"][2])
+        far, width, ratio = M.sky_band(sky["shift_lab"], sky["reach"])
+        self.assertAlmostEqual(width, 15.6)
+        self.assertAlmostEqual(far, float(np.sqrt(sky["shift_lab"][1] ** 2 + sky["shift_lab"][2] ** 2 + 0.25 * sky["shift_lab"][0] ** 2)))
+        self.assertGreater(ratio, 1.0)
+        warning = next(w for w in report["warnings"] if w.startswith("the sky's shift is large beside the key's falloff"))
+        self.assertRegex(warning, r"^the sky's shift is large beside the key's falloff: the keyed colour moves \d+\.\d \(in the key's own colour distance, the amount included\) while the key falls from whole to nothing over 15\.6, "
+                                  r"\d+\.\d times the most that keeps the sky's tones in order\. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon\. "
+                                  r"A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate\.$")
+        self.assertTrue(any(l.startswith("MASKIN sky: the sky's shift is large beside the key's falloff (") and l.endswith("Look at the sky from top to horizon") for l in said))
+        # a warning, not a stop: the frames were written and the proof holds
+        self.assertEqual(report["proof"]["levels"], 0)
+        self.assertEqual(len(sky["touched"]["share"]), 3)
+        # a flat sky moved a little: no band is warned of, in the report or in the log
+        near = tuple(float(v) for v in np.clip(M.lab_to_rgb(M.rgb_to_lab(np.array(SKY_BLUE, np.float32)) + np.array([4.0, -1.0, 5.0], np.float32)), 0, 1))
+        calm, calm_said = run(make_job(os.path.join(self.folder, "calm"), plate_of=sky_plate), {**OFF, "sky_r": near[0], "sky_g": near[1], "sky_b": near[2], "sky_amount": 1})
+        self.assertTrue(calm["sky"]["applied"])
+        self.assertLess(M.sky_band(calm["sky"]["shift_lab"], calm["sky"]["reach"])[2], 1.0)
+        self.assertFalse(any("shift is large" in w for w in calm["warnings"]))
+        self.assertFalse(any("shift is large" in l for l in calm_said))
+        # the same large shift at half the amount is half as steep, and a wider reach is gentler
+        self.assertAlmostEqual(M.sky_band([v * 0.5 for v in sky["shift_lab"]], 26.0)[2], ratio / 2)
+        self.assertLess(M.sky_band(sky["shift_lab"], 60.0)[2], ratio)
+        # the line itself: over 1 warns, at 1 or under does not
+        at = {"applied": True, "measured_lab": [50.0, 0.0, -40.0], "reach": 26.0}
+        self.assertEqual(M.sky_cautions({**at, "shift_lab": [0.0, 0.0, 10.3]}), [])
+        self.assertEqual(len(M.sky_cautions({**at, "shift_lab": [0.0, 0.0, 10.5]})), 1)
+        self.assertEqual(M.sky_cautions({"applied": False}), [])
+
+    def test_a_pale_sky_takes_in_pale_stone_and_white_cloth_and_the_report_warns_of_it(self):
+        # two flat blocks in the ground, clear of the card: pale stone and white cloth
+        blocks = lambda sky: (lambda number: cv2.rectangle(sky_plate(number, sky=sky, patch=(2, 180, 34, 215, (0.80, 0.78, 0.74))), (2, 230), (33, 264), (235, 235, 235), -1))
+        stone, cloth = (slice(184, 211), slice(5, 31)), (slice(234, 261), slice(5, 31))
+        target = {"sky_r": 0.55, "sky_g": 0.68, "sky_b": 0.86, "sky_amount": 1}
+        for where in (stone, cloth):
+            self.assertTrue(np.array_equal(card_frame(1)[..., 3][where], np.zeros((27, 26), np.uint16)), "the blocks have to be clear of the card")
+        # a pale haze sky at the resting reach: both blocks are within the reach and move with the sky, and the report warns
+        pale_job = make_job(os.path.join(self.folder, "pale"), plate_of=blocks(SKY_HAZE))
+        pale, pale_said = run(pale_job, {**OFF, **target})
+        before = cv2.cvtColor(blocks(SKY_HAZE)(1), cv2.COLOR_BGR2RGB)
+        self.assertTrue(pale["sky"]["applied"])
+        self.assertLess(M.sky_chroma(pale["sky"]["measured_lab"]), 26.0)
+        for where in (stone, cloth):
+            self.assertGreater(np.abs(out_frame(pale_job, 1)[where].astype(int) - before[where].astype(int)).max(), 10)
+        warning = next(w for w in pale["warnings"] if w.startswith("the plate's sky is pale"))
+        self.assertRegex(warning, r"^the plate's sky is pale \(its colour is \d+\.\d from grey, and the reach is 26\): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it\. Look at the stills\.$")
+        self.assertTrue(any(l.startswith("MASKIN sky: the plate's sky is pale (") for l in pale_said))
+        self.assertIn("With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it.", pale["sky"]["limits"][1])
+        self.assertEqual(pale["proof"]["levels"], 0)
+        # a deep blue sky at the same reach: the same blocks are the very values that were decoded, and nothing is said of a pale sky
+        blue_job = make_job(os.path.join(self.folder, "blue"), plate_of=blocks(SKY_BLUE))
+        blue, blue_said = run(blue_job, {**OFF, **target})
+        before = cv2.cvtColor(blocks(SKY_BLUE)(1), cv2.COLOR_BGR2RGB)
+        self.assertGreaterEqual(M.sky_chroma(blue["sky"]["measured_lab"]), 26.0)
+        for where in (stone, cloth):
+            self.assertTrue(np.array_equal(out_frame(blue_job, 1)[where], before[where]))
+        self.assertFalse(any("is pale" in w for w in blue["warnings"]))
+        self.assertFalse(any("is pale" in l for l in blue_said))
+        # the line is the reach itself
+        at = {"applied": True, "shift_lab": [1.0, 0.0, 1.0], "reach": 26.0}
+        self.assertEqual(M.sky_cautions({**at, "measured_lab": [80.0, 0.0, -26.0]}), [])
+        self.assertEqual(len(M.sky_cautions({**at, "measured_lab": [80.0, 0.0, -25.9]})), 1)
+        self.assertEqual(M.sky_cautions({**at, "reach": 8.0, "measured_lab": [80.0, -1.0, -8.5]}), [])
+
+    def test_whether_the_plate_has_a_sky_is_decided_on_the_share_the_report_gives(self):
+        # 4,999 smooth pixels of 250,000 is 0.019996: the report gives 0.02, and on that number the plate has a sky.
+        # The edge function reads the report's share, so the two cannot disagree at the line.
+        def measure(count):
+            smooth = np.zeros((500, 500), bool)
+            smooth.reshape(-1)[:count] = True
+            with mock.patch.object(M, "read_plate", return_value=np.full((1000, 500, 3), 0.5, np.float32)), mock.patch.object(M, "sky_smooth_top", return_value=smooth):
+                return M.measure_sky(self.folder, [1], 500, 1000)
+        at = measure(4999)
+        self.assertEqual((at["smooth_share"], at["found"]), (0.02, True))
+        self.assertIsNotNone(at["measured_lab"])
+        under = measure(4998)
+        self.assertEqual((under["smooth_share"], under["found"], under["measured_lab"]), (0.01999, False, None))
+        self.assertEqual((measure(5000)["smooth_share"], measure(5000)["found"]), (0.02, True))
+        for got in (at, under):
+            self.assertEqual(got["found"], got["smooth_share"] >= got["least_share"])
 
     def test_the_numbers_are_held_to_their_bounds_and_none_may_be_left_out(self):
         for key, bad in (("sky_r", -0.01), ("sky_g", 1.01), ("sky_b", 2), ("sky_amount", 1.2), ("sky_amount", -0.1), ("sky_reach", 7.9), ("sky_reach", 61), ("sky_reach", True)):

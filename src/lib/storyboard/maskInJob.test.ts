@@ -94,15 +94,26 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", { sky_r: "0.7", sky_g: "0.8", sky_b: "0.8", sky_reach: "7" })).toEqual({ ok: false, errors: ["options.finish.sky_reach must be between 8 and 60."] });
     // said for what they are beside their inputs: a colour shift on the plate that draws no clouds, found by colour, a test
     expect(SKY_FINISH_WORDS).toMatch(/^Sky r, sky g and sky b bring the plate's sky toward a colour you give \(red, green and blue, each 0 to 1\): give all three, or none\./);
-    expect(SKY_FINISH_WORDS).toMatch(/left empty with a colour given it is 1, the whole shift, and 0 leaves the sky as it is/);
     expect(SKY_FINISH_WORDS).toMatch(/measured once for the render, from the smooth part of the top 30% of the plate, and the same measured colour and the same target are used on every frame/);
     expect(SKY_FINISH_WORDS).toMatch(/It shifts colour\. It does not draw clouds, and it does not change the shape of the sky\. The sky is found by its colour, not by its shape/);
     expect(SKY_FINISH_WORDS).toMatch(/\(under 2%\) has no sky to read: nothing is changed and the report says so/);
     expect(SKY_FINISH_WORDS).toMatch(/leave this off for a shot with no sky/);
     expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
     expect(SKY_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|Reinhard|Lab\b|segment/i);
-    // an empty sky colour shows "none" in grey, never a 0 that would read as black; the amount shows the 1 a colour alone gets
-    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "wrap", "shadow"].map(finishPlaceholder)).toEqual(["none", "none", "none", "1", "26", "0.15", "0"]);
+    // a pale sky and a graded sky are said: what else moves, and where a band can show
+    expect(SKY_FINISH_WORDS).toMatch(/with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it/);
+    expect(SKY_FINISH_WORDS).toMatch(/Parts of the sky further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band can show: look at the sky from top to horizon\. The report warns when the shift is large enough for that, and when the plate's sky is pale\./);
+    expect(SKY_FINISH_WORDS).toMatch(/with a scene gain on, the finished sky is the colour given times the gain, not the colour given/);
+    expect(SKY_FINISH_WORDS).toMatch(/Sky amount is how much of the shift is applied: left empty it is 1 when a colour is given, the whole shift, and 0 when none is; 0 leaves the sky as it is\./);
+    expect(SKY_FINISH_WORDS).not.toMatch(/flicker/);
+    // an empty sky colour shows "none" in grey, never a 0 that would read as black; the amount's grey number is what an
+    // empty amount is: 0 with no colour typed (or one or two of the three), 1 once all three are
+    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "wrap", "shadow"].map((key) => finishPlaceholder(key))).toEqual(["none", "none", "none", "0", "26", "0.15", "0"]);
+    expect(finishPlaceholder("sky_amount", {})).toBe("0");
+    expect(finishPlaceholder("sky_amount", { sky_r: "0.748", sky_g: "0.782" })).toBe("0");
+    expect(finishPlaceholder("sky_amount", { sky_r: "0.748", sky_g: "0.782", sky_b: "  " })).toBe("0");
+    expect(finishPlaceholder("sky_amount", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821" })).toBe("1");
+    expect(finishPlaceholder("sky_reach", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821" })).toBe("26");
     // a render's finish in one line: no sky asked is said in words, a sky asked is said as its numbers, an older report says nothing of it
     expect(finishRunWords({ wrap: 0.15, shadow: 0, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 })).toBe("wrap 0.15, shadow 0, the plate's sky as it is");
     expect(finishRunWords({ wrap: 0.15, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 })).toBe("wrap 0.15, sky r 0.748, sky g 0.782, sky b 0.821, sky amount 1, sky reach 26");

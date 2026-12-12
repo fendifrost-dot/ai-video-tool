@@ -152,7 +152,14 @@ describe("mask-in mcp tools", () => {
     expect(queue.description).toMatch(/sky_amount \(0 to 1\) is how much of the shift is applied: with a colour given and no amount it is 1, and at 0 the sky is left as it is\. sky_reach 26 \(8 to 60\) is how far from the plate's own sky colour the shift reaches/);
     expect(queue.description).toMatch(/once for the render the worker measures the plate's own sky colour, the middle colour of the smooth part of the top 30% of the plate on up to 5 plate frames \(the first, the middle and the last among them\)/);
     expect(queue.description).toMatch(/wholly within 0\.4 of the reach, falling smoothly to nothing at the reach, a difference in lightness counting 0\.25; the weight is blurred about 1\.5 px at 1080 wide/);
-    expect(queue.description).toMatch(/It runs before the scene gain, before his shadow and before he is laid over the plate, and it reads nothing of him\./);
+    expect(queue.description).toMatch(/It runs before the scene gain, before his shadow and before he is laid over the plate, and it reads nothing of him: with a scene gain on, the finished sky is the colour asked times the gain, not the colour asked\./);
+    // the key is said for what it is: not an outline found frame by frame, and with an edge in colour where a band can show
+    expect(queue.description).toMatch(/the weight is a rule on colour: it is not an outline found frame by frame\. The key does have an edge, in colour: where the plate's colour passes out of the reach the shift stops, and a band can show there\./);
+    expect(queue.description).not.toMatch(/no edge of its own|no outline of its own|to flicker/);
+    expect(queue.description).toMatch(/With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it\. Look at the stills\. \(3\) parts of the sky further than the reach from its middle colour are not moved/);
+    expect(queue.description).toMatch(/Where the sky grades out of the reach a band can show, and with a large shift its tones can reverse there\. Look at the sky from top to horizon\. \(4\) the plate's own sky colour is read once/);
+    expect(queue.description).toMatch(/\(7\) it is a draft step: a test until the owner judges it\./);
+    expect(queue.description).toMatch(/It warns, without stopping the job, when the shift is large beside the key's falloff \(a band can show where the sky grades out of the reach\) and when the plate's own sky is pale \(stone, white cloth and cloud of about its lightness are then within the reach\)\./);
     expect(queue.description).toMatch(/If under 2% of the pixels looked at are smooth, the plate has no sky to read: nothing of the plate is changed for it, the job goes on, and the report says so\./);
     expect(queue.description).toMatch(/Its limits: \(1\) it shifts colour\. It does not draw clouds, and it does not change the shape of the sky or of anything in it\. \(2\) the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own/);
     expect(queue.description).toMatch(/leave this off for a shot with no sky\./);

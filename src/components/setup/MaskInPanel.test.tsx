@@ -134,7 +134,14 @@ describe("Mask him in, on a guide's row", () => {
     expect(screen.getByTestId("setup-mask-in-sky-help").textContent).toBe(SKY_FINISH_WORDS);
     expect(screen.getByTestId("setup-mask-in-sky-help").textContent).toMatch(/It shifts colour\. It does not draw clouds/);
     expect(screen.getByTestId("setup-mask-in-sky-help").textContent).not.toMatch(/3D|approved|verified/i);
-    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"].map((key) => (screen.getByTestId(`setup-mask-in-finish-${key}`) as HTMLInputElement).placeholder)).toEqual(["none", "none", "none", "1", "26"]);
+    expect(["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"].map((key) => (screen.getByTestId(`setup-mask-in-finish-${key}`) as HTMLInputElement).placeholder)).toEqual(["none", "none", "none", "0", "26"]);
+    // the amount's grey number is what an empty amount is: 0 with no colour typed, 1 once all three are
+    for (const [key, value] of [["sky_r", "0.748"], ["sky_g", "0.782"]]) fireEvent.change(screen.getByTestId(`setup-mask-in-finish-${key}`), { target: { value } });
+    expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("0");
+    fireEvent.change(screen.getByTestId("setup-mask-in-finish-sky_b"), { target: { value: "0.821" } });
+    expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("1");
+    for (const key of ["sky_r", "sky_g", "sky_b"]) fireEvent.change(screen.getByTestId(`setup-mask-in-finish-${key}`), { target: { value: "" } });
+    expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("0");
     expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the sky is left as it is unless a sky colour is given\)$/);
     // the matte shapes are said for what they are: not tracked, typed through the tool, no drawing here yet
     expect(screen.getByTestId("setup-mask-in-matte-shapes-help").textContent).toBe(MATTE_SHAPES_WORDS);

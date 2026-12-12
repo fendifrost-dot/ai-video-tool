@@ -420,7 +420,7 @@ export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, sof
 
 /**
  * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
- * own. The finish is written here as JSON from thirteen plain numbers, which the caller has already held to their
+ * own. The finish is written here as JSON from eighteen plain numbers, which the caller has already held to their
  * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number from 0 to 100 stops the command
  * being built, so no text from a job row reaches the command line. `shadowDir` is the shadow pass's own folder in
  * this job, given only when the finish asks for a shadow.

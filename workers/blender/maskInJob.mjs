@@ -169,10 +169,11 @@ export function maskInReason(stderr) {
 
 /**
  * The lines the composite printed for the job's log: the proof, what the finish changed, the matte, the plate's sky,
- * its gain, his shadow and the grain. Seven at the most are printed, and eight are let through. Pure.
+ * (and, when its numbers call for them, the sky's two things to know), its gain, his shadow and the grain. Nine at
+ * the most are printed, and ten are let through. Pure.
  */
 export function maskInSaid(stdout) {
-  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 8);
+  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 10);
 }
 
 /**

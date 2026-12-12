@@ -1141,8 +1141,15 @@ describe.skipIf(!hasAll)("a mask-in with the plate's sky brought to a colour, fo
     // the sky is two fifths of the plate; the test pattern under it has colours of its own near that blue
     for (const share of touched.share as number[]) expect(share).toBeGreaterThanOrEqual(0.39);
     for (const share of touched.share_full as number[]) expect(share).toBeGreaterThanOrEqual(0.39);
-    expect((sky.limits as string[]).length).toBe(6);
+    expect((sky.limits as string[]).length).toBe(7);
     expect(String((sky.limits as string[])[0])).toMatch(/^it shifts colour\. It does not draw clouds/);
+    expect(String((sky.limits as string[])[2])).toMatch(/Where the sky grades out of the reach a band can show/);
+    // a deep blue sky brought to a pale haze at reach 26 is a large shift beside the key's falloff: the run warns of a band, in
+    // its report and in the job's log, and goes on. Its sky is far from grey, so nothing is said of a pale sky.
+    const warnings = body.maskIn.report.warnings as string[];
+    expect(warnings.filter((w) => /^the sky's shift is large beside the key's falloff: the keyed colour moves [\d.]+ \(in the key's own colour distance, the amount included\) while the key falls from whole to nothing over 15\.6, [\d.]+ times the most that keeps the sky's tones in order\./.test(w))).toHaveLength(1);
+    expect(warnings.some((w) => /sky is pale/.test(w))).toBe(false);
+    expect(said.some((l) => l.event === "mask_in" && /^sky: the sky's shift is large beside the key's falloff \([\d.]+ times the most that keeps the sky's tones in order\): a band can show where the sky grades out of the reach\. Look at the sky from top to horizon$/.test(l.detail))).toBe(true);
     expect(((body.maskIn.report.finish as Rec).order as string[])[0]).toBe("the plate's sky brought toward red 0.748, green 0.782, blue 0.821 (amount 1, reach 26), a colour key on the plate");
     expect(said.some((l) => l.event === "mask_in" && /^sky: the plate's sky brought toward red 0\.748, green 0\.782, blue 0\.821 \(amount 1, reach 26\)\. Its own sky measured as lightness /.test(l.detail))).toBe(true);
     expect(said.some((l) => l.event === "progress" && /reading the plate's own sky colour/.test(l.detail))).toBe(true);

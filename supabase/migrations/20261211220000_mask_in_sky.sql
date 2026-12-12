@@ -24,8 +24,13 @@
 -- security definer and search_path, the same grants. supabase/functions/_shared/maskInJob.test.ts reads this file
 -- and holds it to the worker's rules.
 --
--- An older worker or edge function refuses a finish with these keys in words (it knows thirteen numbers, not
--- eighteen), so the order after a merge is: this migration, the edge functions, the site, then the worker.
+-- Going live (workers/blender/README.md, "Bringing the sky numbers live"): this migration alone is safe at any
+-- time: it only lets five more keys through the door, and a mask-in that names none of them is queued as before.
+-- The edge functions (edit-render-worker-api, avt-mcp) and the Studio worker are another matter. They change
+-- together, in ONE window with no mask-in queued or running: a stored finish is handed to the worker with every
+-- number filled in (eighteen, not thirteen), so in between an old worker refuses every mask-in the new edge
+-- function hands it, and an old edge function refuses every report the new worker sends, sky asked or not.
+-- Anything refused in that window cost $0 and is queued again.
 --
 -- No table, column, policy or grant is added or changed. Safe to run twice.
 

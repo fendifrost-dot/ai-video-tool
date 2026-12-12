@@ -308,7 +308,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
                   {key.replace(/_/g, " ")} ({FINISH_BOUNDS[key][0]} to {FINISH_BOUNDS[key][1]})
-                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={finishPlaceholder(key)} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
+                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={finishPlaceholder(key, finish)} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
                 </label>
               ))}
             </div>

@@ -448,10 +448,15 @@ the sky part of that, on the plate only.
 - **What it does.** Once for the render the job measures the plate's own sky colour: the middle colour of the
   smooth part of the top 30% of the plate, on up to five plate frames. Then every plate pixel is moved toward the
   target by how near its colour is to that measured colour: wholly within 0.4 of the reach, falling smoothly to
-  nothing at the reach. The same measured colour and the same target on every frame, so nothing is found frame by
-  frame and there is no outline of its own to flicker. It runs first, before the gains, his shadow and him.
+  nothing at the reach. The same measured colour and the same target on every frame: it is not an outline found
+  frame by frame. The key does have an edge, in colour: where the plate's colour passes out of the reach the shift
+  stops. It runs first, before the gains, his shadow and him: with a scene gain on, the finished sky is the target
+  times the gain, not the target.
 - **What it does not do.** It shifts colour. It does not draw clouds, and it does not change the shape of the sky.
-  It finds the sky by its colour: water, a reflection or pale blue cloth of a near colour moves with it. It does
+  It finds the sky by its colour: water, a reflection or pale blue cloth of a near colour moves with it, and with
+  a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it. Parts of the sky
+  further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band
+  can show: look at the sky from top to horizon. It does
   not change the light on the ground or the walls, which can then disagree with the new sky. It does not match the
   rest of the plate's colour to another shot.
 - **No sky to read.** If under 2% of the pixels looked at are smooth, nothing of the plate is changed, the job goes
@@ -460,13 +465,18 @@ the sky part of that, on the plate only.
 - **What it does to him.** It changes the plate. Nothing is done to his take's pixels inside the core of his matte
   (the proof, taken with it on). At his soft edge and in the wrap band the picture is a mix of him and the plate
   as finished, as it always is.
-- **How to run it.** Read the target off the plate whose sky the others should match: the colour of a clear patch
-  of its sky, as sRGB 0 to 1. Queue the mask-in on the odd plate with `finish: { sky_r, sky_g, sky_b }`. One
+- **How to run it.** The target is the middle colour of the other sky, as this step's own report prints it for a
+  plate (`sky.measured_rgb`, sRGB 0 to 1): a mask-in on a plate whose sky the others should match, run with a sky
+  colour asked, reports that plate's own sky colour as measured. Queue the mask-in on the odd plate with `finish: { sky_r, sky_g, sky_b }`. One
   change per pass: post it beside the same shot with the numbers off. Read the report's `sky`: the colour it
   measured, and the share of the plate's pixels the key touched on the first, middle and last frame. If the share
   is far more than the sky's share of the picture, or cloth or water moved on the stills, lower `sky_reach` (a try
   on one frame outside the job left his robe and the stone untouched at 26 and began to touch teal cloth at 34).
   If a rim of the old colour is left where the sky meets the roofline, raise it a little, or lower `sky_amount`.
+  The report warns of two things, and neither stops the job: a shift that is large beside the key's falloff (a
+  band can show where the sky grades out of the reach, toward the horizon or a cloud: lower `sky_amount`, or raise
+  the reach and check what else it takes in), and a plate whose own sky is pale (stone, white cloth and cloud of
+  about its lightness are then within the reach: lower the reach, or expect them to move).
   Watch the clip in motion with the song before posting.
 - **Not live yet.** The migration `20261211220000_mask_in_sky.sql`, the two edge functions and the Studio worker go
   up in one window ([`../../workers/blender/README.md`](../../workers/blender/README.md), "Bringing the sky numbers
@@ -478,7 +488,9 @@ the sky part of that, on the plate only.
   not been watched in motion or judged by him.
 - Whether a hand-given shape helps on his footage at all. It has run on synthetic takes only, and it is not tracked.
 - Whether the sky step reads a real plate's sky. Its smoothness numbers were chosen on synthetic pictures; a hazy
-  or cloudy sky may give a small smooth share, and a sky with strong clouds may be keyed in part only. Whether the
+  or cloudy sky may give a small smooth share, and a sky with strong clouds may be keyed in part only. Whether a
+  band shows where a real sky grades out of the reach (it does on a synthetic graded sky with a large shift, and
+  the report warns of it). Whether the
   shifted sky sits with the plate's unchanged light on the ground. Not run on a plate of his.
 - Whether his shadow, on one flat plane at his contact, sits on a generated plate's floor closely enough to read.
   The one render on his footage was cast on the guide's set and showed the fault above; the ground plane has not

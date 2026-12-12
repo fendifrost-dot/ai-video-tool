@@ -1859,13 +1859,22 @@ does not change the shape of the sky or of anything in it.
   plate is changed for it, the job goes on, and the report and a "thing to know" say so.** It is not a failure.
 - *The key, per frame.* For each plate pixel, d = sqrt(da^2 + db^2 + 0.25 x dL^2) from the measured sky colour. The
   weight is 1 within 0.4 x reach and falls smoothly (a smoothstep) to 0 at the reach; it is then blurred 1.5 px at
-  1080 wide (scaled with the frame). It is a rule on colour alone, the same on every frame. It is not a shape found
-  frame by frame, so it has no outline of its own to flicker.
+  1080 wide (scaled with the frame). It is a rule on colour alone, the same on every frame: it is not an outline
+  found frame by frame. **The key does have an edge, in colour.** Where the plate's colour passes out of the reach
+  (a sky grading toward a pale horizon, a cloud) the shift stops, and a band can show there. The steepest the
+  falloff gets is 1.5 / (0.6 x reach) per unit of colour distance, so when 1.5 x shift / (0.6 x reach) is over 1
+  (the shift measured in the key's own distance, the amount included) a colour a little further from the sky's
+  middle colour ends up on the other side of one a little nearer: the tones reverse. OBSERVED on a synthetic sky
+  grading from deep blue to near white, target haze, reach 26: lightness falls back by about 14 of 100 across the
+  band (the reviewer of this change measured 15 on another synthetic sky). The report warns when that ratio is over 1; the
+  warning does not stop the job. A smaller `sky_amount` makes it gentler; so does a wider reach, which takes in
+  more of the plate.
 - *The shift.* Each pixel the key reaches moves, in CIE Lab, by weight x amount x (target - measured sky colour).
   The same measured colour and the same target on every frame. A pixel the key does not reach is the very value
   that was decoded.
 - *Where it runs.* On the plate only, first: before the scene gain, before his shadow and before he is laid over
-  it. It reads nothing of him. The proof is taken as before with it on, and is 0 in the tests and on the kept run.
+  it. **With a scene gain on, the finished sky is the target times the gain (in linear light), not the target**:
+  give the target as the sky should be before the gain, or look at the result. It reads nothing of him. The proof is taken as before with it on, and is 0 in the tests and on the kept run.
   What it does to him is what any plate number does (above): at his soft edge and in the wrap band the picture is
   a mix of him and the plate as finished.
 - *Off is the picture as it was.* With no sky asked no step runs: the plate is the very array that was decoded, and
@@ -1875,13 +1884,24 @@ does not change the shape of the sky or of anything in it.
 - *Its limits, as the report says them.* (1) It shifts colour. It does not draw clouds, and it does not change the
   shape of the sky or of anything in it. (2) The sky is found by its colour, not by its shape: anything else in the
   plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is
-  shifted with it, and a wider reach takes in more of the plate. Look at the stills. (3) The plate's own sky colour
-  is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky there
-  but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky. (4) The same
-  measured colour and the same target are used on every frame: a sky that changes through the shot is shifted as
-  if it did not. (5) Only what the key reaches moves. The ground, the walls and the light on them stay as the plate
-  has them, so the light on the place can disagree with the new sky: look at it. (6) It is a draft step: a test
-  until the owner judges it.
+  shifted with it, and a wider reach takes in more of the plate. With a pale or grey sky, pale stone, white cloth
+  and cloud are within the reach and move with it. Look at the stills. (3) Parts of the sky further than the reach
+  from its middle colour are not moved: a sky that grades from a deep colour to a pale horizon is shifted near its
+  middle colour and left as it is beyond the reach. Where the sky grades out of the reach a band can show, and
+  with a large shift its tones can reverse there. Look at the sky from top to horizon. (4) The plate's own sky
+  colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky
+  there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky. (5)
+  The same measured colour and the same target are used on every frame: a sky that changes through the shot is
+  shifted as if it did not. (6) Only what the key reaches moves. The ground, the walls and the light on them stay
+  as the plate has them, so the light on the place can disagree with the new sky: look at it. (7) It is a draft
+  step: a test until the owner judges it.
+- *A pale sky takes in neutral things.* The reach is a distance from the plate's own sky colour. A deep blue sky
+  is far from grey, so stone and white cloth are outside a reach of 26. A pale haze sky (about 80, -1, -6) is
+  nearly grey, and then they are inside it: the reviewer of this change measured a key of 0.76 on pale stone, 0.71
+  on mid-grey stone and 1.00 on a white robe at reach 26 (OBSERVED, the reviewer's numbers; against a deep blue sky
+  the same things key 0.00). On the plate layer that cannot reach him, but it does move the stone and any cloth in the
+  plate. The report warns when the measured sky's colour is nearer grey than the reach (sqrt(a^2 + b^2) under
+  `sky_reach`); the warning does not stop the job. Lower the reach, or expect the pale parts of the plate to move.
 - *Why on the plate only.* A try on one frame outside this job (by the agent that runs the build; OBSERVED, not in
   the repo) left his robe and the stone untouched at reach 26 and began to touch teal cloth at 34. On the plate
   layer a key that wide still cannot reach him: he is laid over afterwards.
@@ -1891,19 +1911,24 @@ does not change the shape of the sky or of anything in it.
   and on every guide frame the share of the plate's pixels the key touched (a weight of 0.01 or more) and the share
   it took fully, with the first, middle and last said in the "thing to know". `edit-render-worker-api` holds each
   of these to what the mask-in asked: the target worked out again from the numbers asked, the shift as the amount
-  times the difference, the frames it must have been read on, and "found" against the 2%.
+  times the difference, the frames it must have been read on, and "found" against the 2% (the script decides
+  "found" on the share as the report gives it, to five places, so the two cannot disagree at the line). The two
+  warnings above (a large shift, a pale sky) are worked out from the report's own numbers on both sides.
 - *Time.* OBSERVED on this machine on a synthetic noise frame: about 0.4 s a frame at 1080 by 1920 and 0.2 s at 720
   by 1280, so under a minute more for a 131-frame shot. Not measured on a real plate.
 - *The smoothness numbers are not tuned on a real plate.* 0.5, 2 px and 3 px were chosen on synthetic pictures
   (a flat colour, a gradient, noise, test bars). A hazy or cloudy real sky may give a smaller smooth share than
   expected; the report gives the share, and under 2% the job says the plate has no sky.
 
-**Bringing the sky numbers live.** As with the earlier numbers: a worker from before them refuses a job whose
-finish names them, the door refuses them until its migration is in, and `edit-render-worker-api` refuses a report
-whose finish has thirteen settings or no `sky` record. So the migration `20261211220000_mask_in_sky.sql` (through
-Lovable), `edit-render-worker-api` and `avt-mcp` (redeployed), and the Studio worker (pulled and restarted) go up
-in one window with no mask-in queued or running; the front end is published for the panel's fields and words.
-Anything refused in that window cost $0 and is queued again. Merging does none of these.
+**Bringing the sky numbers live.** The migration `20261211220000_mask_in_sky.sql` (through Lovable) is safe by
+itself at any time: it only lets five more keys through the door, and until it is in the door refuses them. The
+rest goes up in ONE window with no mask-in queued or running: `edit-render-worker-api` and `avt-mcp` (redeployed)
+and the Studio worker (pulled and restarted). In between, every mask-in is refused, sky asked or not: a stored
+finish is handed to the worker with every number filled in, so a worker from before these numbers refuses every
+job the new edge function hands it (eighteen numbers where it knows thirteen), and an edge function from before
+them refuses every report the new worker sends (eighteen settings and a `sky` record it did not ask for). The
+front end is published for the panel's fields and words. Anything refused in that window cost $0 and is queued
+again. Merging does none of these.
 
 **Bringing the five plate numbers live.** As with the matte numbers: a worker from before them refuses a job whose
 options name them, and `edit-render-worker-api` refuses a report whose finish has eight settings. The Studio worker

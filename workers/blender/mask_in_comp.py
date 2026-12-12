@@ -35,7 +35,9 @@ What it does on every guide frame, in order:
      b. on every plate frame a soft colour key: how far each pixel's colour is from the measured sky colour
         (lightness counts a quarter), fully in within 0.4 of the reach, falling smoothly to nothing at the
         reach (sky_reach), then blurred about 1.5 px at 1080 wide. It is a key on colour alone, the same rule
-        on every frame, not a shape found frame by frame, so it has no edge of its own to flicker;
+        on every frame: it is not an outline found frame by frame. The key does have an edge, in colour:
+        where the plate's colour passes out of the reach (the sky grading toward a horizon, a cloud), the shift
+        stops, and a band can show there (SKY_LIMITS; the report warns when the shift is large);
      c. keyed pixels move by key x sky_amount x (the target colour - the measured sky colour). The same
         measured colour and the same target on every frame.
      It shifts colour. It does not draw clouds and it does not know what is sky: anything in the plate of the
@@ -200,10 +202,12 @@ SKY_LIGHTNESS = 0.25          # how much a difference in lightness counts in the
 SKY_BLUR = 1.5                # px at 1080 wide: the key is blurred this much
 SKY_TOUCHED = 0.01            # a pixel counts as touched by the key from this weight up: it moved by a hundredth of the shift or more
 SKY_FULL = 0.999              # a pixel is fully keyed from this weight up
-# The same six sentences as maskIn.mjs MASK_IN_SKY_LIMITS (maskIn.test.ts holds them together).
+SKY_STEEPEST = 1.5            # the steepest the key's smooth falloff gets, as a share of its width per unit of colour distance
+# The same seven sentences as maskIn.mjs MASK_IN_SKY_LIMITS (maskIn.test.ts holds them together).
 SKY_LIMITS = [
     "it shifts colour. It does not draw clouds, and it does not change the shape of the sky or of anything in it.",
-    "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. Look at the stills.",
+    "the sky is found by its colour, not by its shape: anything else in the plate whose colour is within the reach of the sky's own (water, a reflection, pale blue cloth or paint) is shifted with it, and a wider reach takes in more of the plate. With a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it. Look at the stills.",
+    "parts of the sky further than the reach from its middle colour are not moved: a sky that grades from a deep colour to a pale horizon is shifted near its middle colour and left as it is beyond the reach. Where the sky grades out of the reach a band can show, and with a large shift its tones can reverse there. Look at the sky from top to horizon.",
     "the plate's own sky colour is read once, from the smooth part of the top 30% of the plate on a few of its frames. A plate with no sky there but a smooth wall or ceiling would have that read as its sky: leave this off for a shot with no sky.",
     "the same measured colour and the same target are used on every frame: a sky that changes through the shot is shifted as if it did not.",
     "only what the key reaches moves. The ground, the walls and the light on them stay as the plate has them, so the light on the place can disagree with the new sky: look at it.",
@@ -353,14 +357,16 @@ def measure_sky(plate_dir, shown, width, height):
         looked += smooth.size
         kept.append(lab[:smooth.shape[0]][smooth])
     values = np.concatenate(kept) if kept else np.zeros((0, 3), np.float32)
-    share = float(len(values)) / looked if looked else 0.0
+    # the share as the report gives it (5 places), and "found" decided on that very number: the edge function reads
+    # the report's share and must come to the same answer at the line
+    share = round(float(len(values)) / looked, 5) if looked else 0.0
     found = share >= SKY_LEAST
     measured = [round(float(v), 2) for v in np.median(values, axis=0)] if found else None
     return {
         "found": found,
         "measured_lab": measured,
         "measured_rgb": None if measured is None else [round(float(v), 3) for v in np.clip(lab_to_rgb(np.array(measured, np.float32)), 0.0, 1.0)],
-        "smooth_share": round(share, 5),
+        "smooth_share": share,
         "least_share": SKY_LEAST,
         "top_share": SKY_TOP,
         "sampled_frames": guide_frames,
@@ -810,6 +816,45 @@ def sky_record(settings, measure, sky, touched_px, full_px, frames, width, heigh
     return said
 
 
+def sky_band(shift_lab, reach):
+    """How steep the sky's shift is beside the key's falloff, from the report's own numbers: (far, width, ratio).
+    `far` is the shift in the key's own colour distance (the amount included), `width` the distance over which the
+    key falls from whole to nothing, and ratio = SKY_STEEPEST x far / width. Over 1, a colour a little further
+    from the sky's middle colour can end up on the other side of one a little nearer: tones reverse where the sky
+    grades out of the reach, and a band shows. maskIn.mjs maskInSkyBand does the same arithmetic in the same order."""
+    far = math.sqrt(shift_lab[1] * shift_lab[1] + shift_lab[2] * shift_lab[2] + SKY_LIGHTNESS * (shift_lab[0] * shift_lab[0]))
+    width = reach * (1.0 - SKY_INNER)
+    return far, width, SKY_STEEPEST * far / width
+
+
+def sky_chroma(lab):
+    """How far a CIE Lab colour is from grey: sqrt(a^2 + b^2). maskIn.mjs maskInSkyChroma."""
+    return math.sqrt(lab[1] * lab[1] + lab[2] * lab[2])
+
+
+def sky_cautions(sky_said):
+    """Two things to know about a sky shift, each said only when its numbers call for it, and neither stops the
+    job. (1) The shift is large beside the key's falloff: a band, with its tones reversed, can show where the sky
+    grades out of the reach. (2) The plate's own sky is pale: its colour is nearer grey than the reach, so pale
+    stone, white cloth and cloud of about its lightness are within the reach. Worked out from the report's own
+    numbers (shift_lab, measured_lab, reach), so maskIn.mjs maskInSkyCautions says the same from the report.
+    Each is (the short line for the job's log, the whole sentence for the report)."""
+    if not sky_said.get("applied"):
+        return []
+    said = []
+    far, width, ratio = sky_band(sky_said["shift_lab"], sky_said["reach"])
+    if ratio > 1.0:
+        said.append((f"the sky's shift is large beside the key's falloff ({ratio:.1f} times the most that keeps the sky's tones in order): a band can show where the sky grades out of the reach. Look at the sky from top to horizon",
+                     f"the sky's shift is large beside the key's falloff: the keyed colour moves {far:.1f} (in the key's own colour distance, the amount included) while the key falls from whole to nothing over {width:.1f}, "
+                    f"{ratio:.1f} times the most that keeps the sky's tones in order. Where the sky grades out of the reach, toward a horizon or a cloud, its tones can reverse and a band can show: look at the sky from top to horizon. "
+                    "A smaller sky_amount makes it gentler; so does a wider sky_reach, which takes in more of the plate."))
+    chroma = sky_chroma(sky_said["measured_lab"])
+    if chroma < sky_said["reach"]:
+        said.append((f"the plate's sky is pale ({chroma:.1f} from grey, reach {short(sky_said['reach'])}): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it",
+                     f"the plate's sky is pale (its colour is {chroma:.1f} from grey, and the reach is {short(sky_said['reach'])}): stone, white cloth and cloud of about its lightness are within the reach and were shifted with it. Look at the stills."))
+    return said
+
+
 def sky_line(settings, sky_said):
     """The plate's sky in one phrase (maskIn.mjs maskInSkyLine says the same from the report)."""
     if not sky_on(settings):
@@ -1069,6 +1114,8 @@ def run(args):
         print(f"MASKIN sky: the plate's sky brought toward red {short(settings['sky_r'])}, green {short(settings['sky_g'])}, blue {short(settings['sky_b'])} (amount {short(settings['sky_amount'])}, reach {short(settings['sky_reach'])}). "
               f"Its own sky measured as {lab_words(sky_said['measured_lab'])}. The key touched {at['first'] * 100:.1f}%, {at['middle'] * 100:.1f}% and {at['last'] * 100:.1f}% of the plate on the first, middle and last frame. "
               "A colour shift on the plate only, no clouds drawn. A test until the owner judges it", flush=True)
+        for brief, _whole in sky_cautions(sky_said):
+            print(f"MASKIN sky: {brief}", flush=True)
     elif sky_said["asked"]:
         print(f"MASKIN sky: a sky colour was asked for and the plate has no sky to read ({sky_said['smooth_share'] * 100:.1f}% of the top of the plate is smooth; {SKY_LEAST * 100:g}% is the least). Nothing of the plate was changed for it", flush=True)
 
@@ -1152,6 +1199,7 @@ def run(args):
                         f"The plate's own sky measured as {lab_words(sky_said['measured_lab'])}, read {sky_said['how']} ({sky_said['smooth_share'] * 100:.1f}% of the pixels looked at were smooth); the target is {lab_words(sky_said['target_lab'])}. "
                         f"The key touched {at['first'] * 100:.1f}% of the plate's pixels on the first frame, {at['middle'] * 100:.1f}% on the middle and {at['last'] * 100:.1f}% on the last (from {sky_said['touched']['share_least'] * 100:.1f}% to {sky_said['touched']['share_most'] * 100:.1f}% over the shot). {PLATE_EDGE} "
                         "Its limits: " + " ".join(f"({i + 1}) {l}" for i, l in enumerate(SKY_LIMITS)))
+        warnings.extend(whole for _short, whole in sky_cautions(sky_said))
     elif sky_said["asked"]:
         warnings.append(sky_said["what"][0].upper() + sky_said["what"][1:])
     if gain is not None:
