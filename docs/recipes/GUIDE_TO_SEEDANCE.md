@@ -526,8 +526,23 @@ What it does not do. It reads the plate's sky colour and nothing else of the pla
 plate is lit from, and how hard its light is, are still checked by eye.** His own shade in the relight is an
 outline rule, not geometry: look at his lap, his hands and his shoulders. The contact shadow does not know the
 floor. A plate already darker than the scene is not brightened; the report says so. A match with no passes does
-not relight him. It has run on synthetic pictures only; the first picture from it is judged by him like any
-draft. Detail and going live: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Contact
+not relight him. The first picture from it is judged by him like any draft.
+
+**The first runs on his footage (Meditate scene 1, A2, B3 and B4/B5, 11 Dec 2026). OBSERVED, not judged by him.**
+One call each: `match: true` and `relight` with the take's two Beeble passes. Proof 0 on all three. The relight's
+ratio on him ran 0.40 to 2.60 (mean 0.75 to 0.85), changed by under 1% from one frame to the next, and clipped
+almost nothing. The gain came out different on each plate, which is the point of working it out: 0.709 on A2
+(sky lightness 85.3), 0.806 on B4/B5 (81.0), and 1 on B3 (71.9, already darker than the scene's 74.3: the tool
+does not brighten a plate, and says so). No sky was shifted (all three within 12). Seen on sheets, not in motion:
+his face goes into shade and his crown takes the light, as on the approved ending; his robe is darker and less
+strong in colour (saturation 0.8); his trousers shade unevenly where the outline rule ends. On B4/B5 contact 0.5
+darkened the pale strip under his cushion (163 to 130) and did not close it. A second run at contact 0.85
+brought it to 80 to 109, level with the slab below (job `d2376eca`). The process is saved in AVT as the draft skill
+`match-to-the-scene` (not published).
+
+**The light record was written by a direct update** on that day (through Lovable SQL, inside the door's bounds),
+because the agent session's tool list was older than `set_light_save`. A session started after the redeploy has
+the tool; use it. Detail and going live: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Contact
 shadow, relight and match to the scene".
 
 ### What is not known
