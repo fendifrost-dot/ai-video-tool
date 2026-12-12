@@ -1,0 +1,21 @@
+{
+  "method": "rack_shadow",
+  "note": "Sun direction measured on frame 126 of t4r1. video (optional) re-fills the floor under the rails.",
+  "free_settings": {
+    "src_dir": "terrace/t4r1",
+    "out_dir": "out/t4r1sh",
+    "bare_racks_card": "terrace/t3/racks_bare_rgba.png",
+    "video": null,
+    "first": 100,
+    "last": 102,
+    "sun_az_deg": 10,
+    "sun_el_deg": 40,
+    "rack_distance_m": 6.03,
+    "camera": {
+      "f": 1564.45,
+      "cx": 540.0,
+      "cy": 926.0,
+      "h": 1.0
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "method": "build_b3_encode",
+  "note": "Relative to the Meditate work root (the Studio avt_work/meditate_2026-11-26). The locked file needs a keyframe on locked_from_frame; it is only read.",
+  "free_settings": {
+    "graded_npy": "ending_b3/work/A_graded.npy",
+    "locked_video": "renders_perfmatch_2026-12-04/ending_graded_v4_zoomout_continuous.mp4",
+    "locked_from_frame": 472,
+    "out_video": "out/ending_b3_port.mp4"
+  }
+}

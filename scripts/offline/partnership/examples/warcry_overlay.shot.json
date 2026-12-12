@@ -1,0 +1,14 @@
+{
+  "method": "warcry_overlay",
+  "note": "Frame counts are the script defaults. The exact background, storm and first frame of the delivered first pass were not recorded in the script.",
+  "free_settings": {
+    "foreground": "warcry/warcry_original_1080.mp4",
+    "alpha": "warcry/switchx/switchx_alpha.mp4",
+    "background": "plates/background.mp4",
+    "background_first_frame": 0,
+    "storm": "plates/storm.mp4",
+    "frames": 127,
+    "burst_frame": 88,
+    "output": "out/c062_c063_warcry_overlay.mp4"
+  }
+}

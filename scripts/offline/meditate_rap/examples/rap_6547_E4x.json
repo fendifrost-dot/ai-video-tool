@@ -1,0 +1,61 @@
+{
+ "method": "rap_6547",
+ "note": "E4x (chain_NM2.sh, 6 Dec): take k2629-2724, plate T4 frames 62-157, zoom 1.0. Paths are relative to --work.",
+ "free_settings": {
+  "shot_tag": "E4x",
+  "shot_dir": "rap/E4x_port",
+  "take": "takes/IMG_6547.MOV",
+  "k0": 2629,
+  "k1": 2724,
+  "song": "MEDITATE_cut_0-158.00.wav",
+  "pillow_static": "him/pillow_static.png",
+  "pillow_decorated": "him/pillow_decorated_reg.png",
+  "pillow_foot": "him/pillow_foot.npy",
+  "ref_take_video": "shot1c/take4k_6547_f35-43.mp4",
+  "ref_alpha_video": "shot1c/alpha4k_e_holes.mp4",
+  "check_raw_dir": "s05/take_raw",
+  "earring_add": "s05/earring_add.png",
+  "locked_take_dir": "him/take_pillow",
+  "locked_alpha_dir": "him/alpha_pillow",
+  "locked_placed_dir": "him/placed4k",
+  "passes_parts": [
+   {
+    "dir": "rap/E3/beeble/passes",
+    "first": 10,
+    "last": 53
+   },
+   {
+    "dir": "rap/E4/beeble/passes"
+   }
+  ],
+  "merged_passes": "rap/E4x_port_passes",
+  "passes": "rap/E4x_port_passes",
+  "vps_solved": "shot1b/cam/vps_6547_solved.json",
+  "relight_model": "beeble_test/relight/model.npz",
+  "take_to_placed_h": "relight_sunB/take_to_placed_H.npy",
+  "fold_dump": "integrate/fold_dump.npy",
+  "shot_layers": "terrace/layers_rap_E4x_port",
+  "plate_layers": "terrace/layers_6547_t4",
+  "plate_total": 361,
+  "plate_first": 62,
+  "plate_step": 1,
+  "card_layers": "terrace/layers_6547_h1s2",
+  "plate_still": "terrace/weapons_6547c/plate_weapons.jpg",
+  "clean_still": "terrace/weapons_6547c/clean_weapons.jpg",
+  "racks": "terrace/t4/racks_E4x_port",
+  "racks_seq": "terrace/t4/racks_seq",
+  "zoom0": 1.0,
+  "zoom1": 1.0,
+  "shadow_dir": "him/shadow_ones",
+  "static_sky": true,
+  "models": "models",
+  "face_sheet_seconds": "0.3,1.5,2.7,3.8",
+  "song_frames": "0-95",
+  "label": "E4x graded",
+  "plate_id": "T4",
+  "look_dir": "rap/E4x_port_look",
+  "previews_dir": "rap/previews_port",
+  "avt_user": "<user uuid>",
+  "avt_project": "<project uuid>"
+ }
+}

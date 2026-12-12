@@ -1,0 +1,7 @@
+{
+  "fps": 24,
+  "crf": 16,
+  "preset": "slow",
+  "timescale": 12288,
+  "sws_flags": "accurate_rnd+full_chroma_int+bicubic"
+}

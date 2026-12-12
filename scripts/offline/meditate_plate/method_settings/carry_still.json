@@ -1,0 +1,8 @@
+{
+  "smooth": 2,
+  "pad_px": 40,
+  "colour_full": 14.0,
+  "colour_off": 26.0,
+  "flow_full_px": 2.0,
+  "flow_off_px": 5.0
+}

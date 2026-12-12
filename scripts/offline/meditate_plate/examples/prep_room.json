@@ -1,0 +1,15 @@
+{
+  "method": "prep_room",
+  "note": "Placeholders: roi and match are read off each plate (x0,y0,x1,y1 on the plate).",
+  "free_settings": {
+    "fight_video": "fight/fight.mp4",
+    "plate": "plates/plate_1080.png",
+    "out_dir": "out/fight_reg",
+    "roi": "0,1400,1080,1920",
+    "match": "300,1500,800,1700",
+    "frames": 0,
+    "exclude_mask": null,
+    "grey": "",
+    "target": ""
+  }
+}
