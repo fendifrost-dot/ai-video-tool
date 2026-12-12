@@ -198,6 +198,13 @@ Tick each line in the chat with its evidence. A line that cannot be ticked: stop
    `options.take_frame_map` is `"index"`, which pairs them by frame number as they are and changes his speed
    against the song. Use the original take where there is one: a take that is already a placed or derived copy is
    resampled once more by this job, and the report warns when the asset's row says so.
+   **The take keeps its own colour outside his outline** (his room, or the placement's own edge colour): the matte
+   does the cut. A take already cut or multiplied to black by a soft matte carries black in his soft edge, the
+   mask-in multiplies it by the matte once more, and a dark hairline shows round him on a bright plate. OBSERVED on
+   Meditate A2, 11 Dec 2026: jobs `38222bb3` and `578f85e3` (take `851b599a`, cut to black) drew the line round his
+   scalp, shoulder and robe; `c751cbb1`, `1d5c3754` and `0ed8bd3d` (take `82d76603`, his room kept, same matte) did
+   not. The report's `matte.cut_to_black` count read 0 on both: it finds a hard cut to black, not a take darkened in
+   proportion to a soft matte, so it does not catch this. Look at the head still.
    (`avt_upload_asset` / `avt_file_asset`; the matte from `matte-video-proxy`, as delivered). The card's
    `start_frame` and `count` put the right take frames on the guide's frames: his mouth on the song is the take's own
    sync, so the card's first take frame is the take frame at the shot's song time (`performance_syncs`).
