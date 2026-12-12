@@ -56,6 +56,7 @@ import {
   bucketOfStoredAsset,
   signAssets,
 } from "../_shared/editMedia.ts";
+import { acceptNativeReport, isNativeKind, locateNativeInput, nativeOutputPath, planNativeJob } from "../_shared/nativeJobs.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
@@ -352,6 +353,62 @@ serve(async (req) => {
         inputs: { original: { assetId: items.value.original.assetId, signedUrl: originalUrl }, swap: { assetId: items.value.swap.assetId, signedUrl: swapUrl } },
         upload: { path: outPath, signedUrl: up.signedUrl, token: up.token },
       });
+    }
+
+    // vfx, beat_cut, lens_look, and qc. Inputs are this project's files, signed here.
+    // A picture goes to a new object (upsert false). A report has no upload.
+    if (isNativeKind(row.job_kind)) {
+      const jobProject = typeof row.project_id === "string" ? row.project_id : "";
+      const planned = planNativeJob(String(row.job_kind), (row.settings ?? {}) as Record<string, unknown>, Array.isArray(row.input_asset_ids) ? (row.input_asset_ids as string[]) : []);
+      if (!planned.ok) {
+        await failRow(row.id, planned.error);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) {
+        await failRow(row.id, "the job names a project that is not its user's");
+        return json(200, { ok: true, render: null, skipped: row.id });
+      }
+      const ids = Array.isArray(row.input_asset_ids) ? (row.input_asset_ids as string[]) : [];
+      const inputs: { role: string; assetId: string; signedUrl: string }[] = [];
+      if (ids.length) {
+        const { data: assets, error: assetsErr } = await db
+          .from("project_assets")
+          .select("id,user_id,project_id,asset_type,file_url,metadata_json,footage_role")
+          .in("id", ids)
+          .eq("user_id", row.user_id)
+          .eq("project_id", jobProject);
+        if (assetsErr) {
+          await failRow(row.id, `the inputs could not be read (${assetsErr.message})`);
+          return json(200, { ok: true, render: null, skipped: row.id });
+        }
+        const found = (assets ?? []) as Record<string, unknown>[];
+        for (let index = 0; index < planned.value.roles.length; index++) {
+          const role = planned.value.roles[index];
+          const asset = found.find((item) => typeof item.id === "string" && item.id.toLowerCase() === String(ids[index]).toLowerCase());
+          const located = locateNativeInput(role, asset, { userId: row.user_id, projectId: jobProject }, (item) => bucketOfStoredAsset(item as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+          if (!located.ok) {
+            await failRow(row.id, located.error);
+            return json(200, { ok: true, render: null, skipped: row.id });
+          }
+          const { data: signedOne } = await db.storage.from(located.value.bucket).createSignedUrl(located.value.path, SIGN_TTL_SECONDS);
+          if (!signedOne?.signedUrl) {
+            await failRow(row.id, `the ${role} file could not be signed`);
+            return json(200, { ok: true, render: null, skipped: row.id });
+          }
+          inputs.push({ role, assetId: located.value.assetId, signedUrl: signedOne.signedUrl });
+        }
+      }
+      let upload: { path: string; signedUrl: string; token: string } | null = null;
+      if (planned.value.video) {
+        const path = nativeOutputPath(row.user_id, jobProject, row.id, Number(row.attempts) || 1);
+        const { data: up, error: upErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: false });
+        if (upErr || !up) {
+          await failRow(row.id, "the output could not be signed");
+          return json(200, { ok: true, render: null, skipped: row.id });
+        }
+        upload = { path, signedUrl: up.signedUrl, token: up.token };
+      }
+      return json(200, { ok: true, render: row, inputs, upload });
     }
 
     // A take sync (SQL queue_take_sync) names two assets and nothing else. The two files are read again from
@@ -1805,12 +1862,51 @@ serve(async (req) => {
     });
   }
 
+  if (body.action === "complete" && (row.job_kind === "qc" || row.job_kind === "beat_cut" || row.job_kind === "lens_look")) {
+    const planned = planNativeJob(String(row.job_kind), (row.settings ?? {}) as Record<string, unknown>, Array.isArray(row.input_asset_ids) ? (row.input_asset_ids as string[]) : []);
+    if (planned.ok && planned.value.reportOnly) {
+      const jobProject = (row.project_id as string) || "";
+      if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+        await failRow(renderId, "this worker does not run jobs for this account or project");
+        return json(403, { ok: false, error: "not_this_workers_job" });
+      }
+      const accepted = row.job_kind === "beat_cut"
+        ? acceptNativeReport("beat_cut", body as Record<string, unknown>)
+        : row.job_kind === "qc"
+          ? acceptNativeReport("qc", body as Record<string, unknown>)
+          : body.report && typeof body.report === "object" && !Array.isArray(body.report) && typeof body.sha256 === "string"
+            ? { ok: true as const, value: { sha256: body.sha256, result: body.report as Record<string, unknown> } }
+            : { ok: false as const, error: "a lens look with no picture finishes with its report" };
+      if (!accepted.ok) {
+        await failRow(renderId, accepted.error);
+        return json(400, { ok: false, error: "report_refused", message: accepted.error });
+      }
+      const previous = String(row.log_text ?? "");
+      const line = row.job_kind === "qc"
+        ? `qc ${accepted.value.result.pass === true ? "pass" : "fail"}`
+        : row.job_kind === "beat_cut"
+          ? "beat_cut; song audio untouched"
+          : "lens_look report";
+      const settings = { ...((row.settings as Record<string, unknown> | null) ?? {}), result: accepted.value.result };
+      const { error } = await db.from("edit_renders").update({
+        status: "complete",
+        progress: 1,
+        log_text: `${previous}${previous ? "\n" : ""}${line}`.slice(-8000),
+        settings,
+        finished_at: new Date().toISOString(),
+        error: null,
+      }).eq("id", renderId);
+      return json(error ? 500 : 200, { ok: !error, sha256_match: !error, sha256: accepted.value.sha256, reportOnly: true });
+    }
+  }
+
   if (body.action === "complete") {
     const sha256 = typeof body.sha256 === "string" ? body.sha256 : "";
     if (!/^[0-9a-f]{64}$/.test(sha256)) return json(400, { ok: false, error: "sha256_required" });
     const isPutback = row.job_kind === "putback";
+    const nativeVideo = row.job_kind === "vfx" || row.job_kind === "lens_look";
     // a put-back's project is the row's own column, the same one the claim signed for; an edit's is its sequence's
-    const projectId = isPutback
+    const projectId = isPutback || nativeVideo
       ? ((row.project_id as string) || "")
       : (row.plan as { sequence?: { projectId?: string } })?.sequence?.projectId || (row.project_id as string) || "";
     // the same checks as at the claim: this worker runs this account's jobs, and the project is that account's
@@ -1818,7 +1914,11 @@ serve(async (req) => {
       await failRow(renderId, "this worker does not run jobs for this account or project");
       return json(403, { ok: false, error: "not_this_workers_job" });
     }
-    const path = isPutback ? putbackOutputPath(row.user_id, projectId, row.id, Number(row.attempts) || 1) : `${row.user_id}/${projectId}/renders/${row.id}.mp4`;
+    const path = isPutback
+      ? putbackOutputPath(row.user_id, projectId, row.id, Number(row.attempts) || 1)
+      : nativeVideo
+        ? nativeOutputPath(row.user_id, projectId, row.id, Number(row.attempts) || 1)
+        : `${row.user_id}/${projectId}/renders/${row.id}.mp4`;
     const { data: check, error: checkErr } = await db.storage
       .from(OUTPUT_BUCKET)
       .createSignedUrl(path, 60);
@@ -1863,7 +1963,9 @@ serve(async (req) => {
           ? putbackNote(putback)
           : row.job_kind === "blender"
             ? `Blender review draft, method ${String((row.settings as { method_id?: string } | null)?.method_id ?? "")} ($0, not selected)`
-            : `Timeline ${row.kind} render (free, ffmpeg worker)`,
+            : nativeVideo
+              ? `${row.job_kind} (free, worker). The song audio was not moved. Film grain passes: ${Number((body.probe as { grain_passes?: number } | null)?.grain_passes ?? 0)}. Not selected.`
+              : `Timeline ${row.kind} render (free, ffmpeg worker)`,
         metadata_json: {
           bucket: OUTPUT_BUCKET,
           edit_render_id: row.id,

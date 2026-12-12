@@ -15,4 +15,4 @@ The worker feeds one chunk of frames at a time. These modules do not load a whol
 
 `python3 scripts/vfx/test_vfx.py` runs the synthetic checks. It does not launch Blender and it does not upload.
 
-Effect names and default params are `EFFECTS` in `library.py`. The catalog rows in AVT point `code_ref` at those names. Storing the row does not run the effect. A job pins the skill version and names the worker.
+Effect names are `EFFECTS` in `library.py`. The catalog rows in AVT point `code_ref` at those names. The example numbers in `EFFECTS` are not defaults: a job uses only the params the shot set. Storing the row does not run the effect. A `vfx` job on the edit-render worker does (`workers/edit-render/README.md`). `python3 scripts/vfx/sync_effect_presets.py --check` confirms `effect_catalog.json` still matches the code.

@@ -295,6 +295,12 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
   `shoot_guide.py`; `docs/recipes/LENS_LOOK.md`). Before `lens_look.py` is ever run by a worker on rows of
   `edit_renders`, its inputs must be server-resolved file paths, never row-carried strings: today it accepts only
   local files (absolute paths, `-protocol_whitelist file`) because the operator supplies them.
+- **Moved (2026-12-12):** `vfx`, `beat_cut`, `qc`, and `lens_look` can be queued on `edit_renders` and claimed by
+  the edit-render worker (`scripts/jobs/native_dispatch.py`). The worker API signs asset ids for that user's
+  project. A path in settings is refused. Film grain is one last pass. QC does not fail a clip for framing drift
+  or a soft close-up. Not live until Lovable's SQL editor applies `20261212180000_native_job_runners.sql`, the
+  `edit-render-worker-api` and `avt-mcp` functions are redeployed, and the Studio worker is restarted with
+  `AVT_WORKER_KINDS` including those kinds. The put-back DoD above is unchanged.
 - **Pointer:** `docs/handoffs/HANDOFF_AVT_BUILT_IN_METHODS_2026-11-19.md` §4; the design note above.
 - **DoD (target):** a put-back queued from the app or the MCP runs on a registered worker, files a clip only with
   proof 0 recorded on the asset, the c033 fixture reproduces through it, a whole-frame Dress output cannot be made a

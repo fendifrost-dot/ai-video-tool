@@ -2,9 +2,10 @@
 import { checkCompatibility, parseDependencies, type ToolManifest } from "../_shared/skillDeps.ts";
 import { gateJob, parseSkillSchema, taskForCall, type SkillPin } from "../_shared/skillGate.ts";
 import { assetsToFetch, evictionPlan, isProtected, type CacheEntry } from "../_shared/workerCache.ts";
+import { planNativeJob } from "../_shared/nativeJobs.ts";
 import { planPutback } from "../_shared/putback.ts";
 
-export const JOB_KINDS = ["edit", "vfx", "qc", "blender", "beat_cut", "putback"] as const;
+export const JOB_KINDS = ["edit", "vfx", "qc", "blender", "beat_cut", "putback", "lens_look"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +50,10 @@ export function planJobSubmit(args: Record<string, unknown>, deps: unknown, mani
   if (args.job_kind === "putback") {
     const putback = planPutback(args.settings, inputs);
     if (!putback.ok) return fail(putback.error);
+  }
+  if (args.job_kind === "vfx" || args.job_kind === "beat_cut" || args.job_kind === "lens_look" || args.job_kind === "qc") {
+    const native = planNativeJob(args.job_kind, (args.settings as Record<string, unknown>) ?? {}, inputs as string[]);
+    if (!native.ok) return fail(native.error);
   }
   let compatibility = null;
   if (deps !== undefined && deps !== null) {
@@ -142,11 +147,11 @@ export function planCacheReport(args: Record<string, unknown>, now = Date.now())
 export const JOB_TOOL_DEFS = [
   {
     name: "avt_job_submit",
-    description: "Queue a render job on the existing edit_renders row (edit, vfx, qc, blender, beat_cut, or putback). When settings.task names a skill pinned on the project, the method and the locked settings must match that skill. A job that does not match is refused, naming the skill and its version. A free setting, such as a crane number or a lock aid, is not a reason to refuse. A deviation is allowed only after an approved override on that shot. Creative shot numbers are not filled in. A putback is the face-preserving put-back of a clothing or creature swap (docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md), run unchanged by a worker: settings is { preset } and nothing else (c033_showroom for clothes on his take, hyenas_verse_creature for a creature or prop beside him), input_asset_ids is exactly [the take's window, the swap made from that window]; both must be files of that project under the owner's own folder, and the swap must say which window it was made from (a dress-clip result does by itself when the first asset is the window file it sent, or a cut of the same take over the same window; a creature or prop swap made through the provider call is filed with metadata_json.swap_of = { asset_id: the window }). avt_job_status gives a put-back's reason when it fails and the asset it filed. The clip is filed only when the script's proof prints 0 AND it found his face in every scene; it is filed unselected and unapproved. A worker that can run a put-back must be started for it (workers/edit-render/run-once-putback.sh): a queued one waits, at no cost. dry_run defaults to true and inserts nothing. cost_usd is 0. Pins the skill and effect versions. Refuses a worker whose tools do not satisfy the skill when dry_run is false. Audited only when a row is written.",
+    description: "Queue a render job on the existing edit_renders row (edit, vfx, qc, blender, beat_cut, putback, or lens_look). vfx, beat_cut, lens_look, and qc run on the edit-render worker from the repo scripts. Creative numbers are only the ones in settings. A beat_cut carries its shot list in settings and does not move a locked cut or the song audio. lens_look is the published lens-look skill (lens, grade, one film-grain pass). qc records pass/fail and does not reject framing drift or a soft close-up. When settings.task names a skill pinned on the project, the method and the locked settings must match that skill. A job that does not match is refused, naming the skill and its version. A free setting, such as a crane number or a lock aid, is not a reason to refuse. A deviation is allowed only after an approved override on that shot. Creative shot numbers are not filled in. A putback is the face-preserving put-back of a clothing or creature swap (docs/recipes/FACE_PRESERVING_CLOTHING_SWAP.md), run unchanged by a worker: settings is { preset } and nothing else (c033_showroom for clothes on his take, hyenas_verse_creature for a creature or prop beside him), input_asset_ids is exactly [the take's window, the swap made from that window]; both must be files of that project under the owner's own folder, and the swap must say which window it was made from (a dress-clip result does by itself when the first asset is the window file it sent, or a cut of the same take over the same window; a creature or prop swap made through the provider call is filed with metadata_json.swap_of = { asset_id: the window }). avt_job_status gives a put-back's reason when it fails and the asset it filed. The clip is filed only when the script's proof prints 0 AND it found his face in every scene; it is filed unselected and unapproved. A worker that can run a put-back must be started for it (workers/edit-render/run-once-putback.sh): a queued one waits, at no cost. dry_run defaults to true and inserts nothing. cost_usd is 0. Pins the skill and effect versions. Refuses a worker whose tools do not satisfy the skill when dry_run is false. Audited only when a row is written.",
     inputSchema: {
       type: "object",
       properties: {
-        job_kind: { type: "string", enum: ["edit", "vfx", "qc", "blender", "beat_cut", "putback"] },
+        job_kind: { type: "string", enum: ["edit", "vfx", "qc", "blender", "beat_cut", "putback", "lens_look"] },
         project_id: { type: "string" },
         sequence_id: { type: "string" },
         skill_version_id: { type: "string" },

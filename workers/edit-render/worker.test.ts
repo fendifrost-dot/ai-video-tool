@@ -204,6 +204,27 @@ describe("worker runOnce with a put-back job", () => {
     expect(await runOnce({ api: async () => ({ ok: true, render: null, note: "no owner" }), workerId: "t", kinds: ["putback"] })).toBe(null);
   });
 
+  it("a qc report is completed without an upload, and a vfx picture still uploads", async () => {
+    const calls: Record<string, unknown>[] = [];
+    let uploaded = 0;
+    const qc = { id: "r-qc", kind: "job", job_kind: "qc", attempts: 1, settings: { probe: { width: 1080 } }, input_asset_ids: [] };
+    await runOnce({
+      api: async (body: Record<string, unknown>) => {
+        calls.push(body);
+        return body.action === "claim" ? { ok: true, render: qc, upload: null } : { ok: true, sha256_match: true };
+      },
+      workerId: "t",
+      kinds: ["qc"],
+      upload: async () => {
+        uploaded++;
+      },
+      runJob: async () => ({ reportOnly: true, sha256: "ab".repeat(32), bytes: 12, qc: { pass: true, checks: [] }, probe: { audio: "untouched" } }),
+    });
+    expect(uploaded).toBe(0);
+    expect(calls[1]).toMatchObject({ action: "complete", renderId: "r-qc", qc: { pass: true } });
+    expect(calls[1].document).toBeUndefined();
+  });
+
   it("a worker that says nothing claims the edit queue, as before", async () => {
     const calls: Record<string, unknown>[] = [];
     await runOnce({ api: async (body: Record<string, unknown>) => (calls.push(body), { ok: true, render: null }), workerId: "t" });

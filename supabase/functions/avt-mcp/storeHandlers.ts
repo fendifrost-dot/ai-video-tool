@@ -546,6 +546,18 @@ async function effectGet(ctx: Ctx, args: Record<string, unknown>) {
   return { effect: await owned(ctx, "effect_presets", args.id) };
 }
 
+async function effectSync(ctx: Ctx, args: Record<string, unknown>) {
+  if (!isUuid(args.skill_version_id)) throw new Error("skill_version_id must be a uuid");
+  await owned(ctx, "production_skill_versions", String(args.skill_version_id));
+  const synced = bang(await ctx.db.rpc("sync_effect_presets", { p_skill_version_id: args.skill_version_id }), "sync failed");
+  const logged = await audit(ctx, { tool: "avt_effect_sync", action: "sync", subject_table: "effect_presets", subject_id: null, summary: { skill_version_id: args.skill_version_id, result: synced } });
+  return { ...(isRecord(synced) ? synced : { result: synced }), ...logged };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
 async function effectDraft(ctx: Ctx, args: Record<string, unknown>) {
   const plan = planEffectDraft(args);
   if (!plan.ok) throw new Error(plan.error);
@@ -1032,6 +1044,7 @@ const HANDLERS: Record<string, (ctx: Ctx, args: Record<string, unknown>) => Prom
   avt_skill_approve: skillApprove,
   avt_skill_pin: skillPin,
   avt_skill_pin_get: skillPinGet,
+  avt_effect_sync: effectSync,
   avt_effect_list: effectList,
   avt_effect_get: effectGet,
   avt_effect_draft: effectDraft,

@@ -138,7 +138,7 @@ export const TABLE_NOTES: Record<string, string> = {
   edit_clips: "clips on a sequence: shot id, asset id and asset_version, source in/out plus song_zero_offset_seconds (never a time remap when time_remap_allowed is false), timeline in/out in seconds and song frames, layer_stack, grade, transition, locked",
   edit_markers: "beat, lyric, lipsync and comment markers on a sequence",
   edit_sequence_versions: "a committed snapshot of a sequence",
-  edit_renders: "a queued render job (edit, vfx, qc, blender, beat_cut). cost_usd is constrained to 0. Pins skill_version_id and effect_preset_id. Inputs and outputs are asset ids",
+  edit_renders: "a queued render job (edit, vfx, qc, blender, beat_cut, putback, lens_look). cost_usd is constrained to 0. Pins skill_version_id and effect_preset_id. Inputs and outputs are asset ids",
   style_learn_profiles: "a learned editing style (avt.style_profile). Not the timeline style_profiles color/vfx rows. Versioned. cost stays 0",
   style_learn_effects: "one learned effect from a style: plain words, aliases, recipe tier (code, local model, or an existing AVT function). Variants point at the canonical row",
   timeline_items: "edit timeline",
@@ -1105,6 +1105,11 @@ export const TOOLS = [
     name: "avt_effect_get",
     description: "One effect version: code_ref, params_schema, params_defaults, preview_asset_id, and the skill version it belongs to. Read only. $0.",
     inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+  },
+  {
+    name: "avt_effect_sync",
+    description: "Copy the repo effect catalog (EFFECTS and RECIPES) into effect_presets for one skill version you own. A slug you already have at version 1 is left as it is. Defaults stay empty. $0. Audited.",
+    inputSchema: { type: "object", properties: { skill_version_id: { type: "string" } }, required: ["skill_version_id"] },
   },
   {
     name: "avt_effect_draft",
