@@ -28,7 +28,7 @@ import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
 SKY_KEYS = ("sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach")
-SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26}
+SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0}
 OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
        "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4, **SKY_OFF}
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
