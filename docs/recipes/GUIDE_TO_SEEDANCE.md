@@ -67,6 +67,17 @@ For a shot he is not in. One call, `avt_call` `montage-shot`:
 
 No audio is sent. The request is `mode: "reference_to_video"`, `generate_audio: false`, the project's frame.
 
+**A reference linked to the shot outranks the scene's newest still.** OBSERVED, 11 Dec 2026 (Meditate C2): the
+shot still carried a link (`shot_asset_assignments`, role reference) to the stair plate he had rejected, and the
+first dry run named that picture as `@Image1`, not the new lookout still filed on the scene. A link to the new still
+with a lower `sort_order` than the old one put it first; the old link is kept. Read `@Image1`'s path in the dry run
+on every send, and link the new still on the shot when the shot's scene has been rebuilt.
+
+**A fall drew a wound.** OBSERVED, 11 Dec 2026 (C2, job `99d6706a`): the action said the guard falls to an arrow and
+named no blood; the clip drew a red wound on his chest once he lay face up (frames 51 to 97 of 97). The re-roll
+turns him away from the camera as he falls and says "His robe stays clean white: no red, no stain, no blood, no
+wound". Say it in the action text of every shot where someone is struck.
+
 **The guide camera's focal is on the frame's HEIGHT.** A guide's `focal` is millimetres on a 36 mm sensor fitted
 to the frame's height (`workers/blender/shot_guide.py`, sensor fit vertical), also for a 9:16 frame. A take
 camera's own lens in guide terms is `focal_px / take_height_px x 36`: camera 6547 is 29.3 mm and camera 6550 is
