@@ -1226,6 +1226,34 @@ export type Database = {
           },
         ]
       }
+      effect_catalog: {
+        Row: {
+          code_ref: string
+          created_at: string
+          family: string
+          name: string
+          params_schema: NonNullable<Json>
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          code_ref: string
+          created_at?: string
+          family: string
+          name: string
+          params_schema: NonNullable<Json>
+          slug: string
+        }
+        Update: {
+          code_ref?: string
+          created_at?: string
+          family?: string
+          name?: string
+          params_schema?: NonNullable<Json>
+          slug?: string
+        }
+        Relationships: []
+      }
       effect_presets: {
         Row: {
           changelog: string
@@ -5068,6 +5096,10 @@ export type Database = {
       storage_legacy_folder_access: {
         Args: { bucket: string; object_name: string }
         Returns: boolean
+      }
+      sync_effect_presets: {
+        Args: { p_skill_version_id: string }
+        Returns: Json
       }
       treatment_text_of: { Args: { j: Json }; Returns: string }
     }
