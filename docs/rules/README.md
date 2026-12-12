@@ -12,6 +12,7 @@ methods page; `avt_project_rules_get`).
 | What is the Blender build for? Is its render the final picture? | [`BLENDER_SCENE_THEN_SEEDANCE.md`](BLENDER_SCENE_THEN_SEEDANCE.md) | The 3D scene with its movements is the guide. Seedance on Higgsfield generates the picture from it. Never a photoreal CGI world with him placed in it. |
 | He has filmed the performance. Is he redrawn or masked in? | [`MASK_HIM_IN.md`](MASK_HIM_IN.md) | Masked in: his exact take over the generated place. His side and back come from his other takes, redrawn only if the camera goes there. Never a redraw of his performance. |
 | May a shot use lip sync? Which tool is banned? | [`LIP_SYNC.md`](LIP_SYNC.md) | Only `lipsync-shot` is out. Scenario's lip sync and the face put-back on a generated performance shot are in use. |
+| May a shot hold him small or wide? | [`NEVER_SMALL_IN_FRAME.md`](NEVER_SMALL_IN_FRAME.md) | No. Medium or closer for most of every shot. A wide is a short start that a slow, visible crane push-in leaves. Never two cuts of the same wide. |
 
 ## Adding a rule
 

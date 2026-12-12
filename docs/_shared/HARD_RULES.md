@@ -43,6 +43,10 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   shot, not redrawn ... This is not the verified method"; "my front side stays my exact performance shot"). The guide
   and Seedance make the place and its people without him; his take goes in over it. His side and back come from his
   other takes, redrawn only if the camera goes there. One page: [`docs/rules/MASK_HIM_IN.md`](../rules/MASK_HIM_IN.md).
+- **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
+  majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
+  visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not
+  excused. One page: [`docs/rules/NEVER_SMALL_IN_FRAME.md`](../rules/NEVER_SMALL_IN_FRAME.md).
 - **What the full build needs from him is said up front**, before he plans on it: a scan, a shoot, a paid generation.
 - **Until a full 3D result is approved** the workflow is an approved direction in
   [`VERIFIED_METHODS.md`](VERIFIED_METHODS.md#full-3d-set-and-performer) (`full-3d-set-and-performer`) and a gap in
