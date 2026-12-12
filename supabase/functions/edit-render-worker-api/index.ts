@@ -81,9 +81,10 @@ import { GUIDE_FPS } from "../_shared/shotGuide.ts";
 import {
   MASK_IN_CAN,
   MASK_IN_METHOD,
-  type MaskInFile,
   acceptMaskIn,
-  maskInShadowSet,
+  maskInNeedsSet,
+  maskInRelightFiles,
+  maskInSceneSet,
   guideForMaskIn,
   isMaskIn,
   maskInAlreadyFiled,
@@ -734,18 +735,20 @@ serve(async (req) => {
       const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);
       if (!shot) return await stop("the shot this mask-in is for was not found in this project: it may have been deleted");
-      // his shadow is cast by the sun of the guide's set plan: the set is read only when the mask-in asks for it,
-      // and the worker is handed its id, name, revision and sun alone, not the plan
-      let shadowSet: { id: string; name: string; planRevision: number; sun: { elevation: number; azimuth: number } } | null = null;
-      if (Number(bound.options.finish.shadow) > 0) {
+      // his shadow is cast by the sun of the guide's set plan, a relight reads that sun, and a match to the scene
+      // reads the set's light record: the set is read only when the mask-in asks for one of them, and the worker is
+      // handed its id, name, revision, sun and light record alone, not the plan
+      let builtSet: unknown = null;
+      if (maskInNeedsSet(bound.options)) {
         const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
-        const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+        const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision,light_match").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
         if (setErr) return await stop(`the guide's built set could not be read (${setErr.message}). Queue the mask-in again.`);
-        const cast = maskInShadowSet(set, from.spec, bound.options);
-        if (!cast.ok) return await stop(cast.error);
-        shadowSet = cast.set;
+        builtSet = set;
       }
-      const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId].map((id) => id.toLowerCase()))];
+      const scene = maskInSceneSet(builtSet as Parameters<typeof maskInSceneSet>[0], from.spec, bound);
+      if (!scene.ok) return await stop(scene.error);
+      const relightAsked = scene.options.relight ?? null;
+      const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId, ...(relightAsked ? [relightAsked.normal_asset_id, relightAsked.base_colour_asset_id] : [])].map((id) => id.toLowerCase()))];
       const { data: fileAssets, error: fileAssetsErr } = await db
         .from("project_assets")
         .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json,parent_asset_id")
@@ -755,10 +758,20 @@ serve(async (req) => {
       if (fileAssetsErr) return await stop(`the mask-in's take, matte and plate could not be read (${fileAssetsErr.message}). Queue the mask-in again.`);
       const located = maskInFiles(from.person, bound.plateAssetId, fileAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
       if (!located.ok) return await stop(located.error);
-      const signedFor = async (file: MaskInFile) => {
+      const signedFor = async <F extends { bucket: string; path: string }>(file: F) => {
         const { data: one } = await db.storage.from(file.bucket).createSignedUrl(file.path, SIGN_TTL_SECONDS);
         return one?.signedUrl ? { ...file, signedUrl: one.signedUrl as string } : null;
       };
+      // only when the mask-in names a relight's two passes: located with the same checks as the take, then signed
+      let relightPasses: { normal: unknown; baseColour: unknown } | null = null;
+      if (relightAsked) {
+        const passes = maskInRelightFiles(relightAsked, fileAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!passes.ok) return await stop(passes.error);
+        const normal = await signedFor(passes.normal);
+        const baseColour = await signedFor(passes.base_colour);
+        if (!normal || !baseColour) return await stop(`the relight's ${!normal ? "normal" : "base colour"} pass (asset ${!normal ? passes.normal.assetId : passes.base_colour.assetId}) could not be signed: the file may not be in Storage`);
+        relightPasses = { normal, baseColour };
+      }
       const take = await signedFor(located.take);
       const matte = await signedFor(located.matte);
       const plate = await signedFor(located.plate);
@@ -813,8 +826,11 @@ serve(async (req) => {
         render: row,
         upload: null,
         guide: { id: bound.guideId, name: from.name, spec: from.spec, specRevision: bound.specRevision, shotId: bound.shotId },
-        maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options },
-        ...(shadowSet ? { set: shadowSet } : {}),
+        // `given` (only on a match to the scene) is the row's options as the render gave them: the worker works the
+        // match out from them with the same function as here, and has to know which numbers the render gave
+        maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options, ...(scene.match ? { given: bound.given } : {}) },
+        ...(scene.set ? { set: scene.set } : {}),
+        ...(relightPasses ? { relight: relightPasses } : {}),
         plate,
         takes: [{ card: from.person.name as string, take: takeDerived ? { ...take, derived: takeDerived } : take, matte }],
         uploads: { clip: clipUp, report: reportUp, stills: stillUps },
@@ -1381,17 +1397,18 @@ serve(async (req) => {
     if (shotErr) return json(500, { ok: false, error: "shot_read_failed", message: shotErr.message });
     if (!shot) return await refuse("the shot this mask-in is for was not found in this project: it may have been deleted");
     if (body.maskIn === undefined || body.maskIn === null) return await refuse("the worker sent no mask-in");
-    // a shadow is held to the sun of the set's plan as it is now, read again: the sun the job was handed
-    let sun: { elevation: number; azimuth: number } | null = null;
-    if (Number(bound.options.finish.shadow) > 0) {
+    // a shadow and a relight are held to the sun of the set's plan as it is now, and a match to the set's light
+    // record as it is now, both read again: what the job was handed
+    let builtSet: unknown = null;
+    if (maskInNeedsSet(bound.options)) {
       const setId = ((from.spec.set as { id?: unknown } | undefined)?.id as string) ?? "";
-      const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
+      const { data: set, error: setErr } = await db.from("built_sets").select("id,name,plan,plan_revision,light_match").eq("id", setId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (setErr) return json(500, { ok: false, error: "set_read_failed", message: setErr.message });
-      const cast = maskInShadowSet(set, from.spec, bound.options);
-      if (!cast.ok) return await refuse(cast.error);
-      sun = cast.sun;
+      builtSet = set;
     }
-    const accepted = acceptMaskIn(body.maskIn, from.spec, { ...bound, sun });
+    const scene = maskInSceneSet(builtSet as Parameters<typeof maskInSceneSet>[0], from.spec, bound);
+    if (!scene.ok) return await refuse(scene.error);
+    const accepted = acceptMaskIn(body.maskIn, from.spec, { ...bound, options: scene.options, sun: scene.sun, match: scene.match });
     if (!accepted.ok) return await refuse(accepted.error);
     const result = accepted.value;
     const paths = maskInPaths(row.user_id, jobProject, bound.guideId, row.id, result.frames);

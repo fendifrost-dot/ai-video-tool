@@ -3,7 +3,11 @@
 // object, so a camera can stand anywhere. set_plan_save checks a plan and stores it through the owner's door (SQL
 // save_built_set_plan); set_plan_get reads what is stored; queue_set_build calls the owner's door (SQL
 // queue_set_build): a set id and a size, no path, no command. No tool here changes a take, a shot, a cut or the song.
+// set_light_get and set_light_save read and store the set's light record (built_sets.light_match, through the owner's
+// door, SQL set_light_save): the numbers a mask-in that asks to match the scene takes when the render gives none.
+// The record is not part of the plan: saving it changes no plan, no revision and no build.
 import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, TEXTURE_BUCKET, texturePaths, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
+import { MASK_IN_LIGHT_FIELDS, MASK_IN_LIGHT_KEYS, MASK_IN_MATCH_NOT_MEASURED, maskInLightOf } from "../_shared/maskIn.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 20;
@@ -51,6 +55,33 @@ export const BUILT_SET_TOOLS = [
         preview: { type: "boolean", description: "Default true: half size, fewer samples. false renders the check pictures at the plan's full frame size." },
       },
       required: ["project_id", "set_id"],
+    },
+  },
+  {
+    name: "set_light_get",
+    description:
+      `Read a built set's light record: the scene's look numbers that a mask-in asking to match the scene (queue_mask_in with options.match true) takes when the render gives none. $0. Returns the record as stored (null when the set has none), what each field is, and what a match does not measure. ${MASK_IN_MATCH_NOT_MEASURED}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        set_id: { type: "string", description: "The set, from set_plan_get." },
+      },
+      required: ["project_id", "set_id"],
+    },
+  },
+  {
+    name: "set_light_save",
+    description:
+      `Store, replace or clear a built set's light record: one record per set, kept beside the plan and not part of it (saving it changes no plan, no revision and no build). $0. Nothing is rendered by this call. A mask-in that asks to match the scene (queue_mask_in with options.match true) takes from it every look number the render does not give; a number given on the render wins. Every field is optional, an unknown field is refused and every number is held to its bounds. Fields: ${(MASK_IN_LIGHT_KEYS as readonly string[]).map((key) => `${key} (${(MASK_IN_LIGHT_FIELDS as Record<string, string>)[key]})`).join("; ")}. The whole record is replaced by what is given here: read it first with set_light_get and send every field that should stay. light null clears it. These are the owner's numbers for one scene, not rules: nothing is baked into the tool, and a match made from them is a test until the owner judges it. ${MASK_IN_MATCH_NOT_MEASURED}`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        set_id: { type: "string", description: "The set, from set_plan_get." },
+        light: { type: ["object", "null"], description: "The light record, or null to clear it. For example: { \"sky_rgb\": [0.67, 0.724, 0.76], \"shadow\": 0.72, \"contact\": 0.4, \"note\": \"the sky read off the approved shot's finished frame\" }. sky_rgb is the sky as it should read in the finished frame: a matched render works its scene gain out for each plate from it." },
+      },
+      required: ["project_id", "set_id", "light"],
     },
   },
 ] as const;
@@ -179,6 +210,42 @@ export async function runBuiltSetTool(user: any, name: string, args: Record<stri
       status: "queued",
       cost_usd: 0,
       next: "The Studio worker builds it. Read the result with set_plan_get (set_id), the job with avt_job_status (job_id).",
+    };
+  }
+  if (name === "set_light_get" || name === "set_light_save") {
+    const setId = uuidArg(args, "set_id", true) as string;
+    // the door takes only a set id: make sure it is a set of this project before it is asked
+    const found = await user.from("built_sets").select("id, name, plan_revision, light_match").eq("id", setId).eq("project_id", projectId).maybeSingle();
+    if (found.error) throw new Error(found.error.message);
+    const set = (found.data ?? null) as Row | null;
+    if (!set) throw new Error("set not found in this project");
+    let light = recordOf(set.light_match);
+    if (name === "set_light_save") {
+      if (!Object.hasOwn(args, "light")) throw new Error("light is required: the record itself, or null to clear it");
+      let asked: Row | null = null;
+      if (args.light !== null) {
+        asked = recordOf(args.light);
+        if (!asked) throw new Error("light must be an object (the record itself, not a string of JSON), or null to clear it");
+        // checked here so every fault is named in one answer; the door holds the same keys and bounds
+        const checked = maskInLightOf(asked) as { ok: boolean; errors: string[]; light: Row | null };
+        if (!checked.ok || !checked.light) throw new Error(`The light record was not stored. ${checked.errors.slice(0, ERRORS_SHOWN).join(". ")}.`);
+        asked = checked.light;
+      }
+      const { data, error } = await user.rpc("set_light_save", { p_set_id: setId, p_light: asked });
+      if (error) throw new Error(error.message);
+      light = recordOf(data);
+    }
+    return {
+      project_id: projectId,
+      set_id: setId,
+      name: set.name,
+      light,
+      fields: MASK_IN_LIGHT_FIELDS,
+      not_measured: MASK_IN_MATCH_NOT_MEASURED,
+      cost_usd: 0,
+      next: light
+        ? "queue_mask_in with options.match true takes from this record every look number the render does not give (and the relight's look, when the render names its two passes in options.relight)."
+        : "This set has no light record: a mask-in that asks to match the scene is refused until set_light_save stores one.",
     };
   }
   if (name === "set_plan_get") {

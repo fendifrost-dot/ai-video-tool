@@ -1979,6 +1979,66 @@ and at what scale he is shown, and what there is to know. Its limit line says on
 that his take is resampled once, and the measured numbers. It has been tested against a stand-in for the database
 only.
 
+### Contact shadow, relight and match to the scene (built 11 Dec 2026; each a test, not judged by him)
+
+Three things a mask-in does only when a render asks. With none asked the job is the job as it was: the same frames,
+byte for byte.
+
+- **`finish.contact` (0 to 1, off at 0).** A soft dark band on the PLATE directly under the lower outline of his
+  matte, so he does not float. In each column it takes the lowest pixel of his matte, where that pixel lies in the
+  lowest 12% of his matte's height and not on the frame's last row; the band is strongest at the outline and gone
+  within 6% of his shown width below it. An outline rule: it does not know the floor, and it works with `shadow` at 0.
+- **`options.relight`.** His own pixels are multiplied by a smooth light ratio, in linear light, before the card
+  pass (`mask_in_relight.py`, the maths in `relight_take.py`): the scene's light on his surface over his room's
+  light on his surface. Nothing of him is generated and no model runs in the job. It reads two passes made from
+  his take by a separate tool before the job (a normal pass and a base colour pass, video assets of the project,
+  x264 4:4:4 at the crop's own size, one picture per take frame). Required: `normal_asset_id`,
+  `base_colour_asset_id`, `crop_x`, `crop_y` (where the passes' crop sits in his take's picture) and
+  `take_focal_px` (his take's lens in pixels of his take). Optional: `camera_frame` (1), `self_shade` (0 to 1, 1),
+  `head_box`, and the look (`ratio`, `face_level`, `saturation`, `bounce`, `rim`, `rim_px`, `sky_colour`,
+  `sun_colour`, `bounce_colour`, colours as red, green, blue). **The sun is never typed.** It is the sun of the
+  guide's set plan (`sky.sun`), turned into the take camera's view with the guide's camera on `camera_frame`
+  and the ray through the middle of the crop; the report gives it as numbers and in words ("from behind him, 45
+  degrees up, a little to screen right"). The room's light is fitted once per clip and so are the two constants
+  that set his brightness, so it cannot pump from frame to frame. The proof: the written take frames read back
+  equal what was computed (0 levels), and equal his take times the ratio worked out a second way (at most 1 of
+  255). Limits, as the report says them: his own shade is an outline rule, not geometry (look at his lap, his
+  hands, his shoulders); the scene's light is a model and does not read the plate; only his pixels inside the
+  crop are relit. Too few usable pixels in his head box: the relight is not run, his take is laid as filmed, and
+  the report says so.
+- **The set's light record** (`set_light_get`, `set_light_save`; `built_sets.light_match`, not part of the plan).
+  The scene's look numbers, all optional: the relight's look, `sky_rgb` and `sky_reach`, `scene_gain_r/g/b`,
+  `shadow`, `shadow_soft`, `contact`, `note`. `sky_rgb` is the scene's sky **as it should read in the finished
+  frame** (after the gain).
+- **`options.match: true`.** Every look number the render does not give is taken from that record; a number given
+  on the render wins; a set with no record refuses the render at the door. So with a record saved a shot needs
+  `guide_id`, `plate_asset_id` and `{ match: true }`, plus `relight` with its two passes when his take is not yet
+  lit for the scene. The match never relights by itself: a take that is already lit must not be lit twice.
+  - *The sky.* The record's sky colour is applied only when the plate's measured sky is further than 12 from it
+    (the sky key's measure) AND the measured sky's strength of colour is at least the reach. Otherwise the sky is
+    left as the plate has it and the report says why (within 12; or pale, where a shift would also move pale
+    stone and white cloth). A sky given on the render is always applied as asked.
+  - *The gain.* Not copied: worked out for each plate. One number on all three channels, the brightness (CIE Y,
+    linear light) of the record's sky over the brightness of the plate's own sky after any sky shift, kept
+    between 0.6 and 1 (a plate is never brightened). Measured on the first real runs, 11 Dec 2026: with the
+    approved shot's finished sky at lightness 74.3, a plate whose sky reads 85.3 gets about 0.71 and one that
+    reads 71 is left at 1. A plate with no sky to read uses the record's three gains, or none. A gain given on
+    the render wins. Order: sky shift, gain, shadow, contact.
+  - *The report's `match`* lists each number, its value and where it came from (given on this render, the set's
+    light record, measured on the plate, computed from the plate's sky and the scene's, the tool's default), the
+    gain's working, the sun in words, and warnings in plain words. No warning stops the job.
+  - *What it does not measure.* It reads the plate's sky colour and nothing else of the plate: which side a
+    generated plate is lit from, and how hard its light is, are still checked by eye.
+- *Held on complete.* AVT works the match out again from the set's light record as it is then. If the record was
+  changed while the job rendered, the report is refused and the job is queued again ($0).
+
+**Bringing relight and match live.** The migration `20261212000000_mask_in_relight_match.sql` (through Lovable)
+is safe by itself at any time: it adds one nullable column and one door, and lets `contact`, `relight` and
+`match` through `queue_mask_in`. The rest goes up in ONE window with no mask-in queued or running:
+`edit-render-worker-api` and `avt-mcp` (redeployed) and the Studio worker (pulled and restarted). In between every
+mask-in is refused, as with the sky numbers: the finish now has nineteen numbers. Then the front end is published
+for the panel. Then `set_light_save` on the set. Merging does none of these.
+
 ### Tests, and what they do not cover
 
 - `mask_in_comp_test.py` (plain `unittest`, numpy and OpenCV, no Blender): the composite, the proof taken on the

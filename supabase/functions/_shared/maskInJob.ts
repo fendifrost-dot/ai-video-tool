@@ -67,6 +67,20 @@ import {
   plateAssetIdOk,
   plateConform,
   validateMaskInOptions,
+  MASK_IN_CONTACT,
+  MASK_IN_CONTACT_LIMITS,
+  MASK_IN_FROM,
+  MASK_IN_MATCH,
+  MASK_IN_NOT_RELIT_LINE,
+  MASK_IN_RELIGHT_LIMITS,
+  MASK_IN_RELIT_LINE,
+  maskInContactOn,
+  maskInContactWords,
+  maskInMatchGain,
+  maskInMatchSky,
+  maskInMatched,
+  maskInRelightLook,
+  maskInSunWords,
 } from "./maskIn.ts";
 import { GUIDE_LIMITS, guideSize, takeFramesOf, validateGuide } from "./shotGuide.ts";
 import { GUIDE_TAKE_TYPES, cardAngle, heldCamera, setForGuide } from "./shotGuideJob.ts";
@@ -151,9 +165,82 @@ export function maskInShadowSet(
   return { ok: true, set: { id: lower(set?.id as string), name: from.name, planRevision: from.planRevision, sun: theSun }, sun: theSun };
 }
 
+/** What the worker is handed of the guide's built set: its sun when a shadow or a relight needs it, its light record when the render asks to match. */
+export type MaskInSceneSet = { id: string; name: string; planRevision: number | null; sun?: MaskInSun; light?: Rec };
+
+/** Whether a mask-in needs the guide's built set read at all: it asks to match the scene, to relight him, or for his shadow. */
+export function maskInNeedsSet(options: MaskInOptions): boolean {
+  return options.match === true || !!options.relight || (maskInShadowOn as (finish: Rec) => boolean)(options.finish);
+}
+
+/**
+ * A mask-in's options as they run, and what the worker is handed of the guide's built set.
+ *
+ * `set` is the built_sets row (id, name, plan, plan_revision, light_match) the caller read with the job's own
+ * user and project for the set the guide names, or null when maskInNeedsSet said it need not be read.
+ *
+ * Match to the scene (options.match): every look number the render did not give is taken from the set's light
+ * record (built_sets.light_match), by maskIn.ts maskInMatched from the row's options AS GIVEN. No record: refused
+ * in words. The worker is handed the record and works the same numbers out with the same function; at `complete`
+ * this is run again on the set as it is then, and the report is held to it.
+ *
+ * The sun (the plan's sky.sun) is needed when the options as they run ask for his shadow or for a relight. The
+ * plan then has to be at the revision the guide was written for (setForGuide) and has to give a sun: no direction
+ * is made up. Nothing else of the plan goes to the worker. Pure.
+ */
+export function maskInSceneSet(
+  set: { id?: unknown; name?: unknown; plan?: unknown; plan_revision?: unknown; light_match?: unknown } | null | undefined,
+  spec: Rec,
+  bound: { options: MaskInOptions; given: unknown },
+): { ok: true; options: MaskInOptions; match: Rec | null; set: MaskInSceneSet | null; sun: MaskInSun | null } | Fail {
+  if (!maskInNeedsSet(bound.options)) return { ok: true, options: bound.options, match: null, set: null, sun: null };
+  const wantedId = recordOf(spec.set)?.id;
+  const found = !!set && typeof set.id === "string" && typeof wantedId === "string" && lower(set.id) === lower(wantedId);
+  if (set && !found) return no("the built set that was read is not the one this mask-in's guide names. Queue the mask-in again.");
+  if (!found && bound.options.match === true) return no("this mask-in asks to match the scene, and the built set its guide names was not found in this project: it may have been deleted. The scene's light record is kept on that set.");
+  // the sun, when the plan is the one the guide was written for and gives one
+  const from = setForGuide(set, spec);
+  const sky = from.ok ? recordOf(recordOf(from.plan.sky)?.sun) : null;
+  const sun: MaskInSun | null = sky && finite(sky.elevation) && finite(sky.azimuth) ? { elevation: sky.elevation, azimuth: sky.azimuth } : null;
+  let options = bound.options;
+  let match: Rec | null = null;
+  let light: Rec | null = null;
+  if (bound.options.match === true) {
+    light = recordOf(set?.light_match);
+    const worked = (maskInMatched as (raw: unknown, light: unknown, sun: unknown) => { ok: boolean; errors: string[]; options: MaskInOptions; match: Rec | null })(bound.given, light, sun ? { ...sun, from: MASK_IN_SUN_FROM } : null);
+    if (!worked.ok || !worked.match) return no(worked.errors.slice(0, 3).join("; ") || "this mask-in asks to match the scene and the match could not be worked out. Queue it again.");
+    options = worked.options;
+    match = worked.match;
+  }
+  if (options.relight && whole(spec.frames, 1, 100_000) && options.relight.camera_frame > spec.frames) return no(`the relight's camera_frame is guide frame ${options.relight.camera_frame} and the guide has ${spec.frames} frames. Queue the mask-in again with a frame of the guide.`);
+  const shadowOn = (maskInShadowOn as (finish: Rec) => boolean)(options.finish);
+  const needsSun = shadowOn || !!options.relight;
+  if (needsSun) {
+    const what = shadowOn && options.relight ? "his shadow and a relight, which both read" : shadowOn ? "his shadow, which is cast from" : "a relight, which reads the sun of";
+    if (!from.ok) return no(`this mask-in asks for ${what} the guide's set: ${from.error}`);
+    if (!sun) {
+      return no(
+        shadowOn && !options.relight
+          ? "this mask-in asks for his shadow and the set's plan gives no sun (sky.sun with an elevation and an azimuth), so there is no direction to cast it from. Give the plan its sun, or queue the mask-in with shadow 0."
+          : `this mask-in asks for ${shadowOn ? "his shadow and a relight" : "a relight"} and the set's plan gives no sun (sky.sun with an elevation and an azimuth), so there is no direction to work from. Give the plan its sun, or queue the mask-in without the relight${shadowOn ? " and with shadow 0" : ""}.`,
+      );
+    }
+  }
+  if (!set || typeof set.id !== "string") return no("the built set this mask-in's guide names was not found in this project: it may have been deleted");
+  return {
+    ok: true,
+    options,
+    match,
+    set: { id: lower(set.id), name: typeof set.name === "string" ? set.name : "", planRevision: from.ok ? from.planRevision : null, ...(sun ? { sun } : {}), ...(light ? { light } : {}) },
+    sun: needsSun ? sun : null,
+  };
+}
+
 /** A matte shape as the options give it, checked (maskIn.ts maskInShapesOf): frames null is the whole shot. */
 export type MaskInShape = { op: "cut" | "add"; polygon: number[][]; feather: number; frames: [number, number] | null };
-export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; matte_shapes?: MaskInShape[]; note?: string };
+/** A relight as the options give it, checked (maskIn.ts maskInRelightOf): a look number is there only when it was given. */
+export type MaskInRelight = { normal_asset_id: string; base_colour_asset_id: string; crop_x: number; crop_y: number; take_focal_px: number; camera_frame: number; self_shade: number; head_box?: number[] } & Record<string, unknown>;
+export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; matte_shapes?: MaskInShape[]; relight?: MaskInRelight; match?: true; note?: string };
 export type TakeDerived = { method: string | null; asset_id: string | null; parent: boolean };
 
 /**
@@ -180,7 +267,8 @@ function derivedSaid(v: unknown): TakeDerived | null {
   if (!method && !id && rec.parent !== true) return null;
   return { method: method || null, asset_id: id, parent: rec.parent === true };
 }
-export type MaskInBound = { guideId: string; shotId: string; specRevision: number; plateAssetId: string; options: MaskInOptions };
+/** `given` is the row's options exactly as the render gave them: "match to the scene" needs to know which numbers were given. */
+export type MaskInBound = { guideId: string; shotId: string; specRevision: number; plateAssetId: string; options: MaskInOptions; given: unknown };
 
 /**
  * Whether this job is the one that renders this mask-in. A mask_ins row is written only by the SQL door, which
@@ -198,7 +286,7 @@ export function maskInMatchesJob(row: MaskInRow | null | undefined, jobId: strin
   if (!plateAssetIdOk(row.plate_asset_id)) return no("the mask-in's row names no plate");
   const options = validateMaskInOptions(row.options ?? {}) as { ok: boolean; errors: string[]; options: MaskInOptions };
   if (!options.ok) return no(`the mask-in's options do not pass their check: ${options.errors.slice(0, 3).join("; ")}. Queue the mask-in again with options that do.`);
-  return { ok: true, guideId: row.guide_id, shotId: row.shot_id, specRevision: row.spec_revision, plateAssetId: row.plate_asset_id as string, options: options.options };
+  return { ok: true, guideId: row.guide_id, shotId: row.shot_id, specRevision: row.spec_revision, plateAssetId: row.plate_asset_id as string, options: options.options, given: row.options ?? {} };
 }
 
 /** `complete` sent twice: the mask-in is already filled in by this very job. */
@@ -264,6 +352,38 @@ export function maskInFiles(
     out[role] = { ...found.input, role };
   }
   return { ok: true, take: out.take as MaskInFile, matte: out.matte as MaskInFile, plate: out.plate as MaskInFile };
+}
+
+export type MaskInPassFile = Omit<SyncInput, "role"> & { role: "normal" | "base_colour" };
+
+/**
+ * The two passes of a relight, located in Storage: the normal pass and the base colour pass the options name by
+ * asset id. `rows` are the project_assets rows the caller read for those ids with the job's own user and project
+ * as filters; each is checked again here exactly as the take, the matte and the plate are (maskInFiles: the row's
+ * user and project, a path inside <user>/<project>/, a bucket a worker is handed, one of the project's video
+ * assets). The options name an id and nothing else: no path and no link comes from the caller. Nothing is signed here.
+ */
+export function maskInRelightFiles(
+  relight: MaskInRelight,
+  rows: SyncInputRow[] | null | undefined,
+  owner: { userId: string; projectId: string },
+  bucketOf: (row: { asset_type: string | null; metadata_json: unknown }) => string,
+  allowedBuckets: readonly string[],
+): { ok: true; normal: MaskInPassFile; base_colour: MaskInPassFile } | Fail {
+  const rowOf = (id: string) => (rows ?? []).find((r) => typeof r?.id === "string" && lower(r.id) === lower(id)) ?? null;
+  const out: Partial<Record<"normal" | "base_colour", MaskInPassFile>> = {};
+  const rule = "A relight's two passes are each a video asset of this project: the normal pass and the base colour pass made from his take.";
+  for (const [role, id, what] of [
+    ["normal", relight.normal_asset_id, "the relight's normal pass"],
+    ["base_colour", relight.base_colour_asset_id, "the relight's base colour pass"],
+  ] as const) {
+    const row = rowOf(id);
+    const found = syncInputOf("take", row, owner, bucketOf, allowedBuckets);
+    if (!found.ok) return no(`${what} (asset ${id}) cannot be used: ${found.error.replace(/^the take (asset|file)/, "the $1")}. ${rule}`);
+    if (!PLATE_TYPES.includes(String(row?.asset_type ?? ""))) return no(`${what} (asset ${id}) is not a video asset. ${rule}`);
+    out[role] = { ...found.input, role };
+  }
+  return { ok: true, normal: out.normal as MaskInPassFile, base_colour: out.base_colour as MaskInPassFile };
 }
 
 export type MaskInPaths = { folder: string; clip: string; report: string; stills: { label: string; frame: number | null; path: string }[] };
@@ -332,7 +452,7 @@ const quadOk = (v: unknown): v is number[][] => Array.isArray(v) && v.length ===
  * one pixel and taken at least as deep inside his matte as the outline finish reaches (maskInProofErode, worked
  * out here). The angle the card is seen from, the frames that warn and every sentence are worked out here.
  */
-export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: string; options: MaskInOptions; sun?: MaskInSun | null }): { ok: true; value: MaskInResult } | Fail {
+export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: string; options: MaskInOptions; sun?: MaskInSun | null; match?: Rec | null }): { ok: true; value: MaskInResult } | Fail {
   const rec = recordOf(raw);
   if (!rec) return no("the worker sent no mask-in");
   const report = recordOf(rec.report);
@@ -422,7 +542,54 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   // ---- the finish numbers this mask-in's row asked for (read first: the proof's depth depends on them)
   const finish = recordOf(report.finish);
   const settings = recordOf(finish?.settings);
-  const asked = bound.options.finish;
+  let asked = bound.options.finish;
+  // Matched to the scene with no scene gain given on the render, the gain is worked out for THIS plate from its own
+  // sky and the scene's (maskIn.ts maskInMatchGain). AVT works it out again here, from the plate's sky as the report
+  // measured it, and holds the report's finish to that number; a plate with no sky to read keeps the numbers AVT
+  // handed (the record's three gains, or none).
+  const gainRule = recordOf(bound.match?.gain);
+  let gainWorked: Rec | null = null;
+  if (gainRule?.rule === "computed") {
+    const gainSaid = recordOf(recordOf(report.match)?.gain);
+    if (!gainSaid || typeof gainSaid.found !== "boolean") return no("this mask-in was matched to the scene with no scene gain given, and the report does not say whether the gain was worked out from the plate's sky. Update the worker on the Studio (pull and restart), then queue the mask-in again. Nothing was filed.");
+    const lab3 = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) && v[0] >= 0 && v[0] <= 100 && Math.abs(v[1]) <= 200 && Math.abs(v[2]) <= 200 ? (v as number[]) : null);
+    const round2 = (v: number) => Number(v.toFixed(2));
+    const skyOn = (maskInSkyOn as (finish: Rec) => boolean)(asked);
+    const skyRead = recordOf(report.sky);
+    if (skyOn && finite(skyRead?.smooth_share) && (skyRead.smooth_share >= (MASK_IN_SKY as unknown as { least: number }).least) !== gainSaid.found) return no("the report's scene gain and its sky record do not agree on whether the plate has a sky to read. Nothing was filed.");
+    if (gainSaid.found) {
+      const before = lab3(gainSaid.plate_sky_lab);
+      if (!before) return no("the report does not give the plate's own sky colour its scene gain was worked out from. Nothing was filed.");
+      let after = before;
+      if (skyOn) {
+        const measured = lab3(skyRead?.measured_lab);
+        if (!measured || measured.some((v, i) => Math.abs(v - before[i]) > 0.011)) return no("the report's scene gain was not worked out from the sky colour its sky record measured. Nothing was filed.");
+        const target = lab3(skyRead?.target_lab) ?? (maskInLabOf as (rgb: number[]) => number[])((maskInSkyOf as (finish: Rec) => number[])(asked)).map(round2);
+        const fromRecord = recordOf(bound.match?.sky)?.from === (MASK_IN_FROM as unknown as Rec).record;
+        const shifts = fromRecord ? (maskInMatchSky as (m: number[], t: number[], reach: number) => { shift: boolean })(before, target, asked.sky_reach as number).shift : true;
+        if (shifts) after = before.map((b, i) => round2(b + (asked.sky_amount as number) * (target[i] - b)));
+      }
+      const targetRgb = Array.isArray(gainRule.target_rgb) ? (gainRule.target_rgb as number[]) : [];
+      const worked = (maskInMatchGain as (lab: number[], rgb: number[]) => { plate_y: number; target_y: number; raw: number; gain: number; clamped: string | null; words: string })(after, targetRgb);
+      const least = (MASK_IN_MATCH as unknown as { gainLeast: number; gainMost: number }).gainLeast;
+      const most = (MASK_IN_MATCH as unknown as { gainLeast: number; gainMost: number }).gainMost;
+      if (!finite(gainSaid.gain) || gainSaid.gain < least || gainSaid.gain > most || Math.abs(gainSaid.gain - worked.gain) > 1.5e-3) {
+        return no(`matched to the scene, this plate's scene gain works out as ${worked.gain} (${worked.words}), and the report was run with ${plain(gainSaid.gain, 12) || "none"}. Nothing was filed.`);
+      }
+      const g = gainSaid.gain as number;
+      asked = { ...asked, scene_gain_r: g, scene_gain_g: g, scene_gain_b: g };
+      gainWorked = { found: true, plate_sky_lab: before, plate_sky_after_lab: after, shifted: after !== before, ...worked, gain: g };
+    } else {
+      const fallback = recordOf(gainRule.fallback);
+      const fromRecord = fallback?.from === (MASK_IN_FROM as unknown as Rec).record;
+      gainWorked = {
+        found: false,
+        used: (maskInGainOf as (finish: Rec) => number[])(asked),
+        from: fallback?.from ?? null,
+        words: `the plate has no sky to read, so its gain could not be worked out: ${fromRecord ? "the gains of the set's light record were used" : "no gain was applied (the record gives none)"}`,
+      };
+    }
+  }
   for (const key of Object.keys(asked)) {
     if (!settings || !finite(settings[key]) || Math.abs(settings[key] - asked[key]) > 1e-9) return no(`the report's finish was not run with the ${key} this mask-in asked for (${asked[key]})`);
   }
@@ -624,6 +791,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   if (skyAsked && skySaid.asked !== true) return no("this mask-in asked for the plate's sky to be brought to a colour, and the report does not say it was asked. Nothing was filed.");
   let skyKept: Rec = { asked: false, applied: false };
   let skyOrder: string[] = [];
+  let skyRule: { apart: number; chroma: number; shift: boolean; left: string | null; words: string } | null = null;
+  let skyMeasured: number[] | null = null;
+  let skyLeft = false;
   if (skyAsked) {
     const skyWords = (maskInSkyWords as (finish: Rec) => Rec)(asked);
     const skyRgb = (maskInSkyOf as (finish: Rec) => number[])(asked);
@@ -639,11 +809,52 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     const smooth = skySaid.smooth_share;
     if (!finite(smooth) || smooth < 0 || smooth > 1) return no("the report does not say how much of the top of the plate is smooth. Nothing was filed.");
     const found = smooth >= skyLimits.least;
-    if (skySaid.found !== found || skySaid.applied !== found) return no(found ? "the report says the plate has a sky to read and does not say it was shifted. Nothing was filed." : "the report says the plate's sky was shifted where it measured no sky to read (under 2% of the top of the plate is smooth). Nothing was filed.");
+    // matched to the scene, a sky colour that came from the set's light record is applied by the rule (maskInMatchSky):
+    // only a plate sky far from the scene's and strong enough in colour to key is shifted. AVT decides it again here,
+    // from the plate's own sky colour as the report measured it, and holds the report to that.
+    if (found && recordOf(bound.match?.sky)?.from === (MASK_IN_FROM as unknown as Rec).record) {
+      const labOf = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) && v[0] >= 0 && v[0] <= 100 && Math.abs(v[1]) <= 200 && Math.abs(v[2]) <= 200 ? (v as number[]) : null);
+      const measured = labOf(skySaid.measured_lab);
+      const target = labOf(skySaid.target_lab);
+      if (!measured || !target) return no("the report does not give the plate's own sky colour and the scene's as three numbers each. Nothing was filed.");
+      const wantTarget = (maskInLabOf as (rgb: number[]) => number[])(skyRgb);
+      if (target.some((v, i) => Math.abs(v - wantTarget[i]) > 0.05)) return no("the report's sky target is not the scene's sky colour from the set's light record. Nothing was filed.");
+      skyRule = (maskInMatchSky as (m: number[], t: number[], reach: number) => { apart: number; chroma: number; shift: boolean; left: string | null; words: string })(measured, target, asked.sky_reach as number);
+      skyMeasured = measured;
+      if (!skyRule.shift) {
+        if (skySaid.found !== true || skySaid.applied !== false || skySaid.left !== skyRule.left) return no(`matched to the scene, this plate's sky is to be left as it is (${skyRule.words}), and the report does not say so. Nothing was filed.`);
+        const measuredRgb = Array.isArray(skySaid.measured_rgb) && skySaid.measured_rgb.length === 3 && skySaid.measured_rgb.every((v) => finite(v) && v >= 0 && v <= 1) ? (skySaid.measured_rgb as number[]) : null;
+        skyLeft = true;
+        skyKept = {
+          asked: true,
+          applied: false,
+          found: true,
+          left: skyRule.left,
+          apart: Number(skyRule.apart.toFixed(2)),
+          chroma: Number(skyRule.chroma.toFixed(2)),
+          apart_most: (MASK_IN_MATCH as unknown as { skyApart: number }).skyApart,
+          measured_lab: measured,
+          measured_rgb: measuredRgb,
+          target_rgb: skyRgb,
+          target_lab: target,
+          amount: asked.sky_amount,
+          reach: asked.sky_reach,
+          smooth_share: smooth,
+          least_share: skyLimits.least,
+          top_share: skyLimits.top,
+          sampled_frames: readOn,
+          sampled_plate_frames: readPlate,
+          what: `matched to the scene, the plate's sky was not shifted: ${skyRule.words}. Nothing of the plate was changed for it.`,
+        };
+      }
+    }
+    if (skyLeft) {
+      // decided above: nothing of the plate was changed for its sky
+    } else if (skySaid.found !== found || skySaid.applied !== found) return no(found ? "the report says the plate has a sky to read and does not say it was shifted. Nothing was filed." : "the report says the plate's sky was shifted where it measured no sky to read (under 2% of the top of the plate is smooth). Nothing was filed.");
     const read = { smooth_share: smooth, least_share: skyLimits.least, top_share: skyLimits.top, sampled_frames: readOn, sampled_plate_frames: readPlate };
     if (!found) {
       skyKept = { asked: true, applied: false, found: false, target_rgb: skyRgb, amount: asked.sky_amount, reach: asked.sky_reach, ...read, what: `${skyWords.none}. Nothing of the plate was changed for it, and the job went on.` };
-    } else {
+    } else if (!skyLeft) {
       const lab = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) && v[0] >= 0 && v[0] <= 100 && Math.abs(v[1]) <= 200 && Math.abs(v[2]) <= 200 ? (v as number[]) : null);
       const measured = lab(skySaid.measured_lab);
       const target = lab(skySaid.target_lab);
@@ -783,6 +994,177 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     : { applied: false, rgb: [1, 1, 1] };
   const gainOrder = gainAsked ? [`the plate brought to his white (${gainWords.numbers}), in linear light`] : [];
 
+  // ---- the contact shadow: said when this job asked for it, with the strength it asked for, and not said when it did not
+  const contactAsked = (maskInContactOn as (finish: Rec) => boolean)(asked);
+  const contactSaid = recordOf(report.contact);
+  if (!contactSaid || typeof contactSaid.applied !== "boolean") return no("the report does not say whether a contact shadow was laid on the plate. Nothing was filed.");
+  if (!contactAsked && (contactSaid.applied !== false || contactSaid.asked === true)) return no("this mask-in asked for no contact shadow, and the report says one was asked for. Nothing was filed.");
+  let contactKept: Rec = { asked: false, applied: false, strength: 0 };
+  let contactOrder: string[] = [];
+  if (contactAsked) {
+    const contactWords = (maskInContactWords as (finish: Rec) => Rec)(asked);
+    if (contactSaid.asked !== true || contactSaid.strength !== asked.contact) return no("the report's contact shadow is not the strength this mask-in asked for. Nothing was filed.");
+    const contactPx = perFrame(contactSaid.px, frames, (v): v is number => whole(v, 0, width * height));
+    const reachSaid = recordOf(contactSaid.reach_px);
+    if (!contactPx || !reachSaid || !whole(reachSaid.least, 0, width) || !whole(reachSaid.most, reachSaid.least as number, width)) return no("the report does not say, on every frame, how many pixels of the plate the contact shadow reached, and how far under his outline it goes. Nothing was filed.");
+    const on = contactPx.map((v, n) => ((v as number) > 0 ? n + 1 : 0)).filter((n) => n > 0);
+    if (contactSaid.applied !== on.length > 0) return no("the report's contact shadow says it was laid where it counts no pixel of it, or the other way. Nothing was filed.");
+    const rule = MASK_IN_CONTACT as unknown as { low: number; reach: number; least: number };
+    contactKept = {
+      asked: true,
+      applied: on.length > 0,
+      strength: asked.contact,
+      what: on.length ? contactWords.what : `a contact shadow was asked for (contact ${asked.contact}) and his lower outline is on no frame: it leaves the picture at the bottom, or he is not in it. Nothing of the plate was changed for it.`,
+      rule: { low_share: rule.low, reach_share: rule.reach, least_px: rule.least, what: "in every column the lowest pixel of his matte (alpha 0.5 and up), where it lies in the lowest 12% of his matte's height and not on the frame's last row" },
+      frames: on.length,
+      frames_list: maskInRanges(on),
+      px: contactPx,
+      reach_px: { least: reachSaid.least, most: reachSaid.most },
+      limits: [...MASK_IN_CONTACT_LIMITS],
+    };
+    if (on.length) contactOrder = [contactWords.order as string];
+  }
+
+  // ---- his take's light brought to the scene's (relight): said when this job named its passes, held to them, to the
+  // look as it ran, to the set plan's sun and to its own proof; not said when the job did not ask.
+  const relightAsked = bound.options.relight ?? null;
+  const relightSaid = recordOf(report.relight);
+  if (!relightSaid || typeof relightSaid.asked !== "boolean" || typeof relightSaid.applied !== "boolean") return no("the report does not say whether his take's light was brought to the scene's. Nothing was filed.");
+  if (!relightAsked && (relightSaid.asked !== false || relightSaid.applied !== false)) return no("this mask-in asked for no relight, and the report says one was asked for. Nothing was filed.");
+  let relightKept: Rec = { asked: false, applied: false };
+  if (relightAsked) {
+    if (relightSaid.asked !== true) return no("this mask-in asked for his take's light to be brought to the scene's, and the report does not say it was asked. Nothing was filed.");
+    const passes = recordOf(relightSaid.passes);
+    const passOf = (v: unknown, id: string) => {
+      const f = recordOf(v);
+      return f && typeof f.asset_id === "string" && lower(f.asset_id) === lower(id) && typeof f.sha256 === "string" && SHA256.test(f.sha256) ? { asset_id: lower(id), sha256: f.sha256 } : null;
+    };
+    const normalSaid = passOf(passes?.normal, relightAsked.normal_asset_id);
+    const baseSaid = passOf(passes?.base_colour, relightAsked.base_colour_asset_id);
+    if (!normalSaid || !baseSaid) return no("the worker did not say it read the two relight passes this mask-in names. Nothing was filed.");
+    const crop = Array.isArray(relightSaid.crop) ? relightSaid.crop : [];
+    if (crop.length !== 4 || crop[0] !== relightAsked.crop_x || crop[1] !== relightAsked.crop_y || !whole(crop[2], 2, 16384) || !whole(crop[3], 2, 16384)) return no("the report's relight is not of the crop this mask-in gave. Nothing was filed.");
+    if (!finite(relightSaid.take_focal_px) || Math.abs(relightSaid.take_focal_px - relightAsked.take_focal_px) > 1e-9 || relightSaid.camera_frame !== relightAsked.camera_frame) return no("the report's relight was not worked out with the lens and the camera frame this mask-in gave. Nothing was filed.");
+    const said = { passes: { normal: normalSaid, base_colour: baseSaid, from: "two video assets of the project, handed to the worker by AVT when it claimed the job" }, crop: crop as number[], take_focal_px: relightAsked.take_focal_px, camera_frame: relightAsked.camera_frame };
+    if (relightSaid.applied !== true) {
+      if (relightSaid.reason !== "too_few_pixels") return no("the report says the relight was not run and does not say it was for too few usable pixels on his head. Nothing was filed.");
+      relightKept = { asked: true, applied: false, ...said, reason: "too_few_pixels", why: plain(relightSaid.why, 400), what: MASK_IN_NOT_RELIT_LINE, take_frames_written: 0 };
+    } else {
+      const look = (maskInRelightLook as (relight: Rec) => Rec)(relightAsked);
+      const lookSaid = recordOf(relightSaid.look);
+      const sameNumber = (a: unknown, b: unknown) => finite(a) && finite(b) && Math.abs(a - b) <= 1e-9;
+      for (const [key, value] of Object.entries(look)) {
+        const got = lookSaid?.[key];
+        const ok = Array.isArray(value) ? Array.isArray(got) && got.length === 3 && (value as number[]).every((v, i) => sameNumber(got[i], v)) : sameNumber(got, value);
+        if (!ok) return no(`the report's relight was not run with the ${key} this mask-in asked for. Nothing was filed.`);
+      }
+      const shade = recordOf(relightSaid.self_shade);
+      if (!shade || !sameNumber(shade.strength, relightAsked.self_shade)) return no("the report's relight was not run with the self_shade this mask-in asked for. Nothing was filed.");
+      // the sun: the set plan's own, and as the passes see it a direction whose height over the take's up is the plan's elevation
+      const wantSun = bound.sun ?? null;
+      if (!wantSun) return no("this mask-in asked for a relight and AVT has no sun from the set's plan to hold the report to. Nothing was filed.");
+      const sunSaid = recordOf(relightSaid.sun);
+      const vec = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) && Math.abs(Math.hypot(v[0], v[1], v[2]) - 1) < 2e-3 ? (v as number[]) : null);
+      const view = vec(sunSaid?.view);
+      const upView = vec(sunSaid?.up_view);
+      if (!sunSaid || !sameNumber(sunSaid.elevation, wantSun.elevation) || !sameNumber(sunSaid.azimuth, wantSun.azimuth) || !view || !upView) return no("the report's relight does not use the sun of the set's plan (its elevation and azimuth), turned into the take's view. Nothing was filed.");
+      const height = view[0] * upView[0] + view[1] * upView[1] + view[2] * upView[2];
+      if (Math.abs(height - Math.sin((wantSun.elevation * Math.PI) / 180)) > 4e-3) return no("the report's sun, as the take sees it, is not at the plan's elevation over the take's own up. Nothing was filed.");
+      const sunWords = (maskInSunWords as (up: number[], sun: number[]) => string | null)(upView, view);
+      if (!sunWords) return no("the report's sun, as the take sees it, does not read as a direction. Nothing was filed.");
+      const proofSaid = recordOf(relightSaid.proof);
+      if (!proofSaid || proofSaid.written_levels !== 0 || !whole(proofSaid.multiply_levels, 0, 1) || !whole(proofSaid.pixels, 1, 2_000_000_000) || !whole(proofSaid.take_frames, 1, frames)) {
+        return no("the report's relight does not carry its proof: the relit take frames read back from disk 0 levels from the computed ones, and his take times the ratio on his solid pixels within 1 of 255. Nothing was filed.");
+      }
+      const ratioSaid = recordOf(relightSaid.ratio);
+      if (!ratioSaid || !["min", "max", "mean", "largest_step"].every((k) => finite(ratioSaid[k]) && (ratioSaid[k] as number) >= 0 && (ratioSaid[k] as number) <= 1000) || (ratioSaid.min as number) > (ratioSaid.mean as number) + 1e-6 || (ratioSaid.mean as number) > (ratioSaid.max as number) + 1e-6) {
+        return no("the report's relight does not give the ratio's least, most and mean on his solid pixels and its largest step between neighbouring pixels. Nothing was filed.");
+      }
+      const headSaid = recordOf(relightSaid.head_box);
+      // one box for each sampled take frame (x0, y0, x1, y1 in pixels of his take's picture); a box this render gave is the same on each
+      const boxOk = (b: unknown): b is number[] => Array.isArray(b) && b.length === 4 && b.every((v) => typeof v === "number" && Number.isFinite(v) && v >= -16384 && v <= 16384);
+      const headPx = Array.isArray(headSaid?.take_px) && headSaid.take_px.length >= 1 && headSaid.take_px.length <= 8 && headSaid.take_px.every(boxOk) ? (headSaid.take_px as number[][]).map((b) => b.map((v) => Math.round(v))) : null;
+      const headFrames = Array.isArray(headSaid?.take_frames) && headPx !== null && headSaid.take_frames.length === headPx.length && headSaid.take_frames.every((v) => whole(v, 1, 1_000_000)) ? (headSaid.take_frames as number[]) : null;
+      const headGiven = Array.isArray(relightAsked.head_box) ? relightAsked.head_box : null;
+      if (!headSaid || !headPx || !headFrames || (headGiven !== null && headPx.some((box) => headGiven.some((v, i) => v !== box[i])))) return no("the report's relight does not say which head box his room's light was read in, or it is not the one this mask-in gave. Nothing was filed.");
+      const beyond = recordOf(relightSaid.outside_crop);
+      const constants = recordOf(relightSaid.constants);
+      const room = recordOf(relightSaid.room);
+      const three = (v: unknown): number[] | null => (Array.isArray(v) && v.length === 3 && v.every(finite) ? (v as number[]) : null);
+      if (!constants || !three(constants.white) || !finite(constants.exposure)) return no("the report's relight does not give the white hold and the exposure it set once for the clip. Nothing was filed.");
+      if (!whole(relightSaid.take_frames_written, 1, 100_000)) return no("the report's relight does not say how many take frames it wrote. Nothing was filed.");
+      const small = (v: unknown, max: number) => (v !== undefined && v !== null && JSON.stringify(v).length <= max ? v : null);
+      relightKept = {
+        asked: true,
+        applied: true,
+        ...said,
+        what: MASK_IN_RELIT_LINE,
+        sun: {
+          elevation: wantSun.elevation,
+          azimuth: wantSun.azimuth,
+          from: MASK_IN_SUN_FROM,
+          view,
+          up_view: upView,
+          words: sunWords,
+          computed_from: "the set plan's sun as a world direction, the guide's camera on the camera frame, and the ray through the middle of the passes' crop: computed, never typed",
+        },
+        head_box: { from: headGiven ? (MASK_IN_FROM as unknown as Rec).given : "his matte", take_px: headPx, take_frames: headFrames, rule: headGiven ? "the box this render gave, in pixels of his take's picture" : "read off his matte inside the crop on each sampled frame: the top fifth of the matte's height, and the columns the matte holds there" },
+        look,
+        self_shade: { strength: relightAsked.self_shade, rule: "a pixel of him loses the sun when, stepping from it across the screen toward the sun, his matte goes on past a short gap; soft at its edge; on the sun's part of the light only", limit: MASK_IN_RELIGHT_LIMITS[2] },
+        room: { explained: three(room?.explained), kept_px: three(room?.kept_px), light: small(room?.light, 600) },
+        constants: { white: three(constants.white), exposure: constants.exposure, what: "the white hold (red, green, blue) and the exposure, set once for the clip, so his brightness cannot pump from frame to frame" },
+        ratio: { on: "his solid pixels, over the take frames the guide shows", min: ratioSaid.min, max: ratioSaid.max, mean: ratioSaid.mean, largest_step: ratioSaid.largest_step, largest_step_take_frame: whole(ratioSaid.largest_step_take_frame, 1, 100_000) ? ratioSaid.largest_step_take_frame : null },
+        stats: small(relightSaid.stats, 12_000),
+        proof: {
+          what: "on every take frame the guide shows: the relit file read back from disk against the picture that was computed (written_levels, has to be 0), and on his solid pixels against his take times the ratio worked out a second way (multiply_levels, at most 1 of 255: rounding). Measured by the worker; AVT holds the numbers and reads no pixel. The mask-in's own proof then holds the composite to this relit take.",
+          written_levels: 0,
+          multiply_levels: proofSaid.multiply_levels,
+          pixels: proofSaid.pixels,
+          take_frames: proofSaid.take_frames,
+        },
+        outside_crop: { take_frames: whole(beyond?.take_frames, 0, 100_000) ? beyond.take_frames : 0, most_px: whole(beyond?.most_px, 0, 2_000_000_000) ? beyond.most_px : 0, most_take_frame: whole(beyond?.most_take_frame, 1, 100_000) ? beyond.most_take_frame : null },
+        notes: (Array.isArray(relightSaid.notes) ? relightSaid.notes : []).slice(0, 12).map((n) => plain(n, 400)).filter(Boolean),
+        take_frames_written: relightSaid.take_frames_written,
+        limits: [...MASK_IN_RELIGHT_LIMITS],
+      };
+    }
+  }
+  const relit = relightKept.applied === true;
+
+  // ---- matched to the scene: AVT's own record of where each number came from (maskInMatched, worked out again by the
+  // caller from the row and the set as they are now), with what was measured on the plate added. Nothing of the
+  // worker's own match record is kept.
+  const matchSaid = recordOf(report.match);
+  if (!matchSaid || typeof matchSaid.asked !== "boolean") return no("the report does not say whether this render was matched to the scene. Nothing was filed.");
+  const matchAsked = bound.match ?? null;
+  if ((matchAsked !== null) !== matchSaid.asked) return no(matchAsked ? "this mask-in asked to match the scene, and the report does not say it was matched. Nothing was filed." : "this mask-in did not ask to match the scene, and the report says it was matched. Nothing was filed.");
+  let matchKept: Rec = { asked: false };
+  if (matchAsked) {
+    const upper = (words: string) => `${words[0].toUpperCase()}${words.slice(1)}.`;
+    const warnings = (Array.isArray(matchAsked.warnings) ? matchAsked.warnings : []).filter((w): w is string => typeof w === "string");
+    const skyFrom: Rec = { ...(recordOf(matchAsked.sky) ?? {}) };
+    if (skyRule) {
+      skyFrom.decision = { shifted: skyRule.shift, left: skyRule.left, apart: Number(skyRule.apart.toFixed(2)), chroma: Number(skyRule.chroma.toFixed(2)), apart_most: (MASK_IN_MATCH as unknown as { skyApart: number }).skyApart, reach: asked.sky_reach, words: skyRule.words };
+      if (skyRule.left !== "within") warnings.push(upper(skyRule.words));
+    } else if (skyAsked && skyKept.found === false) {
+      warnings.push("The plate had no sky to read, so its sky could not be compared with the scene's and nothing of it was changed.");
+    }
+    if (relightAsked && !relit) warnings.push("A relight was asked for and his head box held too few usable pixels to read his room's light from: his take is laid with the light it was filmed in.");
+    const measuredSky = skyMeasured ?? (Array.isArray(skyKept.measured_lab) ? (skyKept.measured_lab as number[]) : gainWorked?.found === true ? (gainWorked.plate_sky_lab as number[]) : null);
+    // the scene gain, when it was worked out for this plate: the number that ran, and that it was computed
+    const gainKeys = ["scene_gain_r", "scene_gain_g", "scene_gain_b"];
+    const computed = gainWorked?.found === true;
+    if (gainWorked && (gainWorked.found === false || gainWorked.clamped)) warnings.push(upper(String(gainWorked.words)));
+    matchKept = {
+      ...matchAsked,
+      ...(gainWorked ? { gain: { ...(gainRule as Rec), ...gainWorked } } : {}),
+      numbers: [...(Array.isArray(matchAsked.numbers) ? (matchAsked.numbers as Rec[]) : []).map((n) => (computed && gainKeys.includes(String(n?.name)) ? { ...n, value: gainWorked?.gain, from: (MASK_IN_FROM as unknown as Rec).computed } : n)), ...(measuredSky ? [{ name: "plate_sky_lab", value: measuredSky, from: (MASK_IN_FROM as unknown as Rec).plate }] : [])],
+      sky: skyFrom,
+      sun: recordOf(matchAsked.sun) ? { ...(matchAsked.sun as Rec), ...(relit ? { words: (relightKept.sun as Rec).words } : {}) } : null,
+      warnings,
+    };
+  }
+
   const pass = recordOf(report.card_pass);
   const timings = recordOf(report.timings);
   const names = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 80).map((n) => plain(n, 40).replace(/[^A-Za-z0-9 _.-]/g, "")).filter(Boolean);
@@ -790,11 +1172,15 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
   const kept: Rec = {
     version: 1,
     kind: "mask-in",
-    what_it_is: "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
+    what_it_is: relit
+      ? "his real take on one flat card, laid over a plate through the guide's camera, with his own pixels multiplied by a smooth light ratio first (relight). No model runs in this job and nothing of him is generated."
+      : "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
     limits: [
       `${MASK_IN_LIMIT}. It is not a 3D figure.`,
       "nothing of the set is drawn in front of him: where the plate has something in front of where his card stands, he is laid over it.",
-      "his take is laid as its asset holds it: this job does not relight or grade him to the plate.",
+      relit
+        ? "his take's light was brought to the scene's by a smooth ratio on his own pixels (relight), from a model of the scene's light and not from the plate: it is not graded to the plate, and which side the plate is lit from is still checked by eye."
+        : "his take is laid as its asset holds it: this job does not relight or grade him to the plate.",
       "his take is sized and positioned to follow the camera, so its pixels are resampled once (card_resample), and the picture is the guide's size and no larger. The proof says the written pre-grain frames hold the card pass's pixels deep inside his matte; it does not say they are his take's untouched pixels.",
     ],
     rendered: true,
@@ -855,6 +1241,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     sky: skyKept,
     scene_gain: gainKept,
     shadow: shadowKept,
+    contact: contactKept,
+    relight: relightKept,
+    match: matchKept,
     matte: {
       used: (maskInMatteUsed as (finish: Rec, shapes: unknown) => string)(asked, shapesAsked),
       shapes: shapesKept,
@@ -901,7 +1290,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...skyOrder, ...gainOrder, ...shadowOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...(relit ? ["his take's light brought to the scene's: his own pixels multiplied by a smooth ratio, on his take's frames before the card pass"] : []), ...skyOrder, ...gainOrder, ...shadowOrder, ...contactOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },
@@ -917,7 +1306,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
         pixels_most_frame: changed && whole(coreChange.pixels_most_frame, 1, frames) ? coreChange.pixels_most_frame : null,
       },
       grain: grainOn ? { applied: true, strength: asked.grain, size_px_at_3840: asked.grain_size, size_px_here: finite(grain?.size_px_here) ? grain.size_px_here : null, vignette: asked.vignette, once: true, last: true } : { applied: false },
-      not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), "a relight or a grade of him", "the scene's lens blur", "any step across time"],
+      not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), relit ? "a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)" : "a relight or a grade of him", "the scene's lens blur", "any step across time"],
     },
     left_out: names(others),
     stills: stills.map((s) => ({ label: s.label, frame: s.frame })),
@@ -956,6 +1345,7 @@ export function maskInSummary(name: string, result: MaskInResult): string {
 }
 
 /** The note on a mask-in's asset rows: what it is, and what it is not. */
-export function maskInNote(name: string, what: string, result: { frames: number; width: number; height: number }): string {
-  return `Mask-in ${what}: ${plain(name, 80) || "a guide"}, ${result.frames} frames at ${result.width} by ${result.height} ($0, on the Studio; his real take on one flat card over a plate, through the guide's camera; no model touches him and nothing of him is generated; his take resampled once, by the card pass; a draft, not relit or graded to the plate, not selected, not judged)`;
+export function maskInNote(name: string, what: string, result: { frames: number; width: number; height: number; report?: Rec }): string {
+  const relit = recordOf(result.report?.relight)?.applied === true;
+  return `Mask-in ${what}: ${plain(name, 80) || "a guide"}, ${result.frames} frames at ${result.width} by ${result.height} ($0, on the Studio; his real take on one flat card over a plate, through the guide's camera; ${relit ? "no model runs in this job" : "no model touches him"} and nothing of him is generated; his take resampled once, by the card pass; a draft, ${relit ? "his own pixels multiplied by a smooth light ratio toward the scene's light (relight, a test), not graded to the plate" : "not relit or graded to the plate"}, not selected, not judged)`;
 }

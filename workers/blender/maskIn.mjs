@@ -736,12 +736,35 @@ export function maskInSunWords(up, sun) {
 }
 
 /** The keys of a set's light record (built_sets.light_match): what "match to the scene" reads. */
-export const MASK_IN_LIGHT_KEYS = Object.freeze([...MASK_IN_RELIGHT_NUMBERS, ...MASK_IN_RELIGHT_COLOURS, "sky_rgb", "sky_reach", "shadow", "shadow_soft", "contact", "note"]);
+export const MASK_IN_LIGHT_KEYS = Object.freeze([...MASK_IN_RELIGHT_NUMBERS, ...MASK_IN_RELIGHT_COLOURS, "sky_rgb", "sky_reach", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "contact", "note"]);
+/** The finish numbers a matched render takes from the set's light record when the render gives none. */
+export const MASK_IN_MATCH_FINISH = Object.freeze(["scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "contact"]);
+/** What each field of a set's light record is, for a tool's description and the panel. */
+export const MASK_IN_LIGHT_FIELDS = Object.freeze({
+  sky_rgb: "the scene's sky colour as it should read in the FINISHED frame (after the scene gain), sRGB red, green, blue, each 0 to 1. A matched render works its scene gain out from it and the plate's own sky",
+  sky_reach: "how far from the plate's own sky colour the sky key reaches (8 to 60)",
+  scene_gain_r: "the plate brought to his white: the red gain, in linear light (0.2 to 2; 1 is off). A matched render uses the three gains only when it cannot work the gain out (the plate has no sky to read, or the record has no sky_rgb)",
+  scene_gain_g: "the green gain",
+  scene_gain_b: "the blue gain",
+  shadow: "the share of the sun's light his shadow takes off the plate at its darkest (0 to 0.9; 0 is off)",
+  shadow_soft: "the sun's width in degrees: how soft his shadow's edge is (0 to 12)",
+  contact: "the contact shadow under his lower outline (0 to 1; 0 is off)",
+  ratio: "relight: sunlit ground over sky-lit ground (1 to 40)",
+  face_level: "relight: where his face in shade sits after the exposure (0.2 to 2)",
+  saturation: "relight: the saturation of the relit pixels (0 to 2; 1 leaves it)",
+  bounce: "relight: the share of the ground's light that comes back up (0 to 1)",
+  rim: "relight: the sun's edge along his outline (0 to 4; 0 is off)",
+  rim_px: "relight: how deep that edge reaches, in pixels at 1152 of crop width (0.5 to 40)",
+  sky_colour: "relight: the sky light's colour, red, green, blue, each 0.2 to 2",
+  sun_colour: "relight: the sun's colour, red, green, blue",
+  bounce_colour: "relight: the bounce's colour, red, green, blue",
+  note: "a note of up to 400 characters: where the numbers came from",
+});
 /**
  * A set's light record, checked (the SQL door set_light_save holds the same keys and bounds). Every key is
  * optional: the relight's look numbers and its three light colours (red, green, blue), the scene's sky colour
- * (sky_rgb, sRGB 0 to 1) and the key's reach, his shadow's strength and the sun's width, the contact shadow, and a
- * note. Returns { ok, errors, light } with the keys in one order. Pure.
+ * (sky_rgb, sRGB 0 to 1, as it should read in the finished frame, after the scene gain) and the
+ * key's reach, the three scene gains (a matched render's fallback when it cannot work the gain out), his shadow's strength and the sun's width, the contact shadow, and a note. Returns { ok, errors, light } with the keys in one order. Pure.
  */
 export function maskInLightOf(raw) {
   const errors = [];
@@ -763,7 +786,7 @@ export function maskInLightOf(raw) {
   for (const key of MASK_IN_RELIGHT_NUMBERS) number(key, MASK_IN_RELIGHT_BOUNDS[key]);
   for (const key of MASK_IN_RELIGHT_COLOURS) three(key, MASK_IN_RELIGHT_BOUNDS.colour);
   three("sky_rgb", [0, 1]);
-  for (const key of ["sky_reach", "shadow", "shadow_soft", "contact"]) number(key, MASK_IN_BOUNDS[key]);
+  for (const key of ["sky_reach", ...MASK_IN_MATCH_FINISH]) number(key, MASK_IN_BOUNDS[key]);
   if (raw.note !== undefined && raw.note !== null) {
     if (typeof raw.note !== "string" || [...raw.note].length > MASK_IN_LIMITS.noteChars) errors.push(`note must be text of ${MASK_IN_LIMITS.noteChars} characters or fewer`);
     else if (raw.note) out.note = raw.note;
@@ -774,9 +797,9 @@ export function maskInLightOf(raw) {
 }
 
 /** Match to the scene: how far the plate's sky may be from the scene's and be left alone (mask_in_comp.py MATCH_SKY_APART). */
-export const MASK_IN_MATCH = Object.freeze({ skyApart: 12 });
+export const MASK_IN_MATCH = Object.freeze({ skyApart: 12, gainLeast: 0.6, gainMost: 1 });
 /** Where a number of a matched render came from: the four things a match record can say. */
-export const MASK_IN_FROM = Object.freeze({ given: "given on this render", record: "the set's light record", plate: "measured on the plate", default: "the tool's default" });
+export const MASK_IN_FROM = Object.freeze({ given: "given on this render", record: "the set's light record", plate: "measured on the plate", computed: "computed from the plate's sky and the scene's", default: "the tool's default" });
 /** What the match does not measure, said wherever it is offered. */
 export const MASK_IN_MATCH_NOT_MEASURED =
   "The match reads the plate's sky colour and nothing else of the plate: which side a generated plate is lit from, and how hard its light is, are not measured and are still checked by eye.";
@@ -785,7 +808,7 @@ export const MASK_IN_MATCH_NO_PASSES =
   "his take's light was not changed: this render names no relight passes (options.relight), and the match never relights by itself, because a take that is already lit must not be lit twice";
 /** What "match to the scene" is, in one line: every description and the panel say this. */
 export const MASK_IN_MATCH_LINE =
-  "Only when a render asks (options.match): every look number the render does not give is taken from the set's light record (his shadow, the contact shadow, the scene's sky colour and reach, and the relight's look when the render names its passes). A number given on the render wins. The plate's sky is shifted only when it is far from the scene's and strong enough in colour to key; a pale sky is left as it is. The report says where each number came from. A test until the owner judges it.";
+  "Only when a render asks (options.match): every look number the render does not give is taken from the set's light record (his shadow, the contact shadow, the scene's sky colour and reach, and the relight's look when the render names its passes). A number given on the render wins. The plate's sky is shifted only when it is far from the scene's and strong enough in colour to key; a pale sky is left as it is. The scene gain is worked out for each plate, not copied: one number on all three channels, the brightness of the scene's sky (the record's sky_rgb, as it should read in the finished frame) over the brightness of the plate's own sky, in linear light, kept between 0.6 and 1 so a plate is never brightened; the record's three gains are used only when the plate has no sky to read. The report says where each number came from. A test until the owner judges it.";
 
 /**
  * How far two sky colours are apart, in the sky key's own measure (mask_in_comp.py sky_key): the distance in CIE Lab
@@ -821,6 +844,36 @@ export function maskInMatchSky(measuredLab, targetLab, reach) {
   return { apart, chroma, shift: true, left: null, words: `this plate's sky was not the scene's (${apart.toFixed(1)} apart, where ${most} is the most that counts as the same); it has been shifted; its light may still disagree: look at it` };
 }
 
+/** The brightness (CIE Y, 0 to 1, linear light) of a colour of CIE Lab lightness L. Pure. */
+export function maskInSkyY(lightness) {
+  const f = (Number(lightness) + 16) / 116;
+  return f > 6 / 29 ? f ** 3 : 3 * (6 / 29) ** 2 * (f - 4 / 29);
+}
+
+/**
+ * The scene gain a matched render works out for one plate (mask_in_comp.py match_gain says the same): one number
+ * for all three channels, the brightness of the scene's sky as it should read in the finished frame (`targetRgb`,
+ * the light record's sky_rgb) over the brightness of the plate's own sky (`plateLab`, the sky step's measure, after
+ * any sky shift), in linear light, kept between MASK_IN_MATCH.gainLeast and gainMost: a plate is never brightened.
+ * Returns { plate_y, target_y, raw, gain, clamped, words }: `clamped` is null, "low" or "high". Pure.
+ */
+export function maskInMatchGain(plateLab, targetRgb) {
+  const targetLab = maskInLabOf(targetRgb);
+  const plateY = maskInSkyY(plateLab[0]);
+  const targetY = maskInSkyY(targetLab[0]);
+  const raw = plateY > 1e-6 ? targetY / plateY : MASK_IN_MATCH.gainMost;
+  const gain = Number(Math.min(MASK_IN_MATCH.gainMost, Math.max(MASK_IN_MATCH.gainLeast, raw)).toFixed(3));
+  const clamped = raw > MASK_IN_MATCH.gainMost + 5e-4 ? "high" : raw < MASK_IN_MATCH.gainLeast - 5e-4 ? "low" : null;
+  const read = `the plate's sky reads lightness ${trim(plateLab[0], 1)} of 100 and the scene's ${trim(targetLab[0], 1)} in the finished frame`;
+  const words =
+    clamped === "high"
+      ? `${read}: the plate is already darker than the scene (the ratio is ${raw.toFixed(3)}), and a plate is never brightened, so its gain is ${trim(gain, 3)} and its sky stays darker than the scene's: look at it`
+      : clamped === "low"
+        ? `${read}: the ratio is ${raw.toFixed(3)}, under the least a plate is dimmed to, so its gain is ${trim(gain, 3)} and its sky stays lighter than the scene's: look at it`
+        : `${read}: the plate is multiplied by ${trim(gain, 3)} on all three channels, in linear light (the brightness of the scene's sky over the plate's)`;
+  return { plate_y: Number(plateY.toFixed(4)), target_y: Number(targetY.toFixed(4)), raw: Number(raw.toFixed(4)), gain, clamped, words };
+}
+
 /**
  * A mask-in's options with "match to the scene" worked out against the set's light record. Returns
  * { ok, errors, options, match }.
@@ -828,7 +881,7 @@ export function maskInMatchSky(measuredLab, targetLab, reach) {
  * `raw` is the options as the render gave them (the stored row), `light` the set's light record or null, `sun` the
  * set plan's sun ({ elevation, azimuth, from }) or null. With options.match off, `options` is validateMaskInOptions'
  * own answer and `match` is null. With it on, every look number the render did not give is taken from the record:
- * finish.shadow, shadow_soft and contact; the sky target (sky_rgb as sky_r, sky_g, sky_b at the whole amount, and
+ * finish.scene_gain_r, scene_gain_g, scene_gain_b, shadow, shadow_soft and contact; the sky target (sky_rgb as sky_r, sky_g, sky_b at the whole amount, and
  * sky_reach); and, only when the render names its relight passes, the relight's look. A number given on the render
  * wins; a number in neither is the tool's default. `match` says where each number came from. Match on and no
  * record: refused in words. The result's options check clean again (validateMaskInOptions), so the worker and the
@@ -848,14 +901,31 @@ export function maskInMatched(raw, light, sun = null) {
   const finish = { ...checked.options.finish };
   const numbers = [];
   const missing = [];
-  for (const key of ["shadow", "shadow_soft", "contact"]) {
+  // The scene gain: given on the render, it is the render's. Not given, it is worked out for each plate from the
+  // plate's own sky and the record's sky colour (maskInMatchGain) once the plate is read; the numbers written here
+  // are then only what is used if the plate has no sky to read: the record's three gains, else 1.
+  const gainKeys = ["scene_gain_r", "scene_gain_g", "scene_gain_b"];
+  const gainGiven = gainKeys.some((key) => has(given, key));
+  let gain;
+  if (gainGiven) gain = { rule: "given", what: "the scene gain given on this render is used as given" };
+  else if (L.sky_rgb !== undefined) {
+    const fromRecord = gainKeys.some((key) => L[key] !== undefined);
+    gain = {
+      rule: "computed",
+      target_rgb: [...L.sky_rgb],
+      clamp: [MASK_IN_MATCH.gainLeast, MASK_IN_MATCH.gainMost],
+      fallback: { rgb: gainKeys.map((key) => (L[key] !== undefined ? L[key] : finish[key])), from: fromRecord ? MASK_IN_FROM.record : MASK_IN_FROM.default },
+      what: `worked out for this plate once its sky is read: one number on all three channels, the brightness of the scene's sky (the record's sky_rgb, as it should read in the finished frame) over the brightness of the plate's own sky after any sky shift, in linear light, kept between ${MASK_IN_MATCH.gainLeast} and ${MASK_IN_MATCH.gainMost} (a plate is never brightened). If the plate has no sky to read, ${fromRecord ? "the record's three gains are used" : "no gain is applied (the record gives none)"}`,
+    };
+  } else gain = { rule: "record", what: "the set's light record has no sky colour (sky_rgb) to work the gain out from: the record's three gains are used where it gives them, else none" };
+  for (const key of MASK_IN_MATCH_FINISH) {
     if (has(given, key)) numbers.push({ name: key, value: finish[key], from: MASK_IN_FROM.given });
     else if (L[key] !== undefined) {
       finish[key] = L[key];
       numbers.push({ name: key, value: L[key], from: MASK_IN_FROM.record });
     } else {
       numbers.push({ name: key, value: finish[key], from: MASK_IN_FROM.default });
-      if (key !== "shadow_soft") missing.push(key);
+      if (key === "shadow" || key === "contact") missing.push(key);
     }
   }
   // the sky: a colour given on the render is applied as asked; the record's is applied by the rule (maskInMatchSky)
@@ -917,6 +987,7 @@ export function maskInMatched(raw, light, sun = null) {
     asked: true,
     numbers,
     sky,
+    gain,
     relight,
     sun: isRecord(sun) && strict(sun.elevation) !== null && strict(sun.azimuth) !== null ? { elevation: sun.elevation, azimuth: sun.azimuth, from: typeof sun.from === "string" ? sun.from : "the guide's built set: its plan's sky.sun" } : null,
     record_note: typeof L.note === "string" ? L.note : null,
@@ -1478,6 +1549,7 @@ export function maskInVerdict(report) {
       [MASK_IN_FROM.record, "from the set's light record"],
       [MASK_IN_FROM.given, "given on this render"],
       [MASK_IN_FROM.plate, "measured on the plate"],
+      [MASK_IN_FROM.computed, "computed from the plate's sky and the scene's"],
       [MASK_IN_FROM.default, "the tool's defaults"],
     ]
       .map(([from, words]) => [words, by(from)])

@@ -219,6 +219,7 @@ SKY_LIMITS = [
 CONTACT_LOW = 0.12            # his lower outline counts where it lies in this share of his matte's height, from the bottom
 CONTACT_REACH = 0.06          # the band is gone this share of his shown width under the outline
 CONTACT_LEAST = 2             # and never nearer than this many pixels
+CONTACT_NONE = 0.004          # under this the band is nothing: the pixel is the plate's own value
 # The same four sentences as maskIn.mjs MASK_IN_CONTACT_LIMITS (maskIn.test.ts holds them together).
 CONTACT_LIMITS = [
     "it is an outline rule: a soft dark band on the plate directly under the lower outline of his matte, where that outline lies in the lowest 12% of his matte's height. It does not know where the ground is, what the plate drew there, or where the light comes from.",
@@ -228,6 +229,9 @@ CONTACT_LIMITS = [
 ]
 # Match to the scene (maskIn.mjs MASK_IN_MATCH, MASK_IN_FROM): how far the plate's sky may be from the scene's and be left alone
 MATCH_SKY_APART = 12.0
+MATCH_GAIN_LEAST = 0.6       # a matched render's computed scene gain is kept between these two:
+MATCH_GAIN_MOST = 1.0        # a plate is dimmed toward the scene's sky, never brightened
+FROM_COMPUTED = "computed from the plate's sky and the scene's"
 FROM_RECORD = "the set's light record"
 FROM_PLATE = "measured on the plate"
 # What a relight leaves this job saying about his take's light (maskIn.mjs MASK_IN_RELIT_LINE, MASK_IN_NOT_RELIT_LINE)
@@ -332,8 +336,9 @@ def contact_band(alpha):
     (alpha 0.5 and up) is his lower outline there. It counts where it lies in the lowest CONTACT_LOW of his matte's
     height and not on the frame's last row (there he leaves the picture: he does not meet the ground in it). Under
     each such pixel the band is whole at the outline and falls smoothly to nothing `reach` pixels below it, where
-    reach is CONTACT_REACH of his matte's width on this frame (CONTACT_LEAST pixels at the least). The band is
-    then blurred a little, so that it follows a slanted outline without steps and has soft ends. It knows nothing
+    reach is CONTACT_REACH of his matte's width on this frame (CONTACT_LEAST pixels at the least). It is also whole
+    for `reach` pixels above the outline, under him, where his soft edge lets the plate through. The band is then
+    blurred a little, so that it follows a slanted outline without steps and has soft ends. It knows nothing
     of the ground, of the plate or of the light (CONTACT_LIMITS)."""
     inside = alpha >= 0.5
     box = box_of(inside)
@@ -347,8 +352,11 @@ def contact_band(alpha):
         return None, reach
     below = np.arange(height, dtype=np.float32)[:, None] - lowest[None, :].astype(np.float32)
     t = np.clip(1.0 - (below - 1.0) / reach, 0.0, 1.0)
-    band = np.where((below >= 1.0) & counts[None, :], t * t * (3.0 - 2.0 * t), 0.0).astype(np.float32)
-    return np.clip(blur(band, max(0.6, reach / 6.0)), 0.0, 1.0), reach
+    # whole from `reach` pixels above his outline (under him, where his soft edge lets the plate through) down to it
+    band = np.where((below > -reach) & counts[None, :], t * t * (3.0 - 2.0 * t), 0.0).astype(np.float32)
+    band = np.clip(blur(band, max(0.6, reach / 6.0)), 0.0, 1.0)
+    band[band < CONTACT_NONE] = 0.0
+    return band, reach
 
 
 def contact_darken(plate, band, strength):
@@ -382,6 +390,34 @@ def match_sky(measured, target, reach):
                           f"(it is {apart:.1f} from the scene's, where {MATCH_SKY_APART:g} is the most that counts as the same; its strength of colour is {chroma:.1f} and the key's reach is {short(reach)})")}
     return {"apart": apart, "chroma": chroma, "shift": True, "left": None,
             "words": f"this plate's sky was not the scene's ({apart:.1f} apart, where {MATCH_SKY_APART:g} is the most that counts as the same); it has been shifted; its light may still disagree: look at it"}
+
+
+def sky_y(lightness):
+    """The brightness (CIE Y, 0 to 1, linear light) of a colour of CIE Lab lightness L."""
+    f = (float(lightness) + 16.0) / 116.0
+    return f ** 3 if f > 6.0 / 29.0 else 3.0 * (6.0 / 29.0) ** 2 * (f - 4.0 / 29.0)
+
+
+def match_gain(plate_lab, target_rgb):
+    """The scene gain a matched render works out for one plate (maskIn.mjs maskInMatchGain says the same): one
+    number for all three channels, the brightness of the scene's sky as it should read in the finished frame
+    (`target_rgb`, the light record's sky_rgb) over the brightness of the plate's own sky (`plate_lab`, the sky
+    step's measure, after any sky shift), in linear light, kept between MATCH_GAIN_LEAST and MATCH_GAIN_MOST: a
+    plate is never brightened. Returns {"plate_y", "target_y", "raw", "gain", "clamped", "words"}; clamped is
+    None, "low" or "high"."""
+    target_lab = [float(v) for v in rgb_to_lab(np.array(target_rgb, np.float32))]
+    plate_y, target_y = sky_y(plate_lab[0]), sky_y(target_lab[0])
+    raw = target_y / plate_y if plate_y > 1e-6 else MATCH_GAIN_MOST
+    gain = round(min(MATCH_GAIN_MOST, max(MATCH_GAIN_LEAST, raw)), 3)
+    clamped = "high" if raw > MATCH_GAIN_MOST + 5e-4 else "low" if raw < MATCH_GAIN_LEAST - 5e-4 else None
+    read = f"the plate's sky reads lightness {short(round(plate_lab[0], 1))} of 100 and the scene's {short(round(target_lab[0], 1))} in the finished frame"
+    if clamped == "high":
+        words = f"{read}: the plate is already darker than the scene (the ratio is {raw:.3f}), and a plate is never brightened, so its gain is {short(gain)} and its sky stays darker than the scene's: look at it"
+    elif clamped == "low":
+        words = f"{read}: the ratio is {raw:.3f}, under the least a plate is dimmed to, so its gain is {short(gain)} and its sky stays lighter than the scene's: look at it"
+    else:
+        words = f"{read}: the plate is multiplied by {short(gain)} on all three channels, in linear light (the brightness of the scene's sky over the plate's)"
+    return {"plate_y": round(plate_y, 4), "target_y": round(target_y, 4), "raw": round(raw, 4), "gain": gain, "clamped": clamped, "words": words}
 
 
 # sRGB (D65) to CIE XYZ, and the white those rows add up to, so that a grey has no colour in Lab
@@ -1089,7 +1125,6 @@ def run(args):
     for number in sorted(set(shown)):
         if not os.path.isfile(os.path.join(args.plate, FRAME_PATTERN % number)):
             raise ValueError(f"the plate's frame {number} was not decoded")
-    gain = gain_of(settings) if gain_on(settings) else None
     shadow_report = None
     if shadow_on(settings):
         if not args.shadow:
@@ -1119,6 +1154,26 @@ def run(args):
                 sky_rule = {**match_sky(sky["measured"], target, settings["sky_reach"]), "target": target}
                 if not sky_rule["shift"]:
                     sky, sky_left = None, sky_rule
+    # matched to the scene with no scene gain given on the render: the gain is worked out for THIS plate, from its
+    # own sky (after any sky shift) and the scene's sky as it should read in the finished frame. One number on all
+    # three channels, never over 1. A plate with no sky to read keeps the numbers the claim handed (the record's
+    # three gains, or none).
+    gain_rule = (match or {}).get("gain") if isinstance((match or {}).get("gain"), dict) else None
+    gain_said = None
+    if gain_rule is not None and gain_rule.get("rule") == "computed":
+        if sky_measure is None:
+            say(0.0, "reading the plate's own sky colour")
+            sky_measure = measure_sky(args.plate, shown, width, height)
+        if sky_measure["found"]:
+            before = [float(v) for v in sky_measure["measured_lab"]]
+            after = before if sky is None else [round(b + sky["amount"] * (t - b), 2) for b, t in zip(before, sky["target"])]
+            gain_said = {"found": True, "plate_sky_lab": before, "plate_sky_after_lab": after, "shifted": sky is not None, **match_gain(after, gain_rule["target_rgb"])}
+            settings = {**settings, "scene_gain_r": gain_said["gain"], "scene_gain_g": gain_said["gain"], "scene_gain_b": gain_said["gain"]}
+        else:
+            fallback = gain_rule.get("fallback") or {}
+            used = "the gains of the set's light record were used" if fallback.get("from") == FROM_RECORD else "no gain was applied (the record gives none)"
+            gain_said = {"found": False, "used": list(gain_of(settings)), "from": fallback.get("from"), "words": f"the plate has no sky to read, so its gain could not be worked out: {used}"}
+    gain = gain_of(settings) if gain_on(settings) else None
     frames_dir = os.path.join(args.out, "frames")
     os.makedirs(frames_dir, exist_ok=True)
 
@@ -1342,6 +1397,15 @@ def run(args):
     if match is not None:
         match_said = {**match, "numbers": list(match["numbers"]), "warnings": [w for w in match.get("warnings") or [] if isinstance(w, str)]}
         sky_from = dict(match.get("sky") or {})
+        if gain_said is not None:
+            match_said["gain"] = {**gain_rule, **gain_said}
+            if gain_said["found"]:
+                match_said["numbers"] = [({**n, "value": gain_said["gain"], "from": FROM_COMPUTED} if isinstance(n, dict) and n.get("name") in ("scene_gain_r", "scene_gain_g", "scene_gain_b") else n) for n in match_said["numbers"]]
+                if gain_said["clamped"]:
+                    match_said["warnings"].append(gain_said["words"][0].upper() + gain_said["words"][1:] + ".")
+            else:
+                match_said["warnings"].append(gain_said["words"][0].upper() + gain_said["words"][1:] + ".")
+            print(f"MASKIN match: the scene gain: {gain_said['words']}", flush=True)
         if sky_measure is not None and sky_measure.get("found"):
             match_said["numbers"].append({"name": "plate_sky_lab", "value": sky_measure["measured_lab"], "from": FROM_PLATE})
         if sky_rule is not None:
@@ -1476,7 +1540,8 @@ def run(args):
     report = {
         "version": REPORT_VERSION,
         "kind": "mask-in",
-        "what_it_is": "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
+        "what_it_is": ("his real take on one flat card, laid over a plate through the guide's camera, with his own pixels multiplied by a smooth light ratio first (relight). No model runs in this job and nothing of him is generated."
+                       if relight.get("applied") else "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated."),
         "his_pixels": his_pixels(settings, change, bool(grain), shape_list, sky_said, relight),
         "limits": [RELIT_LIMIT if (limit == NOT_RELIT_LIMIT and relight.get("applied")) else limit for limit in LIMITS],
         "rendered": True,

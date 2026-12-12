@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptMaskIn, maskInMatchesJob } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS, SKY_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
+import { CONTACT_FINISH_WORDS, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, MATCH_WORDS, MATTE_SHAPES_WORDS, PLATE_FINISH_WORDS, RELIGHT_WORDS, SKY_FINISH_WORDS } from "@/lib/storyboard/maskInJob";
 import { MaskInPanel } from "./MaskInPanel";
 
 type Row = Record<string, unknown>;
@@ -142,7 +142,7 @@ describe("Mask him in, on a guide's row", () => {
     expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("1");
     for (const key of ["sky_r", "sky_g", "sky_b"]) fireEvent.change(screen.getByTestId(`setup-mask-in-finish-${key}`), { target: { value: "" } });
     expect((screen.getByTestId("setup-mask-in-finish-sky_amount") as HTMLInputElement).placeholder).toBe("0");
-    expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the sky is left as it is unless a sky colour is given\)$/);
+    expect(screen.getByTestId("setup-mask-in-finish").querySelector("summary")?.textContent).toMatch(/the shadow and the contact shadow are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's\)$/);
     // the matte shapes are said for what they are: not tracked, typed through the tool, no drawing here yet
     expect(screen.getByTestId("setup-mask-in-matte-shapes-help").textContent).toBe(MATTE_SHAPES_WORDS);
     // named for what it is: nothing here is called 3D, and nothing is called approved
@@ -170,6 +170,42 @@ describe("Mask him in, on a guide's row", () => {
     expect(within(row).getByTestId("setup-mask-in-state").textContent).toBe("The Studio is laying him over the plate (50%)…");
     expect(within(row).getByTestId("setup-mask-in-badge").textContent).toBe("rendering");
     expect(screen.queryByTestId("setup-mask-in-error")).toBeNull();
+  });
+
+  it("matches the scene with one switch, and names a relight's two passes only when they are typed: the door is asked with just that", async () => {
+    const NORMAL = "00000000-0000-4000-8000-0000000000e1";
+    const BASE = "00000000-0000-4000-8000-0000000000e2";
+    show();
+    open();
+    await screen.findByTestId("setup-mask-in-empty");
+    // off until asked, and said for what each is
+    expect((screen.getByTestId("setup-mask-in-match") as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByTestId("setup-mask-in-match-help").textContent).toBe(MATCH_WORDS);
+    expect(screen.getByTestId("setup-mask-in-relight-help").textContent).toBe(RELIGHT_WORDS);
+    expect(screen.getByTestId("setup-mask-in-contact-help").textContent).toBe(CONTACT_FINISH_WORDS);
+    expect((screen.getByTestId("setup-mask-in-finish-shadow") as HTMLInputElement).placeholder).toBe("0");
+    // the one-call path: the plate and the switch
+    typePlate(PLATE);
+    fireEvent.click(screen.getByTestId("setup-mask-in-match"));
+    expect((screen.getByTestId("setup-mask-in-finish-shadow") as HTMLInputElement).placeholder).toBe("scene");
+    expect((screen.getByTestId("setup-mask-in-finish-contact") as HTMLInputElement).placeholder).toBe("scene");
+    expect((screen.getByTestId("setup-mask-in-finish-scene_gain_g") as HTMLInputElement).placeholder).toBe("computed");
+    expect((screen.getByTestId("setup-mask-in-finish-wrap") as HTMLInputElement).placeholder).toBe("0.15");
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: "g1", p_plate_asset_id: PLATE, p_options: { match: true } } }]));
+    // with the take not yet lit for the scene: the two passes, where their crop sits and the take's lens
+    db.rpc.length = 0;
+    const typed: Record<string, string> = { normal_asset_id: NORMAL.toUpperCase(), base_colour_asset_id: BASE, crop_x: "40", crop_y: "30", take_focal_px: "320" };
+    for (const [key, value] of Object.entries(typed)) fireEvent.change(screen.getByTestId(`setup-mask-in-relight-${key}`), { target: { value } });
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    await waitFor(() => expect(db.rpc).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: "g1", p_plate_asset_id: PLATE, p_options: { relight: { normal_asset_id: NORMAL, base_colour_asset_id: BASE, crop_x: 40, crop_y: 30, take_focal_px: 320 }, match: true } } }]));
+    // a relight half typed is said before the door, in the shared check's words
+    db.rpc.length = 0;
+    fireEvent.change(screen.getByTestId("setup-mask-in-relight-take_focal_px"), { target: { value: "" } });
+    fireEvent.click(screen.getByTestId("setup-mask-in-queue"));
+    const said = [...(await screen.findByTestId("setup-mask-in-error")).querySelectorAll("li")].map((li) => li.textContent);
+    expect(said).toEqual(["options.relight.take_focal_px must be a number from 100 to 200000: his take's lens, in pixels of his take's picture."]);
+    expect(db.rpc).toEqual([]);
   });
 
   it("says before the door when the plate is not an id, is not in this project, or is not a video, and when a number is out of bounds", async () => {
@@ -269,7 +305,7 @@ describe("Mask him in, on a guide's row", () => {
     expect(facts[0]).toBe("Plate frames 1 to 6 are shown on guide frames 1 to 6, one each, by frame number.");
     expect(facts.join(" ")).toMatch(/resized once from 540 by 960 to the guide's 720 by 1280 with ffmpeg's bicubic scaler\. No model\./);
     expect(facts.join(" ")).toMatch(/His face is \d+ px wide on the first frame/);
-    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4, the plate's sky as it is.");
+    expect(facts.at(-1)).toBe("Finish as run: edge colour 3, edge tween 6, wrap 0.15, grain 1.7, grain size 0.9, vignette 0, matte floor 0, matte ceiling 1, scene gain r 1, scene gain g 1, scene gain b 1, shadow 0, shadow soft 4, contact 0, the plate's sky as it is.");
     // a mask-in of an older revision of the guide, and one whose plate has since been deleted, say so
     expect(within(rows[2]).getByTestId("setup-mask-in-older").textContent).toBe("The guide has been saved since (it is at spec revision 2). This is the move as it was at revision 1.");
     expect(rows[2].textContent).toMatch(/Plate deleted since, guide at spec revision 1/);

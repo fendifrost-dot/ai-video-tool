@@ -716,3 +716,109 @@ describe("a mask-in that asks for the plate's sky to be brought to a colour", ()
     }
   });
 });
+
+describe("a mask-in that asks to match the scene, with his take relit", () => {
+  const run = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyMatch.json", "utf8")) as { spec: Row; plateAssetId: string; given: Row; light: Row; maskIn: Row };
+  const plan = JSON.parse(readFileSync("workers/blender/__fixtures__/meditate_terrace_plan.json", "utf8")) as Row;
+  const SET_ID = (spec.set as Row).id as string;
+  const relight = run.given.relight as Row;
+  const NORMAL = relight.normal_asset_id as string;
+  const BASE = relight.base_colour_asset_id as string;
+  const setRow = (over: Row = {}): Row => ({ id: SET_ID, user_id: OWNER, project_id: PROJECT, name: "Meditate terrace", plan: copy(plan), plan_revision: (spec.set as Row).plan_revision, light_match: copy(run.light), ...over });
+  const passRows = (over: Row = {}) => [assetRow(NORMAL, { file_url: `${OWNER}/${PROJECT}/passes/normal.mp4`, sha256: "a1".repeat(32) }), assetRow(BASE, { file_url: `${OWNER}/${PROJECT}/passes/base.mp4`, sha256: "b1".repeat(32), ...over })];
+  const assets = (over: Row = {}) => [assetRow(TAKE_ID), assetRow(MATTE_ID, { asset_type: "generated_clip" }), plateRow(), ...passRows(over)];
+  const matchWorld = (over: Partial<Record<string, Row[]>> = {}) => world({ mask_ins: [maskRow({ options: copy(run.given) })], built_sets: [setRow()], project_assets: assets(), ...over });
+  const matchClaimed = (sets: Row[], options: Row = run.given) =>
+    fakeDb(world({ edit_renders: [jobRow({ status: "rendering", worker_id: WORKER_ID })], mask_ins: [maskRow({ status: "rendering", options: copy(options) })], built_sets: sets, project_assets: assets(), shot_guides: [guideRow({ spec: copy(run.spec) })] }));
+  const sized = () => {
+    const files = run.maskIn.files as { clip: Row; report: Row; stills: Row[] };
+    sizes.clear();
+    sizes.set(paths.clip, files.clip.bytes);
+    sizes.set(paths.report, files.report.bytes);
+    paths.stills.forEach((st, i) => sizes.set(st.path, files.stills[i].bytes));
+  };
+  // what a completion filed: every asset but the five this job read
+  const filed = (db: Fake) => db.tables.project_assets.filter((r) => ![TAKE_ID, MATTE_ID, PLATE, NORMAL, BASE].includes(r.id));
+
+  it("is handed the options as the render gave them, the set's light record and sun, and the two passes signed: the worker works the match out itself", async () => {
+    const db = fakeDb(matchWorld());
+    const got = await claim(db);
+    expect(got.body).toMatchObject({ ok: true, maskIn: { given: run.given, options: { match: true, relight: { normal_asset_id: NORMAL, base_colour_asset_id: BASE } } }, set: { id: SET_ID, light: run.light, sun: { elevation: 45, azimuth: 258 } } });
+    // the set's plan is not handed; each pass is handed as the take is: located by its asset's own row and signed to read
+    expect("plan" in got.body.set).toBe(false);
+    const link = (bucket: string, path: string) => `https://${HOST}/storage/v1/object/sign/${bucket}/${path}?token=${READ_TOKEN}`;
+    expect(got.body.relight.normal).toMatchObject({ role: "normal", assetId: NORMAL, path: `${OWNER}/${PROJECT}/passes/normal.mp4`, sha256: "a1".repeat(32) });
+    expect(got.body.relight.baseColour).toMatchObject({ role: "base_colour", assetId: BASE, path: `${OWNER}/${PROJECT}/passes/base.mp4`, sha256: "b1".repeat(32) });
+    expect(got.body.relight.normal.signedUrl).toBe(link(got.body.relight.normal.bucket, `${OWNER}/${PROJECT}/passes/normal.mp4`));
+    expect(got.body.relight.baseColour.signedUrl).toBe(link(got.body.relight.baseColour.bucket, `${OWNER}/${PROJECT}/passes/base.mp4`));
+    // the five files were read in one query, as the job's own user's in its project
+    const files = db.log.find((c) => c.table === "project_assets" && c.op === "select")!;
+    expect(files.filters).toEqual([["in", "id", [TAKE_ID, MATTE_ID, PLATE, NORMAL, BASE]], ["eq", "user_id", OWNER], ["eq", "project_id", PROJECT]]);
+    const read = db.log.find((c) => c.table === "built_sets" && c.op === "select")!;
+    expect(read.filters).toEqual([["eq", "id", SET_ID], ["eq", "user_id", OWNER], ["eq", "project_id", PROJECT]]);
+    // a mask-in that asks for neither is handed neither
+    const plain = await claim(fakeDb(world({ built_sets: [setRow()] })));
+    expect("relight" in plain.body).toBe(false);
+    expect("given" in plain.body.maskIn).toBe(false);
+  });
+
+  it("is stopped in words when the set has no light record, or a pass is another account's or not a video", async () => {
+    const none = fakeDb(matchWorld({ built_sets: [setRow({ light_match: null })] }));
+    expectStopped(none, await claim(none), /asks to match the scene \(options\.match\) and the guide's set has no light record\. Save one with set_light_save/);
+    for (const [over, why] of [
+      [{ user_id: OTHER }, /the relight's base colour pass \(asset [0-9a-f-]+\) cannot be used/],
+      [{ asset_type: "image" }, /the relight's base colour pass/],
+    ] as [Row, RegExp][]) {
+      const db = fakeDb(matchWorld({ project_assets: assets(over) }));
+      expectStopped(db, await claim(db), why);
+    }
+  });
+
+  it("on complete is held to the match AVT works out again: filed with where each number came from, the gain worked out for this plate, and the relight's account", async () => {
+    sized();
+    const db = matchClaimed([setRow()]);
+    const got = await complete(db, { maskIn: copy(run.maskIn) });
+    expect(got.status).toBe(200);
+    const report = mask(db).report as Row;
+    const match = report.match as Row;
+    expect(match.asked).toBe(true);
+    const from = Object.fromEntries((match.numbers as Row[]).map((n) => [n.name, n.from]));
+    expect(from).toMatchObject({ shadow: "the set's light record", shadow_soft: "given on this render", contact: "the set's light record", scene_gain_r: "computed from the plate's sky and the scene's", plate_sky_lab: "measured on the plate" });
+    expect(match.gain).toMatchObject({ rule: "computed", found: true, clamped: null });
+    expect(report.scene_gain).toMatchObject({ applied: true, rgb: [match.gain.gain, match.gain.gain, match.gain.gain] });
+    expect(match.gain.gain).not.toBe(run.light.scene_gain_r);
+    expect(report.relight).toMatchObject({ asked: true, applied: true, proof: { written_levels: 0 } });
+    expect(report.contact).toMatchObject({ applied: true, strength: 0.5 });
+    // the stored row keeps the options as the render gave them: the record's numbers are not written into it
+    expect(mask(db).options).toEqual(run.given);
+  });
+
+  it("on complete is refused, and files nothing, when the set's light record changed while it rendered, or was cleared", async () => {
+    for (const [sets, why] of [
+      [[setRow({ light_match: { ...run.light, shadow: 0.3 } })], /was not run with the shadow this mask-in asked for \(0\.3\)/],
+      [[setRow({ light_match: { ...run.light, sky_rgb: [0.5, 0.55, 0.6] } })], /sky|scene gain/],
+      [[setRow({ light_match: null })], /the guide's set has no light record/],
+    ] as [Row[], RegExp][]) {
+      sized();
+      const db = matchClaimed(sets);
+      const refused = await complete(db, { maskIn: copy(run.maskIn) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toMatch(why);
+      expect(filed(db)).toEqual([]);
+    }
+  });
+
+  it("on complete refuses the same report for a row that did not ask to match, or asked for no relight", async () => {
+    for (const [options, why] of [
+      [{ ...run.given, match: false }, /was not run with the|did not ask to match the scene/],
+      [{ match: true, finish: run.given.finish as Row }, /relight/],
+    ] as [Row, RegExp][]) {
+      sized();
+      const db = matchClaimed([setRow()], options);
+      const refused = await complete(db, { maskIn: copy(run.maskIn) });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toMatch(why);
+      expect(filed(db)).toEqual([]);
+    }
+  });
+});

@@ -15,6 +15,10 @@ import {
   PLATE_FINISH_WORDS,
   SKY_FINISH_WORDS,
   MATTE_SHAPES_WORDS,
+  CONTACT_FINISH_WORDS,
+  MATCH_WORDS,
+  RELIGHT_FIELDS,
+  RELIGHT_WORDS,
   finishPlaceholder,
   finishRunWords,
   matteShapesLine,
@@ -173,6 +177,7 @@ function MaskInResult({ projectId, row }: { projectId: string; row: MaskInRow })
               Finish as run: {finishRunWords(render.finish)}.
             </li>
           )}
+          {render.match && <li data-testid="setup-mask-in-match-run">Matched to the scene: {render.match}.</li>}
         </ul>
       )}
     </div>
@@ -191,6 +196,8 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
   const [frameMap, setFrameMap] = useState("");
   const [takeFrameMap, setTakeFrameMap] = useState("");
   const [finish, setFinish] = useState<Record<string, string>>({});
+  const [match, setMatch] = useState(false);
+  const [relight, setRelight] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string[] | null>(null);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
@@ -212,7 +219,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
   };
 
   const queue = async () => {
-    const checked = checkMaskIn(plate, frameMap, finish, takeFrameMap);
+    const checked = checkMaskIn(plate, frameMap, finish, takeFrameMap, { match, relight });
     if (!checked.ok) {
       setRefused(checked.errors);
       return;
@@ -302,13 +309,39 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
               <option value="index">Pair by frame number: his take changes speed</option>
             </select>
           </label>
+          <label className="flex items-start gap-2 text-[11px] text-foreground/70">
+            <input type="checkbox" checked={match} onChange={(e) => setMatch(e.target.checked)} className="mt-0.5" data-testid="setup-mask-in-match" />
+            <span>
+              Match to the scene: take every look number not given here from the set's light record
+              <span className="mt-0.5 block text-[10px] text-foreground/45" data-testid="setup-mask-in-match-help">{MATCH_WORDS}</span>
+            </span>
+          </label>
+          <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-relight">
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Relight his take to the scene's light (left empty, his take keeps the light it was filmed in)</summary>
+            <div className="mt-1 flex flex-wrap gap-2">
+              {RELIGHT_FIELDS.map((field) => (
+                <label key={field.key} className="block text-[10px] text-foreground/50">
+                  {field.label}
+                  <Input
+                    value={relight[field.key] ?? ""}
+                    onChange={(e) => setRelight((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                    spellCheck={false}
+                    inputMode={field.id ? undefined : "decimal"}
+                    className={cn("mt-0.5 h-8 text-[11px]", field.id ? "w-80 max-w-full font-mono" : "w-28")}
+                    data-testid={`setup-mask-in-relight-${field.key}`}
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-relight-help">{RELIGHT_WORDS}</p>
+          </details>
           <details className="text-[11px] text-foreground/60" data-testid="setup-mask-in-finish">
-            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, the shadow is off at 0, and the sky is left as it is unless a sky colour is given)</summary>
+            <summary className="cursor-pointer text-[10px] text-foreground/50">Outline finish (left empty, each is the number in grey; 0 switches a step off, the matte ceiling and the three scene gains are off at 1, the shadow and the contact shadow are off at 0, and the sky is left as it is unless a sky colour is given; matched to the scene, a number shown as "scene" is the set's light record's and a scene gain shown as "computed" is worked out for this plate from its own sky and the scene's)</summary>
             <div className="mt-1 flex flex-wrap gap-2">
               {Object.keys(FINISH_DEFAULTS).map((key) => (
                 <label key={key} className="block text-[10px] text-foreground/50">
                   {key.replace(/_/g, " ")} ({FINISH_BOUNDS[key][0]} to {FINISH_BOUNDS[key][1]})
-                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={finishPlaceholder(key, finish)} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
+                  <Input value={finish[key] ?? ""} onChange={(e) => setFinish((prev) => ({ ...prev, [key]: e.target.value }))} inputMode="decimal" placeholder={finishPlaceholder(key, finish, match)} className="mt-0.5 h-8 w-24 text-[11px]" data-testid={`setup-mask-in-finish-${key}`} />
                 </label>
               ))}
             </div>
@@ -316,6 +349,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-edge-help">{MATTE_EDGE_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-plate-finish-help">{PLATE_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-sky-help">{SKY_FINISH_WORDS}</p>
+            <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-contact-help">{CONTACT_FINISH_WORDS}</p>
             <p className="mt-1 text-[10px] text-foreground/45" data-testid="setup-mask-in-matte-shapes-help">{MATTE_SHAPES_WORDS}</p>
           </details>
           <div className="flex flex-wrap items-center gap-2">
@@ -323,7 +357,7 @@ export function MaskInPanel({ projectId, guideId, people, specRevision }: { proj
               {sending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />} Mask him in
             </Button>
             <span className="text-[11px] text-foreground/45" data-testid="setup-mask-in-queue-help">
-              $0. Rendered on your Studio through this guide at spec revision {specRevision}. Nothing is generated.
+              $0. Rendered on your Studio through this guide at spec revision {specRevision}. Nothing is generated.{Object.values(relight).some((v) => v.trim() !== "") ? " His own pixels are multiplied by a smooth light ratio: a test until it is judged." : ""}
             </span>
           </div>
         </div>
