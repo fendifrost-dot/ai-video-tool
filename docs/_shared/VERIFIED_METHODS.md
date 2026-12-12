@@ -243,6 +243,20 @@ The model is picked with him while the video is mapped (Fendi, 8 Dec 2026). Send
 | Don'ts | Do not lift the camera far above the height his take was filmed from while it is close to him. On T1 the first move rose 0.66 m at about 1.85 m from him, and the paving sat behind his head ("the floor looks like it's right behind my head, and that shouldn't be the case"). Do not let his head bend with the depth. Do not call this 3D, and do not plan a move that goes round him on it: on B1 it was clean to about 12° of sideways travel and his robe smeared from about 17° (job `1399e6ea`). Do not read this as a pass of the finished shot: the files are silent crane drafts, not through relight, grade, lens or grain. The switch stays per shot and off by default in the tool; no framing rule is baked ([no baked crane rules](#no-baked-crane-rules)). |
 | Proof | This record, his words in chat on 9 Dec 2026, and the job rows named above. The correction: his words in chat on 10 Dec 2026 and job `1399e6ea`. |
 
+**Second shot, 11 Dec 2026: the two wide slots of Meditate scene 1 as one shot.**
+
+| Field | Record |
+|---|---|
+| Method id | `subject-3d-on-crane` (the same method, a second shot) |
+| Status | verified on a preview, as a relief, for a move that stays in front of him. The full-size file (job `6be49520`) had not been judged when this was written. |
+| When | 2026-12-11, 7:40 PM CT. |
+| His words | "I like it" |
+| Where | Chat with Claude, on the preview posted with the song, alone and inside the scene 1 review cut. Earlier the same evening, on the two locked wide slots: "there shouldn't be two cuts for the same wide shot ... Make it just one shot and use the camera crane to create the movement" ([`../rules/NEVER_SMALL_IN_FRAME.md`](../rules/NEVER_SMALL_IN_FRAME.md)). |
+| Assets | Shot B6 `4b012985` of "Official treatment 2026-12-07", song 14.38 to 22.79 s, 202 frames. Preview job `e0469a28` (silent file asset `0607aead`, song copy `10f98f4d`). Review cut `8aa92a90`. Front-view relief `8bfd443f`. |
+| Steps and settings | The T1 move above, its 65 keys stretched from 192 to 202 frames, aim lock off, camera row 926. His foreground frames are the locked shots' own (S05 frames 1 to 60, then c16 frames 1 to 142, one continuous take), and the moving scene frames are joined the same way. The move is saved on the shot row. |
+| Don'ts | Do not read this as his verdict on the full-size file: he judged the 540 by 960 preview. The locked files `e712164e` and `51480f42` are kept. Do not copy the move's numbers onto another shot as a rule ([no baked crane rules](#no-baked-crane-rules)). |
+| Proof | This record, his words in chat on 11 Dec 2026, and the job rows named above. Ledger: [`../LEDGER_MEDITATE_2026-11-26.md`](../LEDGER_MEDITATE_2026-11-26.md), 11 Dec rows. |
+
 <a id="recut"></a>
 
 ## Recut from raw renders
