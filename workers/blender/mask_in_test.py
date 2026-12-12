@@ -796,6 +796,165 @@ class HisShadowKeepsHisSidesHisBaseAndItsWholeness(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(out)), ["f_0001.png", "f_0002.png", "f_0003.png", "f_0004.png", "shadow.json"])
 
 
+BASE_CARD = 1.2                       # metres: the card's height in the base-gap tests
+BASE_COLS, BASE_ROWS = (0.2, 0.8), (0.15, 0.9)          # a block with a flat base 0.9 of the picture down: 0.12 m above the card's anchor
+BASE_Z = (1.0 - BASE_ROWS[1]) * BASE_CARD
+
+
+def base_guide_through(distance, frames=1):
+    """A guide whose camera stands `distance` metres in front of the middle of his base, 0.6 m above it, looking
+    slightly down at a point 0.3 m above it, at the real mask-in size. His card is at the origin facing -Y."""
+    keys = [{"frame": 1, "at": [0, -distance, BASE_Z + 0.6], "look_at": [0, 0, BASE_Z + 0.3], "focal": 35}]
+    if frames > 1:
+        keys.append(dict(keys[0], frame=frames))
+    guide = the_guide(camera={"keys": keys})
+    guide.update(frames=frames, size="1080x1920")
+    guide["people"] = [dict(p, height=BASE_CARD, start_frame=1, count=frames) for p in guide["people"] if p["kind"] == "take_card"]
+    return guide
+
+
+def base_gap(out, report, guide, n=1, step=0.0005, far=0.3):
+    """On the ground plane, straight in front of the middle of his base (from the pass's own pivot, the way his card
+    faces): the factor every `step` metres from 0.05 m behind his base line to `far` in front of it, read through the
+    guide's camera on frame `n`. Returns (gap, line): `gap` is the metres from his base line to where the factor first
+    takes half of its full darkening (None when it never does), `line` is [(metres, factor)]."""
+    import numpy as np
+
+    factor = read_factor(out, n)
+    height, width = factor.shape
+    row = GG.camera_track(guide)[n - 1]
+    focal_px = GG.focal_pixels(row["focal"], height)
+    pivot, z = report["caster"]["pivot"]["at"], report["ground"]["z"]
+    front = GG.facing_of(report["caster"]["card_heading"])
+    full = 1.0 - float(factor.min())
+    line = []
+    for i in range(int(round(-0.05 / step)), int(round(far / step)) + 1):
+        d = i * step
+        col, r, _depth = GG.project((pivot[0] + front[0] * d, pivot[1] + front[1] * d, z), row["at"], row["rotation"], focal_px, width, height)
+        x, y = col - 0.5, r - 0.5                                          # a pixel's middle is at half past its index
+        x0, y0 = int(np.floor(x)), int(np.floor(y))
+        if x0 < 0 or y0 < 0 or x0 + 1 >= width or y0 + 1 >= height:
+            continue
+        fx, fy = x - x0, y - y0
+        line.append((d, float(factor[y0, x0] * (1 - fx) * (1 - fy) + factor[y0, x0 + 1] * fx * (1 - fy) + factor[y0 + 1, x0] * (1 - fx) * fy + factor[y0 + 1, x0 + 1] * fx * fy)))
+    gap = next((d for d, value in line if d >= 0 and 1.0 - value >= 0.5 * full), None)
+    return gap, line
+
+
+def base_gap_in_picture(out, report, guide, n, base_z):
+    """Down the picture from the middle of his base on frame `n` (the point of his card over the pass's pivot at the
+    height `base_z`, where his matte ends on that frame) to the first pixel whose factor takes half of its full
+    darkening: (pixels, metres at his card's own scale in the frame). This is how a detached shadow is seen in a
+    finished frame: lit floor between the bottom of his outline and his shadow. None when the column never darkens."""
+    import numpy as np
+
+    factor = read_factor(out, n)
+    height, width = factor.shape
+    row = GG.camera_track(guide)[n - 1]
+    focal_px = GG.focal_pixels(row["focal"], height)
+    pivot = report["caster"]["pivot"]["at"]
+    col, r, depth = GG.project((pivot[0], pivot[1], base_z), row["at"], row["rotation"], focal_px, width, height)
+    full = 1.0 - float(factor.min())
+    top = int(np.floor(r))
+    dark = np.flatnonzero(1.0 - factor[top:, int(np.floor(col))] >= 0.5 * full)
+    if dark.size == 0:
+        return None
+    px = float(top + dark[0] - r)
+    return px, px * depth / focal_px
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class HisShadowStartsAtHisBaseThroughTheGuidesCamera(unittest.TestCase):
+    """The distance from his base to his shadow in millimetres, through a guide camera looking slightly down, as a
+    mask-in sees it (the tests above look straight down from 8 m, where a pixel is 11 mm of ground). Two measures:
+    along the ground in front of the middle of his base, and down the picture from it (a sun from the side lays his
+    shadow along his card's own line, so a plane under his base shows down the picture and not along the ground in
+    front of him). A flat base on the shot's contact row has its shadow start at it; a base that stands above that
+    row on a frame does not."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-shadow-base-")
+        cls.take = os.path.join(cls.folder, "take")
+        make_shape_take(cls.take, 1, BASE_COLS, BASE_ROWS)
+        cls.runs = {}
+        # the sun 45 degrees up: straight behind his card (azimuth 90), and 84 degrees off that (azimuth 174, a turn of 84)
+        for distance in (1.2, 3.0):
+            for azimuth in (90.0, 174.0):
+                guide = base_guide_through(distance)
+                cls.runs[(distance, azimuth)] = (guide, *run_shadow(os.path.join(cls.folder, f"d{distance}_a{azimuth:g}"), (45, azimuth), guide, cls.take))
+        # three take frames: his base ends 15 rows of 480 (37.5 mm of this card) higher on the first than on the other
+        # two, so the shot's contact row (the median) is the other two's
+        cls.uneven = os.path.join(cls.folder, "uneven")
+        make_shape_take(cls.uneven, 3, BASE_COLS, BASE_ROWS)
+        make_shape_take(cls.uneven, 1, BASE_COLS, (BASE_ROWS[0], 417 / 480))
+        for azimuth in (90.0, 174.0):
+            guide = base_guide_through(1.2, frames=3)
+            cls.runs[("uneven", azimuth)] = (guide, *run_shadow(os.path.join(cls.folder, f"uneven_a{azimuth:g}"), (45, azimuth), guide, cls.uneven))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def ran(self, name):
+        guide, ran, out, report = self.runs[name]
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        return guide, out, report
+
+    def test_a_flat_base_on_the_contact_row_meets_his_shadow_within_five_millimetres(self):
+        for distance in (1.2, 3.0):
+            for azimuth, turn in ((90.0, 0.0), (174.0, 84.0)):
+                guide, out, report = self.ran((distance, azimuth))
+                where_ = f"camera {distance} m away, sun azimuth {azimuth:g}"
+                self.assertEqual((report["width"], report["height"]), (1080, 1920))
+                self.assertAlmostEqual(report["ground"]["contact_share_down"], BASE_ROWS[1], delta=0.002)
+                self.assertAlmostEqual(report["ground"]["z"], BASE_Z, delta=0.003)
+                self.assertAlmostEqual(report["caster"]["pivot"]["share_across"], 0.5, delta=0.01)
+                self.assertAlmostEqual(report["caster"]["turn_degrees"], turn, places=3)
+                gap, line = base_gap(out, report, guide)
+                self.assertIsNotNone(gap, where_)
+                self.assertLess(gap, 0.005, f"{where_}: his shadow starts {gap * 1000:.1f} mm from his base")
+                # and the measure is not met by a shadow that lies over everything: 30 mm behind his base line the ground is lit
+                # (from 3 m a pixel is about 8 mm of this ground, so nearer than that the edge's own pixel is read)
+                behind = [value for d, value in line if abs(d + 0.03) < 1e-9]
+                self.assertEqual(len(behind), 1, where_)
+                self.assertGreater(behind[0], 0.99, where_)
+                # down the picture from the middle of his base: the same, at his card's own scale
+                seen = base_gap_in_picture(out, report, guide, 1, BASE_Z)
+                self.assertIsNotNone(seen, where_)
+                self.assertLess(abs(seen[1]), 0.005, f"{where_}: down the picture his shadow starts {seen[0]:.1f} px ({seen[1] * 1000:.1f} mm at his card's scale) from his base")
+
+    def test_a_base_above_the_shots_contact_row_on_a_frame_leaves_that_much_lit_floor_before_his_shadow(self):
+        # The plane is taken once for the shot, at the median of the three frames' lowest rows: the other two's. On
+        # frame 1 his base stands 15 rows (37.5 mm) above it. This is the plane's own rule, not the render: the same
+        # two measures read under 5 mm on frame 3, whose base is on the contact row.
+        above = 15 / 480 * BASE_CARD
+        raised = BASE_Z + above
+        # the sun straight behind him, 45 degrees up: his shadow starts that far in front of his base line
+        guide, out, report = self.ran(("uneven", 90.0))
+        self.assertAlmostEqual(report["ground"]["contact_share_down"], BASE_ROWS[1], delta=0.002)
+        first, _line = base_gap(out, report, guide, n=1)
+        self.assertIsNotNone(first)
+        self.assertAlmostEqual(first, above, delta=0.003)
+        last, _line = base_gap(out, report, guide, n=3)
+        self.assertIsNotNone(last)
+        self.assertLess(last, 0.005)
+        self.assertGreater(base_gap_in_picture(out, report, guide, 1, raised)[1], above)
+        self.assertLess(abs(base_gap_in_picture(out, report, guide, 3, BASE_Z)[1]), 0.005)
+        # the sun 84 degrees off that: his shadow lies along his card's line ON THE PLANE, so in front of the middle of
+        # his base the ground measure sees next to nothing, and down the picture there is a strip of lit floor between
+        # his base and his shadow as tall as his base stands above the plane, at his card's scale
+        guide, out, report = self.ran(("uneven", 174.0))
+        self.assertAlmostEqual(report["caster"]["turn_degrees"], 84.0, places=3)
+        first, _line = base_gap(out, report, guide, n=1)
+        self.assertIsNotNone(first)
+        self.assertLess(first, 0.01)
+        px, metres = base_gap_in_picture(out, report, guide, 1, raised)
+        self.assertGreater(px, 30.0)
+        self.assertAlmostEqual(metres, above, delta=0.2 * above)
+        self.assertLess(abs(base_gap_in_picture(out, report, guide, 3, BASE_Z)[1]), 0.005)
+
+
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
 class TheShadowPassRefusesWhatItCannotCast(unittest.TestCase):
     @classmethod

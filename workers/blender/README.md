@@ -1886,6 +1886,28 @@ run and the composite is handed no shadow.
   figure's base row within 2 pixels across its width. With the plane at 0 instead the gap is 25 pixels (checked once
   by hand). On every test run no pixel at factor 1 is enclosed by pixels under 0.5 (no line, no hole), and above
   the horizon of a level camera the factor is 1.
+- *Attached, in millimetres, through a guide's camera* (12 Dec 2026, synthetic media, this machine; VERIFIED by
+  `mask_in_test.py HisShadowStartsAtHisBaseThroughTheGuidesCamera`). A block with a flat base on a card 1.2 m high,
+  the camera 1.2 m and 3 m away looking slightly down at 1080 by 1920, the sun 45 degrees up, straight behind his
+  card and 84 degrees off that. Two measures from the middle of his base to where the factor first takes half of its
+  full darkening: along the ground in front of him 1.0 mm (sun behind) and 0.0 mm (84 degrees off), and down the
+  picture under 1 pixel, at both distances. So the render itself puts his shadow at his base. The same on a take at
+  2160 by 3840, with a soft matte edge, a card away from the origin on another heading, another anchor, a 14.67 mm
+  lens from 0.6 m, a far plane of 100 km and a ground plane 50 times wider (OBSERVED, run by hand: 0 to 1.0 mm).
+- *When his shadow does not start at his base* (the same test). The plane stands at ONE height for the shot: the
+  median of the lowest solid row of his matte, anything solid anywhere in the picture counted. On a frame where the
+  bottom of his outline stands above that row (he sits higher on that frame than on most, or something solid in his
+  matte lies lower than his base), his caster floats that far over the plane. With the sun behind him his shadow then
+  starts that far in front of his base at 45 degrees (37.5 mm above gave 37.5 mm, and 74.5 px down the picture). With
+  the sun from the side his shadow lies along his card's own line on the plane, so the picture shows a strip of lit
+  floor between his base and his shadow as tall as his base stands above the plane: 37.5 mm above gave 51.5 px at
+  1435 px a metre, 35.9 mm at his card's scale, and next to nothing along the ground in front of him (4.5 mm). The
+  same holds along a base that is not level in his picture, wherever his outline ends above its lowest row
+  (OBSERVED by hand on a base curved up 36 mm at its ends: nothing at its middle, and 6 to 12 mm of lit floor
+  halfway out, where it stands 9 mm up). On the
+  render where this was seen (Meditate C3, about 50 px at about 1347 px a metre and 55 px at 1560, both about
+  36 mm) the cause on his footage was NOT established: compare the report's `shadow.ground.contact_share_down` with
+  the row his base ends on in that frame's matte before changing the render.
 - *Why 32 and 4.* At 8 samples the soft edge of the factor was stippled, and it would shimmer as the camera moved
   (the noise stays put on screen while the shadow moves). Measured on one synthetic frame at a 4 degree sun
   (OBSERVED, this machine, on the set before the ground plane), against a reference at 256 samples with 4 rays, on
@@ -2183,6 +2205,11 @@ hour if the database refuses it.
   right side of his shadow with the sun behind him and in front of him; an off-centre figure turned 85 degrees keeps
   its shadow at its base; a figure whose feet stand above the card's anchor has its shadow start at its base within
   2 pixels; no pixel at factor 1 is enclosed in any of his shadows; a sun 2 degrees up is said and still rendered.
+  Through a guide's camera looking slightly down, at 1080 by 1920: a flat base on the contact row meets his shadow
+  within 5 mm along the ground and down the picture (two camera distances, the sun behind him and 84 degrees off),
+  and a base 37.5 mm above the shot's contact row on one frame leaves that much lit floor before his shadow on that
+  frame (on a copy of the pass with the plane 20 mm lower both fail, and the two measures read 20.0 mm along the
+  ground with the sun behind and 18 to 20 mm down the picture with the sun from the side; checked once by hand).
   The sun-behind case and the off-centre figure failed with their fix undone (checked once by hand in the first
   review); the attached base fails with the plane at 0 (25 pixels, checked once by hand). Skips where Blender is not
   installed; **not in CI**.
