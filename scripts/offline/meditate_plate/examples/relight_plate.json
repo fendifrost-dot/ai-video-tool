@@ -1,0 +1,57 @@
+{
+  "method": "relight_plate",
+  "note": "c16 plate light and the original script defaults. The build book says to re-read every light target off each plate.",
+  "free_settings": {
+    "model_npz": "beeble_test/relight/model.npz",
+    "passes_dir": "beeble/passes_c16",
+    "take_dir": "him/take_pillow",
+    "placed_dir": "him/static_fg",
+    "take_to_placed_H": "relight_sunB/take_to_placed_H.npy",
+    "fold_dump": "integrate/fold_dump.npy",
+    "first": 1,
+    "last": 192,
+    "out_dir": "out/relight_ratio",
+    "geometry": {
+      "crop": [
+        436,
+        1400,
+        1152,
+        2048
+      ],
+      "focal_4k_px": 3128.9,
+      "cx_4k": 1080.0,
+      "cy_4k": 1852.0,
+      "body_depth_m": 2.53,
+      "lap_row": 1455.0,
+      "bulge_top_row": 1230
+    },
+    "light": {
+      "sun": [
+        0.166,
+        0.766,
+        -0.621
+      ],
+      "ratio": 6.7,
+      "bounce": 0.2,
+      "face": 0.85,
+      "rim": 1.0,
+      "rim_dir": null,
+      "low_scale": 1.0,
+      "sun_colour": [
+        0.985,
+        1.0,
+        1.007
+      ],
+      "sky_colour": [
+        1.1,
+        1.0,
+        0.95
+      ],
+      "bounce_colour": [
+        0.81,
+        1.0,
+        1.1
+      ]
+    }
+  }
+}

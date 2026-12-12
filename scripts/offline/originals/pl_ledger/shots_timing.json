@@ -1,0 +1,206 @@
+[
+ {
+  "spec_key": "c001",
+  "timestamp_start": 0,
+  "timestamp_end": 5.85,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c002",
+  "timestamp_start": 5.85,
+  "timestamp_end": 11.62,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c003",
+  "timestamp_start": 11.62,
+  "timestamp_end": 15.08,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c004",
+  "timestamp_start": 15.08,
+  "timestamp_end": 17.96,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c005",
+  "timestamp_start": 17.96,
+  "timestamp_end": 22.58,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c006",
+  "timestamp_start": 22.58,
+  "timestamp_end": 26.04,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c007",
+  "timestamp_start": 26.04,
+  "timestamp_end": 30.66,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c008",
+  "timestamp_start": 30.66,
+  "timestamp_end": 33.54,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c009",
+  "timestamp_start": 33.54,
+  "timestamp_end": 37,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c010",
+  "timestamp_start": 37,
+  "timestamp_end": 39.89,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c011",
+  "timestamp_start": 39.89,
+  "timestamp_end": 45.66,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c012",
+  "timestamp_start": 45.66,
+  "timestamp_end": 49.12,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c013",
+  "timestamp_start": 49.12,
+  "timestamp_end": 52,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c014",
+  "timestamp_start": 52,
+  "timestamp_end": 55.46,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c015",
+  "timestamp_start": 55.46,
+  "timestamp_end": 58.93,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c016",
+  "timestamp_start": 58.93,
+  "timestamp_end": 61.81,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c017",
+  "timestamp_start": 61.81,
+  "timestamp_end": 64.7,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c018",
+  "timestamp_start": 64.7,
+  "timestamp_end": 67.58,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c019",
+  "timestamp_start": 67.58,
+  "timestamp_end": 71.04,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c020",
+  "timestamp_start": 71.04,
+  "timestamp_end": 73.93,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c021",
+  "timestamp_start": 73.93,
+  "timestamp_end": 80.27,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c022",
+  "timestamp_start": 80.27,
+  "timestamp_end": 83.16,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c023",
+  "timestamp_start": 83.16,
+  "timestamp_end": 86.62,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c024",
+  "timestamp_start": 86.62,
+  "timestamp_end": 89.5,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c025",
+  "timestamp_start": 89.5,
+  "timestamp_end": 93.54,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c026",
+  "timestamp_start": 93.54,
+  "timestamp_end": 97,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c027",
+  "timestamp_start": 97,
+  "timestamp_end": 102.2,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c028",
+  "timestamp_start": 102.2,
+  "timestamp_end": 104.5,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c029",
+  "timestamp_start": 104.5,
+  "timestamp_end": 107.39,
+  "layout": "full"
+ },
+ {
+  "spec_key": "c030",
+  "timestamp_start": 107.39,
+  "timestamp_end": 110.27,
+  "layout": "full"
+ },
+ {
+  "spec_key": "c031",
+  "timestamp_start": 110.27,
+  "timestamp_end": 116.62,
+  "layout": "full"
+ },
+ {
+  "spec_key": "c032",
+  "timestamp_start": 116.62,
+  "timestamp_end": 122.97,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c033",
+  "timestamp_start": 122.97,
+  "timestamp_end": 129.31,
+  "layout": "split"
+ },
+ {
+  "spec_key": "c034",
+  "timestamp_start": 129.31,
+  "timestamp_end": 137.54,
+  "layout": "full"
+ }
+]

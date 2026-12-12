@@ -1,0 +1,11 @@
+{
+  "method": "cloud_drift",
+  "note": "6547 grid: 20 px per 192 frames above row 1220 (build book 05).",
+  "free_settings": {
+    "far_dir": "terrace/layers_6547_vid2/far",
+    "out_dir": "out/far_drift",
+    "frames": 192,
+    "drift_px": 20,
+    "line_row": 1220
+  }
+}

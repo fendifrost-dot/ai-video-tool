@@ -1,0 +1,18 @@
+{
+  "method": "assemble_split_cut",
+  "note": "The 34-shot Ledger cut. anim/ and the data files come from the COMPOSITOR_HANDOFF tars.",
+  "free_settings": {
+    "anim_dir": "anim",
+    "shots_timing": "shots_timing.json",
+    "analysis": "an/analysis.json",
+    "song": "ly/song.wav",
+    "full_two_clips": {
+      "c031": [
+        "c031a_full_9x16.mp4",
+        "c031b_full_9x16.mp4"
+      ]
+    },
+    "work_dir": "out/assemble_work",
+    "output": "out/pl_ledger_cut.mp4"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "erode_px": 1.5,
+  "feather_px": 1.2,
+  "shadow": 0.45,
+  "shadow_blur": 22.0,
+  "shadow_drop": 10,
+  "crf": 14
+}

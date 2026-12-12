@@ -1,0 +1,5 @@
+{
+  "ramp_px": 40.0,
+  "drift_period_frames": 192,
+  "jpeg_quality": 97
+}

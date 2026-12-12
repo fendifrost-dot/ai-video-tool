@@ -1,0 +1,8 @@
+{
+  "phone_encode": {
+    "crf": 14,
+    "preset": "slower",
+    "pix_fmt": "yuv420p",
+    "audio_bitrate": "320k"
+  }
+}
