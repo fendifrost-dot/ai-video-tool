@@ -28,7 +28,7 @@ import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
 SKY_KEYS = ("sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach")
-SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0}
+SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0, "shadow_base": 0}
 OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
        "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4, **SKY_OFF}
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
@@ -746,7 +746,7 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
     def test_left_off_the_written_frames_are_byte_for_byte_those_of_a_finish_without_the_keys(self):
         a = make_job(os.path.join(self.folder, "a"))
         run(a, OFF)
-        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", *SKY_KEYS, "contact")}
+        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", *SKY_KEYS, "contact", "shadow_base")}
         self.assertRaises(ValueError, M.read_settings, json.dumps(old))
         report, said = run(a, OFF)
         self.assertEqual(report["scene_gain"], {"applied": False, "rgb": [1.0, 1.0, 1.0]})
@@ -987,7 +987,7 @@ class NoShapesIsMainAt5ac423a0(Folder):
                 theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{name}"), 3, a_band)
             run(ours, settings)
             with contextlib.redirect_stdout(io.StringIO()):
-                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact")}), **{k: v for k, v in theirs.items() if k != "shapes"}))
+                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact", "shadow_base")}), **{k: v for k, v in theirs.items() if k != "shapes"}))
             for n in (1, 2, 3):
                 with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
                     self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
@@ -1283,7 +1283,7 @@ class ThePlatesSkyToAGivenColour(Folder):
                     theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{plate_name}-{name}"), 3, a_band)
                 run(ours, settings)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact")}), **theirs))
+                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact", "shadow_base")}), **theirs))
                 for n in (1, 2, 3):
                     self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
 
@@ -1479,6 +1479,221 @@ class AContactShadowUnderHim(Folder):
             with self.assertRaises(ValueError):
                 M.read_settings(json.dumps({**OFF, "contact": bad}))
         self.assertIn("the finish is missing: contact", stopped_with(self, make_job(os.path.join(self.folder, "none")), {k: v for k, v in OFF.items() if k != "contact"}))
+
+
+def slanted(rows=40, rise=16):
+    """A card edit: his matte cleared under a slanted line, so his lower outline is in the picture and is not
+    level: it ends `rows` above the picture's last row at his right end (column 139) and `rise` rows higher at his
+    left end (column 40)."""
+    def edit(rgba):
+        for x in range(WIDTH):
+            rgba[slanted_cut(x, rows, rise):, x, 3] = 0
+    return edit
+
+
+def slanted_cut(x, rows=40, rise=16):
+    """The first clear row under his slanted base in column `x`."""
+    return HEIGHT - rows - int(round(rise * (139 - min(max(x, 40), 139)) / 99))
+
+
+def under_him(n):
+    """A shadow factor that starts on the row under the lowest point of the slanted base (row 280) and keeps a
+    quarter of the light: what one flat plane at his lowest row gives with the sun behind him."""
+    factor = np.ones((HEIGHT, WIDTH), np.float32)
+    factor[HEIGHT - 40:HEIGHT - 10, 10:170] = 0.25
+    return factor
+
+
+class HisShadowCarriedUpToHisBase(Folder):
+    """shadow_base: where his base is not level in his take, his shadow (on one flat plane at his lowest row) is
+    carried up to it, column by column, on the factor. Off at 0."""
+
+    def figure(self, rise=20, bottom=200):
+        """A block from row 60, columns 40 to 139, whose lower outline ends on `bottom` at its right end and
+        `rise` rows higher at its left end. Returns (alpha, the last row of his matte in each column)."""
+        alpha = np.zeros((HEIGHT, WIDTH), np.float32)
+        last = np.zeros(WIDTH, int)
+        for x in range(40, 140):
+            last[x] = bottom - int(round(rise * (139 - x) / 99))
+            alpha[60:last[x] + 1, x] = 1.0
+        return alpha, last
+
+    def plane(self, top=201, keeps=0.25):
+        factor = np.ones((HEIGHT, WIDTH), np.float32)
+        factor[top:260, 20:160] = keeps
+        return factor
+
+    def test_a_level_base_whose_shadow_meets_it_is_given_back_as_it_was(self):
+        alpha, _last = self.figure(rise=0)
+        factor = self.plane()
+        self.assertEqual(M.base_fill(factor, alpha, 0.25)[1:], (0, 0, 25, 0))
+        self.assertIs(M.base_fill(factor, alpha, 0.25)[0], factor)                 # the very array: nothing was done
+        # one soft row at the start of his shadow: that row is given his shadow's level, and nothing else changes
+        soft = self.plane()
+        soft[201, 20:160] = 0.8
+        filled, rows, pixels, most, beyond = M.base_fill(soft, alpha, 0.25)
+        self.assertEqual((rows, most, beyond), (1, 25, 0))
+        changed = np.argwhere(filled != soft)
+        self.assertEqual((int(changed[:, 0].min()), int(changed[:, 0].max()), int(changed[:, 1].min()), int(changed[:, 1].max())), (201, 201, 40, 139))
+        self.assertAlmostEqual(float(filled[201, 90]), 0.25, places=6)
+        self.assertLessEqual(pixels, 100)
+
+    def test_a_base_that_is_not_level_has_his_shadow_carried_up_to_it_in_every_column(self):
+        alpha, last = self.figure(rise=20)                                         # his left end ends 20 rows above his lowest row
+        factor = self.plane()                                                      # his shadow starts under his lowest row, all the way across
+        lit = [int((factor[last[x] + 1:201, x] > 0.5).sum()) for x in (40, 60, 90, 120, 139)]
+        self.assertEqual(lit, [20, 16, 10, 4, 0])                                  # the strip of lit floor between his base and his shadow
+        filled, rows, pixels, most, beyond = M.base_fill(factor, alpha, 0.25)
+        self.assertEqual((rows, most, beyond), (20, 25, 0))                        # 0.25 of his 100 columns
+        for x in range(42, 139):                                                   # (the two end columns are eased in)
+            self.assertTrue(np.allclose(filled[last[x] + 1:201, x], 0.25, atol=1e-6), f"column {x}")
+        self.assertTrue(0.25 < float(filled[190, 40]) < 1.0)                       # his end column: eased, not a wall
+        # nothing inside his matte, nothing above his base, nothing beside him and nothing under where his shadow starts
+        same = filled == factor
+        self.assertTrue(same[alpha >= 0.5].all())
+        for x in range(40, 140):
+            self.assertTrue(same[:last[x] + 1, x].all(), f"column {x}")
+        self.assertTrue(same[:, :40].all() and same[:, 140:].all() and same[201:].all())
+        self.assertTrue(np.all(filled <= factor))                                  # nothing is made lighter
+        self.assertGreaterEqual(float(filled.min()), 0.25 - 1e-6)                  # and nothing darker than his shadow is
+        strip = sum(200 - last[x] for x in range(40, 140))
+        self.assertTrue(0.97 * strip <= pixels <= strip, (pixels, strip))
+
+    def test_light_between_an_arm_and_his_body_and_under_an_elbow_stays_lit(self):
+        alpha, last = self.figure(rise=20)
+        alpha[150:170, 80:100] = 0.0                                               # light between an arm and his body
+        alpha[172:178, 60:70] = 0.0                                                # and a gap six rows above his base
+        alpha[100:120, 140:170] = 1.0                                              # an elbow held out, 80 rows above his lowest row
+        factor = self.plane()
+        factor[125:140, 140:170] = 0.25                                            # a shadow that starts five rows under the elbow
+        filled, rows, _pixels, most, _beyond = M.base_fill(factor, alpha, 0.25)
+        self.assertEqual((rows, most), (20, 32))                                   # 0.25 of his 130 columns, the elbow counted
+        self.assertTrue(np.array_equal(filled[:181], factor[:181]))                # nothing above the highest point of his base
+        self.assertTrue(np.array_equal(filled[:, 140:], factor[:, 140:]))          # nothing in the elbow's columns: the floor under it stays lit
+        self.assertEqual(float(filled[120:125, 140:170].min()), 1.0)
+        self.assertEqual(float(filled[150:170, 80:100].min()), 1.0)
+        self.assertEqual(float(filled[172:178, 60:70].min()), 1.0)
+        self.assertTrue(np.allclose(filled[last[65] + 1:201, 65], 0.25, atol=1e-6))  # and under that gap's column his base is still met
+
+    def test_it_carries_no_further_than_the_share_of_his_width(self):
+        alpha, last = self.figure(rise=20)
+        filled, rows, _pixels, most, beyond = M.base_fill(self.plane(), alpha, 0.1)
+        self.assertEqual((most, beyond), (10, 0))
+        self.assertLessEqual(rows, 10)
+        factor = self.plane()
+        for x in range(40, 140):
+            if 200 - last[x] > 10:                                                 # his base there ends more than the most rows above his lowest row: not counted
+                self.assertTrue(np.array_equal(filled[:, x], factor[:, x]), f"column {x}")
+        self.assertTrue(np.allclose(filled[last[120] + 1:201, 120], 0.25, atol=1e-6))
+        # a level base whose shadow starts 15 rows under it, with 10 the most: nothing is carried, and the columns are counted
+        level, _last = self.figure(rise=0)
+        far = self.plane(top=216)
+        got = M.base_fill(far, level, 0.1)
+        self.assertIs(got[0], far)
+        self.assertEqual(got[1:], (0, 0, 10, 100))
+        self.assertEqual((M.base_fill(far, level, 0.2)[1], M.base_fill(far, level, 0.2)[3:]), (15, (20, 0)))      # with 20 the most, all 15 rows are carried
+
+    def test_his_own_side_coming_down_to_the_floor_is_not_his_base(self):
+        alpha = np.zeros((HEIGHT, WIDTH), np.float32)
+        for x in range(40, 140):
+            alpha[60:201 - 5 * max(0, 59 - x), x] = 1.0                            # his left side comes down 5 rows a column to his base
+        factor = self.plane()
+        self.assertIs(M.base_fill(factor, alpha, 0.25)[0], factor)                 # columns 55 to 58 end within 25 rows of his lowest row, and are his side
+        self.assertEqual(M.BASE_STEEP, 1.0)
+
+    def test_with_the_sun_in_front_of_him_or_no_shadow_or_nobody_nothing_is_changed(self):
+        alpha, _last = self.figure(rise=20)
+        behind = np.ones((HEIGHT, WIDTH), np.float32)
+        behind[100:181, 0:40] = 0.25                                               # his shadow falls away from the camera: none under his base
+        self.assertIs(M.base_fill(behind, alpha, 0.25)[0], behind)
+        lit = np.ones((HEIGHT, WIDTH), np.float32)
+        self.assertEqual(M.base_fill(lit, alpha, 0.25)[1:], (0, 0, 25, 0))
+        self.assertEqual(M.base_fill(self.plane(), np.zeros((HEIGHT, WIDTH), np.float32), 0.25)[1:], (0, 0, 0, 0))
+        to_the_edge = np.zeros((HEIGHT, WIDTH), np.float32)
+        to_the_edge[60:, 40:140] = 1.0                                             # he leaves the picture at the bottom: no base in it
+        self.assertEqual(M.base_fill(self.plane(), to_the_edge, 0.25)[1:], (0, 0, 25, 0))
+
+    def test_in_a_render_the_floor_between_his_base_and_his_shadow_darkens_never_him_and_the_proof_holds(self):
+        off, on = (make_job(os.path.join(self.folder, name), edit=slanted()) for name in ("off", "on"))
+        for job, name in ((off, "off"), (on, "on")):
+            job["shadow"] = shadow_pass(os.path.join(self.folder, name), 3, under_him)
+        report_off, said_off = run(off, {**OFF, "shadow": 0.6})
+        report, said = run(on, {**OFF, "shadow": 0.6, "shadow_base": 0.25})
+        self.assertNotIn("base", report_off["shadow"])
+        self.assertFalse(any(line.startswith("MASKIN shadow base") for line in said_off))
+        self.assertEqual((report["proof"]["levels"], report_off["proof"]["levels"]), (0, 0))
+        record = report["shadow"]["base"]
+        self.assertEqual((record["asked"], record["applied"], record["share"], record["frames"], record["frames_list"]), (True, True, 0.25, 3, [[1, 3]]))
+        self.assertEqual((record["rows"], record["rows_most"], record["rows_most_frame"], record["rows_allowed"]["least"], record["rows_allowed"]["most"]), ([16, 16, 16], 16, 1, 25, 25))
+        self.assertEqual(record["beyond"]["columns"], [0, 0, 0])
+        self.assertEqual(record["px_most"], max(record["px"]))
+        strip = sum(HEIGHT - 40 - slanted_cut(x) for x in range(40, 140))
+        self.assertTrue(0.95 * strip <= record["px"][0] <= strip, (record["px"], strip))
+        self.assertEqual(record["limits"], M.BASE_LIMITS)
+        self.assertIn("At the most 16 rows in one column (on frame 1, where the most allowed was 25 rows: 25% of his shown width)", record["what"])
+        self.assertIn("no pixel inside his matte", record["what"])
+        self.assertGreater(report["shadow"]["in_shadow"]["px"][0], report_off["shadow"]["in_shadow"]["px"][0])     # counted as it was laid
+        for n in (1, 2, 3):
+            a, b = out_frame(off, n), out_frame(on, n)
+            card = card_frame(n, edit=slanted())
+            self.assertTrue(np.array_equal(a[card[..., 3] == 65535], b[card[..., 3] == 65535]), f"frame {n}: a solid pixel of him changed")
+            self.assertTrue(np.array_equal(a[:HEIGHT - 56], b[:HEIGHT - 56]))                 # above the highest point of his base: the same bytes
+            self.assertTrue(np.array_equal(a[HEIGHT - 40:], b[HEIGHT - 40:]))                 # from where his shadow starts down: the same bytes
+            self.assertTrue(np.array_equal(a[:, :40], b[:, :40]) and np.array_equal(a[:, 140:], b[:, 140:]))      # and beside him
+            x, y = 60, HEIGHT - 45                                                            # floor between his base and his shadow
+            self.assertGreaterEqual(y, slanted_cut(x))
+            kept = M.lin(b[y, x].astype(np.float32) / 255).mean() / M.lin(a[y, x].astype(np.float32) / 255).mean()
+            self.assertAlmostEqual(float(kept), 1 - 0.6 * 0.75, delta=0.03)                   # as dark as his shadow is where it starts
+        self.assertIn("his shadow was carried up to his base where his base is not level in his take (shadow_base 0.25), a test until the owner judges it", report["his_pixels"]["plate"])
+        self.assertNotIn("carried up", report_off["his_pixels"]["plate"])
+        order = report["finish"]["order"]
+        self.assertLess(order.index("his shadow carried up to his base (shadow_base 0.25), on its factor"), order.index("his shadow laid on the plate (shadow 0.6, the sun 4 degrees wide), in linear light"))
+        self.assertEqual(sum(1 for line in said if line.startswith("MASKIN shadow base: ")), 1)
+        self.assertTrue(any("carried up to his base (shadow_base 0.25), on 3 of 3 frames" in w and "Its limits: (1) it is a rule in the picture" in w for w in report["warnings"]))
+
+    def test_a_share_too_small_for_his_base_says_how_many_columns_were_left(self):
+        job = make_job(self.folder, edit=slanted())
+        job["shadow"] = shadow_pass(self.folder, 3, lambda n: np.where(np.arange(HEIGHT)[:, None] >= HEIGHT - 30, np.float32(0.25), np.float32(1.0)) * np.ones((HEIGHT, WIDTH), np.float32))
+        report, _said = run(job, {**OFF, "shadow": 0.6, "shadow_base": 0.12})                 # 12 rows the most; his shadow starts 10 rows under his lowest point
+        record = report["shadow"]["base"]
+        self.assertTrue(record["applied"])
+        self.assertEqual(record["rows_allowed"]["most"], 12)
+        self.assertGreater(record["beyond"]["columns"][0], 0)
+        self.assertEqual(record["beyond"]["frames"], 3)
+        self.assertTrue(any("his shadow starts further under part of his base than the most rows" in w and "a larger shadow_base carries further" in w for w in report["warnings"]))
+
+    def test_asked_with_no_shadow_or_with_nothing_to_carry_nothing_is_changed_and_it_says_so(self):
+        off, on, met = (make_job(os.path.join(self.folder, name), edit=slanted()) for name in ("off", "on", "met"))
+        run(off, OFF)
+        report, _said = run(on, {**OFF, "shadow_base": 0.2})
+        self.assertEqual(report["shadow"]["applied"], False)
+        self.assertEqual((report["shadow"]["base"]["asked"], report["shadow"]["base"]["applied"], report["shadow"]["base"]["share"]), (True, False, 0.2))
+        self.assertIn("no shadow is laid on the plate (shadow 0). Nothing was changed for it.", report["shadow"]["base"]["what"])
+        self.assertTrue(any(w.startswith("His shadow was asked to be carried up to his base (shadow_base 0.2) and no shadow is laid") for w in report["warnings"]))
+        self.assertNotIn("carried up", report["his_pixels"]["plate"])
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(off, n), frame_bytes(on, n))
+        # a shadow that does not start under his base (a band beside him, on frame 1 and 2 only): asked, and nothing to carry
+        with_band, plain = (make_job(os.path.join(self.folder, name), edit=slanted()) for name in ("band", "plain"))
+        beside = lambda n: np.where((np.arange(WIDTH)[None, :] < 30) & (n < 3), np.float32(0.25), np.float32(1.0)) * np.ones((HEIGHT, WIDTH), np.float32)  # noqa: E731
+        with_band["shadow"] = shadow_pass(os.path.join(self.folder, "band"), 3, beside)
+        plain["shadow"] = shadow_pass(os.path.join(self.folder, "plain"), 3, beside)
+        run(plain, {**OFF, "shadow": 0.5})
+        report, _said = run(with_band, {**OFF, "shadow": 0.5, "shadow_base": 0.2})
+        self.assertEqual((report["shadow"]["base"]["applied"], report["shadow"]["base"]["frames"], report["shadow"]["base"]["rows"]), (False, 0, [0, 0, 0]))
+        self.assertIn("on no frame does it start under his base", report["shadow"]["base"]["what"])
+        self.assertNotIn("his shadow carried up to his base (shadow_base 0.2), on its factor", report["finish"]["order"])
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(plain, n), frame_bytes(with_band, n))
+
+    def test_the_number_is_held_to_its_bounds_and_may_not_be_left_out(self):
+        for bad in (-0.01, 0.26, True, "0.1"):
+            with self.assertRaises(ValueError):
+                M.read_settings(json.dumps({**OFF, "shadow_base": bad}))
+        self.assertEqual(M.read_settings(json.dumps({**OFF, "shadow_base": 0.25}))["shadow_base"], 0.25)
+        self.assertIn("the finish is missing: shadow_base", stopped_with(self, make_job(os.path.join(self.folder, "none")), {k: v for k, v in OFF.items() if k != "shadow_base"}))
+        self.assertEqual((M.BASE_START, M.BASE_FELL, M.BASE_SIDE, M.BASE_SIDE_LEAST, M.BASE_TOUCHED), (0.5, 0.05, 0.0625, 0.75, 0.01))
+        self.assertEqual(len(M.BASE_LIMITS), 5)
 
 
 def match_file(folder, sky_from, target=None, relight_run=False, sun=None, gain=None):
@@ -1893,9 +2108,49 @@ class LeftOffTheseAreTheFramesOfMainBefore(Folder):
                     theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{plate_name}-{name}"), 3, a_band)
                 run(ours, settings)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k != "contact"}), **{k: v for k, v in theirs.items() if k not in ("relight", "match")}))
+                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in ("contact", "shadow_base")}), **{k: v for k, v in theirs.items() if k not in ("relight", "match")}))
                 for n in (1, 2, 3):
                     self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
+
+    def test_with_no_shadow_base_the_frames_and_the_report_are_those_of_main_at_fced7566(self):
+        """mask_in_comp.py as it was at fced7566 (before his shadow is carried up to his base), run on the same
+        jobs: with shadow_base 0, the same bytes in every frame, and the same report but for the number's own name
+        among the settings (and the clock)."""
+        import importlib.util
+
+        try:
+            text = subprocess.run(["git", "show", "fced7566:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git or commit fced7566 is not here (a shallow clone)")
+        if '"shadow_base"' in text:
+            self.skipTest("that commit already carries his shadow up to his base")
+        path = os.path.join(self.folder, "main_fced7566_mask_in_comp.py")
+        with open(path, "w") as fh:
+            fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
+        spec = importlib.util.spec_from_file_location("main_fced7566_mask_in_comp", path)
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        cases = (("off", OFF, None), ("chain", CHAIN, None), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6}, None),
+                 ("plate", {**CHAIN, "scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679, "shadow": 0.72}, a_band),
+                 ("under", {**CHAIN, "shadow": 0.6, "contact": 0.4}, under_him),
+                 ("sky", {**CHAIN, "sky_r": SKY_HAZE[0], "sky_g": SKY_HAZE[1], "sky_b": SKY_HAZE[2], "sky_amount": 1}, None))
+        for name, settings, cast in cases:
+            self.assertEqual(settings["shadow_base"], 0)
+            ours, theirs = (make_job(os.path.join(self.folder, f"{who}-{name}"), plate_of=sky_plate, edit=slanted()) for who in ("ours", "main"))
+            if cast:
+                ours["shadow"] = shadow_pass(os.path.join(self.folder, f"ours-{name}"), 3, cast)
+                theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{name}"), 3, cast)
+            report, _said = run(ours, settings)
+            with contextlib.redirect_stdout(io.StringIO()):
+                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k != "shadow_base"}), **theirs))
+            for n in (1, 2, 3):
+                self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{name}, frame {n}")
+            with open(os.path.join(theirs["out"], "report.json")) as fh:
+                before = json.load(fh)
+            self.assertEqual(report["finish"]["settings"].pop("shadow_base"), 0.0)
+            for said in (report, before):
+                said.pop("timings")
+            self.assertEqual(json.dumps(report, sort_keys=True), json.dumps(before, sort_keys=True), name)
 
 
 if __name__ == "__main__":

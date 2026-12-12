@@ -28,7 +28,7 @@ WIDTH, HEIGHT = 720, 1280
 TAKE = (270, 480)
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
          "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4,
-         "sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0}
+         "sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0, "shadow_base": 0}
 SHADOW_SCRIPT = os.path.join(HERE, "mask_in_shadow.py")
 
 
@@ -841,20 +841,23 @@ def base_gap(out, report, guide, n=1, step=0.0005, far=0.3):
     return gap, line
 
 
-def base_gap_in_picture(out, report, guide, n, base_z):
+def base_gap_in_picture(out, report, guide, n, base_z, factor=None, point=None):
     """Down the picture from the middle of his base on frame `n` (the point of his card over the pass's pivot at the
     height `base_z`, where his matte ends on that frame) to the first pixel whose factor takes half of its full
     darkening: (pixels, metres at his card's own scale in the frame). This is how a detached shadow is seen in a
-    finished frame: lit floor between the bottom of his outline and his shadow. None when the column never darkens."""
+    finished frame: lit floor between the bottom of his outline and his shadow. None when the column never darkens.
+    `point` measures from another point of his base (x, y, z) in place of its middle; `factor` measures a factor
+    that was changed after the pass wrote it, against the pass's own darkest."""
     import numpy as np
 
-    factor = read_factor(out, n)
+    written = read_factor(out, n)
+    factor = written if factor is None else factor
     height, width = factor.shape
     row = GG.camera_track(guide)[n - 1]
     focal_px = GG.focal_pixels(row["focal"], height)
     pivot = report["caster"]["pivot"]["at"]
-    col, r, depth = GG.project((pivot[0], pivot[1], base_z), row["at"], row["rotation"], focal_px, width, height)
-    full = 1.0 - float(factor.min())
+    col, r, depth = GG.project(point or (pivot[0], pivot[1], base_z), row["at"], row["rotation"], focal_px, width, height)
+    full = 1.0 - float(written.min())
     top = int(np.floor(r))
     dark = np.flatnonzero(1.0 - factor[top:, int(np.floor(col))] >= 0.5 * full)
     if dark.size == 0:
@@ -953,6 +956,254 @@ class HisShadowStartsAtHisBaseThroughTheGuidesCamera(unittest.TestCase):
         self.assertGreater(px, 30.0)
         self.assertAlmostEqual(metres, above, delta=0.2 * above)
         self.assertLess(abs(base_gap_in_picture(out, report, guide, 3, BASE_Z)[1]), 0.005)
+
+
+# A base that is NOT level, as measured on the matte of a real mask-in on 12 Dec 2026 (2160 by 3840, the same on
+# every frame looked at): the bottom of the solid matte by eighths of his box was 67, 49, 36, 25, 13, 5, 0 and 5 rows
+# above his lowest row, about 1476 take pixels to a metre, the plane's row 0.8448 of the way down. Here at half that
+# size, on a plain block: no footage of anybody.
+SLANT_TAKE = (1080, 1920)
+SLANT_COLS = (297, 784)                      # his box across, half of 974 columns, about the middle of the picture
+SLANT_TOP, SLANT_LOW = 672, 1621             # his block's first row, and his lowest solid row ((1621 + 1) / 1920 = 0.8448)
+SLANT_RISE = (33.5, 24.5, 18.0, 12.5, 6.5, 2.5, 0.0, 2.5)
+SLANT_CARD = 2.6                             # metres: 738 take pixels to a metre, half of 1476
+SLANT_Z = (1.0 - (SLANT_LOW + 1) / SLANT_TAKE[1]) * SLANT_CARD
+SLANT_SHARE = 0.1                            # shadow_base in these tests: his left end stands 0.07 of his width above his lowest row
+
+
+def slant_bottom(x, rise):
+    """The last solid row of the block in take column `x`: straight lines through the eighths' middles."""
+    import numpy as np
+
+    middles = SLANT_COLS[0] + (np.arange(8) + 0.5) * (SLANT_COLS[1] - SLANT_COLS[0]) / 8
+    return int(round(SLANT_LOW - float(np.interp(x, middles, rise))))
+
+
+def make_slant_take(folder, rise=SLANT_RISE, arm=False):
+    """One take frame of the block. With `arm`: a hole in it above its base (light between an arm and his body,
+    take rows 1300 to 1500) and a bar held out to the picture's right, 580 rows above his base (an elbow)."""
+    import cv2
+    import numpy as np
+
+    os.makedirs(folder, exist_ok=True)
+    picture = np.zeros((SLANT_TAKE[1], SLANT_TAKE[0], 4), np.uint8)
+    for x in range(*SLANT_COLS):
+        picture[SLANT_TOP:slant_bottom(x, rise) + 1, x] = (90, 120, 150, 255)
+    if arm:
+        picture[1300:1500, 400:440] = 0
+        picture[1000:1040, SLANT_COLS[1]:SLANT_COLS[1] + 120] = (90, 120, 150, 255)
+    cv2.imwrite(os.path.join(folder, "f_0001.png"), picture)
+
+
+def slant_guide(distance):
+    """A guide whose camera stands `distance` metres in front of his card, 0.6 m above his lowest row and looking
+    slightly down, at the real mask-in size: 1.386 m gives about 1347 picture pixels to a metre at his card."""
+    guide = the_guide(camera={"keys": [{"frame": 1, "at": [0, -distance, SLANT_Z + 0.6], "look_at": [0, 0, SLANT_Z + 0.3], "focal": 35}]})
+    guide.update(frames=1, size="1080x1920")
+    guide["people"] = [dict(p, height=SLANT_CARD, start_frame=1, count=1) for p in guide["people"] if p["kind"] == "take_card"]
+    return guide
+
+
+def slant_point(column, row):
+    """Where a point of his take's picture (a column, and the bottom edge of a row) stands in the scene: his card
+    is at the origin, facing -Y, on the middle of its bottom edge."""
+    return GG.card_corners((0.0, 0.0, 0.0), 0.0, SLANT_CARD, SLANT_TAKE[0] / SLANT_TAKE[1])["point"](column / SLANT_TAKE[0], (row + 1) / SLANT_TAKE[1])
+
+
+def slant_in_picture(guide, column, row, size=(1080, 1920)):
+    """The picture (column, row) of that point through the guide's camera on frame 1."""
+    track = GG.camera_track(guide)[0]
+    col, r, _depth = GG.project(slant_point(column, row), track["at"], track["rotation"], GG.focal_pixels(track["focal"], size[1]), *size)
+    return col, r
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")
+class HisShadowIsCarriedUpToABaseThatIsNotLevel(unittest.TestCase):
+    """shadow_base (mask_in_comp.py base_fill) on what the two Blender passes really write: the card pass's alpha
+    and the shadow pass's factor, for a base slanted as the one measured on 12 Dec 2026, a level base, and a figure
+    with light above its base. The measure is base_gap_in_picture: down the picture from his base to his shadow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-maskin-shadow-slant-")
+        cls.takes = {"slant": {}, "level": {"rise": (0.0,) * 8}, "arm": {"arm": True}}
+        cls.guide = slant_guide(1.386)
+        cls.runs = {}
+        for name, how in cls.takes.items():
+            take = os.path.join(cls.folder, name, "take")
+            make_slant_take(take, **how)
+            card = run_card(os.path.join(cls.folder, name, "cardpass"), cls.guide, take)
+            # the sun 45 degrees up: straight behind his card (azimuth 90), and 84 degrees off that (azimuth 174)
+            for azimuth in (90.0, 174.0):
+                cls.runs[(name, azimuth)] = (take, card, run_shadow(os.path.join(cls.folder, name, f"a{azimuth:g}"), (45, azimuth), cls.guide, take))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def ran(self, name, azimuth):
+        """(the card pass's alpha, the shadow pass's factor, its folder, its record) of one run."""
+        import numpy as np
+
+        _take, (card_ran, card_out, _card_report), (ran, out, report) = self.runs[(name, azimuth)]
+        self.assertEqual(card_ran.returncode, 0, card_ran.stderr[-2000:])
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+        return card_picture(card_out, 1)[..., 3].astype(np.float32) / 65535.0, read_factor(out, 1).astype(np.float32), out, report
+
+    def gaps(self, out, report, factor, rise):
+        """The pixels of lit floor down the picture from his base to his shadow, at the middle of each eighth of his
+        base: None where his shadow never comes under that column."""
+        found = []
+        for k in range(8):
+            x = SLANT_COLS[0] + (k + 0.5) * (SLANT_COLS[1] - SLANT_COLS[0]) / 8
+            seen = base_gap_in_picture(out, report, self.guide, 1, None, factor=factor, point=slant_point(x, slant_bottom(x, rise)))
+            found.append(None if seen is None else seen[0])
+        return found
+
+    def test_a_base_slanted_as_the_one_measured_has_its_lit_strip_closed_to_under_two_pixels(self):
+        import numpy as np
+
+        sys.path.insert(0, HERE)
+        import mask_in_comp as M
+
+        for azimuth in (90.0, 174.0):
+            alpha, factor, out, report = self.ran("slant", azimuth)
+            self.assertAlmostEqual(report["ground"]["contact_share_down"], 0.8448, delta=0.0005)       # the plane stands at his lowest row
+            before = self.gaps(out, report, factor, SLANT_RISE)
+            filled, rows, pixels, most, beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            after = self.gaps(out, report, filled, SLANT_RISE)
+            where_ = f"sun azimuth {azimuth:g}: before {before}, after {after}"
+            # as the pass writes it: lit floor under his base, more the higher his base stands above his lowest row
+            self.assertGreater(max(g for g in before if g is not None), 40.0, where_)
+            self.assertLess(abs(before[6]), 2.0, where_)                                                # and none at his lowest point
+            # carried up: under two pixels wherever his shadow comes under that part of his base at all
+            for k, (was, now) in enumerate(zip(before, after)):
+                if was is None or was > most:
+                    continue
+                self.assertIsNotNone(now, where_)
+                self.assertLess(abs(now), 2.0, f"eighth {k + 1}, {where_}")
+            self.assertGreaterEqual(sum(1 for g in before if g is not None and g > 4.0), 4, where_)
+            self.assertTrue(40 < rows <= most, (rows, most))
+            self.assertGreater(pixels, 10000)
+            self.assertEqual(beyond, 0)
+            # nothing is made lighter, nothing darker than his shadow is, and no pixel inside his matte is changed
+            self.assertTrue(np.all(filled <= factor))
+            self.assertGreaterEqual(float(filled.min()), float(factor.min()))
+            self.assertTrue(np.array_equal(filled[alpha >= 0.5], factor[alpha >= 0.5]))
+        # with the sun straight behind him every eighth had lit floor under it, and every eighth is closed
+        alpha, factor, out, report = self.ran("slant", 90.0)
+        closed = self.gaps(out, report, M.base_fill(factor, alpha, SLANT_SHARE)[0], SLANT_RISE)
+        self.assertTrue(all(g is not None and abs(g) < 2.0 for g in closed), closed)
+        # the number is its own cap, and the strip is taller than his base's rise: his highest end stands 0.07 of his
+        # width above his lowest row, and a share of 0.07 allows fewer rows than the lit floor under that end, leaves
+        # it lit, and counts the columns it left
+        short, _rows, _pixels, most, beyond = M.base_fill(factor, alpha, 0.07)
+        left = self.gaps(out, report, short, SLANT_RISE)
+        self.assertLess(most, self.gaps(out, report, factor, SLANT_RISE)[0])
+        self.assertGreater(left[0], 40.0, left)
+        self.assertTrue(all(abs(g) < 2.0 for g in left[1:]), left)
+        self.assertGreater(beyond, 50)
+
+    def test_a_level_base_is_left_as_the_pass_wrote_it_to_within_a_pixel(self):
+        import numpy as np
+
+        sys.path.insert(0, HERE)
+        import mask_in_comp as M
+
+        level = (0.0,) * 8
+        for azimuth in (90.0, 174.0):
+            alpha, factor, out, report = self.ran("level", azimuth)
+            before = self.gaps(out, report, factor, level)
+            filled, rows, _pixels, _most, beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            after = self.gaps(out, report, filled, level)
+            where_ = f"sun azimuth {azimuth:g}: before {before}, after {after}"
+            for was, now in zip(before, after):
+                self.assertEqual(was is None, now is None, where_)
+                if was is not None:
+                    self.assertLess(abs(was), 2.0, where_)
+                    self.assertLessEqual(abs(now - was), 1.0, where_)
+            # all that was added, as rows of full shadow for each column of his base: under one
+            across = slant_in_picture(self.guide, SLANT_COLS[1], SLANT_LOW)[0] - slant_in_picture(self.guide, SLANT_COLS[0], SLANT_LOW)[0]
+            self.assertLess(float((factor - filled).sum()) / across, 1.0, where_)
+            self.assertLessEqual(rows, 6, where_)                                    # (a few rows at his base's two corners, eased in)
+            self.assertEqual(beyond, 0)
+            self.assertTrue(np.array_equal(filled[alpha >= 0.5], factor[alpha >= 0.5]))
+
+    def test_light_between_an_arm_and_his_body_and_under_an_elbow_stays_as_the_pass_wrote_it(self):
+        import numpy as np
+
+        sys.path.insert(0, HERE)
+        import mask_in_comp as M
+
+        for azimuth in (90.0, 174.0):
+            alpha, factor, out, report = self.ran("arm", azimuth)
+            filled, rows, _pixels, most, _beyond = M.base_fill(factor, alpha, SLANT_SHARE)
+            self.assertGreater(rows, 40)                                             # his base is carried as it is without the arm
+            # the hole is in the picture, clear, and above his base; nothing at or above the highest point of his base is changed
+            col, r = slant_in_picture(self.guide, 420, 1400)
+            self.assertLess(float(alpha[int(r), int(col)]), 0.5)
+            highest = int(np.floor(slant_in_picture(self.guide, SLANT_COLS[0], slant_bottom(SLANT_COLS[0], SLANT_RISE))[1])) - 8
+            self.assertGreater(highest, int(r) + 100)
+            self.assertTrue(np.array_equal(filled[:highest], factor[:highest]))
+            # every pixel that was changed lies under the lowest pixel of his matte in its own column
+            inside = alpha >= 0.5
+            lowest = (alpha.shape[0] - 1) - np.argmax(inside[::-1], axis=0)
+            changed = np.argwhere(filled != factor)
+            self.assertGreater(len(changed), 10000)
+            self.assertTrue(np.all(changed[:, 0] > lowest[changed[:, 1]]))
+            self.assertTrue(inside.any(axis=0)[changed[:, 1]].all())
+            # nor anything in the columns the elbow is held out over, beyond the end of his base: the floor under it stays as it was
+            beside = int(np.ceil(slant_in_picture(self.guide, SLANT_COLS[1], SLANT_LOW)[0])) + 2
+            elbow = slant_in_picture(self.guide, SLANT_COLS[1] + 30, 1020)
+            self.assertGreater(float(alpha[int(elbow[1]), int(elbow[0])]), 0.5)
+            self.assertTrue(np.array_equal(filled[:, beside:], factor[:, beside:]))
+
+    def test_laid_on_a_plate_the_floor_under_his_base_is_in_his_shadow_the_proof_is_zero_and_he_is_untouched(self):
+        import cv2
+        import numpy as np
+
+        take, (card_ran, card_out, _card_report), (ran, shadow_out, _report) = self.runs[("slant", 90.0)]
+        self.assertEqual((card_ran.returncode, ran.returncode), (0, 0))
+        plate = os.path.join(self.folder, "plate")
+        os.makedirs(plate, exist_ok=True)
+        cv2.imwrite(os.path.join(plate, "f_0001.png"), np.full((1920, 1080, 3), 170, np.uint8))
+        conform = os.path.join(self.folder, "conform.json")
+        with open(conform, "w") as fh:
+            json.dump({"map": "index", "frames": [1], "width": 1080, "height": 1920, "speed": 1, "said": []}, fh)
+        frames, reports = {}, {}
+        for name, share in (("as_it_was", 0), ("carried", SLANT_SHARE)):
+            out = os.path.join(self.folder, f"out_{name}")
+            done = subprocess.run([sys.executable, "-I", COMP, "--card", card_out, "--plate", plate, "--conform", conform, "--settings", json.dumps(dict(CHAIN, shadow=0.72, shadow_base=share)),
+                                   "--out", out, "--shadow", shadow_out], capture_output=True, text=True, timeout=600)
+            self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+            with open(os.path.join(out, "report.json")) as fh:
+                reports[name] = json.load(fh)
+            frames[name] = cv2.imread(os.path.join(out, "frames", "f_0001.png"), cv2.IMREAD_COLOR).astype(int)
+        self.assertEqual((reports["as_it_was"]["proof"]["levels"], reports["carried"]["proof"]["levels"]), (0, 0))
+        self.assertNotIn("base", reports["as_it_was"]["shadow"])
+        said = reports["carried"]["shadow"]["base"]
+        self.assertEqual((said["asked"], said["applied"], said["share"], said["frames"]), (True, True, SLANT_SHARE, 1))
+        self.assertTrue(40 < said["rows_most"] <= said["rows_allowed"]["most"])
+        self.assertEqual(said["beyond"]["columns"], [0])
+        # the floor a few rows under his base at the middle of its first eighth: lit before (the plate's own 170), and in
+        # his shadow after (0.28 of its light, in linear light)
+        x = SLANT_COLS[0] + 0.5 * (SLANT_COLS[1] - SLANT_COLS[0]) / 8
+        col, r = slant_in_picture(self.guide, x, slant_bottom(x, SLANT_RISE))
+        at = (int(r) + 6, int(col))
+        lin = ((170 / 255 + 0.055) / 1.055) ** 2.4
+        self.assertEqual(frames["as_it_was"][at][1], 170)
+        self.assertLessEqual(abs(frames["carried"][at][1] - round(255 * (1.055 * (lin * 0.28) ** (1 / 2.4) - 0.055))), 1)
+        # him: every pixel of the proof's core (his matte taken in by the outline finish's own reach, where the light wrap
+        # of the plate does not come) is the same in the two frames, and what changed is all under his base
+        alpha = card_picture(card_out, 1)[..., 3]
+        reach = int(reports["carried"]["proof"]["erode_px_most"])
+        inside = cv2.erode((alpha == 65535).astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) == 1
+        self.assertGreater(int(inside.sum()), 100000)
+        self.assertTrue(np.array_equal(frames["as_it_was"][inside], frames["carried"][inside]))
+        changed = np.argwhere((frames["as_it_was"] != frames["carried"]).any(axis=2))
+        highest = slant_in_picture(self.guide, SLANT_COLS[0], slant_bottom(SLANT_COLS[0], SLANT_RISE))[1]
+        self.assertGreater(len(changed), 10000)
+        self.assertGreaterEqual(int(changed[:, 0].min()), int(highest) - reach)    # (the light wrap's band at his edge reads the darker plate)
 
 
 @unittest.skipUnless(BLENDER, "Blender is not on this machine: the mask-in test is skipped")

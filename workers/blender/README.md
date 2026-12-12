@@ -1726,6 +1726,7 @@ set per render, 0 switches a step off, and none is a rule:
 | `scene_gain_r`, `scene_gain_g`, `scene_gain_b` | 1 | 0.2 to 2 each | **Off at 1.** On the PLATE only: each plate channel multiplied in linear light, before he is laid over it (below). |
 | `shadow` | 0 | 0 to 0.9 | **Off at 0.** On the PLATE only: his shadow, cast on one flat ground plane at the height of his contact, the share of the sun's light it takes at its darkest (below). |
 | `shadow_soft` | 4 | 0 to 12 | The sun's width in degrees for the shadow: how soft its edge is. Read only when `shadow` is over 0. |
+| `shadow_base` | 0 | 0 to 0.25 | **Off at 0.** On his shadow's factor only, and only when `shadow` is over 0: his shadow carried up to his base where his base is not level in his take. The most rows it is carried, as a share of his shown width ("His shadow carried up to his base", below). |
 | `sky_r`, `sky_g`, `sky_b` | none (stored as 0) | 0 to 1 each | **Off unless given, all three or none.** On the PLATE only: the colour the plate's sky is brought toward, sRGB (below). It shifts colour; it draws no clouds. |
 | `sky_amount` | 1 with a sky colour, 0 without | 0 to 1 | How much of the sky's shift is applied. **0 is off.** Refused when given with no sky colour. |
 | `sky_reach` | 26 | 8 to 60 | How far from the plate's own sky colour the shift reaches, as a CIE Lab distance. Read only when a sky colour is given. |
@@ -1906,8 +1907,13 @@ run and the composite is handed no shadow.
   (OBSERVED by hand on a base curved up 36 mm at its ends: nothing at its middle, and 6 to 12 mm of lit floor
   halfway out, where it stands 9 mm up). On the
   render where this was seen (Meditate C3, about 50 px at about 1347 px a metre and 55 px at 1560, both about
-  36 mm) the cause on his footage was NOT established: compare the report's `shadow.ground.contact_share_down` with
-  the row his base ends on in that frame's matte before changing the render.
+  36 mm) the cause was this last one: his base is not level in his take. Read off that job's matte by the session
+  that ran it (2160 by 3840, the same on the frames looked at; not by this test): the bottom of the solid matte by
+  eighths of his box is at rows 3176, 3194, 3207, 3218, 3230, 3238, 3243 and 3238, and the plane stands at row 3244
+  (`shadow.ground.contact_share_down` 0.8448). The left end of his cushion ends 67 take rows above the plane, about
+  45 mm at about 1476 take pixels a metre. The check, on any render: compare the report's
+  `shadow.ground.contact_share_down` with the row his base ends on, column by column, in that frame's matte.
+  `finish.shadow_base` carries his shadow up to such a base ("His shadow carried up to his base", below).
 - *Why 32 and 4.* At 8 samples the soft edge of the factor was stippled, and it would shimmer as the camera moved
   (the noise stays put on screen while the shadow moves). Measured on one synthetic frame at a 4 degree sun
   (OBSERVED, this machine, on the set before the ground plane), against a reference at 256 samples with 4 rays, on
@@ -2175,6 +2181,78 @@ brackets now. The repo's SQL tests are not run on a Postgres in CI, so a functio
 applied: apply it, read `pg_proc` back (one copy, the body's md5 against the file's), and fix the file in the same
 hour if the database refuses it.
 
+### His shadow carried up to his base (`finish.shadow_base`; built 12 Dec 2026; a test, not judged by him)
+
+One more number of the finish, off at 0. With it at 0 the job is the job as it was: the six kept runs
+(`__fixtures__/maskInBody*.json`) were run again with this code and every clip and still has the hash it had; the
+report differs by the one new setting at 0.
+
+- **Why.** The shadow pass lays his shadow on ONE flat plane at the lowest row of his matte. A wide seat seen in
+  perspective is not level in his take: one end of it ends higher in the picture than the other. Under the higher
+  part his flat card floats over the plane, and lit floor shows between that part of his base and his shadow
+  ("When his shadow does not start at his base", above).
+- **Why in the composite and not in the pass.** With the sun behind him, the camera's line of sight just under the
+  raised part of his base passes under his card and meets the plane BEHIND it, on ground the sun reaches. No change
+  to the caster or to the plane's height closes that: a caster stretched down to the plane would shadow the ground
+  in front of him and leave that ground lit, and a plane raised to the higher end would detach his shadow from the
+  lower end. The strip is a thing of the picture (his take's perspective on a flat card), and the picture is where
+  his matte is known column by column. The pass, its report and its six limits are unchanged.
+- **What it does** (`mask_in_comp.py base_fill`), on every frame by itself, on the shadow's factor before the plate
+  is multiplied by it:
+  1. *His base.* In each column, the lowest pixel of his matte (alpha 0.5 and up) is part of his base when it lies
+     within the most rows of the lowest row of his whole matte, is not on the frame's last row, and his lower
+     outline there is nearer level than upright (toward at least one side it changes by no more than one row a
+     column). His upright sides are not his base.
+  2. *Where his shadow starts.* Under that pixel, within the most rows: the first row where the factor takes half
+     of the frame's darkest. If that is the very first row, his shadow already meets his base and the column is
+     left alone. If there is none within the most rows (the sun in front of him, or a base further off the plane
+     than the number allows), the column is left alone and counted (`beyond`).
+  3. *The carry.* The rows from his base down to where his shadow has reached its own level are lowered to that
+     level. Nothing is made lighter, and nothing is made darker than his shadow is.
+  4. *Its sides.* What is added is eased in from the ends of his base over a few columns, and, next to a column of
+     his base whose shadow does not start under it, over as many columns as it was carried rows there (with the sun
+     from the side his shadow covers only part of his base: no upright wall is left where it stops).
+- **The number.** `shadow_base` is the most rows his shadow may be carried, as a share of his shown width on that
+  frame (his matte's box). Nothing is baked: 0 is off, and the number is its own cap. Give it the height of the
+  lit strip and no more, because the same is done under anything of his that hangs that near the floor. With the
+  sun behind him the strip is TALLER than his base's own rise: the raised edge also throws its shadow forward on
+  the plane. Measured on a synthetic base shaped as the one above at half size (`mask_in_test.py
+  HisShadowIsCarriedUpToABaseThatIsNotLevel`, 1080 by 1920, the camera 1.386 m away, the sun 45 degrees up): the
+  end that stands 33.5 take rows (0.07 of his width) above his lowest row shows 77 px of lit floor with the sun
+  straight behind him (0.08 of his shown width, 964 px), so 0.1 closes it (96 rows allowed) and 0.07 leaves that
+  end lit (67 rows allowed; 101 columns counted in `beyond`).
+- **Measured** (the same test, Blender 5.3 EEVEE on this machine, synthetic media; VERIFIED by the test). Lit floor
+  down the picture from his base to his shadow at the middle of each eighth of his base, before and after, with
+  `shadow_base` 0.1. Sun straight behind him: 77, 58, 41, 29, 16, 6, 1 and 5 px before; under 1.5 px on all eight
+  after. Sun 84 degrees off that: 45, 31, 19, 7, 0, 0 and 0 px before on the seven eighths his shadow comes under;
+  under 1 px after. A level
+  base: 0 or 1 px before and after, and under one row of full shadow added for each column of his base (the soft
+  first row of his shadow, taken to its level). A figure with a hole between an arm and his body and an elbow held
+  out: nothing at or above the highest point of his base is changed, and every changed pixel lies under the lowest
+  pixel of his matte in its own column. Laid on a plate: the proof is 0, every pixel of the proof's core is the
+  same with and without it, and the floor under the high end of his base goes from lit to his shadow's 0.28.
+- **Its limits** (in the report, `shadow.base.limits`): it is a rule in the picture that does not know why his base
+  is not level (a seat in perspective, or a thing that really is off the floor); a hand, sleeve or hem hanging
+  within the most rows of his lowest row counts as his base; nothing above his base is changed; it follows his
+  matte frame by frame, so a lower outline that flickers in the matte flickers what is added; a draft step.
+- **The report.** `shadow.base`: `asked`, `applied`, `share`, the rule's numbers, on how many frames, the rows
+  carried and the pixels changed on every frame, the most rows allowed (`rows_allowed`), and `beyond`: on how many
+  frames, and in how many columns, his shadow starts further under his base than the number allows. A warning says
+  the same in a sentence. With `shadow_base` 0 there is no `base` record at all. Asked with `shadow` 0 it does
+  nothing and says so; it is not refused, since a matched render takes its shadow from the set's light record.
+- **Not part of the set's light record.** It belongs to his take (how his seat sits in his picture), not to the
+  scene's light: `set_light_save` does not take it and `match` does not fill it.
+- **AVT holds it.** The edge function keeps the record only for a job that asked, with the share it asked for,
+  with no more rows than that share of the frame's width, and writes its own sentences from the numbers. A report
+  that says it for a job that did not ask is refused.
+
+**Bringing shadow_base live.** The migration `20261212120000_mask_in_shadow_base.sql` (through Lovable's SQL
+editor) is safe by itself at any time: it only lets one more key through `queue_mask_in`. The rest goes up in ONE
+window with no mask-in queued or running: `edit-render-worker-api` and `avt-mcp` (redeployed) and the Studio worker
+(pulled and restarted). In between every mask-in is refused: the finish now has twenty numbers. Then the front end
+is published for the panel's input and its words. Merging does none of these. It is NOT live as of this writing,
+and it has not run on his footage.
+
 ### Tests, and what they do not cover
 
 - `mask_in_comp_test.py` (plain `unittest`, numpy and OpenCV, no Blender): the composite, the proof taken on the
@@ -2187,7 +2265,12 @@ hour if the database refuses it.
   as decoded, his core at proof 0 with the line printed, a plate with no smooth top left byte for byte with the job
   going on and saying so, the 2% line from both sides, one measurement for the whole shot, the amount and the
   reach, the sky before the gain, and, with no sky asked, the written frames byte for byte those of `main` at
-  95eac165. Synthetic frames. **Not in CI.**
+  95eac165. `shadow_base` (`HisShadowCarriedUpToHisBase`): a level base given back as the very array, a slanted
+  base closed in every column with nothing inside his matte, above his base or beside him changed and nothing made
+  lighter, light between an arm and his body and under an elbow left lit, the share as its own cap with the columns
+  it left counted, his upright side not taken for his base, nothing done with the sun in front of him or with no
+  shadow, a whole run with the proof at 0, the bounds, and, with `shadow_base` 0, the written frames and the report
+  those of `main` at fced7566. Synthetic frames. **Not in CI.**
 - `mask_in_shapes_test.py` (numpy and OpenCV, ffmpeg when present, no Blender): a square on the pixel grid fills
   exactly its pixels, an edge half way through a pixel covers half of it, the feather reaches 2 x feather px and no
   further, a cut takes exactly the shape out and leaves every colour byte, an add never lowers the matte, the order
@@ -2197,6 +2280,8 @@ hour if the database refuses it.
 - `mask_in_test.py`: Blender headless on a synthetic take and matte, and the stripe measurements of the card pass.
   With a band cut through his body by `mask_in_shapes.py` before the card pass: the card pass shows the cut, and
   the proof is 0 on the core it left; with his base cut, his shadow's contact row is the bottom of the cut.
+  `shadow_base` on what the two passes really write (a base slanted as the one measured, a level base, a figure
+  with a hole and an elbow, and one run laid on a plate): the numbers under "His shadow carried up to his base".
   The shadow pass: one 16-bit factor a frame, the shadow falling away from the plan's sun, nothing but his shadow in
   the factor and 1 above the horizon of a level camera, the ground plane's height read off his matte, the caster
   turned square to the sun by at most 90 degrees, no sun, a sun out of a plan's bounds and a sun wider than 12
@@ -2225,7 +2310,8 @@ hour if the database refuses it.
   `maskInBodyShapes.json` (an add of a 30 px square giving exactly 900 more pixels over alpha 0.5, a cut at his base
   moving the shadow's contact row to it, a shape that changes nothing warned), and a run with the plate's sky
   brought to a colour as `maskInBodySky.json` (a flat blue band over test bars: a pixel of the sky lands on the
-  colour asked within 4 levels, proof 0). Also: a
+  colour asked within 4 levels, proof 0), and a run with `shadow_base` 0.2 and his base cut on a slant by one shape
+  as `maskInBodyShadowBase.json` (carried on 6 of 6 frames, 15 rows at the most, proof 0). Also: a
   30 fps take stopping before any decode, 23.976 passing, `take_frame_map` going on; a synthetic untagged 720p
   clip read wrong without the rule and within 2 levels with it; a failure sentence carrying no link, token or path.
 - `_shared/maskInJob.test.ts`, `edit-render-worker-api/maskIn.handler.test.ts`, `avt-mcp/maskIn.mcp.test.ts`,

@@ -451,7 +451,22 @@ plate makes that band darker or warmer.
   of his contact, and the set is not built in that pass (above). In Blender tests the shadow starts at his base
   within 2 pixels and no lit pixel is enclosed in it. It has not been run on his footage yet.
 
-The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow".
+- **Lit floor between part of his base and his shadow** (seen on a mask-in of Meditate C3, 12 Dec 2026, on the ground plane, as reported by the session that ran it;
+  the plane's own render was measured on synthetic media and puts a level base's shadow at the base to the
+  millimetre). His cushion is not level in his take: its left end ends 67 take rows above its lowest row (about
+  45 mm), and the plane stands at the lowest row, so his flat card floats over the plane under the higher part.
+  `finish.shadow_base` (off at 0, up to 0.25; built 12 Dec 2026, NOT live yet, run on synthetic media only, a test
+  until he judges it) carries his shadow up to his base there, in the picture: in each column of his base where
+  his shadow starts under it, the floor between the two is given the darkness his shadow has where it starts. The
+  number is the most rows it is carried, as a share of his shown width: give it the height of the strip and no
+  more (on a synthetic base shaped as that cushion's, 0.1 closed it and 0.07 left its high end lit). It changes
+  his shadow's factor under the lowest pixel of his matte in a column: no pixel inside his matte, and light between
+  an arm and his body stays. A hand or a hem hanging that near the floor is taken for his base: check them on the
+  stills. It is not in the set's light record. The contact shadow is another thing (a band under his outline
+  whether or not a shadow starts there) and did not close this strip.
+
+The job in full: [`../../workers/blender/README.md`](../../workers/blender/README.md), "His shadow" and "His shadow
+carried up to his base".
 
 <a id="mask-in-sky"></a>
 
@@ -578,6 +593,10 @@ shadow, relight and match to the scene".
 - Whether his shadow, on one flat plane at his contact, sits on a generated plate's floor closely enough to read.
   The one render on his footage was cast on the guide's set and showed the fault above; the ground plane has not
   been run on his footage.
+- Whether `shadow_base` reads right on his footage: whether the carried shadow under the high end of his cushion
+  sits with the plate's floor, whether a hand or hem near the floor is wrongly taken for his base, and whether his
+  matte's lower outline is steady enough from frame to frame that what is added does not flicker. Synthetic media
+  only so far.
 - Whether a longer or faster Seedance plate keeps the guide's camera as closely as B1's did. If a plate's move
   drifts from the guide's while the floor is in frame, he slides; nothing in this job measures or corrects that.
   OBSERVED, 11 Dec 2026, Meditate B4/B5 (plate `c087adc4`, a lens push with a tilt up, camera not travelling): by

@@ -69,6 +69,9 @@ import {
   validateMaskInOptions,
   MASK_IN_CONTACT,
   MASK_IN_CONTACT_LIMITS,
+  MASK_IN_SHADOW_BASE,
+  MASK_IN_SHADOW_BASE_LIMITS,
+  MASK_IN_SHADOW_BASE_RULE,
   MASK_IN_FROM,
   MASK_IN_MATCH,
   MASK_IN_NOT_RELIT_LINE,
@@ -78,6 +81,9 @@ import {
   maskInRelitSaturated,
   maskInContactOn,
   maskInContactWords,
+  maskInShadowBaseOn,
+  maskInShadowBaseSaid,
+  maskInShadowBaseWords,
   maskInMatchGain,
   maskInMatchSky,
   maskInMatched,
@@ -993,6 +999,71 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     shadowOrder = [`his shadow laid on the plate (${shadowWords.numbers}), in linear light`];
   } else if (shadowSaid.strength !== 0) {
     return no("the report's shadow says a strength this mask-in did not ask for. Nothing was filed.");
+  }
+
+  // ---- his shadow carried up to his base: said when this job asked for it, with the share it asked for and never more
+  // rows than that share of the frame's width; not said when the job did not ask. It is a step on his shadow's factor.
+  const baseAsked = (maskInShadowBaseOn as (finish: Rec) => boolean)(asked);
+  const baseSaid = recordOf(shadowSaid.base);
+  if (!baseAsked && shadowSaid.base !== undefined) return no("this mask-in did not ask for his shadow to be carried up to his base, and the report says something of it. Nothing was filed.");
+  if (baseAsked) {
+    if (!baseSaid || baseSaid.asked !== true || baseSaid.share !== asked.shadow_base || typeof baseSaid.applied !== "boolean") return no("the report's carry of his shadow up to his base is not the share this mask-in asked for. Nothing was filed.");
+    if (!shadowAsked) {
+      if (baseSaid.applied !== false) return no("this mask-in asked for no shadow, and the report says his shadow was carried up to his base. Nothing was filed.");
+      shadowKept = { ...shadowKept, base: { asked: true, applied: false, share: asked.shadow_base, what: (maskInShadowBaseSaid as (finish: Rec, run: Rec | null, relit?: boolean) => string)(asked, null, relitRun) } };
+    } else {
+      // the most rows it may carry on any frame: the share of his shown width, and he is never wider than the frame
+      const cap = Math.max(1, Math.round((asked.shadow_base as number) * width));
+      const rows = Array.isArray(baseSaid.rows) && baseSaid.rows.length === frames && baseSaid.rows.every((v) => whole(v, 0, cap)) ? (baseSaid.rows as number[]) : null;
+      const px = Array.isArray(baseSaid.px) && baseSaid.px.length === frames && baseSaid.px.every((v) => whole(v, 0, width * height)) ? (baseSaid.px as number[]) : null;
+      const allowed = recordOf(baseSaid.rows_allowed);
+      if (!rows || !px || !allowed || !whole(allowed.least, 0, cap) || !whole(allowed.most, allowed.least as number, cap)) {
+        return no(`the report does not say, on every frame, how many rows his shadow was carried up to his base and over how many pixels, with at most ${cap} rows (shadow_base ${asked.shadow_base} of the frame's width). Nothing was filed.`);
+      }
+      if (rows.some((v) => v > (allowed.most as number))) return no("the report says his shadow was carried further up to his base than the most rows it says it may be. Nothing was filed.");
+      const beyondSaid = recordOf(baseSaid.beyond);
+      const beyond = Array.isArray(beyondSaid?.columns) && beyondSaid.columns.length === frames && beyondSaid.columns.every((v) => whole(v, 0, width)) ? (beyondSaid.columns as number[]) : null;
+      if (!beyond) return no("the report does not say, on every frame, in how many columns of his base his shadow starts further under it than it may be carried. Nothing was filed.");
+      const on = px.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
+      if (baseSaid.applied !== on.length > 0) return no("the report says his shadow was carried up to his base where it counts no pixel of it, or the other way. Nothing was filed.");
+      const rowsMost = Math.max(...rows);
+      const rowsFrame = rows.indexOf(rowsMost) + 1;
+      const there = whole(baseSaid.rows_allowed_there, rowsMost, allowed.most as number) ? baseSaid.rows_allowed_there : null;
+      if (on.length && there === null) return no("the report does not say the most rows his shadow could be carried on the frame it was carried furthest. Nothing was filed.");
+      const pxMost = Math.max(...px);
+      const short = beyond.map((v, n) => (v > 0 ? n + 1 : 0)).filter((n) => n > 0);
+      const middle = Math.floor((frames + 1) / 2);
+      const rule = MASK_IN_SHADOW_BASE as unknown as { start: number; fell: number; steep: number; side: number; sideLeast: number; touched: number };
+      shadowKept = {
+        ...shadowKept,
+        base: {
+          asked: true,
+          applied: on.length > 0,
+          share: asked.shadow_base,
+          what: (maskInShadowBaseSaid as (finish: Rec, run: Rec | null, relit?: boolean) => string)(asked, { rows_most: rowsMost, rows_most_frame: rowsFrame, rows_allowed_there: there, px_most: pxMost }, relitRun),
+          rule: { start_share: rule.start, fell_share: rule.fell, steep_rows_a_column: rule.steep, side_share: rule.side, side_least_px: rule.sideLeast, touched: rule.touched, what: MASK_IN_SHADOW_BASE_RULE },
+          frames: on.length,
+          frames_list: maskInRanges(on),
+          rows,
+          rows_most: rowsMost,
+          rows_most_frame: rowsFrame,
+          rows_allowed_there: there,
+          rows_allowed: { what: "the most rows it may carry on a frame: shadow_base x his matte's width there, one at the least", least: allowed.least, most: allowed.most },
+          px,
+          px_most: pxMost,
+          px_at: { first: px[0], middle: px[middle - 1], last: px[frames - 1] },
+          beyond: {
+            what: "on every frame, in how many columns of his base his shadow starts further under it than the most rows: lit floor is left there",
+            columns: beyond,
+            frames: short.length,
+            frames_list: maskInRanges(short),
+            columns_most: Math.max(...beyond),
+          },
+          limits: [...MASK_IN_SHADOW_BASE_LIMITS],
+        },
+      };
+      if (on.length) shadowOrder = [(maskInShadowBaseWords as (finish: Rec, relit?: boolean) => Rec)(asked, relitRun).order as string, ...shadowOrder];
+    }
   }
   const gainKept: Rec = gainAsked
     ? { applied: true, rgb: gainRgb, what: gainWords.what, chain: gainWords.chain, transfer: "sRGB to linear light, times the gain, back to sRGB, as crane_finish.py scene_to_his_white; kept in floating point until the frame is written" }

@@ -84,7 +84,7 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
-    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26, contact: 0 });
+    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26, contact: 0, shadow_base: 0 });
     // the five sky numbers: a colour is all three or none, the amount needs a colour, each held to its bounds as typed
     expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821" })).toEqual({ ok: true, plateAssetId: PLATE, options: { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 } } });
     expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821", sky_amount: "0.5", sky_reach: "20" })).toMatchObject({ ok: true, options: { finish: { sky_amount: 0.5, sky_reach: 20 } } });
@@ -289,9 +289,9 @@ describe("what a stored mask-in shows", () => {
     expect(skied.warnings.join(" ")).toMatch(/it shifts colour\. It does not draw clouds/);
     expect(skied.proofLevels).toBe(0);
     expect(skied.finish).toMatchObject({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
-    expect(finishRunWords(skied.finish)).toMatch(/shadow soft 4, sky r 0\.748, sky g 0\.782, sky b 0\.821, sky amount 1, sky reach 26, contact 0$/);
+    expect(finishRunWords(skied.finish)).toMatch(/shadow soft 4, sky r 0\.748, sky g 0\.782, sky b 0\.821, sky amount 1, sky reach 26, contact 0, shadow base 0$/);
     expect(render.hisPixels.join(" ")).not.toMatch(/sky/);
-    expect(finishRunWords(render.finish)).toMatch(/shadow soft 4, contact 0, the plate's sky as it is$/);
+    expect(finishRunWords(render.finish)).toMatch(/shadow soft 4, contact 0, shadow base 0, the plate's sky as it is$/);
     // the clip's path is the row's own first; a report with no still gives none
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");
