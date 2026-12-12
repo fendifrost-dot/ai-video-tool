@@ -1,5 +1,5 @@
 -- Holds 20261211000000_mask_ins.sql and the door as 20261211120000_mask_in_matte_edge.sql,
--- 20261211180000_mask_in_shadow.sql, 20261211200000_mask_in_matte_shapes.sql and then 20261211220000_mask_in_sky.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
+-- 20261211180000_mask_in_shadow.sql, 20261211200000_mask_in_matte_shapes.sql, 20261211220000_mask_in_sky.sql and then 20261212000000_mask_in_relight_match.sql replaced it. Runs with every migration applied (scripts/db/throwaway.sh).
 -- NOT YET RUN (10 Dec 2026): written on a machine with no Postgres. The first run on a throwaway may need a fix here.
 -- A mask-in is queued only through queue_mask_in, by the guide's owner, for a guide with exactly one take card and
 -- a plate that is a video asset of theirs in the guide's project, with options inside their bounds. The same
@@ -143,6 +143,20 @@ select pg_temp.refused('a sky reach under its bound was stored', 'finish.sky_rea
 select pg_temp.refused('a sky colour that is text was stored', 'finish.sky_b has to be a number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 0.7, "sky_g": 0.8, "sky_b": "0.8"}}');
 select pg_temp.refused('a sky colour of two numbers was stored', 'sky_r, sky_g and sky_b are one colour', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_r": 0.7, "sky_g": 0.8}}');
 select pg_temp.refused('a sky amount with no colour was stored', 'finish.sky_amount is given and no sky colour is', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"sky_amount": 0.5}}');
+-- the contact shadow, the relight and the match to the scene (20261212000000_mask_in_relight_match.sql).
+-- Refusals only: these rows were added on a machine with no Postgres, and a refusal stores nothing, so the counts below stand.
+select pg_temp.refused('a contact shadow past its bound was stored', 'finish.contact has to be a number from 0 to 1', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"finish": {"contact": 1.2}}');
+select pg_temp.refused('a relight that is not a record was stored', 'relight has to be a record', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": "on"}');
+select pg_temp.refused('a relight with an unknown field was stored', 'relight has no "sun"', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"sun": [0, 1, 0]}}');
+select pg_temp.refused('a relight with no passes was stored', 'relight needs normal_asset_id, base_colour_asset_id, crop_x, crop_y and take_focal_px', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"crop_x": 0, "crop_y": 0, "take_focal_px": 3000}}');
+select pg_temp.refused('a relight pass that is not an id was stored', 'relight.normal_asset_id has to be the id of a video asset', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "a/path.mp4", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000a1", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000}}');
+select pg_temp.refused('a relight with one asset as both passes was stored', 'relight names one asset as both passes', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000a1", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000}}');
+select pg_temp.refused('a relight crop that is not whole was stored', 'relight.crop_x has to be a whole number', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000a4", "crop_x": 1.5, "crop_y": 0, "take_focal_px": 3000}}');
+select pg_temp.refused('a relight ratio past its bound was stored', 'relight.ratio has to be a number from 1 to 40', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000a4", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000, "ratio": 50}}');
+select pg_temp.refused('a relight colour of two numbers was stored', 'relight.sky_colour has to be a list of 3 numbers', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000a4", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000, "sky_colour": [1, 1]}}');
+select pg_temp.refused('a relight pass of another project was stored', 'relight.base_colour_asset_id was not found in this project', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"relight": {"normal_asset_id": "50000000-0000-0000-0000-0000000000a1", "base_colour_asset_id": "50000000-0000-0000-0000-0000000000ff", "crop_x": 0, "crop_y": 0, "take_focal_px": 3000}}');
+select pg_temp.refused('a match that is not true or false was stored', 'match has to be true or false', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"match": "yes"}');
+select pg_temp.refused('a match on a set with no light record was stored', 'asks to match the scene', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"match": true}');
 -- hand-given shapes on his matte (20261211200000_mask_in_matte_shapes.sql): every field held, in words
 select pg_temp.refused('shapes that are not a list were stored', 'matte_shapes has to be a list of shapes', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1', '{"matte_shapes": {"op": "cut"}}');
 select pg_temp.refused('nine shapes were stored', 'matte_shapes holds 9 shapes; 8 is the most', '40000000-0000-0000-0000-0000000000a1', '50000000-0000-0000-0000-0000000000a1',
@@ -246,6 +260,88 @@ begin
   delete from public.shot_guides where id = '40000000-0000-0000-0000-0000000000a1';
   if (select count(*) from public.mask_ins) <> 0 then raise exception 'deleting a guide left its mask-ins'; end if;
 end $$;
+
+-- The set's light record (set_light_save, 20261212000000_mask_in_relight_match.sql). NOT YET RUN (11 Dec 2026): written
+-- on a machine with no Postgres, like the rest of this file. The owner saves it and reads it back; a field given as
+-- null is left out; an unknown key and a number outside its bounds are refused in words and leave the record as it
+-- was; null clears it. Another account, an anonymous session and nobody signed in save nothing.
+create function pg_temp.light_refused(p_what text, p_like text, p_set uuid, p_light jsonb) returns void language plpgsql as $$
+begin
+  begin
+    perform public.set_light_save(p_set, p_light);
+  exception when others then
+    if sqlerrm not like '%' || p_like || '%' then raise exception '%: refused with other words: %', p_what, sqlerrm; end if;
+    return;
+  end;
+  raise exception '%', p_what;
+end $$;
+grant execute on function pg_temp.light_refused(text, text, uuid, jsonb) to authenticated;
+
+set local role authenticated;
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000a1';
+do $$
+declare
+  v_saved jsonb;
+  v_read jsonb;
+  v_want jsonb := '{"ratio": 6.7, "face_level": 0.85, "sky_rgb": [0.748, 0.782, 0.821], "sky_reach": 26, "shadow": 0.6, "contact": 0.35, "note": "read off one plate"}'::jsonb;
+begin
+  -- the owner saves and reads back; a field given as null is left out of what is stored
+  v_saved := public.set_light_save('20000000-0000-0000-0000-0000000000a1', v_want || '{"shadow_soft": null}'::jsonb);
+  if v_saved <> v_want then raise exception 'the owner''s light record came back other than it was given: %', v_saved; end if;
+  select light_match into v_read from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1';
+  if v_read is distinct from v_want then raise exception 'the owner could not read back the light record they saved: %', v_read; end if;
+end $$;
+-- an unknown key, a number outside its bounds, a number given as text, a colour that is not three numbers, a colour
+-- outside its bounds, a note that is too long and a record that is not a record: each refused in words
+select pg_temp.light_refused('a light record with an unknown key was saved', 'the light record has no "sun_elevation"', '20000000-0000-0000-0000-0000000000a1', '{"ratio": 6.7, "sun_elevation": 45}');
+select pg_temp.light_refused('a shadow over its bound was saved', 'shadow has to be a number from 0 to 0.9', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.95}');
+select pg_temp.light_refused('a ratio under its bound was saved', 'ratio has to be a number from 1 to 40', '20000000-0000-0000-0000-0000000000a1', '{"ratio": 0.5}');
+select pg_temp.light_refused('a number given as text was saved', 'contact has to be a number from 0 to 1', '20000000-0000-0000-0000-0000000000a1', '{"contact": "0.3"}');
+select pg_temp.light_refused('a sky colour of two numbers was saved', 'sky_rgb has to be three numbers', '20000000-0000-0000-0000-0000000000a1', '{"sky_rgb": [0.7, 0.8]}');
+select pg_temp.light_refused('a sky colour over its bound was saved', 'sky_rgb has to be three numbers', '20000000-0000-0000-0000-0000000000a1', '{"sky_rgb": [0.7, 0.8, 1.2]}');
+select pg_temp.light_refused('a note of 401 characters was saved', 'note has to be text of 400 characters or fewer', '20000000-0000-0000-0000-0000000000a1', jsonb_build_object('note', repeat('n', 401)));
+select pg_temp.light_refused('a light record that is a list was saved', 'has to be a JSON record, or null to clear it', '20000000-0000-0000-0000-0000000000a1', '[1, 2, 3]');
+select pg_temp.light_refused('a light record was saved on a set that does not exist', 'built set not found', '20000000-0000-0000-0000-0000000000ff', '{"shadow": 0.5}');
+do $$
+begin
+  -- a refused save leaves the record as it was
+  if (select light_match ->> 'shadow' from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is distinct from '0.6' then
+    raise exception 'a refused save changed the owner''s light record';
+  end if;
+end $$;
+
+-- another account: reads nothing of the owner's set and saves nothing on it; it saves its own
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000b2';
+do $$
+begin
+  if (select count(*) from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') <> 0 then raise exception 'another account read the owner''s built set'; end if;
+  if public.set_light_save('20000000-0000-0000-0000-0000000000b2', '{"shadow": 0.4}'::jsonb) <> '{"shadow": 0.4}'::jsonb then raise exception 'an account could not save a light record on its own set'; end if;
+end $$;
+select pg_temp.light_refused('another account saved a light record on the owner''s set', 'built set not found', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.1}');
+select pg_temp.light_refused('another account cleared the owner''s light record', 'built set not found', '20000000-0000-0000-0000-0000000000a1', null);
+
+-- an anonymous session owns a set and still cannot save a light record on it
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000c3';
+select pg_temp.light_refused('an anonymous session saved a light record', 'anonymous session', '20000000-0000-0000-0000-0000000000c3', '{"shadow": 0.5}');
+
+-- with nobody signed in, nothing is saved
+set local "request.jwt.claim.sub" = '';
+select pg_temp.light_refused('a light record was saved with nobody signed in', 'not signed in', '20000000-0000-0000-0000-0000000000a1', '{"shadow": 0.5}');
+
+-- the owner's record is still the one they saved; null clears it, and so does a JSON null
+set local "request.jwt.claim.sub" = '00000000-0000-0000-0000-0000000000a1';
+do $$
+begin
+  if (select light_match ->> 'shadow' from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is distinct from '0.6' then
+    raise exception 'another account, an anonymous session or nobody changed the owner''s light record';
+  end if;
+  if public.set_light_save('20000000-0000-0000-0000-0000000000a1', null) is not null then raise exception 'clearing the light record answered with a record'; end if;
+  if (select light_match from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is not null then raise exception 'null did not clear the owner''s light record'; end if;
+  perform public.set_light_save('20000000-0000-0000-0000-0000000000a1', '{"contact": 0.2}'::jsonb);
+  if public.set_light_save('20000000-0000-0000-0000-0000000000a1', 'null'::jsonb) is not null then raise exception 'a JSON null did not clear the light record'; end if;
+  if (select light_match from public.built_sets where id = '20000000-0000-0000-0000-0000000000a1') is not null then raise exception 'a JSON null did not clear the owner''s light record'; end if;
+end $$;
+reset role;
 
 rollback;
 

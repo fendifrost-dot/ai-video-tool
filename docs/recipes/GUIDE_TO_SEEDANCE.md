@@ -170,8 +170,9 @@ plate goes on. The report gives the levels and the depth measured.
 **What it is.** His take on one flat card. It reads only while the camera stays near the card's front. It is not a 3D
 figure. A move that goes to his side is a cut to his side take, or a question for him; it is not this job stretched.
 
-**What it does not do.** It does not relight or grade him to the plate. It puts nothing of the plate in front of
-him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
+**What it does not do.** It does not relight or grade him to the plate unless a render asks for a relight
+([Match to the scene](#mask-in-match): his own pixels multiplied by a smooth light ratio, nothing of him generated;
+a test). It puts nothing of the plate in front of him. It does not make or repair his matte (it can firm the soft edge of the whole matte when a render asks:
 [Firming the soft edge](#mask-in-matte-edge)), and it can change his matte in fixed places a caller types
 ([Hand-given shapes](#mask-in-matte-shapes)). When a render asks, it brings the PLATE to his white and lays his
 shadow on the plate ([The plate to his white, and his shadow](#mask-in-shadow)); both change the plate, and so what
@@ -495,6 +496,39 @@ the sky part of that, on the plate only.
     worked out per plate from its own sky against the scene's. That is what the match step does (in build).
   - Sky distances from the ending after the pass: B1 3.9, A2 6.8, B4/B5 5.7, B3 6.2. Before it: A2 12.2, B4/B5
     7.1, B3 40.0.
+
+<a id="mask-in-match"></a>
+
+### Match to the scene: contact, relight, sky, gain and shadow in one call (built 11 Dec 2026; a test, not judged by him)
+
+Why: he asked for the colour, shadow and light matching to be worked out inside AVT and repeatable from scene to
+scene (11 Dec 2026). The numbers of a scene are saved once on its built set; each shot then asks to match.
+
+1. **Save the scene's light record once** (`set_light_save` on the guide's built set). All fields optional:
+   `sky_rgb` (the scene's sky **as it should read in the finished frame**, sRGB 0 to 1: read it off the approved
+   shot's finished frame), `sky_reach`, `shadow`, `shadow_soft`, `contact`, the relight's look, and
+   `scene_gain_r/g/b` (used only for a plate with no sky to read). `set_light_get` reads it back.
+2. **Queue each shot** with `queue_mask_in`: `guide_id`, `plate_asset_id`, `options: { match: true }`. When his
+   take is not yet lit for the scene, add `relight: { normal_asset_id, base_colour_asset_id, crop_x, crop_y,
+   take_focal_px }` (the two passes made from his take, filed as video assets of the project). On Setup: "Mask him
+   in", the "Match to the scene" switch and the "Relight" fields.
+3. **What the job then does, in order.** The relight on his own pixels (only with the passes): a smooth ratio,
+   nothing of him generated, the sun computed from the set plan and the guide's camera and never typed. On the
+   plate: the sky shift (only when the plate's sky is further than 12 from the record's AND strongly coloured
+   enough to key; a sky given on the render is always applied), then the gain (one number worked out for this
+   plate, the record's sky brightness over the plate's, between 0.6 and 1, never brightening), then his shadow,
+   then the contact shadow.
+4. **Read `mask_in_get`.** `match` says each number and where it came from, the gain's working (the plate's
+   measured sky, the record's, the ratio before and after the limits), the sun in words, and warnings. `relight`
+   says the proof (0 levels) and its limits. A number given on the render always wins over the record.
+
+What it does not do. It reads the plate's sky colour and nothing else of the plate: **which side a generated
+plate is lit from, and how hard its light is, are still checked by eye.** His own shade in the relight is an
+outline rule, not geometry: look at his lap, his hands and his shoulders. The contact shadow does not know the
+floor. A plate already darker than the scene is not brightened; the report says so. A match with no passes does
+not relight him. It has run on synthetic pictures only; the first picture from it is judged by him like any
+draft. Detail and going live: [`../../workers/blender/README.md`](../../workers/blender/README.md), "Contact
+shadow, relight and match to the scene".
 
 ### What is not known
 

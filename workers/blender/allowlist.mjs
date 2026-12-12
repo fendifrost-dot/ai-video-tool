@@ -264,6 +264,58 @@ export function maskInShapesCommand({ python, guideFile, takeDir, shapesFile, ou
   return [python, "-I", maskInShapesScriptPath(), "--guide", guideFile, "--take-dir", takeDir, "--shapes", shapesFile, "--out", outFile];
 }
 
+/** The step that brings his take's light to the scene's, on his own pixels, before the card pass (method "mask-in", only when asked). It ships with AVT. */
+export function maskInRelightScriptPath() {
+  try {
+    return fileURLToPath(new URL("./mask_in_relight.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/mask_in_relight.py");
+  }
+}
+
+/**
+ * The one command that decodes a relight pass (the Normal or the BaseColor pass a separate tool made from his take):
+ * ffmpeg, the pass in, 8-bit RGB PNGs out. The passes are x264 4:4:4, BT.709, limited range, at the crop's own
+ * size, one picture for each frame of the take. They are read with the inverse of that encode (limited to full
+ * range, BT.709, the flags a recut uses) and never resized. Only the frames the card shows are written, picked by
+ * index exactly as the take's are (takeDecodeCommand), and each file is named for its take frame, so pass frame
+ * 40 lies beside take frame 40. Every argument is built here; a job row supplies nothing.
+ */
+export function relightPassDecodeCommand({ ffmpeg, passFile, outDir, first, count } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the relight pass decode needs ffmpeg");
+  for (const [what, value] of [["pass file", passFile], ["output folder", outDir]]) {
+    if (!absolute(value)) throw new Error(`the relight pass decode needs an absolute ${what} path`);
+  }
+  if (outDir.includes("%")) throw new Error("the relight pass decode's output folder has a % in its path");
+  if (!wholeIn(first, 1, TAKE_FRAME_MAX) || !wholeIn(count, 1, TAKE_DECODE_MAX) || first + count - 1 > TAKE_FRAME_MAX) throw new Error("the relight pass decode needs a first frame and a count of frames inside a take");
+  return [
+    ffmpeg,
+    "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", passFile,
+    "-vf", `select='between(n,${first - 1},${first + count - 2})',settb=1/1000,setpts=N*40,scale=in_range=tv:out_range=pc:in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int+bicubic,format=rgb24`,
+    "-map", "0:v:0",
+    "-an", "-sn", "-dn",
+    "-fps_mode", "passthrough",
+    "-frames:v", String(count),
+    "-start_number", String(first),
+    "-pix_fmt", "rgb24",
+    join(outDir, "f_%04d.png"),
+  ];
+}
+
+/**
+ * Bring his take's light to the scene's on his decoded take frames, with the worker's Python (mask_in_relight.py).
+ * What was asked reaches the script in a file the worker wrote from the checked options and the set's sun
+ * (relightFile), never on the command line: only paths do.
+ */
+export function maskInRelightCommand({ python, guideFile, takeDir, normalDir, baseDir, relightFile, outFile } = {}) {
+  if (typeof python !== "string" || python === "") throw new Error("the mask-in's relight needs the worker's Python");
+  for (const [what, value] of [["guideFile", guideFile], ["takeDir", takeDir], ["normalDir", normalDir], ["baseDir", baseDir], ["relightFile", relightFile], ["outFile", outFile]]) {
+    if (!absolute(value)) throw new Error(`the mask-in's relight needs an absolute ${what} path`);
+  }
+  return [python, "-I", maskInRelightScriptPath(), "--guide", guideFile, "--take-dir", takeDir, "--normal-dir", normalDir, "--base-dir", baseDir, "--relight", relightFile, "--out", outFile];
+}
+
 export function maskInShadowScriptPath() {
   try {
     return fileURLToPath(new URL("./mask_in_shadow.py", import.meta.url));
@@ -375,7 +427,7 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
 }
 
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
-const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"];
+const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "contact"];
 /** The samples of the shadow pass (mask_in_shadow.py SAMPLES): measured, at 8 its soft edge was stippled and would shimmer as the camera moves; at 32 with 4 shadow rays it is smooth. Fixed here, never taken from a job. */
 export const MASK_IN_SHADOW_SAMPLES = 32;
 /** The widest sun the shadow pass takes, in degrees (maskIn.mjs MASK_IN_BOUNDS.shadow_soft). */
@@ -420,12 +472,13 @@ export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, sof
 
 /**
  * A mask-in's second command: the worker's Python, isolated (-I), on mask_in_comp.py. The folders are this job's
- * own. The finish is written here as JSON from eighteen plain numbers, which the caller has already held to their
+ * own. The finish is written here as JSON from nineteen plain numbers, which the caller has already held to their
  * bounds (maskIn.mjs validateMaskInOptions); anything that is not a finite number from 0 to 100 stops the command
  * being built, so no text from a job row reaches the command line. `shadowDir` is the shadow pass's own folder in
- * this job, given only when the finish asks for a shadow.
+ * this job, given only when the finish asks for a shadow. `relightFile` is the relight step's own record and
+ * `matchFile` the match record AVT handed over, each a file in this job and given only when the job asked.
  */
-export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null, shapesFile = null } = {}) {
+export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null, shapesFile = null, relightFile = null, matchFile = null } = {}) {
   if (typeof python !== "string" || python === "") throw new Error("the mask-in needs the worker's Python");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the mask-in needs ffmpeg");
   for (const [what, value] of [["cardDir", cardDir], ["plateDir", plateDir], ["conformFile", conformFile], ["inputsFile", inputsFile], ["outDir", outDir]]) {
@@ -441,6 +494,8 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
   if (shadowAsked !== (shadowDir !== null)) throw new Error(shadowAsked ? "the mask-in asks for a shadow and the composite was given no shadow pass" : "the composite was given a shadow pass the mask-in did not ask for");
   if (shadowDir !== null && !absolute(shadowDir)) throw new Error("the mask-in needs an absolute shadowDir path");
   if (shapesFile !== null && !absolute(shapesFile)) throw new Error("the mask-in needs an absolute shapesFile path");
+  if (relightFile !== null && !absolute(relightFile)) throw new Error("the mask-in needs an absolute relightFile path");
+  if (matchFile !== null && !absolute(matchFile)) throw new Error("the mask-in needs an absolute matchFile path");
   return [
     python, "-I", maskInCompScriptPath(),
     "--card", cardDir,
@@ -452,6 +507,8 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
     "--ffmpeg", ffmpeg,
     ...(shadowDir !== null ? ["--shadow", shadowDir] : []),
     ...(shapesFile !== null ? ["--shapes", shapesFile] : []),
+    ...(relightFile !== null ? ["--relight", relightFile] : []),
+    ...(matchFile !== null ? ["--match", matchFile] : []),
   ];
 }
 

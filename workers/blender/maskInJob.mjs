@@ -20,7 +20,9 @@
 //   4. decodes the plate's frames at the guide's size with one fixed command (allowlist.mjs plateDecodeCommand).
 //      A take or a plate whose file names no colour matrix is read as BT.709 when it is 720 pixels high or more
 //      (maskIn.mjs maskInColourRule), and the report and the log say so;
-//   5. runs the allowlisted commands: Blender on mask_in.py (his card alone, clear film); ONLY when the finish asks
+//   5. ONLY when the job names a relight's two passes: fetches and decodes them beside the take's frames and runs
+//      the worker's Python on mask_in_relight.py (his own pixels multiplied by a smooth light ratio, before the
+//      card pass). Then runs the allowlisted commands: Blender on mask_in.py (his card alone, clear film); ONLY when the finish asks
 //      for his shadow, Blender on mask_in_shadow.py (one flat ground plane at the height of his contact, lit by the
 //      set plan's own sun, with his matte as the caster's shape: one factor picture a frame; the set is not built);
 //      then the worker's Python on mask_in_comp.py
@@ -37,8 +39,8 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInShadowCommand, maskInShapesCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInRelightCommand, maskInShadowCommand, maskInShapesCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe, relightPassDecodeCommand } from "./allowlist.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInMatched, maskInPassHeld, maskInRelightLook, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -106,8 +108,37 @@ export function maskInInputs(claim, storageHost = null) {
   if (!checked.ok) return { ok: false, error: `the guide does not pass its check: ${checked.errors.slice(0, 3).join("; ")}. Change the guide, save it and queue the mask-in again.` };
   const card = maskInCardOf(guide.spec);
   if (!card.ok) return { ok: false, error: card.error };
-  const options = validateMaskInOptions(job.options);
-  if (!options.ok) return { ok: false, error: `the mask-in's options do not pass their check: ${options.errors.slice(0, 3).join("; ")}. Queue the mask-in again with options that do.` };
+  const asGiven = validateMaskInOptions(job.options);
+  if (!asGiven.ok) return { ok: false, error: `the mask-in's options do not pass their check: ${asGiven.errors.slice(0, 3).join("; ")}. Queue the mask-in again with options that do.` };
+  // The guide's built set, when the claim handed it: its sun (for his shadow and for a relight) and its light
+  // record (for a match to the scene). Nothing else of the set reaches this job.
+  const set = isRecord(claim?.set) ? claim.set : null;
+  const wantSet = isRecord(guide.spec.set) ? guide.spec.set : {};
+  if (set && (typeof set.id !== "string" || typeof wantSet.id !== "string" || set.id.toLowerCase() !== wantSet.id.toLowerCase())) return { ok: false, error: "the claim handed a different set from the one the guide names. Queue the mask-in again." };
+  let handedSun = null;
+  if (set && isRecord(set.sun)) {
+    const inBounds = (v, [low, high]) => typeof v === "number" && Number.isFinite(v) && v >= low && v <= high;
+    if (!inBounds(set.sun.elevation, MASK_IN_SUN_ELEVATION) || !inBounds(set.sun.azimuth, MASK_IN_SUN_AZIMUTH)) {
+      return { ok: false, error: `the sun the claim handed is not inside a set plan's bounds (elevation ${MASK_IN_SUN_ELEVATION.join(" to ")}, azimuth ${MASK_IN_SUN_AZIMUTH.join(" to ")} degrees). Change the plan's sun on Setup and save it, then save the guide for the new plan.` };
+    }
+    // the plan has to be the revision the guide was written for (a camera keyed through one plan is not lit through another)
+    if (set.planRevision !== wantSet.plan_revision) return { ok: false, error: `the guide was written for revision ${wantSet.plan_revision} of the set's plan and the claim handed revision ${plain(set.planRevision, 12)}. Save the guide for the plan as it is now, then queue the mask-in again.` };
+    handedSun = { elevation: set.sun.elevation, azimuth: set.sun.azimuth };
+  }
+  // Match to the scene: every look number the render did not give is taken from the set's light record, by the
+  // same function AVT runs (maskIn.mjs maskInMatched), from the options as the render gave them.
+  let options = asGiven;
+  let match = null;
+  if (asGiven.options.match === true) {
+    if (!set || !isRecord(set.light)) return { ok: false, error: "this mask-in asks to match the scene and the claim handed no light record from the guide's set. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    // `given` is the row's options as the render gave them (the claim's `options` has every number filled in, and a
+    // filled-in number would read as one the render gave)
+    if (!isRecord(job.given)) return { ok: false, error: "this mask-in asks to match the scene and the claim did not hand the options as the render gave them. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    const worked = maskInMatched(job.given, set.light, handedSun);
+    if (!worked.ok || !worked.match) return { ok: false, error: `the match to the scene could not be worked out: ${worked.errors.slice(0, 3).join("; ")}. Queue the mask-in again.` };
+    options = { ok: true, options: worked.options };
+    match = worked.match;
+  }
   // matte shapes name guide frames: they have to be inside this guide's (their points are held to the take's picture once it is read)
   const shapesFit = maskInShapesFit(options.options.matte_shapes, { frames: checked.counts.frames });
   if (!shapesFit.ok) return { ok: false, error: `the mask-in's matte shapes do not fit this guide: ${shapesFit.errors.slice(0, 3).join("; ")}. Queue the mask-in again with shapes that do.` };
@@ -117,20 +148,23 @@ export function maskInInputs(claim, storageHost = null) {
   }
   const cards = takeCardInputs(claim, guide.spec, storageHost);
   if (!cards.ok) return { ok: false, error: cards.error.replace("Queue the guide again.", "Queue the mask-in again.") };
-  // only when the finish asks for his shadow: the sun of the guide's set plan, and nothing else of the plan. The
-  // plan has to be the revision the guide was written for (a camera keyed through one plan is not cast through another)
+  // only when the options as they run ask for his shadow or a relight: the sun of the guide's set plan, and nothing else of the plan
   let sun = null;
-  if (maskInShadowOn(options.options.finish)) {
-    const set = claim?.set;
-    if (!isRecord(set) || !isRecord(set.sun)) return { ok: false, error: "this mask-in asks for his shadow and the claim handed no sun from the guide's set plan. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
-    const inBounds = (v, [low, high]) => typeof v === "number" && Number.isFinite(v) && v >= low && v <= high;
-    if (!inBounds(set.sun.elevation, MASK_IN_SUN_ELEVATION) || !inBounds(set.sun.azimuth, MASK_IN_SUN_AZIMUTH)) {
-      return { ok: false, error: `the sun the claim handed is not inside a set plan's bounds (elevation ${MASK_IN_SUN_ELEVATION.join(" to ")}, azimuth ${MASK_IN_SUN_AZIMUTH.join(" to ")} degrees). Change the plan's sun on Setup and save it, then save the guide for the new plan.` };
-    }
-    const wantSet = isRecord(guide.spec.set) ? guide.spec.set : {};
-    if (typeof set.id !== "string" || typeof wantSet.id !== "string" || set.id.toLowerCase() !== wantSet.id.toLowerCase()) return { ok: false, error: "the claim handed a different set from the one the guide names. Queue the mask-in again." };
-    if (set.planRevision !== wantSet.plan_revision) return { ok: false, error: `the guide was written for revision ${wantSet.plan_revision} of the set's plan and the claim handed revision ${plain(set.planRevision, 12)}. Save the guide for the plan as it is now, then queue the mask-in again.` };
-    sun = { elevation: set.sun.elevation, azimuth: set.sun.azimuth };
+  const relightAsked = options.options.relight ?? null;
+  if (maskInShadowOn(options.options.finish) || relightAsked) {
+    if (!handedSun) return { ok: false, error: `this mask-in asks for ${maskInShadowOn(options.options.finish) ? "his shadow" : "a relight"} and the claim handed no sun from the guide's set plan. Update the Studio worker and AVT to the same version, then queue the mask-in again.` };
+    sun = handedSun;
+  }
+  // only when the options name a relight's two passes: each signed from this project's Storage, under the id the options give
+  let passes = null;
+  if (relightAsked) {
+    if (relightAsked.camera_frame > checked.counts.frames) return { ok: false, error: `the relight's camera_frame is guide frame ${relightAsked.camera_frame} and the guide has ${checked.counts.frames} frames. Queue the mask-in again with a frame of the guide.` };
+    const handedPasses = isRecord(claim?.relight) ? claim.relight : {};
+    const passOf = (file, id, role) => (isRecord(file) && typeof file.assetId === "string" && file.assetId.toLowerCase() === id && signedUrlOk(file.signedUrl, storageHost) ? { ...file, role } : null);
+    const normal = passOf(handedPasses.normal, relightAsked.normal_asset_id, "normal pass");
+    const baseColour = passOf(handedPasses.baseColour, relightAsked.base_colour_asset_id, "base colour pass");
+    if (!normal || !baseColour) return { ok: false, error: "this mask-in asks for a relight and the claim did not hand the two passes it names (the normal pass and the base colour pass), signed from this project's Storage. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    passes = { normal, baseColour };
   }
   const ups = claim?.uploads;
   const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
@@ -154,6 +188,8 @@ export function maskInInputs(claim, storageHost = null) {
     name: plain(guide.name ?? guide.spec.name, 80),
     options: options.options,
     sun,
+    match,
+    passes,
     plate: { ...plate, role: "plate" },
     takes: cards.takes,
     uploads: { clip, report, stills },
@@ -169,11 +205,11 @@ export function maskInReason(stderr) {
 
 /**
  * The lines the composite printed for the job's log: the proof, what the finish changed, the matte, the plate's sky,
- * (and, when its numbers call for them, the sky's two things to know), its gain, his shadow and the grain. Nine at
- * the most are printed, and ten are let through. Pure.
+ * (and, when its numbers call for them, the sky's two things to know), its gain, his shadow, the contact shadow,
+ * the match and the grain. Eleven at the most are printed, and twelve are let through. Pure.
  */
 export function maskInSaid(stdout) {
-  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 10);
+  return String(stdout ?? "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith("MASKIN ")).map((l) => plain(l.slice(7), 400)).slice(0, 12);
 }
 
 /**
@@ -256,7 +292,7 @@ async function layHim(
   if (!reviewArgv || !runCommand) throw new Error("this worker has no step that makes a mask-in's clip. Update the Studio worker, then queue the mask-in again.");
   const handed = maskInInputs(claim, storageHost);
   if (!handed.ok) throw new Error(handed.error);
-  const { guide, person, options, sun } = handed;
+  const { guide, person, options, sun, match, passes } = handed;
   const shadowAsked = maskInShadowOn(options.finish);
   const [width, height] = guideSize(guide);
 
@@ -403,6 +439,85 @@ async function layHim(
     if (!shapesFile) throw new Error("the shapes on his matte were laid and no record was written. Nothing was saved. Queue the mask-in again.");
   }
 
+  // only when the job names a relight's two passes: his take's light brought to the scene's on his own pixels, after
+  // the shapes and before the card pass, so every later step (and the proof) reads the relit take. The passes are
+  // fetched and held to their sha256 as the take is, and decoded by index beside the take's frames.
+  let relightFile = null;
+  if (options.relight) {
+    const need = takeNeedOf(person, guide.frames);
+    await say("progress", { detail: `his take's light to the scene's: fetching the normal and base colour passes and decoding ${need.count} frames of each`, progress: 0.072 });
+    const passDirs = { normal: join(job, "relight", "normal"), baseColour: join(job, "relight", "base") };
+    const passSaid = {};
+    for (const [key, what] of [["normal", "normal"], ["baseColour", "base colour"]]) {
+      let file;
+      try {
+        file = await fetchOne(passes[key], { dir: inputsDir, storageHost });
+      } catch (e) {
+        throw new Error(`the relight's ${what} pass: ${plain(noLinks(e instanceof Error ? e.message : String(e)), 300)}`);
+      }
+      // a pass is paired to his take frame by frame, as his matte is: one of another length or another rate would
+      // lay the light off him in silence, so it is read as its own file and held to the take's before a frame is decoded
+      let read = null;
+      try {
+        const ran = await runCommand(plateProbeCommand({ ffprobe, file: file.path }), { spawnImpl });
+        read = readPlateProbe(ran?.stdout);
+      } catch {
+        read = null;
+      }
+      if (!read) throw new Error(`the relight's ${what} pass is not a video whose frames could be counted. A pass is a video asset of this project with one picture for each frame of the take. Check AVT_FFPROBE on the Studio worker if the asset plays. ${AGAIN}`);
+      const held = maskInPassHeld({ what, pass: read, take: { frames: made.source.frames, fps: made.source.fps } });
+      if (!held.ok) throw new Error(held.error);
+      mkdirSync(passDirs[key], { recursive: true });
+      try {
+        await runCommand(relightPassDecodeCommand({ ffmpeg, passFile: file.path, outDir: passDirs[key], first: need.first, count: need.count }), { spawnImpl });
+      } catch (e) {
+        throw new Error(`the relight's ${what} pass could not be decoded (${plain(noLinks(e instanceof Error ? e.message : String(e)), 200)}). A pass is a video asset of this project with one picture for each frame of the take. ${AGAIN}`);
+      }
+      let got = 0;
+      while (got < need.count && exists(join(passDirs[key], PLATE_PATTERN(need.first + got)))) got++;
+      if (got < need.count) throw new Error(`the relight's ${what} pass has no picture for take frames ${need.first + got} to ${need.last}: the card shows take frames ${need.first} to ${need.last} and only ${got} of them decoded. A pass has the take's own frame count: make it from the whole take, add it to the project and queue the mask-in on it. ${AGAIN}`);
+      passSaid[key === "normal" ? "normal" : "base_colour"] = { asset_id: passes[key].assetId.toLowerCase(), sha256: file.sha256, verified: file.verified === true, frames: read.frames, fps: read.fps, width: read.width, height: read.height };
+    }
+    const asked = options.relight;
+    const handedRelight = join(job, "relight.json");
+    writeFileSync(
+      handedRelight,
+      `${JSON.stringify({
+        crop: { x: asked.crop_x, y: asked.crop_y },
+        take_focal_px: asked.take_focal_px,
+        camera_frame: asked.camera_frame,
+        self_shade: asked.self_shade,
+        head_box: asked.head_box ?? null,
+        look: maskInRelightLook(asked),
+        sun: { elevation: sun.elevation, azimuth: sun.azimuth, from: "the guide's built set: its plan's sky.sun (elevation and azimuth), the sun the set itself is lit by" },
+        passes: passSaid,
+      })}\n`,
+    );
+    await say("progress", { detail: "his take's light to the scene's: his own pixels multiplied by a smooth ratio (nothing of him is generated)", progress: 0.075 });
+    const lit = await runBlender(maskInRelightCommand({ python, guideFile, takeDir: made.folder, normalDir: passDirs.normal, baseDir: passDirs.baseColour, relightFile: handedRelight, outFile: join(job, "relight_done.json") }), {
+      spawnImpl,
+      env: buildEnv(env, { ffmpeg, tmp }),
+      timeoutMs,
+      late: `his take's light was not brought to the scene's in ${Math.round(timeoutMs / 60000)} minutes and the job was stopped. Queue it again.`,
+      noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",
+    }).catch((e) => {
+      throw new Error(String(e instanceof Error ? e.message : e).replace(/^Blender could not start/, "The worker's Python could not start"));
+    });
+    for (const line of maskInSaid(lit.stdout)) await say("mask_in", { detail: line });
+    if (lit.code !== 0 || readBuildResult(lit.stdout)?.ok !== true) {
+      throw new Error(maskInReason(lit.stderr) || `his take's light was not brought to the scene's${lit.code ? ` (exit ${lit.code})` : ""} and no reason was given. Queue the mask-in again.`);
+    }
+    relightFile = written(job, "relight_done.json", OUTSIDE);
+    if (!relightFile) throw new Error("his take's light was worked on and no record was written. Nothing was saved. Queue the mask-in again.");
+  }
+  // only when the job asks to match the scene: where each number came from, for the composite's report
+  let matchFile = null;
+  if (match) {
+    matchFile = join(job, "match.json");
+    writeFileSync(matchFile, `${JSON.stringify(match)}\n`);
+    for (const line of match.warnings.slice(0, 3)) await say("mask_in", { detail: plain(line, 300) });
+  }
+
   await say("progress", { detail: `rendering ${person.name}'s card alone through ${handed.name || "the guide"}'s camera: ${guide.frames} frames at ${width} by ${height}`, progress: 0.08 });
   // The scripts make the middle of the job: the card pass is 0.08 to 0.55 of it (to 0.4 when the shadow pass
   // follows it, which is 0.4 to 0.55), the composite 0.55 to 0.84.
@@ -441,7 +556,7 @@ async function layHim(
   }
 
   await say("progress", { detail: "laying him over the plate, frame by frame", progress: 0.55 });
-  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir, shapesFile }), {
+  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir, shapesFile, relightFile, matchFile }), {
     ...runs,
     onProgress: progressIn(0.55, 0.29),
     noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",

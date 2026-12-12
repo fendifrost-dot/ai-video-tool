@@ -20,7 +20,7 @@ import {
   maskInSummary,
   takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIMITS, MASK_IN_PLATE_EDGE, MASK_IN_SHAPES, MASK_IN_SKY_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInProofErode, maskInSkyCautions, maskInVerdict, validateMaskInOptions } from "./maskIn.ts";
+import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIGHT_KEYS, MASK_IN_LIMITS, MASK_IN_PLATE_EDGE, MASK_IN_RELIGHT_BOUNDS, MASK_IN_RELIGHT_KEYS, MASK_IN_SHAPES, MASK_IN_SKY_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInLightOf, maskInMatched, maskInProofErode, maskInSkyCautions, maskInVerdict, validateMaskInOptions } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -74,7 +74,9 @@ describe("the mask-in's own row decides what the job does", () => {
   const row = (over: Rec = {}) => ({ id: MASK, status: "queued", job_id: JOB, guide_id: GUIDE, shot_id: SHOT_ID, spec_revision: 4, plate_asset_id: PLATE, options: {}, ...over });
 
   it("runs only when the mask-in names the job back, and reads the guide, the revision, the plate and the options from the row", () => {
-    expect(maskInMatchesJob(row(), JOB)).toEqual({ ok: true, guideId: GUIDE, shotId: SHOT_ID, specRevision: 4, plateAssetId: PLATE, options: { frame_map: null, finish: { ...MASK_IN_FINISH } } });
+    // `given` is the row's options exactly as the render gave them: a match needs to know which numbers were given
+    expect(maskInMatchesJob(row(), JOB)).toEqual({ ok: true, guideId: GUIDE, shotId: SHOT_ID, specRevision: 4, plateAssetId: PLATE, options: { frame_map: null, finish: { ...MASK_IN_FINISH } }, given: {} });
+    expect(maskInMatchesJob(row({ options: { match: true, finish: { shadow: 0.3 } } }), JOB)).toMatchObject({ ok: true, options: { match: true, finish: { ...MASK_IN_FINISH, shadow: 0.3 } }, given: { match: true, finish: { shadow: 0.3 } } });
     expect(maskInMatchesJob(row({ options: { frame_map: "nearest", finish: { grain: 0 } } }), JOB.toUpperCase())).toMatchObject({ ok: true, options: { frame_map: "nearest", finish: { ...MASK_IN_FINISH, grain: 0 } } });
     expect(maskInMatchesJob(row({ options: { take_frame_map: "index" } }), JOB)).toMatchObject({ ok: true, options: { frame_map: null, take_frame_map: "index" } });
   });
@@ -417,13 +419,56 @@ describe("the worker's result, held to the guide's spec and the mask-in's row (o
   });
 });
 
-describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261211220000_mask_in_sky.sql), read as text and held to the same numbers", () => {
+describe("the SQL door (the newest queue_mask_in: supabase/migrations/20261212000000_mask_in_relight_match.sql), read as text and held to the same numbers", () => {
   const first = readFileSync("supabase/migrations/20261211000000_mask_ins.sql", "utf8");
   const edge = readFileSync("supabase/migrations/20261211120000_mask_in_matte_edge.sql", "utf8");
   const shadowSql = readFileSync("supabase/migrations/20261211180000_mask_in_shadow.sql", "utf8");
   const shapesSql = readFileSync("supabase/migrations/20261211200000_mask_in_matte_shapes.sql", "utf8");
-  const sql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
-  const skyDoor = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
+  const skySql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
+  const sql = readFileSync("supabase/migrations/20261212000000_mask_in_relight_match.sql", "utf8");
+  const newDoor = sql.slice(sql.indexOf("create or replace function public.queue_mask_in"));
+  // the sky door as its own migration wrote it: the door this one replaces
+  const skyOnly = skySql.slice(skySql.indexOf("create or replace function public.queue_mask_in"));
+  // this migration's statements, less its comments and less the one column it adds (the set's light record)
+  const COLUMN = "alter table public.built_sets add column if not exists light_match jsonb;";
+  const codeBesidesTheColumn = sql
+    .split("\n")
+    .filter((line) => !/^\s*--/.test(line))
+    .join("\n")
+    .replace(COLUMN, "");
+  // the guide is read once: this door reads two more things from it (its set and its frames)
+  const GUIDE_READ_NOW =
+    "  select g.project_id, g.shot_id, g.spec_revision, g.spec -> 'people', g.spec -> 'set' ->> 'id',\n" +
+    "         case when jsonb_typeof(g.spec -> 'frames') = 'number' then (g.spec ->> 'frames')::numeric end\n" +
+    "    into v_project, v_shot, v_revision, v_people, v_set_id, v_frames\n";
+  const GUIDE_READ_BEFORE = "  select g.project_id, g.shot_id, g.spec_revision, g.spec -> 'people'\n    into v_project, v_shot, v_revision, v_people\n";
+  // the newest door less what it adds: its four marked blocks (the relight's shape and its two assets, the match's
+  // type and its light record), its seven variables, the contact's row of bounds, and the guide's read as it was.
+  // The two lines on the option keys and the sentence that lists the finish's numbers are put back as they were (the
+  // test below holds each to exactly that change); the description is compared by the test below.
+  const AS_IT_WAS: [string, string][] = [
+    ["'matte_shapes', 'relight', 'match', 'note')", "'matte_shapes', 'note')"],
+    ["matte_shapes, relight, match and note'", "matte_shapes and note'"],
+    ["sky_amount, sky_reach and contact'", "sky_amount and sky_reach'"],
+  ];
+  const lessRelight = (text: string) => {
+    const out: string[] = [];
+    let inBlock = false;
+    let after = false;
+    const before = AS_IT_WAS.reduce((all, [now, was]) => all.replace(now, was), text.replace(GUIDE_READ_NOW, GUIDE_READ_BEFORE));
+    for (const line of before.split("\n")) {
+      if (/^\s*-- ---- (relight|match)/.test(line)) inBlock = true;
+      // each block stands with one blank line of its own after it
+      if (!inBlock && !(after && line === "")) out.push(line);
+      after = false;
+      if (/^\s*-- ---- end of (relight|match)/.test(line)) {
+        inBlock = false;
+        after = true;
+      }
+    }
+    return out.filter((line) => !/^\s+v_(relight|kind|item|match|set_id|light|frames) (jsonb|text|boolean := false|numeric);$/.test(line) && !/when 'contact'/.test(line)).join("\n");
+  };
+  const skyDoor = lessRelight(newDoor);
   const shapesDoor = shapesSql.slice(shapesSql.indexOf("create or replace function public.queue_mask_in"));
   // the sky door less what it adds: its marked block (the two rules of a sky colour), its one variable and its five
   // rows of bounds. The sentence that lists the finish's numbers and the description are compared by their own tests.
@@ -461,6 +506,105 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     return out.filter((line) => !/^\s+v_(shapes|shape|point|i|shape_last) (jsonb|integer);$/.test(line) && !/octet_length\(v_options::text\) >/.test(line) && !/if v_key not in \('frame_map'/.test(line) && !/raise exception 'the options have no/.test(line)).join("\n");
   };
 
+  it("is the sky door with a contact shadow's number, a relight and a match to ask for, a light record to look for, and nothing else changed", () => {
+    expect(newDoor).toContain(GUIDE_READ_NOW);
+    expect(skyOnly).toContain(GUIDE_READ_BEFORE);
+    for (const [now] of AS_IT_WAS) expect(newDoor.split(now)).toHaveLength(2);
+    const left = (line: string) => /^\s*--/.test(line) || /^  'Queue the \$0 mask-in/.test(line);
+    const strip = (text: string) => text.split("\n").filter((line) => !left(line)).join("\n");
+    expect(strip(skyDoor)).toBe(strip(skyOnly));
+    // and the lines left out of that comparison differ only by what this door adds to each
+    const one = (text: string, mark: RegExp) => text.split("\n").filter((line) => mark.test(line));
+    expect(one(newDoor, /raise exception 'finish has no/)).toEqual(one(skyOnly, /raise exception 'finish has no/).map((line) => line.replace("sky_amount and sky_reach'", "sky_amount, sky_reach and contact'")));
+    expect(one(newDoor, /if v_key not in \('frame_map'/)).toEqual(one(skyOnly, /if v_key not in \('frame_map'/).map((line) => line.replace("'matte_shapes', 'note')", "'matte_shapes', 'relight', 'match', 'note')")));
+    expect(one(newDoor, /raise exception 'the options have no/)).toEqual(one(skyOnly, /raise exception 'the options have no/).map((line) => line.replace("matte_shapes and note'", "matte_shapes, relight, match and note'")));
+    const said = one(newDoor, /^  'Queue the \$0 mask-in/);
+    const before = one(skyOnly, /^  'Queue the \$0 mask-in/);
+    expect(said).toHaveLength(1);
+    expect(before).toHaveLength(1);
+    // the description is the sky door's with one passage added: what each of the three does, only when asked, and that each is a test
+    const added = said[0].length - before[0].length;
+    expect(added).toBeGreaterThan(0);
+    const head = [...before[0]].findIndex((ch, i) => ch !== said[0][i]);
+    expect(said[0].slice(0, head) + said[0].slice(head + added)).toBe(before[0]);
+    const passage = said[0].slice(head, head + added);
+    expect(passage).toMatch(/Only when a render asks: options\.finish\.contact lays a soft dark band on the plate directly under his lower outline/);
+    expect(passage).toMatch(/his own pixels are multiplied by a smooth light ratio measured from his take and the scene''s sun, before the card pass \(nothing of him is generated and nothing is drawn\)/);
+    expect(passage).toMatch(/options\.match takes every look number the render does not give from the set''s light record \(built_sets\.light_match, written by set_light_save\) and is refused when the set has none\. Each is a test until the owner judges it\./);
+    // the same signature, rights and search path; one column added and nothing else of the schema changed
+    expect(newDoor).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(newDoor).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
+    expect(newDoor).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
+    expect(sql).toContain(COLUMN);
+    expect(codeBesidesTheColumn).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(sql).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|never him|touches his pixels|\b3D\b/i);
+  });
+
+  it("holds the contact shadow, the relight and the match to the bounds and the sentences the worker holds them to", () => {
+    expect(newDoor).toContain("when 'contact' then v_low := 0; v_high := 1;");
+    // every field of a relight, and no other: the SQL's list is the worker's
+    const fields = newDoor.match(/raise exception 'relight has no "%": it has ([^']+)', v_key;/)?.[1] ?? "";
+    expect(fields.replace(" and ", ", ").split(", ")).toEqual(MASK_IN_RELIGHT_KEYS);
+    for (const key of MASK_IN_RELIGHT_KEYS as string[]) expect(newDoor).toContain(`when '${key}' then`);
+    expect(MASK_IN_BOUNDS.contact).toEqual([0, 1]);
+    // each number's bounds: a light colour's three numbers share one pair, and so do the crop's two and the head box's four
+    const bounds = MASK_IN_RELIGHT_BOUNDS as unknown as Record<string, [number, number]>;
+    const shape = newDoor.slice(newDoor.indexOf("-- ---- relight: his take's light"), newDoor.indexOf("-- ---- end of relight"));
+    const row = (key: string) => shape.match(new RegExp(`when '${key}' then (?:v_kind := '\\w+'; )?v_low := ([0-9.]+); v_high := ([0-9.]+);`));
+    const held: Record<string, [number, number]> = {
+      ratio: bounds.ratio, face_level: bounds.face_level, saturation: bounds.saturation, bounce: bounds.bounce, rim: bounds.rim, rim_px: bounds.rim_px,
+      sky_colour: bounds.colour, sun_colour: bounds.colour, bounce_colour: bounds.colour, crop_x: bounds.crop, crop_y: bounds.crop, head_box: bounds.crop,
+      take_focal_px: bounds.take_focal_px, camera_frame: bounds.camera_frame, self_shade: bounds.self_shade,
+    };
+    for (const [key, [low, high]] of Object.entries(held)) {
+      const got = row(key);
+      expect(got, key).not.toBeNull();
+      expect([Number(got?.[1]), Number(got?.[2])], key).toEqual([low, high]);
+    }
+    // the five a relight cannot do without, and the two passes are two files
+    expect(newDoor).toContain("raise exception 'relight needs normal_asset_id, base_colour_asset_id, crop_x, crop_y and take_focal_px';");
+    expect(newDoor).toContain("raise exception 'relight names one asset as both passes: the normal pass and the base colour pass are two files';");
+    const errors = (raw: unknown) => (validateMaskInOptions(raw) as { errors: string[] }).errors;
+    expect(errors({ relight: { normal_asset_id: "00000000-0000-4000-8000-00000000000a", base_colour_asset_id: "00000000-0000-4000-8000-00000000000a", crop_x: 0, crop_y: 0, take_focal_px: 320 } })).toEqual(["options.relight names one asset as both passes: the normal pass and the base colour pass are two files"]);
+    // the sun is never a field: nothing in the door reads a direction
+    expect(fields).not.toMatch(/\bsun\b(?!_colour)|\bup\b/);
+    // each pass is held to a video asset of this user's in the guide's project, by the plate's own types
+    const assets = newDoor.slice(newDoor.lastIndexOf("-- ---- relight: its two passes"), newDoor.lastIndexOf("-- ---- end of relight"));
+    expect(assets).toContain("where a.id = (v_relight ->> v_key)::uuid and a.user_id = v_uid and a.project_id = v_project;");
+    expect(assets).toContain(`v_plate_type not in (${(PLATE_TYPES as string[]).map((t) => `'${t}'`).join(", ")})`);
+    expect(assets).toContain("if (v_relight ->> 'camera_frame')::numeric > coalesce(v_frames, 0) then");
+    // match is true or false, and with it on the guide's set has to hold a light record: refused here, in the worker's words
+    expect(newDoor).toContain("raise exception 'match has to be true or false: whether every look number the render does not give is taken from the set''s light record';");
+    const record = newDoor.slice(newDoor.lastIndexOf("-- ---- match: the guide's built set"), newDoor.lastIndexOf("-- ---- end of match"));
+    expect(record).toContain("where s.id = v_set_id::uuid and s.user_id = v_uid and s.project_id = v_project;");
+    expect(record).toContain("if v_light is null or jsonb_typeof(v_light) <> 'object' then");
+    const none = (maskInMatched as (raw: unknown, light: unknown, sun: unknown) => { errors: string[] })({ match: true }, null, null).errors[0];
+    expect(record).toContain(`raise exception '${none.replace(/^This render/, "this render").replace(/'/g, "''")}';`);
+  });
+
+  it("stores a set's light record through one door of its own: the owner's set only, the worker's fields and bounds, never the plan", () => {
+    const at = sql.indexOf("create or replace function public.set_light_save(");
+    const door = sql.slice(at, sql.indexOf("create or replace function public.queue_mask_in"));
+    expect(at).toBeGreaterThan(sql.indexOf(COLUMN));
+    expect(door).toMatch(/p_set_id uuid,\n\s+p_light jsonb\n\)/);
+    expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
+    expect(door).toContain("revoke all on function public.set_light_save(uuid, jsonb) from public, anon;");
+    expect(door).toContain("grant execute on function public.set_light_save(uuid, jsonb) to authenticated;");
+    // only this user's own set, and only the light record and the row's clock are written: no plan, no revision
+    expect(door).toMatch(/update public\.built_sets\s+set light_match = [^;]+updated_at = now\(\)\s+where id = p_set_id and user_id = v_uid/);
+    expect(door).not.toMatch(/plan_revision|set plan\b|, plan =/);
+    // the same fields as the worker's record, and each number's bounds
+    const fields = door.match(/it has ([^']+)', v_key;/)?.[1] ?? "";
+    expect(fields.replace(" and ", ", ").split(", ").sort()).toEqual([...(MASK_IN_LIGHT_KEYS as string[])].sort());
+    const check = maskInLightOf as (raw: unknown) => { ok: boolean };
+    for (const [key, low, high] of [["ratio", 1, 40], ["face_level", 0.2, 2], ["saturation", 0, 2], ["bounce", 0, 1], ["rim", 0, 4], ["rim_px", 0.5, 40], ["shadow", 0, 0.9], ["shadow_soft", 0, 12], ["contact", 0, 1], ["scene_gain_r", 0.2, 2], ["scene_gain_g", 0.2, 2], ["scene_gain_b", 0.2, 2], ["sky_reach", 8, 60]] as [string, number, number][]) {
+      expect(door, key).toMatch(new RegExp(`'${key}'[^\\n]*v_low := ${low}; v_high := ${high};`));
+      expect(check({ [key]: low }).ok, key).toBe(true);
+      expect(check({ [key]: high }).ok, key).toBe(true);
+      expect(check({ [key]: high + 0.5 }).ok, key).toBe(false);
+    }
+  });
+
   it("is the matte-shapes door with five more finish numbers on the plate's sky, the two rules of a sky colour, and nothing else changed", () => {
     const strip = (text: string) =>
       text
@@ -470,8 +614,8 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     expect(strip(door)).toBe(strip(shapesDoor));
     // and the lines left out of that comparison differ only by what the sky adds to each
     const one = (text: string, mark: RegExp) => text.split("\n").filter((line) => mark.test(line));
-    expect(one(skyDoor, /raise exception 'finish has no/)).toEqual(one(shapesDoor, /raise exception 'finish has no/).map((line) => line.replace("shadow and shadow_soft'", "shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount and sky_reach'")));
-    expect(one(skyDoor, /^  'Queue the \$0 mask-in/)).toEqual(
+    expect(one(skyOnly, /raise exception 'finish has no/)).toEqual(one(shapesDoor, /raise exception 'finish has no/).map((line) => line.replace("shadow and shadow_soft'", "shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount and sky_reach'")));
+    expect(one(skyOnly, /^  'Queue the \$0 mask-in/)).toEqual(
       one(shapesDoor, /^  'Queue the \$0 mask-in/).map((line) =>
         line.replace(
           "shadow 0 lays none), matte_shapes",
@@ -483,7 +627,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     expect(skyDoor).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(skyDoor).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
     expect(sql).toContain("notify pgrst, 'reload schema';");
-    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(codeBesidesTheColumn).not.toMatch(/create table|alter table|create policy|drop /i);
     expect(skyDoor).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|never him|touches his pixels/i);
   });
 
@@ -519,7 +663,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
     expect(sql).toContain("notify pgrst, 'reload schema';");
-    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(codeBesidesTheColumn).not.toMatch(/create table|alter table|create policy|drop /i);
     // the description a client reads says what the shapes are and are not
     expect(door).toMatch(/matte_shapes \(at most 8 hand-given polygons in pixels of his take''s picture that cut from his matte or add to it, before the card pass, on the guide frames each names; not tracked, his take''s colour pixels not changed, a test until the owner judges it\)/);
     expect(door).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified/i);
@@ -554,7 +698,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
     expect(sql).toContain("notify pgrst, 'reload schema';");
-    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(codeBesidesTheColumn).not.toMatch(/create table|alter table|create policy|drop /i);
     // the description a client reads says what each new number does: they change the plate
     expect(door).toMatch(/bring the plate to his white in linear light only when asked: 1 leaves it/);
     expect(door).not.toMatch(/never him|touches his pixels/);
@@ -572,11 +716,13 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
     expect(door).toContain("revoke all on function public.queue_mask_in(uuid, uuid, jsonb) from public, anon;");
     expect(door).toContain("grant execute on function public.queue_mask_in(uuid, uuid, jsonb) to authenticated;");
     // nothing but the function: no table, policy or column
-    expect(sql).not.toMatch(/create table|alter table|create policy|drop /i);
+    expect(codeBesidesTheColumn).not.toMatch(/create table|alter table|create policy|drop /i);
   });
 
   it("holds every finish number to the bounds the worker and the edge function hold it to, and knows no other", () => {
-    const rows = [...skyDoor.matchAll(/when '([a-z_]+)' then v_low := ([0-9.]+); v_high := ([0-9.]+);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]);
+    // the finish's own loop: the rows of the relight's numbers stand further down, in its own block
+    const finishRows = newDoor.slice(newDoor.indexOf("jsonb_each(v_finish) loop"), newDoor.indexOf("-- ---- sky"));
+    const rows = [...finishRows.matchAll(/when '([a-z_]+)' then v_low := ([0-9.]+); v_high := ([0-9.]+);/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]);
     expect(Object.fromEntries(rows)).toEqual(MASK_IN_BOUNDS);
     expect(rows.map((r) => r[0])).toEqual(Object.keys(MASK_IN_FINISH));
     // the wrap stops at the PROBLEM_INDEX limit on both sides
@@ -586,7 +732,7 @@ describe("the SQL door (the newest queue_mask_in: supabase/migrations/2026121122
   it("holds the options, the note, the frame map and the plate's types to the same limits", () => {
     expect(door).toContain(`octet_length(v_options::text) > ${MASK_IN_LIMITS.optionsChars} then`);
     expect(door).toContain(`char_length(v_options ->> 'note') > ${MASK_IN_LIMITS.noteChars} then`);
-    expect(door).toContain(`v_key not in ('frame_map', 'take_frame_map', 'finish', 'matte_shapes', 'note')`);
+    expect(newDoor).toContain(`v_key not in ('frame_map', 'take_frame_map', 'finish', 'matte_shapes', 'relight', 'match', 'note')`);
     expect(door).toContain(`(v_options ->> 'take_frame_map') <> '${TAKE_FRAME_MAPS[0]}'`);
     expect(door).toContain(`(v_options ->> 'frame_map') not in (${PLATE_FRAME_MAPS.map((m) => `'${m}'`).join(", ")})`);
     expect(door).toContain(`v_plate_type not in (${PLATE_TYPES.map((t) => `'${t}'`).join(", ")})`);

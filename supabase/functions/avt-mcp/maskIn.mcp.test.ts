@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { TABLE_NOTES, TOOLS } from "./contract.ts";
 import { KNOWN_TABLES } from "./catalog.generated.ts";
 import { MASK_IN_TOOLS, MASK_IN_TOOL_NAMES, runMaskInTool } from "./maskInHandlers.ts";
-import { acceptMaskIn, maskInMatchesJob } from "../_shared/maskInJob.ts";
-import { MASK_IN_FINISH } from "../_shared/maskIn.ts";
+import { acceptMaskIn, maskInMatchesJob, maskInSceneSet } from "../_shared/maskInJob.ts";
+import { MASK_IN_FINISH, MASK_IN_MATCH_LINE, MASK_IN_MATCH_NOT_MEASURED, MASK_IN_RELIGHT_LINE } from "../_shared/maskIn.ts";
 import { SHOT_ID } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -103,6 +103,11 @@ describe("mask-in mcp tools", () => {
     const [queue, get] = MASK_IN_TOOLS;
     expect(queue.inputSchema.required).toEqual(["project_id", "guide_id", "plate_asset_id"]);
     expect(queue.description).toMatch(/\$0, no generation, no paid call\. No model touches him and nothing of him is generated\. His take is resampled once by this job \(the card pass\)\./);
+    // the sky numbers and the three gains each come as a set on a matched render, and a relight's new report lines are said
+    expect(queue.description).toMatch(/The sky numbers come as a set: with no sky colour on the render the sky is taken from the record whole/);
+    expect(queue.description).toMatch(/The three gains come as a set too: one of them given on the render counts as the gain given, nothing is worked out from the plate, and the other two come from the record \(or 1\)\./);
+    expect(queue.description).toMatch(/A pass whose frame count or frame rate is not his take's stops the job in words\./);
+    expect(queue.description).not.toMatch(/cannot pump/);
     // what the outline step and the card pass do, in the words a person reads; the measured numbers with them
     expect(queue.description).toMatch(/edge pixels take the colour of his own neighbouring pixels/);
     expect(queue.description).toMatch(/His take is sized and positioned to follow the camera, which resamples it once \(linear\)\. Measured on stripes at 1:1: on the pixel grid his pixels come through to within 1 of 255 levels \(it keeps 99% of detail 1 pixel wide\); half a pixel off the grid it keeps 0% of detail 1 pixel wide, 71% of 2 pixels and 87% of 4\. Shown between 0\.75 and 1 of its own size, detail finer than the frame's pixels can shimmer as the card moves, and sharpness can breathe as a move crosses 1:1\. The picture is the guide's size and no larger\./);
@@ -167,7 +172,7 @@ describe("mask-in mcp tools", () => {
     // the chain's own six numbers are listed without the plate's, the matte's or the sky's
     expect(queue.description).not.toMatch(/vignette 0 \(0 to 0\.6\), (matte_floor|scene_gain_r|sky_r)/);
     expect(queue.description).not.toMatch(/Reinhard|histogram|segmentation/i);
-    expect((queue.inputSchema.properties.options as { description: string }).description).toMatch(/shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount, sky_reach \}/);
+    expect((queue.inputSchema.properties.options as { description: string }).description).toMatch(/shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount, sky_reach, contact \}, matte_shapes: .* relight: \{ normal_asset_id, base_colour_asset_id, crop_x, crop_y, take_focal_px, and optionally camera_frame, self_shade, head_box, ratio, face_level, saturation, bounce, rim, rim_px, sky_colour, sun_colour, bounce_colour \}, match: true \| false \(take what is not given from the set's light record\), note: /);
     expect(queue.description).not.toMatch(/approved|verified/i);
     expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
     expect(queue.description).toMatch(/five stills/);
@@ -255,6 +260,86 @@ describe("mask-in mcp tools", () => {
     const door = fakeUser(tables(), { data: null, error: { message: "this guide already has 40 mask-ins. Delete one you no longer need, then queue this one." } });
     await expect(runMaskInTool(door, "queue_mask_in", base)).rejects.toThrow(/already has 40 mask-ins/);
     await expect(runMaskInTool(fakeUser(tables(), { data: null, error: null }), "queue_mask_in", base)).rejects.toThrow(/no job id came back/);
+  });
+
+  it("says what the contact shadow, the relight and the match are, and queues a matched, relit mask-in as it was given", async () => {
+    const queue = MASK_IN_TOOLS[0];
+    // each is off unless a render asks, is said for what it is, and is a test
+    expect(queue.description).toMatch(/contact 0 \(0 to 1\) lays a soft dark band on the plate directly under the lower outline of his matte, so he does not float\. Left at 0 nothing is laid\./);
+    expect(queue.description).toContain(MASK_IN_RELIGHT_LINE);
+    expect(queue.description).toContain(MASK_IN_MATCH_LINE);
+    expect(queue.description).toContain(MASK_IN_MATCH_NOT_MEASURED);
+    expect(queue.description).toMatch(/a shot needs only: guide_id, plate_asset_id and options \{ match: true \}, plus options\.relight with its two passes when his take is not yet lit for the scene/);
+    expect(queue.description).toMatch(/The scene gain: given on the render \(scene_gain_r, scene_gain_g, scene_gain_b\), it is used as given\. Not given, it is one number worked out for this plate after any sky shift/);
+    expect(queue.description).toMatch(/a plate already darker than the scene is not brightened/);
+    expect(queue.description).toMatch(/computed from the plate's sky and the scene's/);
+    expect(queue.description).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    // the one-call path
+    const NORMAL = "00000000-0000-4000-8000-0000000000e1";
+    const BASE = "00000000-0000-4000-8000-0000000000e2";
+    const base = { project_id: PID, guide_id: GUIDE, plate_asset_id: PLATE };
+    const one = fakeUser(tables());
+    const matched = (await runMaskInTool(one, "queue_mask_in", { ...base, options: { match: true } })) as Row;
+    expect(one.calls).toEqual([{ fn: "queue_mask_in", args: { p_guide_id: GUIDE, p_plate_asset_id: PLATE, p_options: { match: true } } }]);
+    expect(matched.matched).toMatch(/^Matched to the scene: the options above are as this call gave them\. Every look number it did not give is taken from the guide's set's light record when the Studio claims the job, and the scene gain is worked out from the plate's own sky/);
+    // with the two passes: the door is asked with exactly what was given, and the answer shows the two fields it fills in
+    const options = { match: true, relight: { normal_asset_id: NORMAL, base_colour_asset_id: BASE, crop_x: 40, crop_y: 30, take_focal_px: 320 }, finish: { contact: 0.4 } };
+    const user = fakeUser(tables());
+    const out = (await runMaskInTool(user, "queue_mask_in", { ...base, options })) as { options: Row; matched?: string };
+    expect(user.calls[0].args.p_options).toEqual(options);
+    expect(out.options).toEqual({ frame_map: null, finish: { ...MASK_IN_FINISH, contact: 0.4 }, relight: { ...options.relight, camera_frame: 1, self_shade: 1 }, match: true });
+    // a render that does not ask says nothing of a match
+    const plain = (await runMaskInTool(fakeUser(tables()), "queue_mask_in", base)) as Row;
+    expect("matched" in plain).toBe(false);
+    // refused before the door, each in words
+    const refused = fakeUser(tables());
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { relight: { normal_asset_id: NORMAL } } })).rejects.toThrow(/options\.relight\.base_colour_asset_id must be the id of a project asset/);
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { relight: { ...options.relight, sun: [0, 1, 0] } } })).rejects.toThrow(/options\.relight\.sun is not a field of a relight/);
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { match: "yes" } })).rejects.toThrow(/options\.match must be true or false/);
+    await expect(runMaskInTool(refused, "queue_mask_in", { ...base, options: { finish: { contact: 2 } } })).rejects.toThrow(/options\.finish\.contact must be between 0 and 1/);
+    expect(refused.calls).toEqual([]);
+    // the door's own refusal of a match with no light record is passed on word for word
+    const none = fakeUser(tables(), { data: null, error: { message: "this render asks to match the scene (options.match) and the guide's set has no light record. Save one with set_light_save (the scene's sky colour, his shadow, the relight's look), or queue it without match." } });
+    await expect(runMaskInTool(none, "queue_mask_in", { ...base, options: { match: true } })).rejects.toThrow(/the guide's set has no light record\. Save one with set_light_save/);
+  });
+
+  it("reads a matched, relit mask-in with its match record and the relight's account, the relight's per-frame numbers only when asked", async () => {
+    const run = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyMatch.json", "utf8")) as { spec: Row; given: Row; light: Row; maskIn: Row };
+    const plan = JSON.parse(readFileSync("workers/blender/__fixtures__/meditate_terrace_plan.json", "utf8")) as Row;
+    const row = { id: "m1", guide_id: GUIDE, shot_id: SHOT_ID, spec_revision: 2, plate_asset_id: PLATE, options: run.given, status: "rendering", job_id: JOB };
+    const held = maskInMatchesJob(row, JOB);
+    if (!held.ok) throw new Error(held.error);
+    const set = run.spec.set as Row;
+    const scene = maskInSceneSet({ id: set.id, name: "Meditate terrace", plan, plan_revision: set.plan_revision, light_match: run.light } as Parameters<typeof maskInSceneSet>[0], run.spec, held);
+    if (!scene.ok) throw new Error(scene.error);
+    const kept2 = acceptMaskIn(run.maskIn, run.spec, { ...held, options: scene.options, sun: scene.sun, match: scene.match });
+    if (!kept2.ok) throw new Error(kept2.error);
+    const stored = { ...maskRow, options: run.given, report: { ...kept2.value.report, outputs: report.outputs } };
+    const one = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
+    const render = one.mask_in.render;
+    expect(render.what_it_is).not.toMatch(/No model touches him/);
+    expect(render.what_it_is).toMatch(/No model runs in this job and nothing of him is generated: his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun \(a test until the owner judges it\)/);
+    expect(render.match).toMatchObject({ asked: true, gain: { rule: "computed", found: true } });
+    expect(render.match.numbers.find((n: Row) => n.name === "scene_gain_r")).toMatchObject({ from: "computed from the plate's sky and the scene's" });
+    expect(render.contact).toMatchObject({ applied: true, strength: 0.5 });
+    expect(render.relight).toMatchObject({ asked: true, applied: true, sun: { words: "from behind him, 45 degrees up, a little to screen right" } });
+    expect(render.relight).not.toHaveProperty("stats");
+    // the short read keeps the ratio's largest change from frame to frame and leaves the per-frame means to with_frames
+    expect(render.relight.frames).toHaveProperty("largest_change_pct");
+    expect(render.relight.frames).not.toHaveProperty("mean");
+    expect(render.relight.clipped).toHaveProperty("share_pct");
+    expect(render.relight.sun.camera).toHaveProperty("card_angle");
+    expect(render.relight.warnings[0]).toMatch(/^The crop's size \(200 by 440\) was taken from the pass's own picture/);
+    // the things to know say the match in one line: where the numbers came from, the sun in words, what is not measured
+    const lines = (render.warnings as string[]).join(" ");
+    expect(lines).toMatch(/This render was matched to the scene\. From the set's light record: [^.]*shadow 0\.5/);
+    expect(lines).toMatch(/Computed from the plate's sky and the scene's: scene_gain_r 0\.\d+, scene_gain_g 0\.\d+, scene_gain_b 0\.\d+\./);
+    expect(lines).toMatch(/from behind him, 45 degrees up, a little to screen right as his take sees it/);
+    expect(lines).toMatch(/which side a generated plate is lit from, and how hard its light is, are not measured and are still checked by eye\. It is a test until the owner judges it\./);
+    expect(JSON.stringify(render)).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    const full = (await runMaskInTool(fakeUser({ ...tables(), mask_ins: [stored] }), "mask_in_get", { project_id: PID, mask_in_id: MASK, with_frames: true })) as { mask_in: any };   // deno-lint-ignore no-explicit-any
+    expect(full.mask_in.render.relight).toHaveProperty("stats");
+    expect(full.mask_in.render.relight.frames).toHaveProperty("mean");
   });
 
   it("reads the project's mask-ins newest first, with the proof and the warnings and without the per-frame rows", async () => {

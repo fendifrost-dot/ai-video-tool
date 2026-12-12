@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { acceptMaskIn, maskInMatchesJob, PLATE_TYPES as EDGE_PLATE_TYPES } from "../../../supabase/functions/_shared/maskInJob.ts";
-import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MATTE_SHAPES_WORDS, matteShapesLine, PLATE_FINISH_WORDS, SKY_FINISH_WORDS, finishPlaceholder, finishRunWords, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, type MaskInRow } from "./maskInJob";
+import { FINISH_BOUNDS, FINISH_DEFAULTS, MATTE_EDGE_WORDS, MATTE_SHAPES_WORDS, matteShapesLine, PLATE_FINISH_WORDS, SKY_FINISH_WORDS, finishPlaceholder, finishRunWords, MASK_IN_JOB_GONE, MASK_IN_LIMIT_LINE, MASK_IN_WORDS, PLATE_TYPES, anyMaskInActive, checkMaskIn, faceWords, maskInBadge, maskInGuideRefusal, maskInRender, maskInState, plateRefusal, CONTACT_FINISH_WORDS, MATCH_WORDS, RELIGHT_FIELDS, RELIGHT_WORDS, matchRunWords, type MaskInRow } from "./maskInJob";
 
 type Rec = Record<string, unknown>;
 // one real run's `complete` body on synthetic media, kept by workers/blender/maskInJob.test.ts
@@ -84,7 +84,7 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", {}, "nearest")).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "blend", { grain: "lots" })).toEqual({ ok: false, errors: ["grain must be a number.", "options.frame_map must be one of index, nearest, or left out."] });
     // the numbers in grey are the worker's, and the wrap stops where the problem index stops it
-    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 });
+    expect(FINISH_DEFAULTS).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26, contact: 0 });
     // the five sky numbers: a colour is all three or none, the amount needs a colour, each held to its bounds as typed
     expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821" })).toEqual({ ok: true, plateAssetId: PLATE, options: { finish: { sky_r: 0.748, sky_g: 0.782, sky_b: 0.821 } } });
     expect(checkMaskIn(PLATE, "", { sky_r: "0.748", sky_g: "0.782", sky_b: "0.821", sky_amount: "0.5", sky_reach: "20" })).toMatchObject({ ok: true, options: { finish: { sky_amount: 0.5, sky_reach: 20 } } });
@@ -98,7 +98,7 @@ describe("the form, checked before the door is asked", () => {
     expect(SKY_FINISH_WORDS).toMatch(/It shifts colour\. It does not draw clouds, and it does not change the shape of the sky\. The sky is found by its colour, not by its shape/);
     expect(SKY_FINISH_WORDS).toMatch(/\(under 2%\) has no sky to read: nothing is changed and the report says so/);
     expect(SKY_FINISH_WORDS).toMatch(/leave this off for a shot with no sky/);
-    expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(SKY_FINISH_WORDS).toMatch(/These numbers change the plate\. They do nothing to his take's pixels inside the core of his matte \(when a relight is asked, the relight changes his pixels, before the card pass\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
     expect(SKY_FINISH_WORDS).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|regenerat|approved|verified|3D|Reinhard|Lab\b|segment/i);
     // a pale sky and a graded sky are said: what else moves, and where a band can show
     expect(SKY_FINISH_WORDS).toMatch(/with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it/);
@@ -124,7 +124,7 @@ describe("the form, checked before the door is asked", () => {
     expect(checkMaskIn(PLATE, "", { shadow: "0.95" })).toMatchObject({ ok: false });
     expect(checkMaskIn(PLATE, "", { shadow_soft: "13" })).toMatchObject({ ok: false });
     expect(PLATE_FINISH_WORDS).toMatch(/his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline/);
-    expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
+    expect(PLATE_FINISH_WORDS).toMatch(/These numbers change the plate\. They do nothing to his take's pixels inside the core of his matte \(when a relight is asked, the relight changes his pixels, before the card pass\); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is\. A result made with them is a test until it is judged\.$/);
     expect(PLATE_FINISH_WORDS).toMatch(/It falls on one flat ground plane at the height of his contact, seen through the guide's camera\. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor\./);
     expect(PLATE_FINISH_WORDS).toMatch(/so it can sit slightly off the plate's floor/);
     expect(PLATE_FINISH_WORDS).not.toMatch(/plain set/);
@@ -150,6 +150,66 @@ describe("the form, checked before the door is asked", () => {
     expect(plateRefusal(PLATE, null)).toBe(`The mask-in was not queued. The plate (${PLATE}) was not found in this project. A plate is a video in this project: upload the file to the project, then name its id.`);
     expect(plateRefusal(PLATE, { id: PLATE, asset_type: "reference_image" })).toBe(`The mask-in was not queued. The plate (${PLATE}) is not a video (it is reference image). A plate is a video in this project.`);
     expect(plateRefusal(PLATE, { id: PLATE, asset_type: null })).toMatch(/it is an asset with no type/);
+  });
+
+  it("asks to match the scene only when the switch is on, and for a relight only when its inputs are typed: all five, the ids as ids", () => {
+    const NORMAL = "00000000-0000-4000-8000-0000000000E1";
+    const BASE = "00000000-0000-4000-8000-0000000000e2";
+    expect(checkMaskIn(PLATE, "", {})).toEqual({ ok: true, plateAssetId: PLATE, options: {} });
+    expect(checkMaskIn(PLATE, "", {}, "", { match: false, relight: { normal_asset_id: " ", crop_x: "" } })).toEqual({ ok: true, plateAssetId: PLATE, options: {} });
+    // the one-call path: a plate and the switch
+    expect(checkMaskIn(PLATE, "", {}, "", { match: true })).toEqual({ ok: true, plateAssetId: PLATE, options: { match: true } });
+    const relit = checkMaskIn(PLATE, "", { contact: "0.4" }, "", { match: true, relight: { normal_asset_id: ` ${NORMAL} `, base_colour_asset_id: BASE, crop_x: "40", crop_y: "30", take_focal_px: "320" } });
+    expect(relit).toEqual({ ok: true, plateAssetId: PLATE, options: { finish: { contact: 0.4 }, relight: { normal_asset_id: NORMAL.toLowerCase(), base_colour_asset_id: BASE, crop_x: 40, crop_y: 30, take_focal_px: 320 }, match: true } });
+    // one input typed and the rest left empty: the shared check names what is missing; a word where a number goes is said by its label
+    const part = checkMaskIn(PLATE, "", {}, "", { relight: { normal_asset_id: NORMAL } });
+    expect(part).toMatchObject({ ok: false });
+    expect((part as { errors: string[] }).errors).toEqual([
+      "options.relight.base_colour_asset_id must be the id of a project asset: the base colour pass made from his take.",
+      "options.relight.crop_x must be a whole number of pixels from 0 to 7680: where the passes' crop sits in his take's picture.",
+      "options.relight.crop_y must be a whole number of pixels from 0 to 7680: where the passes' crop sits in his take's picture.",
+      "options.relight.take_focal_px must be a number from 100 to 200000: his take's lens, in pixels of his take's picture.",
+    ]);
+    expect((checkMaskIn(PLATE, "", {}, "", { relight: { normal_asset_id: NORMAL, base_colour_asset_id: BASE, crop_x: "left", crop_y: "30", take_focal_px: "320" } }) as { errors: string[] }).errors[0]).toBe("Crop x (px of his take) must be a number.");
+    expect(checkMaskIn(PLATE, "", { contact: "2" })).toEqual({ ok: false, errors: ["options.finish.contact must be between 0 and 1."] });
+    // the panel asks for the fewest fields: the two passes, where their crop sits and the take's lens. No sun, no look
+    expect(RELIGHT_FIELDS.map((f) => f.key)).toEqual(["normal_asset_id", "base_colour_asset_id", "crop_x", "crop_y", "take_focal_px"]);
+  });
+
+  it("shows, matched to the scene, which empty numbers come from the set's record and that the scene gain is worked out for the plate", () => {
+    expect(finishPlaceholder("shadow", {}, true)).toBe("scene");
+    expect(finishPlaceholder("contact", {}, true)).toBe("scene");
+    expect(finishPlaceholder("sky_r", {}, true)).toBe("scene");
+    for (const key of ["scene_gain_r", "scene_gain_g", "scene_gain_b"]) {
+      expect(finishPlaceholder(key, {}, true)).toBe("computed");
+      expect(finishPlaceholder(key, {}, false)).toBe("1");
+    }
+    // a number the match does not take from the record keeps the tool's own
+    expect(finishPlaceholder("wrap", {}, true)).toBe("0.15");
+    expect(finishPlaceholder("shadow", {}, false)).toBe("0");
+    expect(finishPlaceholder("sky_amount", { sky_r: "0.7", sky_g: "0.7", sky_b: "0.8" }, true)).toBe("1");
+  });
+
+  it("says beside each new input what it is: on the plate, his own pixels, a test, and what a match does not measure", () => {
+    expect(CONTACT_FINISH_WORDS).toMatch(/^Contact lays a soft dark band on the plate directly under the lower outline of his matte, so he does not float: 0 is off/);
+    expect(RELIGHT_WORDS).toMatch(/his own pixels are multiplied by a smooth light ratio/);
+    expect(RELIGHT_WORDS).toMatch(/The sun's direction is never typed: it is worked out from the sun of the set's plan and the guide's camera/);
+    expect(RELIGHT_WORDS).toMatch(/His own shade is an outline rule, not geometry/);
+    expect(MATCH_WORDS).toMatch(/The scene gain is worked out for each plate, not copied/);
+    expect(MATCH_WORDS).toMatch(/the match never relights by itself, because a take that is already lit must not be lit twice/);
+    expect(MATCH_WORDS).toMatch(/which side a generated plate is lit from, and how hard its light is, are not measured and are still checked by eye/);
+    for (const words of [CONTACT_FINISH_WORDS, RELIGHT_WORDS, MATCH_WORDS]) expect(words).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat|approved|verified|\b3D\b/i);
+  });
+
+  it("lists a matched render's numbers with where each came from, and says nothing for a render that was not matched", () => {
+    const run = JSON.parse(readFileSync("workers/blender/__fixtures__/maskInBodyMatch.json", "utf8")) as { maskIn: { report: Rec } };
+    const line = matchRunWords(run.maskIn.report) as string;
+    expect(line).toMatch(/shadow 0\.5 \(the set's light record\)/);
+    expect(line).toMatch(/shadow soft 2 \(given on this render\)/);
+    expect(line).toMatch(/scene gain r 0\.\d+ \(computed from the plate's sky and the scene's\)/);
+    expect(line).toMatch(/plate sky lab [\d.]+, -?[\d.]+, -?[\d.]+ \(measured on the plate\)/);
+    expect(matchRunWords(kept.maskIn.report)).toBeNull();
+    expect(matchRunWords(null)).toBeNull();
   });
 });
 
@@ -229,9 +289,9 @@ describe("what a stored mask-in shows", () => {
     expect(skied.warnings.join(" ")).toMatch(/it shifts colour\. It does not draw clouds/);
     expect(skied.proofLevels).toBe(0);
     expect(skied.finish).toMatchObject({ sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
-    expect(finishRunWords(skied.finish)).toMatch(/shadow soft 4, sky r 0\.748, sky g 0\.782, sky b 0\.821, sky amount 1, sky reach 26$/);
+    expect(finishRunWords(skied.finish)).toMatch(/shadow soft 4, sky r 0\.748, sky g 0\.782, sky b 0\.821, sky amount 1, sky reach 26, contact 0$/);
     expect(render.hisPixels.join(" ")).not.toMatch(/sky/);
-    expect(finishRunWords(render.finish)).toMatch(/shadow soft 4, the plate's sky as it is$/);
+    expect(finishRunWords(render.finish)).toMatch(/shadow soft 4, contact 0, the plate's sky as it is$/);
     // the clip's path is the row's own first; a report with no still gives none
     const other = maskInRender({ status: "complete", clip_path: null, report: stored({ stills: [], song_copy_asset_id: "a9" }) })!;
     expect(other.clip?.path).toBe("u/p/guides/g1/mask-ins/j1/mask_in.mp4");

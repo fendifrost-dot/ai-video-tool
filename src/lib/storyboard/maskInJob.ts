@@ -13,9 +13,15 @@
 import {
   MASK_IN_BOUNDS,
   MASK_IN_CARD_LINE,
+  MASK_IN_CONTACT_LIMITS,
   MASK_IN_FINISH,
   MASK_IN_FPS,
   MASK_IN_HIS_PIXELS_LINE,
+  MASK_IN_MATCH_FINISH,
+  MASK_IN_MATCH_LINE,
+  MASK_IN_MATCH_NOT_MEASURED,
+  MASK_IN_MATCH_NO_PASSES,
+  MASK_IN_RELIGHT_LINE,
   MASK_IN_SHAPES_NOT_TRACKED,
   MASK_IN_SKY,
   maskInCardOf,
@@ -51,7 +57,7 @@ export const PLATE_FINISH_WORDS =
   "The shadow is cast by the sun of the set's plan, from his front outline turned to face the sun: an approximation of his shape from the sun's side, not his true side outline, turned at most 90 degrees so his left stays his left. " +
   "It falls on one flat ground plane at the height of his contact, seen through the guide's camera. It does not climb a wall, a step or anything else, and it does not know what the plate drew on its floor. The plate followed the guide's camera only approximately, so it can sit slightly off the plate's floor. The guide's set and its stand-in people are not in that pass: under a roof or inside a hall his shadow is still drawn, so leave it off there. " +
   "The plate's own light is whatever the generator drew: his shadow can point another way than the plate's own shadows, so look at it. Nothing of the plate casts onto him and he takes no light from it. " +
-  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+  "These numbers change the plate. They do nothing to his take's pixels inside the core of his matte (when a relight is asked, the relight changes his pixels, before the card pass); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
 const SKY = MASK_IN_SKY as { top: number; least: number };
 /**
@@ -65,14 +71,20 @@ export const SKY_FINISH_WORDS =
   "It shifts colour. It does not draw clouds, and it does not change the shape of the sky. The sky is found by its colour, not by its shape: water, a reflection or pale blue cloth of a near colour is shifted with it, and with a pale or grey sky, pale stone, white cloth and cloud are within the reach and move with it, so look at the stills and lower the reach if something else moved. " +
   "Parts of the sky further than the reach from its middle colour are not moved, and where the sky grades out of the reach a band can show: look at the sky from top to horizon. The report warns when the shift is large enough for that, and when the plate's sky is pale. " +
   `The ground and the walls keep the plate's own light, which can disagree with the new sky. A plate with almost no smooth area at its top (under ${SKY.least * 100}%) has no sky to read: nothing is changed and the report says so. A plate with a smooth wall or ceiling there and no sky would have that read as its sky, so leave this off for a shot with no sky. ` +
-  "These numbers change the plate. Nothing is done to his take's pixels inside the core of his matte; at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
+  "These numbers change the plate. They do nothing to his take's pixels inside the core of his matte (when a relight is asked, the relight changes his pixels, before the card pass); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is. A result made with them is a test until it is judged.";
 
 const SKY_KEYS: readonly string[] = ["sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"];
 /**
  * What a finish input shows in grey when it is empty: the number the render uses. A sky colour has no resting
  * number (left empty, no sky shift is asked), and the amount's is 1 once a colour is given.
  */
-export function finishPlaceholder(key: string, typed: Record<string, string | undefined> = {}): string {
+export function finishPlaceholder(key: string, typed: Record<string, string | undefined> = {}, match = false): string {
+  // matched to the scene, an empty scene gain is worked out for the plate from its own sky and the scene's
+  if (match && /^scene_gain_[rgb]$/.test(key)) return "computed";
+  // and any other empty number is the set's light record's (the tool's own where the record gives none)
+  if (match && ((MASK_IN_MATCH_FINISH as readonly string[]).includes(key) || key === "sky_reach")) return "scene";
+  if (match && (key === "sky_r" || key === "sky_g" || key === "sky_b")) return "scene";
+  if (match && key === "sky_amount") return ["sky_r", "sky_g", "sky_b"].every((k) => String(typed[k] ?? "").trim() !== "") ? "1" : "scene";
   if (key === "sky_r" || key === "sky_g" || key === "sky_b") return "none";
   // left empty the amount is 1 when a colour is given and 0 when none is: the grey number follows what is typed
   if (key === "sky_amount") return ["sky_r", "sky_g", "sky_b"].every((k) => String(typed[k] ?? "").trim() !== "") ? "1" : "0";
@@ -89,6 +101,36 @@ export function finishRunWords(finish: Readonly<Record<string, number>>): string
   const said = Object.entries(finish).filter(([key]) => skyAsked || !SKY_KEYS.includes(key)).map(word);
   if (!skyAsked && "sky_amount" in finish) said.push("the plate's sky as it is");
   return said.join(", ");
+}
+
+/** What the contact number of the finish does, said beside its input: the plate only, an outline rule, only when asked. */
+export const CONTACT_FINISH_WORDS =
+  `Contact lays a soft dark band on the plate directly under the lower outline of his matte, so he does not float: 0 is off, 1 is the darkest. It works with the shadow at 0. ${(MASK_IN_CONTACT_LIMITS as readonly string[]).map((l) => `${l.charAt(0).toUpperCase()}${l.slice(1)}`).join(" ")}`;
+
+/** What "match to the scene" does, said beside its switch. */
+export const MATCH_WORDS =
+  `${MASK_IN_MATCH_LINE as string} The record is kept on this guide's built set (the set_light_save tool stores it; a set with none refuses the match in words). An empty finish number below then shows "scene". With no relight passes named, ${MASK_IN_MATCH_NO_PASSES as string}. ${MASK_IN_MATCH_NOT_MEASURED as string}`;
+
+/** What the relight does, said beside its inputs. */
+export const RELIGHT_WORDS =
+  `${MASK_IN_RELIGHT_LINE as string} Left empty, his take is laid with the light it was filmed in. Give all five: the two passes by asset id (videos in this project), where the passes' crop sits in his take's picture (crop x and crop y, in pixels) and his take's lens in pixels of his take. The sun's direction is never typed: it is worked out from the sun of the set's plan and the guide's camera, and the report says it in words. His own shade is an outline rule, not geometry: look at his lap, his hands and his shoulders. The look numbers (and a head box) are given through the queue_mask_in tool, or taken from the set's light record when the render is matched to the scene.`;
+
+/** The five relight inputs of the form, in order: the two passes by id, the crop's corner, the take's lens. */
+export const RELIGHT_FIELDS: readonly { key: string; label: string; id: boolean }[] = [
+  { key: "normal_asset_id", label: "Normal pass (asset id)", id: true },
+  { key: "base_colour_asset_id", label: "Base colour pass (asset id)", id: true },
+  { key: "crop_x", label: "Crop x (px of his take)", id: false },
+  { key: "crop_y", label: "Crop y (px of his take)", id: false },
+  { key: "take_focal_px", label: "Take lens (px of his take)", id: false },
+];
+
+/** A matched render's numbers and where each came from, one line; null when the render was not matched. */
+export function matchRunWords(report: unknown): string | null {
+  const match = rec(rec(report)?.match);
+  if (!match || match.asked !== true) return null;
+  const numbers = (Array.isArray(match.numbers) ? match.numbers : []).map(rec).filter((n): n is Record<string, unknown> => n !== null);
+  const value = (v: unknown) => (Array.isArray(v) ? v.join(", ") : v === null || v === undefined ? "none" : String(v));
+  return numbers.map((n) => `${String(n.name).replace(/_/g, " ")} ${value(n.value)} (${String(n.from)})`).join("; ");
 }
 
 /**
@@ -112,7 +154,7 @@ export function matteShapesLine(options: unknown): string | null {
 
 /** The words that are always beside the control: what a mask-in is, and what it is not. */
 export const MASK_IN_WORDS =
-  "His take on its card is laid over the plate, frame by frame, through this guide's camera. A card is one flat view: it reads only while the camera stays near its front. Nothing of the plate is drawn in front of him, and he is not relit or graded to the plate here. The result is a draft, not the final picture.";
+  "His take on its card is laid over the plate, frame by frame, through this guide's camera. A card is one flat view: it reads only while the camera stays near its front. Nothing of the plate is drawn in front of him, and he is not relit or graded to the plate here unless the render asks for a relight below (then his own pixels are multiplied by a smooth light ratio; nothing of him is generated). The result is a draft, not the final picture.";
 /** The limit line, said once beside the control: what this job does to his pixels, and what the card pass keeps of them. */
 export const MASK_IN_LIMIT_LINE = `${MASK_IN_HIS_PIXELS_LINE as string} ${MASK_IN_CARD_LINE as string}`;
 
@@ -193,7 +235,7 @@ export type CheckedMaskIn = { ok: true; plateAssetId: string; options: Record<st
  * frames a second), "index" or "nearest"; `finish` holds only the numbers that were changed, as typed;
  * `takeFrameMap` is "" (his take is 24 frames a second, or the job stops and says so) or "index".
  */
-export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<Record<string, string>>, takeFrameMap = ""): CheckedMaskIn {
+export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<Record<string, string>>, takeFrameMap = "", more: { match?: boolean; relight?: Readonly<Record<string, string>> } = {}): CheckedMaskIn {
   const errors: string[] = [];
   const id = plateId.trim().toLowerCase();
   if (!id) errors.push("Give the plate: the id of a video in this project.");
@@ -205,7 +247,23 @@ export function checkMaskIn(plateId: string, frameMap: string, finish: Readonly<
     if (!Number.isFinite(n)) errors.push(`${key} must be a number.`);
     else numbers[key] = n;
   }
-  const options: Record<string, unknown> = { ...(frameMap ? { frame_map: frameMap } : {}), ...(takeFrameMap ? { take_frame_map: takeFrameMap } : {}), ...(Object.keys(numbers).length ? { finish: numbers } : {}) };
+  // the relight: asked only when one of its five inputs is typed, and then all five are needed (the shared check says which is missing)
+  const typed = Object.entries(more.relight ?? {}).filter(([, raw]) => String(raw ?? "").trim() !== "");
+  const relight: Record<string, unknown> = {};
+  for (const [key, raw] of typed) {
+    const field = RELIGHT_FIELDS.find((f) => f.key === key);
+    if (!field) continue;
+    if (field.id) relight[key] = raw.trim().toLowerCase();
+    else if (!Number.isFinite(Number(raw))) errors.push(`${field.label} must be a number.`);
+    else relight[key] = Number(raw);
+  }
+  const options: Record<string, unknown> = {
+    ...(frameMap ? { frame_map: frameMap } : {}),
+    ...(takeFrameMap ? { take_frame_map: takeFrameMap } : {}),
+    ...(Object.keys(numbers).length ? { finish: numbers } : {}),
+    ...(typed.length ? { relight } : {}),
+    ...(more.match ? { match: true } : {}),
+  };
   const checked = validateMaskInOptions(options) as { ok: boolean; errors: string[] };
   for (const line of checked.errors) errors.push(/[.!?]$/.test(line) ? line : `${line}.`);
   return errors.length ? { ok: false, errors } : { ok: true, plateAssetId: id, options };
@@ -246,6 +304,8 @@ export type MaskInRender = {
   face: { first: number | null; last: number | null; widest: number | null; widestFrame: number | null };
   /** The finish numbers as they were run. */
   finish: Record<string, number>;
+  /** A matched render's numbers and where each came from, one line. Null when the render was not matched. */
+  match: string | null;
   clip: { bucket: string; path: string } | null;
   /** His head at the frame where his face is widest, cut from the frame and not resized: the outline check. */
   headStill: { bucket: string; path: string; frame: number | null } | null;
@@ -279,7 +339,9 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
     // which matte, said only when this render firmed its soft edge or laid shapes on it: left alone, the matte is as it came
     ...(rec(rec(report.matte)?.firmed)?.applied === true || rec(rec(report.matte)?.shapes)?.applied === true ? [text(his.matte)] : []).filter((s): s is string => s !== null).map(sentence),
     // what was done to the plate, said only when this render changed it: left alone, the plate is as it was decoded
-    ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true || rec(report.sky)?.asked === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
+    // his take's light, said only when this render asked for a relight: that it ran on his own pixels, or that it did not
+    ...(rec(report.relight)?.asked === true ? [text(his.light)] : []).filter((s): s is string => s !== null).map(sentence),
+    ...(rec(report.scene_gain)?.applied === true || rec(report.shadow)?.applied === true || rec(report.sky)?.asked === true || rec(report.contact)?.applied === true ? [text(his.plate)] : []).filter((s): s is string => s !== null).map(sentence),
     ...[text(his.changed_by_the_finish), text(his.then)].filter((s): s is string => s !== null).map(sentence),
   ];
   const scale = rec(rec(report.card_resample)?.shown_px_per_take_px);
@@ -301,6 +363,7 @@ export function maskInRender(row: { status?: unknown; clip_path?: unknown; repor
     plate: (Array.isArray(rec(report.plate)?.said) ? (rec(report.plate)?.said as unknown[]) : []).map((s) => text(s)).filter((s): s is string => s !== null),
     face: { first: num(face?.first), last: num(face?.last), widest: num(face?.widest), widestFrame: num(face?.widest_frame) },
     finish: Object.fromEntries(Object.entries(settings).filter((e): e is [string, number] => num(e[1]) !== null)),
+    match: matchRunWords(report),
     clip: path ? { bucket, path } : null,
     headStill: text(head?.path) ? { bucket, path: text(head?.path) as string, frame: num(head?.frame) } : null,
     outlineStill: text(marked?.path) ? { bucket, path: text(marked?.path) as string, frame: num(marked?.frame), pixels: num(touched?.pixels), pixelsInside: num(touched?.pixels_inside) } : null,

@@ -28,7 +28,7 @@ import mask_in_comp as M  # noqa: E402
 
 WIDTH, HEIGHT = 180, 320
 SKY_KEYS = ("sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach")
-SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26}
+SKY_OFF = {"sky_r": 0, "sky_g": 0, "sky_b": 0, "sky_amount": 0, "sky_reach": 26, "contact": 0}
 OFF = {"edge_colour": 0, "edge_tween": 0, "wrap": 0, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
        "scene_gain_r": 1, "scene_gain_g": 1, "scene_gain_b": 1, "shadow": 0, "shadow_soft": 4, **SKY_OFF}
 CHAIN = {"edge_colour": 3, "edge_tween": 6, "wrap": 0.15, "grain": 0, "grain_size": 0.9, "vignette": 0, "matte_floor": 0, "matte_ceiling": 1,
@@ -91,7 +91,7 @@ def make_job(folder, takes=(1, 2, 3), shown=None, faces=None, alpha_top=65535, l
         inputs_file = os.path.join(folder, "inputs.json")
         with open(inputs_file, "w") as fh:
             json.dump(inputs, fh)
-    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg", "shadow": "", "shapes": ""}
+    return {"card": card, "plate": plate, "conform": conform, "out": os.path.join(folder, "out"), "inputs": inputs_file, "ffmpeg": FFMPEG or "ffmpeg", "shadow": "", "shapes": "", "relight": "", "match": ""}
 
 
 def stopped_with(test, job, settings):
@@ -746,7 +746,7 @@ class ThePlateToHisWhiteAndHisShadow(Folder):
     def test_left_off_the_written_frames_are_byte_for_byte_those_of_a_finish_without_the_keys(self):
         a = make_job(os.path.join(self.folder, "a"))
         run(a, OFF)
-        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", *SKY_KEYS)}
+        old = {k: v for k, v in OFF.items() if k not in ("scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", *SKY_KEYS, "contact")}
         self.assertRaises(ValueError, M.read_settings, json.dumps(old))
         report, said = run(a, OFF)
         self.assertEqual(report["scene_gain"], {"applied": False, "rgb": [1.0, 1.0, 1.0]})
@@ -987,7 +987,7 @@ class NoShapesIsMainAt5ac423a0(Folder):
                 theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{name}"), 3, a_band)
             run(ours, settings)
             with contextlib.redirect_stdout(io.StringIO()):
-                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in SKY_KEYS}), **{k: v for k, v in theirs.items() if k != "shapes"}))
+                main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact")}), **{k: v for k, v in theirs.items() if k != "shapes"}))
             for n in (1, 2, 3):
                 with open(os.path.join(ours["out"], "frames", M.FRAME_PATTERN % n), "rb") as x, open(os.path.join(theirs["out"], "frames", M.FRAME_PATTERN % n), "rb") as y:
                     self.assertEqual(hashlib.sha256(x.read()).hexdigest(), hashlib.sha256(y.read()).hexdigest(), f"{name}, frame {n}")
@@ -1283,7 +1283,7 @@ class ThePlatesSkyToAGivenColour(Folder):
                     theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{plate_name}-{name}"), 3, a_band)
                 run(ours, settings)
                 with contextlib.redirect_stdout(io.StringIO()):
-                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in SKY_KEYS}), **theirs))
+                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k not in (*SKY_KEYS, "contact")}), **theirs))
                 for n in (1, 2, 3):
                     self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
 
@@ -1389,6 +1389,513 @@ class ThePlatesSkyToAGivenColour(Folder):
             self.assertIn(f"the finish is missing: {key}", stopped_with(self, make_job(os.path.join(self.folder, key)), {k: v for k, v in OFF.items() if k != key}))
         self.assertEqual(M.read_settings(json.dumps({**OFF, "sky_reach": 8, "sky_amount": 1}))["sky_reach"], 8.0)
         self.assertEqual({k: M.SETTINGS[k] for k in SKY_KEYS}, {"sky_r": (0.0, 1.0), "sky_g": (0.0, 1.0), "sky_b": (0.0, 1.0), "sky_amount": (0.0, 1.0), "sky_reach": (8.0, 60.0)})
+
+
+def lifted(rows=40):
+    """A card edit: his matte cleared over the last `rows` rows, so his lower outline is in the picture."""
+    def edit(rgba):
+        rgba[-rows:, :, 3] = 0
+    return edit
+
+
+class AContactShadowUnderHim(Folder):
+    """contact: a soft dark band on the PLATE directly under the lower outline of his matte. An outline rule."""
+
+    def block(self, bottom=200):
+        alpha = np.zeros((HEIGHT, WIDTH), np.float32)
+        alpha[60:bottom, 40:140] = 1.0
+        return alpha
+
+    def test_the_band_is_whole_at_his_lower_outline_and_gone_within_a_share_of_his_width(self):
+        band, reach = M.contact_band(self.block())
+        self.assertEqual(reach, 6)                                       # 0.06 of his 100 pixels of width
+        self.assertGreater(float(band[200, 60:120].min()), 0.95)         # the row right under his outline: whole
+        self.assertTrue(np.all(np.diff(band[200:212, 90]) <= 1e-6))      # it only falls going down
+        self.assertTrue(0.3 < float(band[203, 90]) < 0.7)                # half way down the reach, about half
+        self.assertEqual(float(band[200 + reach + 4:, :].max()), 0.0)    # gone a little past the reach (the reach and its soft edge)
+        self.assertEqual(float(band[:199 - reach - 4].max()), 0.0)       # and nothing higher than the reach above his outline, under him
+        self.assertEqual(float(band[:, :30].max()), 0.0)                 # nothing beside him
+        self.assertEqual((M.CONTACT_LOW, M.CONTACT_REACH, M.CONTACT_LEAST), (0.12, 0.06, 2))
+
+    def test_it_follows_a_slanted_outline(self):
+        alpha = self.block()
+        for x in range(40, 140):
+            alpha[200:200 + (x - 40) // 10, x] = 1.0                     # his lower edge drops 1 px every 10 columns
+        band, _reach = M.contact_band(alpha)
+        left, right = int(np.argmax(band[:, 45])), int(np.argmax(band[:, 135]))
+        self.assertTrue(8 <= right - left <= 10)                         # the band's strongest row drops with it
+
+    def test_what_hangs_high_and_what_leaves_the_frame_get_no_band(self):
+        alpha = self.block()
+        alpha[80:120, 140:170] = 1.0                                     # an arm held out, well above his lowest fifth
+        band, _reach = M.contact_band(alpha)
+        self.assertEqual(float(band[:, 145:].max()), 0.0)
+        to_the_edge = self.block(bottom=HEIGHT)                          # he leaves the picture at the bottom
+        self.assertEqual(M.contact_band(to_the_edge), (None, 6))
+        self.assertEqual(M.contact_band(np.zeros((HEIGHT, WIDTH), np.float32)), (None, 0))
+
+    def test_it_darkens_the_plate_under_him_in_linear_light_never_him_and_the_proof_holds(self):
+        off, on = (make_job(os.path.join(self.folder, name), edit=lifted()) for name in ("off", "on"))
+        report_off, _said = run(off, OFF)
+        report, said = run(on, {**OFF, "contact": 0.6})
+        self.assertEqual(report["proof"]["levels"], 0)
+        self.assertEqual(report_off["contact"], {"asked": False, "applied": False, "strength": 0.0})
+        record = report["contact"]
+        self.assertTrue(record["applied"])
+        self.assertEqual((record["strength"], record["frames"], record["reach_px"]), (0.6, 3, {"least": 6, "most": 6}))
+        self.assertEqual(record["limits"], M.CONTACT_LIMITS)
+        row = HEIGHT - 40                                                # the first clear row under his body
+        for n in (1, 2, 3):
+            a, b = out_frame(off, n).astype(np.float32) / 255, out_frame(on, n).astype(np.float32) / 255
+            under = (slice(row, row + 1), slice(60, 120))
+            kept = M.lin(b[under]).mean() / M.lin(a[under]).mean()
+            self.assertAlmostEqual(float(kept), 1 - 0.6 * 0.95, delta=0.06)                  # whole at the outline: it keeps about 0.4 of its light
+            self.assertTrue(np.array_equal(out_frame(off, n)[:row - 8], out_frame(on, n)[:row - 8]))      # him and the plate above: the same bytes
+            self.assertTrue(np.array_equal(out_frame(off, n)[row + 12:], out_frame(on, n)[row + 12:]))    # and the plate past the reach
+        self.assertIn("a contact shadow was laid on the plate under his lower outline (contact 0.6), a test until the owner judges it", report["his_pixels"]["plate"])
+        self.assertIn("a contact shadow under his lower outline (contact 0.6), on the plate", report["finish"]["order"])
+        self.assertEqual(sum(1 for line in said if line.startswith("MASKIN contact: ")), 1)
+        self.assertTrue(any("Its limits: (1) it is an outline rule" in w for w in report["warnings"]))
+
+    def test_it_comes_after_his_shadow_and_works_without_one(self):
+        job = make_job(os.path.join(self.folder, "both"), edit=lifted())
+        job["shadow"] = shadow_pass(os.path.join(self.folder, "both"), 3, a_band)
+        report, _said = run(job, {**OFF, "shadow": 0.5, "contact": 0.4})
+        order = report["finish"]["order"]
+        self.assertLess(order.index("his shadow laid on the plate (shadow 0.5, the sun 4 degrees wide), in linear light"), order.index("a contact shadow under his lower outline (contact 0.4), on the plate"))
+        self.assertEqual(report["proof"]["levels"], 0)
+
+    def test_asked_where_he_leaves_the_picture_nothing_is_changed_and_it_says_so(self):
+        off, on = (make_job(os.path.join(self.folder, name)) for name in ("off", "on"))     # the fixture's body runs off the bottom
+        run(off, OFF)
+        report, _said = run(on, {**OFF, "contact": 0.8})
+        self.assertEqual((report["contact"]["asked"], report["contact"]["applied"], report["contact"]["frames"]), (True, False, 0))
+        self.assertIn("his lower outline is on no frame", report["contact"]["what"])
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(off, n), frame_bytes(on, n))
+
+    def test_the_number_is_held_to_its_bounds_and_may_not_be_left_out(self):
+        for bad in (-0.1, 1.01, True):
+            with self.assertRaises(ValueError):
+                M.read_settings(json.dumps({**OFF, "contact": bad}))
+        self.assertIn("the finish is missing: contact", stopped_with(self, make_job(os.path.join(self.folder, "none")), {k: v for k, v in OFF.items() if k != "contact"}))
+
+
+def match_file(folder, sky_from, target=None, relight_run=False, sun=None, gain=None):
+    """The match record AVT hands the worker, as maskIn.mjs maskInMatched writes it. `gain` is its account of the
+    scene gain: None (a gain given on the render: nothing is worked out), or the rule to work it out by."""
+    record = {"asked": True, "numbers": [{"name": "shadow", "value": 0, "from": "the tool's default"}, {"name": "sky_rgb", "value": target, "from": sky_from}],
+              "sky": {"from": sky_from, "target_rgb": target, "rule": "test"}, "relight": {"run": relight_run, "what": "test"}, "sun": sun, "record_note": None, "warnings": [], "not_measured": "not measured"}
+    if gain is not None:
+        record["gain"] = gain
+        record["numbers"] = [{"name": key, "value": value, "from": gain["fallback"]["from"]} for key, value in zip(("scene_gain_r", "scene_gain_g", "scene_gain_b"), gain["fallback"]["rgb"])] + record["numbers"]
+    path = os.path.join(folder, "match.json")
+    with open(path, "w") as fh:
+        json.dump(record, fh)
+    return path
+
+
+# plates as the reviewer measured them: the scene's reference sky is pale; most plates of the scene are near it; one is a deep blue
+SCENE_SKY = (0.80, 0.855, 0.925)          # about lightness 86, -1, -10 in CIE Lab
+NEAR_SKY = (0.78, 0.82, 0.85)             # a pale plate sky a little off the scene's: within 12
+GREY_SKY = (0.50, 0.505, 0.52)            # a dull grey sky: far from the scene's in lightness, and pale
+
+
+class MatchedToTheSceneTheSky(Folder):
+    """Match mode: a sky colour from the set's light record shifts the plate's sky only when the plate's sky is far
+    from the scene's AND strong enough in colour to key. A sky given on the render is applied as asked."""
+
+    MATCHED = {**OFF, "sky_r": SCENE_SKY[0], "sky_g": SCENE_SKY[1], "sky_b": SCENE_SKY[2], "sky_amount": 1}
+    ASKED = {"options": {"match": True}}
+
+    def pair(self, name, plate_of, sky_from=M.FROM_RECORD):
+        matched = make_job(os.path.join(self.folder, f"{name}-matched"), plate_of=plate_of, inputs=self.ASKED)
+        matched["match"] = match_file(os.path.join(self.folder, f"{name}-matched"), sky_from, list(SCENE_SKY))
+        return matched, make_job(os.path.join(self.folder, f"{name}-plain"), plate_of=plate_of)
+
+    def test_the_rule_itself_on_the_three_kinds_of_plate(self):
+        scene = [86.6, -0.7, -9.8]
+        for pale in ([81.0, -1.0, -2.0], [85.0, 0.4, -8.0], [83.0, -0.3, -5.0]):
+            rule = M.match_sky(pale, scene, 26.0)
+            self.assertEqual((rule["shift"], rule["left"]), (False, "within"), pale)
+            self.assertIn("is within 12 of the scene's", rule["words"])
+        deep = M.match_sky([51.5, 2.9, -38.0], scene, 26.0)
+        self.assertEqual((deep["shift"], deep["left"]), (True, None))
+        self.assertAlmostEqual(deep["apart"], 33.4, delta=0.1)
+        self.assertIn("it has been shifted; its light may still disagree: look at it", deep["words"])
+        grey = M.match_sky([55.0, 0.0, -3.0], scene, 26.0)
+        self.assertEqual((grey["shift"], grey["left"]), (False, "pale"))
+        self.assertIn("the plate's sky is pale, so a shift would also move pale stone and white cloth: left as it is; if it must move, give the sky numbers on the render", grey["words"])
+        # at the two lines: 12 apart is still the same sky; a strength of colour equal to the reach is enough to key
+        self.assertEqual(M.match_sky([86.6, -0.7, 2.2], scene, 26.0)["left"], "within")
+        self.assertTrue(M.match_sky([50.0, 0.0, -26.0], scene, 26.0)["shift"])
+        self.assertEqual(M.MATCH_SKY_APART, 12.0)
+
+    def test_a_deep_sky_far_from_the_scenes_is_shifted_exactly_as_a_sky_asked_on_the_render_is(self):
+        matched, plain = self.pair("deep", sky_plate)
+        report, said = run(matched, self.MATCHED)
+        run(plain, self.MATCHED)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+        self.assertTrue(report["sky"]["applied"])
+        decision = report["match"]["sky"]["decision"]
+        self.assertEqual((decision["shifted"], decision["left"], decision["apart_most"]), (True, None, 12.0))
+        self.assertGreater(decision["apart"], 12)
+        self.assertGreaterEqual(decision["chroma"], 26)
+        self.assertTrue(any(w.startswith("This plate's sky was not the scene's (") and w.endswith("it has been shifted; its light may still disagree: look at it.") for w in report["match"]["warnings"]))
+        self.assertIn({"name": "plate_sky_lab", "value": report["sky"]["measured_lab"], "from": "measured on the plate"}, report["match"]["numbers"])
+        self.assertEqual(sum(1 for line in said if line.startswith("MASKIN match: ")), 1)
+
+    def test_a_pale_sky_near_the_scenes_is_left_as_it_is_and_no_byte_of_the_plate_changes(self):
+        near = lambda n: sky_plate(n, sky=NEAR_SKY)
+        matched, plain = self.pair("near", near)
+        report, said = run(matched, self.MATCHED)
+        run(plain, OFF)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+        sky = report["sky"]
+        self.assertEqual((sky["asked"], sky["applied"], sky["found"], sky["left"]), (True, False, True, "within"))
+        self.assertLessEqual(sky["apart"], 12)
+        self.assertIn("is within 12 of the scene's", sky["what"])
+        self.assertEqual(report["match"]["sky"]["decision"]["shifted"], False)
+        self.assertEqual(report["match"]["warnings"], [])                 # the same sky: nothing to know
+        self.assertEqual(report["his_pixels"]["plate"], "the plate's sky is left as it is: it is within 12 of the scene's; the plate is laid as it was decoded: no gain; no shadow of him is laid on the plate")
+        self.assertTrue(any(line.startswith("MASKIN sky: matched to the scene, the plate's sky was not shifted: the plate's sky is within 12") for line in said))
+        self.assertNotIn("the plate's sky brought toward", " ".join(report["finish"]["order"]))
+
+    def test_a_pale_sky_far_from_the_scenes_is_left_as_it_is_with_a_warning(self):
+        grey = lambda n: sky_plate(n, sky=GREY_SKY)
+        matched, plain = self.pair("grey", grey)
+        report, _said = run(matched, self.MATCHED)
+        run(plain, OFF)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+        sky = report["sky"]
+        self.assertEqual((sky["applied"], sky["left"]), (False, "pale"))
+        self.assertGreater(sky["apart"], 12)
+        self.assertLess(sky["chroma"], 26)
+        self.assertEqual(len(report["match"]["warnings"]), 1)
+        self.assertTrue(report["match"]["warnings"][0].startswith("The plate's sky is pale, so a shift would also move pale stone and white cloth: left as it is; if it must move, give the sky numbers on the render"))
+        self.assertIn("it is pale, so a shift would also move pale stone and white cloth", report["his_pixels"]["plate"])
+
+    def test_a_sky_given_on_the_render_is_applied_as_asked_even_on_a_pale_plate(self):
+        grey = lambda n: sky_plate(n, sky=GREY_SKY)
+        matched, plain = self.pair("given", grey, sky_from="given on this render")
+        report, _said = run(matched, self.MATCHED)
+        run(plain, self.MATCHED)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+        self.assertTrue(report["sky"]["applied"])
+        self.assertNotIn("decision", report["match"]["sky"])
+        self.assertTrue(any(w.startswith("the plate's sky is pale (its colour is") for w in report["warnings"]))     # the sky step's own caution still said
+
+    def test_a_plate_with_no_sky_is_said_and_nothing_changes(self):
+        matched, plain = self.pair("rough", rough_plate)
+        report, _said = run(matched, self.MATCHED)
+        run(plain, OFF)
+        self.assertEqual(frame_bytes(matched, 2), frame_bytes(plain, 2))
+        self.assertEqual(report["match"]["warnings"], ["The plate had no sky to read, so its sky could not be compared with the scene's and nothing of it was changed."])
+
+    def test_a_match_record_without_the_job_asking_or_the_job_asking_without_a_record_is_refused(self):
+        alone = make_job(os.path.join(self.folder, "alone"), inputs={"options": {}})
+        alone["match"] = match_file(os.path.join(self.folder, "alone"), M.FROM_RECORD, list(SCENE_SKY))
+        self.assertIn("a match record was given and the job did not ask to match the scene", stopped_with(self, alone, OFF))
+        asked = make_job(os.path.join(self.folder, "asked"), inputs=self.ASKED)
+        self.assertIn("the job asked to match the scene and no match record was handed to the composite", stopped_with(self, asked, OFF))
+        off, _said = run(make_job(os.path.join(self.folder, "off")), OFF)
+        self.assertEqual(off["match"], {"asked": False})
+
+
+FINISHED_SKY = (0.67, 0.724, 0.76)        # the scene's sky as it should read in a finished frame: about lightness 74.2, -2.9, -6.3
+LIGHT_SKY = (0.80, 0.86, 0.90)            # a plate sky lighter than that and near it in colour: about lightness 86
+DARK_SKY = (0.60, 0.65, 0.685)            # a plate sky already darker than the scene's: about lightness 67
+
+
+def computed(fallback=(1.0, 1.0, 1.0), source="the tool's default"):
+    """maskInMatched's account of a scene gain to be worked out on the plate."""
+    return {"rule": "computed", "target_rgb": list(FINISHED_SKY), "clamp": [0.6, 1.0], "fallback": {"rgb": list(fallback), "from": source}, "what": "test"}
+
+
+class MatchedToTheSceneTheGain(Folder):
+    """Match mode: with no scene gain given on the render, the gain is worked out for each plate, not copied: one
+    number on all three channels, the brightness of the scene's sky (as it should read in the finished frame) over
+    the brightness of the plate's own sky, kept between 0.6 and 1."""
+
+    MATCHED = {**OFF, "sky_r": FINISHED_SKY[0], "sky_g": FINISHED_SKY[1], "sky_b": FINISHED_SKY[2], "sky_amount": 1}
+    ASKED = {"options": {"match": True}}
+
+    def job(self, name, plate_of, gain):
+        made = make_job(os.path.join(self.folder, name), plate_of=plate_of, inputs=self.ASKED)
+        made["match"] = match_file(os.path.join(self.folder, name), M.FROM_RECORD, list(FINISHED_SKY), gain=gain)
+        return made
+
+    def test_the_helper_on_the_plates_that_were_measured(self):
+        # the approved shot's sky in the finished frame is about lightness 74.3; a plate whose own sky reads 85 is
+        # dimmed to about 0.71 of its light, and one that reads 71 is already darker and is left at 1
+        light = M.match_gain([85.3, -1.0, -6.0], FINISHED_SKY)
+        self.assertAlmostEqual(light["gain"], 0.71, delta=0.01)
+        self.assertEqual(light["clamped"], None)
+        self.assertAlmostEqual(light["raw"], light["target_y"] / light["plate_y"], delta=2e-3)
+        self.assertIn("the plate is multiplied by 0.70", light["words"])
+        dark = M.match_gain([71.0, -1.0, -6.0], FINISHED_SKY)
+        self.assertEqual((dark["gain"], dark["clamped"]), (1.0, "high"))
+        self.assertGreater(dark["raw"], 1.1)
+        self.assertIn("a plate is never brightened, so its gain is 1 and its sky stays darker than the scene's: look at it", dark["words"])
+        bright = M.match_gain([99.0, 0.0, 0.0], FINISHED_SKY)
+        self.assertEqual((bright["gain"], bright["clamped"]), (0.6, "low"))
+        self.assertIn("its sky stays lighter than the scene's", bright["words"])
+        # the brightness of a lightness, at the ends and at 50
+        self.assertAlmostEqual(M.sky_y(100), 1.0, places=6)
+        self.assertAlmostEqual(M.sky_y(0), 0.0, places=6)
+        self.assertAlmostEqual(M.sky_y(50), 0.18419, places=4)
+        self.assertEqual((M.MATCH_GAIN_LEAST, M.MATCH_GAIN_MOST), (0.6, 1.0))
+
+    def test_a_light_plate_is_dimmed_by_the_number_its_own_sky_gives_and_the_frames_are_those_of_that_gain_asked_plainly(self):
+        light = lambda n: sky_plate(n, sky=LIGHT_SKY)
+        matched = self.job("light", light, computed(fallback=(0.7, 0.72, 0.68), source=M.FROM_RECORD))
+        report, said = run(matched, {**self.MATCHED, "scene_gain_r": 0.7, "scene_gain_g": 0.72, "scene_gain_b": 0.68})
+        gain = report["match"]["gain"]
+        self.assertEqual((gain["rule"], gain["found"], gain["shifted"], gain["clamped"]), ("computed", True, False, None))
+        self.assertEqual(gain["plate_sky_lab"], report["sky"]["measured_lab"])
+        self.assertEqual(gain["plate_sky_after_lab"], gain["plate_sky_lab"])            # the sky was within 12: not shifted
+        self.assertEqual(gain["gain"], M.match_gain(gain["plate_sky_lab"], FINISHED_SKY)["gain"])
+        self.assertTrue(0.6 < gain["gain"] < 0.8, gain["gain"])
+        # not the record's three numbers: one number, the same on red, green and blue
+        self.assertEqual(report["scene_gain"]["rgb"], [gain["gain"]] * 3)
+        self.assertEqual([report["finish"]["settings"][k] for k in ("scene_gain_r", "scene_gain_g", "scene_gain_b")], [gain["gain"]] * 3)
+        for key in ("scene_gain_r", "scene_gain_g", "scene_gain_b"):
+            self.assertIn({"name": key, "value": gain["gain"], "from": "computed from the plate's sky and the scene's"}, report["match"]["numbers"])
+        self.assertTrue(any(line.startswith("MASKIN match: the scene gain: the plate's sky reads lightness ") for line in said))
+        self.assertEqual(report["match"]["warnings"], [])
+        # the same bytes as a render that asked for that gain itself, with the sky left alone
+        plain = make_job(os.path.join(self.folder, "plain"), plate_of=light)
+        run(plain, {**OFF, "scene_gain_r": gain["gain"], "scene_gain_g": gain["gain"], "scene_gain_b": gain["gain"]})
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+
+    def test_a_plate_already_darker_than_the_scene_is_never_brightened_and_no_byte_of_it_changes(self):
+        dark = lambda n: sky_plate(n, sky=DARK_SKY)
+        matched = self.job("dark", dark, computed())
+        report, _said = run(matched, self.MATCHED)
+        plain = make_job(os.path.join(self.folder, "dark-plain"), plate_of=dark)
+        run(plain, OFF)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(matched, n), frame_bytes(plain, n))
+        gain = report["match"]["gain"]
+        self.assertEqual((gain["found"], gain["gain"], gain["clamped"]), (True, 1.0, "high"))
+        self.assertGreater(gain["raw"], 1.0)
+        self.assertFalse(report["scene_gain"]["applied"])
+        self.assertTrue(any("a plate is never brightened" in w for w in report["match"]["warnings"]))
+
+    def test_a_plate_with_no_sky_to_read_uses_the_records_gains_or_none_and_says_which(self):
+        with_record = self.job("rough-record", rough_plate, computed(fallback=(0.7, 0.72, 0.68), source=M.FROM_RECORD))
+        report, _said = run(with_record, {**self.MATCHED, "scene_gain_r": 0.7, "scene_gain_g": 0.72, "scene_gain_b": 0.68})
+        self.assertEqual(report["match"]["gain"]["found"], False)
+        self.assertEqual(report["scene_gain"]["rgb"], [0.7, 0.72, 0.68])
+        self.assertTrue(any(w == "The plate has no sky to read, so its gain could not be worked out: the gains of the set's light record were used." for w in report["match"]["warnings"]))
+        self.assertIn({"name": "scene_gain_r", "value": 0.7, "from": M.FROM_RECORD}, report["match"]["numbers"])
+        none = self.job("rough-none", rough_plate, computed())
+        report, _said = run(none, self.MATCHED)
+        self.assertFalse(report["scene_gain"]["applied"])
+        self.assertTrue(any(w == "The plate has no sky to read, so its gain could not be worked out: no gain was applied (the record gives none)." for w in report["match"]["warnings"]))
+
+    def test_a_sky_that_is_shifted_to_the_scenes_needs_no_gain_after_it(self):
+        report, _said = run(self.job("deep", sky_plate, computed()), self.MATCHED)
+        gain = report["match"]["gain"]
+        self.assertTrue(report["sky"]["applied"])
+        self.assertEqual((gain["shifted"], gain["gain"]), (True, 1.0))
+        self.assertEqual(gain["plate_sky_after_lab"], report["sky"]["target_lab"])
+
+    def test_a_gain_given_on_the_render_is_used_as_given_and_nothing_is_worked_out(self):
+        light = lambda n: sky_plate(n, sky=LIGHT_SKY)
+        made = make_job(os.path.join(self.folder, "given"), plate_of=light, inputs=self.ASKED)
+        made["match"] = match_file(os.path.join(self.folder, "given"), M.FROM_RECORD, list(FINISHED_SKY))
+        report, said = run(made, {**self.MATCHED, "scene_gain_r": 0.9, "scene_gain_g": 0.9, "scene_gain_b": 0.9})
+        self.assertEqual(report["scene_gain"]["rgb"], [0.9, 0.9, 0.9])
+        self.assertNotIn("gain", report["match"])
+        self.assertFalse(any(line.startswith("MASKIN match: the scene gain") for line in said))
+
+    def test_the_gain_is_worked_out_even_when_the_render_switched_the_sky_step_off(self):
+        light = lambda n: sky_plate(n, sky=LIGHT_SKY)
+        report, _said = run(self.job("sky-off", light, computed()), OFF)
+        self.assertEqual(report["sky"], {"asked": False, "applied": False})
+        gain = report["match"]["gain"]
+        self.assertEqual(gain["found"], True)
+        self.assertTrue(0.6 < gain["gain"] < 0.8)
+        self.assertEqual(report["scene_gain"]["rgb"], [gain["gain"]] * 3)
+        self.assertIn({"name": "plate_sky_lab", "value": gain["plate_sky_lab"], "from": "measured on the plate"}, report["match"]["numbers"])
+
+
+RELIGHT_ASKED = {"normal_asset_id": "00000000-0000-4000-8000-00000000000a", "base_colour_asset_id": "00000000-0000-4000-8000-00000000000b", "crop_x": 10, "crop_y": 20, "take_focal_px": 900.0, "camera_frame": 1, "self_shade": 1}
+
+
+def relight_file(folder, applied=True, **over):
+    """mask_in_relight.py's record, cut to what the composite reads."""
+    record = {"asked": True, "applied": applied, "version": 1,
+              "passes": {"normal": {"asset_id": RELIGHT_ASKED["normal_asset_id"], "sha256": "a" * 64}, "base_colour": {"asset_id": RELIGHT_ASKED["base_colour_asset_id"], "sha256": "b" * 64}},
+              "take_size": [WIDTH, HEIGHT], "crop": [10, 20, 100, 200], "take_focal_px": 900.0, "camera_frame": 1,
+              "sun": {"elevation": 45, "azimuth": 264, "words": "from behind him, 45 degrees up, a little to screen right"},
+              "what": "his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun." if applied else "a relight was asked for and was NOT run: too few pixels.",
+              "take_frames_written": 3 if applied else 0}
+    if applied:
+        record.update({"ratio": {"min": 0.5, "max": 2.1, "mean": 0.9, "largest_step": 0.2}, "proof": {"written_levels": 0, "multiply_levels": 1, "pixels": 5000, "take_frames": 3},
+                       "outside_crop": {"take_frames": 0, "most_px": 0, "most_take_frame": None}})
+    else:
+        record.update({"reason": "too_few_pixels", "why": "his room's light cannot be read: only 400 usable pixels."})
+    record.update(over)
+    path = os.path.join(folder, "relight_done.json")
+    with open(path, "w") as fh:
+        json.dump(record, fh)
+    return path
+
+
+class HisTakesLightInTheReport(Folder):
+    """The relight runs on his take's frames before the card pass (mask_in_relight.py). The composite keeps its
+    record, says what it was, and changes no pixel for it: the card pass already holds the relit take."""
+
+    INPUTS = {"options": {"relight": RELIGHT_ASKED}}
+
+    def job(self, name, applied=True, **over):
+        job = make_job(os.path.join(self.folder, name), inputs=self.INPUTS)
+        job["relight"] = relight_file(os.path.join(self.folder, name), applied, **over)
+        return job
+
+    def test_the_record_is_kept_and_said_in_his_pixels_the_limits_the_order_and_what_was_not_done(self):
+        report, _said = run(self.job("on"), CHAIN)
+        self.assertTrue(report["relight"]["applied"])
+        self.assertEqual(report["relight"]["proof"], {"written_levels": 0, "multiply_levels": 1, "pixels": 5000, "take_frames": 3})
+        his = report["his_pixels"]
+        self.assertEqual(his["light"], M.RELIT_LINE)
+        self.assertIn("his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun", his["light"])
+        self.assertIn("nothing of him was generated and nothing was drawn", his["light"])
+        self.assertEqual(his["model"], "no model runs in this job and nothing of him is generated; the relight read two passes a separate tool made from his take before the job")
+        self.assertIn(M.RELIT_LIMIT, report["limits"])
+        self.assertNotIn(M.NOT_RELIT_LIMIT, report["limits"])
+        self.assertEqual(report["finish"]["order"][0], "his take's light brought to the scene's: his own pixels multiplied by a smooth ratio, on his take's frames before the card pass")
+        self.assertNotIn("a relight or a grade of him", report["finish"]["not_done"])
+        self.assertIn("a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)", report["finish"]["not_done"])
+        self.assertEqual(report["proof"]["levels"], 0)
+        self.assertNotRegex(json.dumps(report), r"(?i)redraw|repaint|rebuil|re-creat|recreat")
+
+    def test_a_plate_step_says_what_it_does_to_him_for_the_job_it_is_in(self):
+        """With no relight a plate step says nothing is done to his take's pixels in the core of his matte. With a
+        relight run in the same job that is not true of the job, so the step says it did nothing to his pixels
+        and that the relight did, before the card pass."""
+        settings = {**CHAIN, "scene_gain_r": 0.8, "scene_gain_g": 0.85, "scene_gain_b": 0.8}
+        plain = "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is."
+        relit = "It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is."
+        self.assertEqual((M.PLATE_EDGE, M.PLATE_EDGE_RELIT), (plain, relit))
+        self.assertEqual((M.plate_edge(False), M.plate_edge(True)), (plain, relit))
+        without, _said = run(make_job(os.path.join(self.folder, "edge_off")), settings)
+        self.assertIn(plain, without["scene_gain"]["what"])
+        self.assertTrue(without["his_pixels"]["plate"].endswith(plain))
+        self.assertNotIn("the relight did", json.dumps(without))
+        with_one, _said = run(self.job("edge_on"), settings)
+        self.assertIn(relit, with_one["scene_gain"]["what"])
+        self.assertTrue(with_one["his_pixels"]["plate"].endswith(relit))
+        self.assertNotIn("Nothing is done to his take's pixels", json.dumps(with_one))
+        # a relight that was asked for and did not run changed nothing of him: the first wording stands
+        not_run, _said = run(self.job("edge_not", applied=False), settings)
+        self.assertIn(plain, not_run["scene_gain"]["what"])
+
+    def test_a_saturation_other_than_one_is_said_and_a_grade_of_him_is_then_not_listed_as_not_done(self):
+        """Saturation mixes his channels: with it off 1 the relit line says his colour's strength was scaled, and
+        "a grade of him" is no longer listed among the things this job did not do."""
+        grade = "a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"
+        report, _said = run(self.job("sat", look={"saturation": 1.2}), CHAIN)
+        self.assertEqual(report["his_pixels"]["light"], M.relit_line(1.2))
+        self.assertIn(", in linear light, and his colour's strength was scaled by 1.2 about each pixel's own brightness (saturation), before the card pass", report["his_pixels"]["light"])
+        self.assertNotIn(grade, report["finish"]["not_done"])
+        self.assertNotIn("a relight or a grade of him", report["finish"]["not_done"])
+        plain, _said = run(self.job("sat_one", look={"saturation": 1.0}), CHAIN)
+        self.assertEqual(plain["his_pixels"]["light"], M.RELIT_LINE)
+        self.assertEqual(M.relit_line(1), M.RELIT_LINE)
+        self.assertNotIn("colour's strength", M.RELIT_LINE)
+        self.assertIn(grade, plain["finish"]["not_done"])
+
+    def test_the_relights_own_things_to_know_are_carried_into_the_reports(self):
+        lines = ["The crop's size (100 by 200) was taken from the pass's own picture: his take was relit from x 10, y 20 to x 110, y 220. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.",
+                 "The ratio's mean on him changes by 4.09% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion."]
+        report, _said = run(self.job("known", warnings=lines), CHAIN)
+        for line in lines:
+            self.assertIn(line, report["warnings"])
+        # a relight that did not run has none to carry
+        not_run, _said = run(self.job("known_not", applied=False, warnings=lines), CHAIN)
+        self.assertFalse(any("his shading can boil" in w for w in not_run["warnings"]))
+
+    def test_the_contact_bands_limits_say_it_follows_the_matte_frame_by_frame(self):
+        self.assertIn("the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band.", M.CONTACT_LIMITS)
+
+    def test_without_one_the_report_says_what_it_always_said(self):
+        report, _said = run(make_job(os.path.join(self.folder, "off")), CHAIN)
+        self.assertEqual(report["relight"], {"asked": False, "applied": False})
+        self.assertNotIn("light", report["his_pixels"])
+        self.assertEqual(report["his_pixels"]["model"], "no model touches him and nothing of him is generated")
+        self.assertIn(M.NOT_RELIT_LIMIT, report["limits"])
+        self.assertIn("a relight or a grade of him", report["finish"]["not_done"])
+
+    def test_asked_for_and_not_run_is_said_and_the_job_goes_on(self):
+        report, _said = run(self.job("not", applied=False), CHAIN)
+        self.assertEqual((report["relight"]["asked"], report["relight"]["applied"]), (True, False))
+        self.assertEqual(report["his_pixels"]["light"], M.NOT_RELIT_LINE)
+        self.assertIn(M.NOT_RELIT_LIMIT, report["limits"])
+        self.assertTrue(any("was NOT run" in w for w in report["warnings"]))
+
+    def test_the_written_frames_do_not_depend_on_the_record(self):
+        with_record, without = self.job("with"), make_job(os.path.join(self.folder, "without"))
+        run(with_record, CHAIN)
+        run(without, CHAIN)
+        for n in (1, 2, 3):
+            self.assertEqual(frame_bytes(with_record, n), frame_bytes(without, n))
+
+    def test_part_of_him_outside_the_crop_is_a_thing_to_know(self):
+        report, _said = run(self.job("beyond", outside_crop={"take_frames": 2, "most_px": 812, "most_take_frame": 2}), CHAIN)
+        self.assertTrue(any(w.startswith("part of him lies outside the passes' crop and keeps the take's light: up to 812 pixels of his matte on take frame 2") for w in report["warnings"]))
+
+    def test_a_relight_asked_without_its_record_a_record_not_asked_another_relights_or_one_with_no_proof_is_refused(self):
+        asked = make_job(os.path.join(self.folder, "asked"), inputs=self.INPUTS)
+        self.assertIn("no record of that step was handed to the composite", stopped_with(self, asked, CHAIN))
+        alone = make_job(os.path.join(self.folder, "alone"), inputs={"options": {}})
+        alone["relight"] = relight_file(os.path.join(self.folder, "alone"))
+        self.assertIn("a record of a relight was given and the job asked for none", stopped_with(self, alone, CHAIN))
+        self.assertIn("is not of the relight the job asked for", stopped_with(self, self.job("other", crop=[11, 20, 100, 200]), CHAIN))
+        self.assertIn("is not of the relight the job asked for", stopped_with(self, self.job("lens", take_focal_px=901.0), CHAIN))
+        self.assertIn("does not carry its proof", stopped_with(self, self.job("unproved", proof={"written_levels": 1, "multiply_levels": 0, "pixels": 10}), CHAIN))
+        self.assertIn("does not carry its proof", stopped_with(self, self.job("loose", proof={"written_levels": 0, "multiply_levels": 2, "pixels": 10}), CHAIN))
+
+
+class LeftOffTheseAreTheFramesOfMainBefore(Folder):
+    def test_with_no_contact_relight_or_match_the_frames_are_byte_for_byte_those_of_main_at_f1a39ab2(self):
+        """mask_in_comp.py as it was at f1a39ab2 (the plate's sky, before the contact shadow, the relight and the
+        match), run on the same jobs: with all three off, the same bytes, on every kind of job that commit ran."""
+        import importlib.util
+
+        try:
+            text = subprocess.run(["git", "show", "f1a39ab2:workers/blender/mask_in_comp.py"], cwd=HERE, capture_output=True, text=True, check=True).stdout
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("git or commit f1a39ab2 is not here (a shallow clone)")
+        if '"contact"' in text:
+            self.skipTest("that commit already has the contact shadow")
+        path = os.path.join(self.folder, "main_f1a39ab2_mask_in_comp.py")
+        with open(path, "w") as fh:
+            fh.write(text.replace('HERE = os.path.dirname(os.path.abspath(__file__))', f'HERE = {HERE!r}'))
+        spec = importlib.util.spec_from_file_location("main_f1a39ab2_mask_in_comp", path)
+        main = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(main)
+        cases = (("off", OFF, False), ("chain", CHAIN, False), ("firmed", {**CHAIN, "matte_floor": 0.15, "matte_ceiling": 0.6}, False),
+                 ("plate", {**CHAIN, "scene_gain_r": 0.701, "scene_gain_g": 0.724, "scene_gain_b": 0.679, "shadow": 0.72}, True),
+                 ("sky", {**CHAIN, "sky_r": SKY_HAZE[0], "sky_g": SKY_HAZE[1], "sky_b": SKY_HAZE[2], "sky_amount": 1}, False))
+        for plate_name, plate_of in (("noise", None), ("sky", sky_plate)):
+            for name, settings, cast in cases:
+                ours, theirs = (make_job(os.path.join(self.folder, f"{who}-{plate_name}-{name}"), plate_of=plate_of, edit=lifted()) for who in ("ours", "main"))
+                if cast:
+                    ours["shadow"] = shadow_pass(os.path.join(self.folder, f"ours-{plate_name}-{name}"), 3, a_band)
+                    theirs["shadow"] = shadow_pass(os.path.join(self.folder, f"main-{plate_name}-{name}"), 3, a_band)
+                run(ours, settings)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main.run(types.SimpleNamespace(settings=json.dumps({k: v for k, v in settings.items() if k != "contact"}), **{k: v for k, v in theirs.items() if k not in ("relight", "match")}))
+                for n in (1, 2, 3):
+                    self.assertEqual(hashlib.sha256(frame_bytes(ours, n)).hexdigest(), hashlib.sha256(frame_bytes(theirs, n)).hexdigest(), f"{plate_name}, {name}, frame {n}")
 
 
 if __name__ == "__main__":

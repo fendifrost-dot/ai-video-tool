@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TABLE_NOTES, TOOLS } from "./contract.ts";
 import { KNOWN_TABLES } from "./catalog.generated.ts";
 import { BUILT_SET_TOOLS, BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
+import { MASK_IN_LIGHT_KEYS, MASK_IN_MATCH_NOT_MEASURED } from "../_shared/maskIn.ts";
 
 const PID = "295ebf3f-3d92-449c-be13-e2b0f8b3fbc3";
 const SET = "7d1b3f0e-52a4-4a0e-9a53-0f6f5c1f6a11";
@@ -91,15 +92,24 @@ const jobRow = { id: JOB, status: "complete", progress: 1, error: null };
 
 describe("built set mcp tools", () => {
   it("are on the server's list, say what they are and what they cost, and their table is known", () => {
-    expect(BUILT_SET_TOOL_NAMES).toEqual(["set_plan_save", "set_plan_get", "queue_set_build"]);
+    expect(BUILT_SET_TOOL_NAMES).toEqual(["set_plan_save", "set_plan_get", "queue_set_build", "set_light_get", "set_light_save"]);
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(BUILT_SET_TOOL_NAMES));
     for (const tool of BUILT_SET_TOOLS) {
       expect(tool.description).toMatch(/\$0/);
-      expect(tool.description).toMatch(/modelled as real geometry from a stored plan/);
+      // the three plan tools say what a built set is; the two light tools say what the light record is
+      if (!tool.name.startsWith("set_light_")) expect(tool.description).toMatch(/modelled as real geometry from a stored plan/);
       // the tool builds a set; it does not judge one
       expect(tool.description).not.toMatch(/approved|verified/i);
     }
-    const [save, get, queue] = BUILT_SET_TOOLS;
+    const [save, get, queue, lightGet, lightSave] = BUILT_SET_TOOLS;
+    expect(lightGet.inputSchema.required).toEqual(["project_id", "set_id"]);
+    expect(lightSave.inputSchema.required).toEqual(["project_id", "set_id", "light"]);
+    expect(lightSave.description).toMatch(/kept beside the plan and not part of it \(saving it changes no plan, no revision and no build\)/);
+    expect(lightSave.description).toMatch(/Every field is optional, an unknown field is refused and every number is held to its bounds/);
+    for (const key of MASK_IN_LIGHT_KEYS as string[]) expect(lightSave.description).toContain(`${key} (`);
+    // the sky is the sky of the finished frame, and what a match does not measure is said on both
+    expect(lightSave.description).toMatch(/sky_rgb \(the scene's sky colour as it should read in the FINISHED frame \(after the scene gain\)/);
+    for (const tool of [lightGet, lightSave]) expect(tool.description).toContain(MASK_IN_MATCH_NOT_MEASURED);
     expect(save.inputSchema.required).toEqual(["project_id", "name", "plan"]);
     expect(save.description).toMatch(/workers\/blender\/README\.md under "A built set"/);
     expect(save.description).toMatch(/Nothing is built or rendered by this call/);
@@ -213,5 +223,49 @@ describe("built set mcp tools", () => {
     await expect(runBuiltSetTool(fakeUser(tables), "set_plan_get", { project_id: PID, set_id: "../x" })).rejects.toThrow(/set_id must be a uuid/);
     await expect(runBuiltSetTool(fakeUser(tables), "set_plan_get", { project_id: PID, set_id: "00000000-0000-4000-8000-0000000000ee" })).rejects.toThrow(/set not found in this project/);
     await expect(runBuiltSetTool(fakeUser(tables), "nope", { project_id: PID })).rejects.toThrow(/unknown tool/);
+  });
+
+  it("reads a set's light record, and says when it has none", async () => {
+    const light = { sky_rgb: [0.67, 0.724, 0.76], shadow: 0.72, contact: 0.4, note: "the approved shot" };
+    const user = fakeUser({ built_sets: [{ ...setRow, light_match: light }] });
+    const got = (await runBuiltSetTool(user, "set_light_get", { project_id: PID, set_id: SET })) as Row;
+    expect(got).toMatchObject({ project_id: PID, set_id: SET, light, cost_usd: 0, not_measured: MASK_IN_MATCH_NOT_MEASURED });
+    expect(Object.keys(got.fields as Row).sort()).toEqual([...(MASK_IN_LIGHT_KEYS as string[])].sort());
+    expect(got.next).toMatch(/queue_mask_in with options\.match true takes from this record every look number the render does not give/);
+    // it reads, and asks no door
+    expect(user.calls).toEqual([]);
+    expect(user.selects[0]).toMatchObject({ table: "built_sets", columns: "id, name, plan_revision, light_match" });
+    const none = (await runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_light_get", { project_id: PID, set_id: SET })) as Row;
+    expect(none.light).toBe(null);
+    expect(none.next).toMatch(/This set has no light record: a mask-in that asks to match the scene is refused until set_light_save stores one/);
+    await expect(runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_light_get", { project_id: PID, set_id: OLDER })).rejects.toThrow(/set not found in this project/);
+  });
+
+  it("stores a light record through the owner's door once it passes, clears it with null, and names each fault before the database is asked", async () => {
+    const light = { sky_rgb: [0.67, 0.724, 0.76], shadow: 0.72, contact: 0.4 };
+    const user = fakeUser({ built_sets: [setRow] }, { data: light, error: null });
+    const saved = (await runBuiltSetTool(user, "set_light_save", { project_id: PID, set_id: SET, light })) as Row;
+    expect(user.calls).toEqual([{ fn: "set_light_save", args: { p_set_id: SET, p_light: light } }]);
+    expect(saved).toMatchObject({ set_id: SET, light, cost_usd: 0 });
+    const cleared = fakeUser({ built_sets: [{ ...setRow, light_match: light }] }, { data: null, error: null });
+    const gone = (await runBuiltSetTool(cleared, "set_light_save", { project_id: PID, set_id: SET, light: null })) as Row;
+    expect(cleared.calls).toEqual([{ fn: "set_light_save", args: { p_set_id: SET, p_light: null } }]);
+    expect(gone.light).toBe(null);
+    // an unknown field, a number out of bounds, a string of JSON and a missing record are each refused in words, with no door asked
+    for (const [bad, said] of [
+      [{ zoom: 1 }, /The light record was not stored\. zoom is not a field of a set's light record/],
+      [{ shadow: 2 }, /The light record was not stored\. shadow must be a number from 0 to 0\.9/],
+      ["{}", /light must be an object \(the record itself, not a string of JSON\), or null to clear it/],
+    ] as [unknown, RegExp][]) {
+      const asked = fakeUser({ built_sets: [setRow] });
+      await expect(runBuiltSetTool(asked, "set_light_save", { project_id: PID, set_id: SET, light: bad })).rejects.toThrow(said);
+      expect(asked.calls).toEqual([]);
+    }
+    await expect(runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_light_save", { project_id: PID, set_id: SET })).rejects.toThrow(/light is required: the record itself, or null to clear it/);
+    // a set of another project is not found before the door is asked; the door's own refusal is passed on as it is
+    const other = fakeUser({ built_sets: [{ ...setRow, project_id: "00000000-0000-4000-8000-0000000000ee" }] });
+    await expect(runBuiltSetTool(other, "set_light_save", { project_id: PID, set_id: SET, light })).rejects.toThrow(/set not found in this project/);
+    expect(other.calls).toEqual([]);
+    await expect(runBuiltSetTool(fakeUser({ built_sets: [setRow] }, { data: null, error: { message: "built set not found" } }), "set_light_save", { project_id: PID, set_id: SET, light })).rejects.toThrow(/built set not found/);
   });
 });

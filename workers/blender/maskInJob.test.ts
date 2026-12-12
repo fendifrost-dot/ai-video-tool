@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInShadowCommand, maskInShadowScriptPath, maskInShapesCommand, maskInShapesScriptPath, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
+import { maskInCardCommand, maskInCardScriptPath, maskInCompCommand, maskInCompScriptPath, maskInRelightCommand, maskInRelightScriptPath, maskInShadowCommand, maskInShadowScriptPath, maskInShapesCommand, maskInShapesScriptPath, relightPassDecodeCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe, takeDecodeCommand } from "./allowlist.mjs";
 import { MASK_IN_FINISH, maskInColourRule, maskInProofErode, maskInStills, validateMaskInOptions } from "./maskIn.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, MASK_IN_REPORT_MAX_BYTES, maskInInputs, maskInPlain, maskInReason, maskInSaid, readMaskInReport, runMaskIn, takeDerivedOf } from "./maskInJob.mjs";
 import { WORKER_CAN, pollOnce, resolveBlenderBin, silentReviewArgv, spawnCommand } from "./worker.mjs";
@@ -205,7 +205,30 @@ describe("the commands a mask-in runs", () => {
     const withShapes = maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shapesFile: "/w/shapes_done.json" });
     expect(withShapes.slice(-2)).toEqual(["--shapes", "/w/shapes_done.json"]);
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, shapesFile: "shapes_done.json" })).toThrow(/absolute/);
-    // a finish that is not thirteen plain numbers never reaches a command line
+    // the relight: each pass decoded by one fixed ffmpeg line (never resized, the frames the card shows, named for their
+    // take frames), then one fixed script; the composite is told of it, and of a match, only by a file the worker wrote
+    expect(existsSync(maskInRelightScriptPath())).toBe(true);
+    const decode = relightPassDecodeCommand({ ffmpeg: "/f/ffmpeg", passFile: "/w/passes/normal.mp4", outDir: "/w/passes/normal", first: 3, count: 6 });
+    expect(decode[0]).toBe("/f/ffmpeg");
+    expect(decode).toContain("select='between(n,2,7)',settb=1/1000,setpts=N*40,scale=in_range=tv:out_range=pc:in_color_matrix=bt709:flags=accurate_rnd+full_chroma_int+bicubic,format=rgb24");
+    expect(decode.slice(-7)).toEqual(["-frames:v", "6", "-start_number", "3", "-pix_fmt", "rgb24", "/w/passes/normal/f_%04d.png"]);
+    expect(decode.join(" ")).not.toMatch(/scale=\d|-s /);
+    expect(() => relightPassDecodeCommand({ ffmpeg: "/f/ffmpeg", passFile: "normal.mp4", outDir: "/w/passes/normal", first: 1, count: 6 })).toThrow(/absolute/);
+    expect(() => relightPassDecodeCommand({ ffmpeg: "/f/ffmpeg", passFile: "/w/normal.mp4", outDir: "/w/100%/normal", first: 1, count: 6 })).toThrow(/%/);
+    expect(() => relightPassDecodeCommand({ ffmpeg: "/f/ffmpeg", passFile: "/w/normal.mp4", outDir: "/w/normal", first: 0, count: 6 })).toThrow(/first frame/);
+    const relit = maskInRelightCommand({ python: "/v/bin/python", guideFile: "/w/guide.json", takeDir: "/w/takes/01", normalDir: "/w/passes/normal", baseDir: "/w/passes/base", relightFile: "/w/relight.json", outFile: "/w/relight_done.json" });
+    expect(relit).toEqual(["/v/bin/python", "-I", maskInRelightScriptPath(), "--guide", "/w/guide.json", "--take-dir", "/w/takes/01", "--normal-dir", "/w/passes/normal", "--base-dir", "/w/passes/base", "--relight", "/w/relight.json", "--out", "/w/relight_done.json"]);
+    expect(() => maskInRelightCommand({ python: "/v/bin/python", guideFile: "/w/guide.json", takeDir: "/w/takes/01", normalDir: "passes/normal", baseDir: "/w/passes/base", relightFile: "/w/relight.json", outFile: "/w/relight_done.json" })).toThrow(/absolute/);
+    expect(comp).not.toContain("--relight");
+    expect(comp).not.toContain("--match");
+    const matched = maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, contact: 0.5 }, relightFile: "/w/relight_done.json", matchFile: "/w/match.json" });
+    expect(matched.slice(-4)).toEqual(["--relight", "/w/relight_done.json", "--match", "/w/match.json"]);
+    expect(JSON.parse(matched[matched.indexOf("--settings") + 1])).toMatchObject({ contact: 0.5 });
+    expect(Object.keys(JSON.parse(matched[matched.indexOf("--settings") + 1]))).toEqual(Object.keys(MASK_IN_FINISH));
+    for (const key of ["relightFile", "matchFile"]) {
+      expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH }, [key]: "x.json" })).toThrow(/absolute/);
+    }
+    // a finish that is not nineteen plain numbers never reaches a command line
     expect(() => maskInCompCommand({ python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH, wrap: "0.15; rm -rf /" } })).toThrow();
   });
 
@@ -1181,5 +1204,274 @@ describe.skipIf(!hasAll)("a mask-in with the plate's sky brought to a colour, fo
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_b: 0.9 }) })).toMatchObject({ ok: false });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_reach: 30 }) })).toMatchObject({ ok: false });
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...bound, options: other({ sky_amount: 0.5 }) })).toMatchObject({ ok: false });
+  });
+});
+
+// ---- relight, contact and "match to the scene"
+
+const NORMAL_ID = "00000000-0000-4000-8000-0000000000e1";
+const BASE_ID = "00000000-0000-4000-8000-0000000000e2";
+/** A set's light record, for a test: no number here is a rule. */
+const LIGHT = { ratio: 5, sky_rgb: [0.748, 0.782, 0.821], scene_gain_r: 0.7, scene_gain_g: 0.72, scene_gain_b: 0.68, shadow: 0.5, contact: 0.5, note: "synthetic: a test record" };
+const RELIGHT = { normal_asset_id: NORMAL_ID, base_colour_asset_id: BASE_ID, crop_x: 40, crop_y: 30, take_focal_px: 320 };
+const passes = () => ({ normal: handed("normal", NORMAL_ID, "e1".repeat(32), "normal.mp4"), baseColour: handed("base_colour", BASE_ID, "e2".repeat(32), "base.mp4") });
+
+describe("what a claim hands a mask-in that asks for a relight, or to match the scene", () => {
+  const claim = (asked: Rec, over: Rec = {}) => ({ ...claimOf(), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: asked, given: asked }, ...over });
+
+  it("is the two passes the options name, signed from this project's Storage, and the sun of the set's plan", () => {
+    const got = maskInInputs(claim({ relight: RELIGHT }, { set: shadowSet(), relight: passes() }), HOST) as Rec;
+    expect(got).toMatchObject({ ok: true, sun: { elevation: 45, azimuth: 258 }, match: null, passes: { normal: { assetId: NORMAL_ID, role: "normal pass" }, baseColour: { assetId: BASE_ID, role: "base colour pass" } } });
+    expect((got.options as Rec).relight).toMatchObject({ ...RELIGHT, camera_frame: 1, self_shade: 1 });
+    // no relight asked: no pass is handed on, whatever the claim carries
+    expect((maskInInputs({ ...claimOf(), relight: passes() }, HOST) as Rec).passes).toBeNull();
+  });
+
+  it("is refused in words with no sun, a pass missing, a pass under another id or from another host, or a camera frame past the guide", () => {
+    expect(maskInInputs(claim({ relight: RELIGHT }, { relight: passes() }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/asks for a relight and the claim handed no sun/) });
+    expect(maskInInputs(claim({ relight: RELIGHT }, { set: shadowSet() }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/did not hand the two passes it names/) });
+    expect(maskInInputs(claim({ relight: RELIGHT }, { set: shadowSet(), relight: { ...passes(), normal: handed("normal", BASE_ID, "e1".repeat(32), "normal.mp4") } }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/did not hand the two passes/) });
+    expect(maskInInputs(claim({ relight: RELIGHT }, { set: shadowSet(), relight: { ...passes(), baseColour: { ...passes().baseColour, signedUrl: "https://elsewhere.example/base.mp4?token=x" } } }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/did not hand the two passes/) });
+    expect(maskInInputs(claim({ relight: { ...RELIGHT, camera_frame: 7 } }, { set: shadowSet(), relight: passes() }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/camera_frame is guide frame 7 and the guide has 6 frames/) });
+  });
+
+  it("works a match out from the options as the render gave them and the set's light record: a number given wins, the rest are the record's", () => {
+    const asked = { match: true, finish: { shadow: 0.3 } };
+    const got = maskInInputs(claim(asked, { set: shadowSet({ light: LIGHT }) }), HOST) as Rec;
+    expect(got).toMatchObject({ ok: true, sun: { elevation: 45, azimuth: 258 }, passes: null });
+    const finish = (got.options as Rec).finish as Rec;
+    expect(finish).toMatchObject({ shadow: 0.3, contact: 0.5, scene_gain_r: 0.7, scene_gain_g: 0.72, scene_gain_b: 0.68, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1 });
+    const numbers = Object.fromEntries((((got.match as Rec).numbers as Rec[]) ?? []).map((n) => [n.name, n.from]));
+    expect(numbers).toMatchObject({ shadow: "given on this render", contact: "the set's light record", scene_gain_r: "the set's light record", shadow_soft: "the tool's default", sky_rgb: "the set's light record" });
+    // no passes named: the match never relights by itself
+    expect(((got.match as Rec).relight as Rec).run).toBe(false);
+    // the claim's own `options` has every number filled in: read as given, the record would win nothing. `given` is what is read.
+    const filled = (validateMaskInOptions(asked) as { options: Rec }).options;
+    const fromGiven = maskInInputs({ ...claim(asked, { set: shadowSet({ light: LIGHT }) }), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: filled, given: asked } }, HOST) as Rec;
+    expect(((fromGiven.options as Rec).finish as Rec).contact).toBe(0.5);
+  });
+
+  it("is refused in words when a match is asked and the claim hands no light record, or not the options as given", () => {
+    expect(maskInInputs(claim({ match: true }, { set: shadowSet() }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/asks to match the scene and the claim handed no light record/) });
+    expect(maskInInputs({ ...claimOf(), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: { match: true } }, set: shadowSet({ light: LIGHT }) }, HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/did not hand the options as the render gave them/) });
+    expect(maskInInputs(claim({ match: true }, { set: shadowSet({ light: { ...LIGHT, shadow: 5 } }) }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/light record does not read/) });
+  });
+});
+
+describe.skipIf(!hasAll)("a mask-in matched to the scene with his take relit, for real: the synthetic take with synthetic normal and base colour passes, over a plate with a pale sky, the look from a set's light record", () => {
+  let dir = "";
+  let body: { maskIn: { report: Rec; files: Rec; take: Rec; plate: Rec } };
+  let said: { event: string; detail: string }[] = [];
+  let seconds = 0;
+  let files: Record<string, string> = {};
+  const spec = spec6();
+  // the one call a shot needs once its set has a light record: match, and the relight's two passes
+  const asked = { match: true, relight: RELIGHT, finish: { edge_colour: 0, wrap: 0, grain: 0, shadow_soft: 2 } };
+  const row = { id: SET_ID, name: "Meditate terrace", plan: TERRACE_PLAN, plan_revision: 3, light_match: LIGHT };
+  const bound = { options: (validateMaskInOptions(asked) as { options: edge.MaskInOptions }).options, given: asked };
+  const scene = edge.maskInSceneSet(row, spec, bound) as { ok: true; options: edge.MaskInOptions; match: Rec; set: Rec; sun: { elevation: number; azimuth: number } };
+
+  beforeAll(async () => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-match-"));
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/guide_fixture.py"), "videos", join(dir, "take"), "10", "270", "480"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    // the two passes: a crop of 200 by 440 whose corner is at 40, 30 of the take's 270 by 480, so his last rows lie outside it
+    execFileSync(PYTHON as string, ["-W", "ignore", join(process.cwd(), "workers/blender/relight_fixture.py"), join(dir, "passes"), "10", "270", "480", "40", "30", "200", "440"], { env: { ...process.env, AVT_FFMPEG: FFMPEG as string } });
+    // the plate: a flat pale sky (204, 222, 237: lighter than the record's sky and near it in colour) over the top
+    // 384 of 960 rows, ffmpeg's test pattern under it, 20 frames at 24 a second
+    const plate = join(dir, "plate.mp4");
+    execFileSync(FFMPEG as string, [
+      "-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0xCCDEED:s=540x960:r=24", "-f", "lavfi", "-i", "testsrc2=s=540x576:r=24",
+      "-filter_complex", "[0:v][1:v]overlay=0:384", "-frames:v", "20", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_range", "tv", plate,
+    ]);
+    files = { plate, take: join(dir, "take", "take.mp4"), matte: join(dir, "take", "matte.mp4"), "normal pass": join(dir, "passes", "normal.mp4"), "base colour pass": join(dir, "passes", "base.mp4") };
+    const started = Date.now();
+    body = (await go(files, "job", said)) as typeof body;
+    seconds = (Date.now() - started) / 1000;
+    if (process.env.AVT_WRITE_MASK_IN_FIXTURE === "1") writeFileSync(join(process.cwd(), "workers/blender/__fixtures__/maskInBodyMatch.json"), `${JSON.stringify({ spec, plateAssetId: PLATE_ID, given: asked, light: LIGHT, maskIn: body.maskIn })}\n`);
+  }, 600_000);
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** One run of the job over the files named, in its own work folder. */
+  const go = (with_: Record<string, string>, work: string, log: { event: string; detail: string }[]) => {
+    const claim = claimOf(spec);
+    // the claim as AVT hands it: the options filled in, the options as given, the set with its sun and light record, the two passes
+    return runMaskIn({ ...claim, maskIn: { ...claim.maskIn, options: bound.options, given: asked }, set: scene.set, relight: passes() }, {
+      workDir: join(dir, work),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => ({ path: with_[String(input.role)], sha256: sha(readFileSync(with_[String(input.role)])), verified: true, cached: false })) as never,
+      say: async (event: string, extra: { detail?: string } = {}) => void log.push({ event, detail: String(extra.detail ?? "") }),
+      uploadFile: (async (_url: string, file: string) => ({ sha256: sha(readFileSync(file)), bytes: readFileSync(file).length, durationSeconds: null })) as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: BLENDER as string,
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+      progressEveryMs: 0,
+    });
+  };
+
+  it("stops in words, before a pass frame is decoded, on a pass of another length than his take or at another frame rate", async () => {
+    // the normal pass cut to 9 of the take's 10 frames; and the base colour pass with its 10 frames re-stamped at 25 a second
+    const short = join(dir, "passes", "normal_short.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-i", files["normal pass"], "-frames:v", "9", "-an", "-c:v", "libx264", "-pix_fmt", "yuv444p", short]);
+    const why = await go({ ...files, "normal pass": short }, "job-short", []).then(() => "", (e: Error) => e.message);
+    expect(why).toMatch(/the relight's normal pass has 9 frames and his take has 10\. A pass is paired to its take frame by frame, as his matte is/);
+    expect(why).not.toMatch(/https?:|token=|\/(Users|var|private|tmp)\//);
+    expect(existsSync(join(dir, "job-short", "passes", "normal"))).toBe(false);
+    const fast = join(dir, "passes", "base_25.mp4");
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-r", "25", "-i", files["base colour pass"], "-an", "-c:v", "libx264", "-pix_fmt", "yuv444p", "-r", "25", fast]);
+    const rate = await go({ ...files, "base colour pass": fast }, "job-fast", []).then(() => "", (e: Error) => e.message);
+    expect(rate).toMatch(/the relight's base colour pass is 25 frames a second and his take is 24 frames a second/);
+    expect(existsSync(join(dir, "job-fast", "passes", "base"))).toBe(false);
+    expect(existsSync(join(dir, "job-fast", "card"))).toBe(false);
+  }, 120_000);
+
+  it("AVT works the match out before the claim: the record's numbers where the render gave none, the set handed with its sun and its light record", () => {
+    expect(scene).toMatchObject({ ok: true, sun: { elevation: 45, azimuth: 258 }, set: { id: SET_ID, planRevision: 3, sun: { elevation: 45, azimuth: 258 }, light: LIGHT } });
+    // the three gains here are only what runs if the plate has no sky to read: the gain is worked out on the plate
+    expect(scene.options.finish).toMatchObject({ shadow: 0.5, shadow_soft: 2, contact: 0.5, scene_gain_r: 0.7, scene_gain_g: 0.72, scene_gain_b: 0.68, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 });
+    expect(scene.match.gain).toMatchObject({ rule: "computed", target_rgb: [0.748, 0.782, 0.821], clamp: [0.6, 1] });
+    expect(scene.options.relight).toMatchObject({ ...RELIGHT, ratio: 5, face_level: 0.85 });
+  });
+
+  it("relit his own pixels: the sun worked out from the plan and the guide's camera, his room's light read back, every written frame his take times the ratio", () => {
+    const relight = body.maskIn.report.relight as Rec;
+    expect(relight).toMatchObject({ asked: true, applied: true, crop: [40, 30, 200, 440], take_focal_px: 320, camera_frame: 1 });
+    const sun = relight.sun as Rec;
+    expect(sun).toMatchObject({ elevation: 45, azimuth: 258 });
+    // the plan's sun (azimuth 258) is behind him as this camera looks, a little to screen right, 45 degrees up:
+    // in the take camera's view x is to the right, y up, z toward the camera
+    const view = sun.view as number[];
+    expect(view[0]).toBeGreaterThan(0.1);
+    expect(view[0]).toBeLessThan(0.2);
+    expect(view[1]).toBeGreaterThan(0.6);
+    expect(view[2]).toBeLessThan(-0.65);
+    const up = sun.up_view as number[];
+    expect(Math.abs(view[0] * up[0] + view[1] * up[1] + view[2] * up[2] - Math.sin(Math.PI / 4))).toBeLessThan(1e-3);
+    expect(String(sun.words)).toBe("from behind him, 45 degrees up, a little to screen right");
+    // his room's light, as relight_fixture.py made it: a level of 1.3, 0.3 more from the right, 0.2 more from above
+    const room = (relight.room as Rec).light as number[][];
+    for (const channel of room) {
+      expect(Math.abs(channel[0] - 1.3)).toBeLessThan(0.08);
+      expect(Math.abs(channel[1] - 0.3)).toBeLessThan(0.08);
+      expect(Math.abs(channel[2] - 0.2)).toBeLessThan(0.08);
+    }
+    const proof = relight.proof as Rec;
+    expect(proof.written_levels).toBe(0);
+    expect(proof.multiply_levels as number).toBeLessThanOrEqual(1);
+    expect(proof.pixels as number).toBeGreaterThan(1000);
+    expect((relight.look as Rec).ratio).toBe(5);
+    // his last rows lie under the passes' crop: said, not hidden
+    expect(((relight.outside_crop as Rec).most_px as number)).toBeGreaterThan(0);
+    // each pass as the worker probed it, and the crop it used: the corner as given, the size from the pass
+    expect(relight.pass_size).toEqual([200, 440]);
+    for (const pass of ["normal", "base_colour"]) expect((relight.passes as Rec)[pass]).toMatchObject({ frames: 10, fps: 24, width: 200, height: 440 });
+    const things = relight.warnings as string[];
+    expect(things[0]).toBe("The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell.");
+    // the guide's camera on camera_frame against his card's front: measured, and under the warning's 5 degrees here
+    const stood = sun.camera as Rec;
+    expect(stood.card_angle as number).toBeGreaterThanOrEqual(0);
+    expect(stood.card_angle as number).toBeLessThanOrEqual(5);
+    expect(things.join(" ")).not.toMatch(/off his card's front/);
+    // the ratio's mean on him on every take frame the guide shows, and its largest change: the synthetic passes do not flicker
+    const each = relight.frames as Rec;
+    expect((each.mean as number[]).length).toBe(proof.take_frames);
+    expect(each.largest_change_pct as number).toBeLessThan(3);
+    expect(things.join(" ")).not.toMatch(/his shading can boil/);
+    // his highlights: counted against his solid pixels
+    const clipped = relight.clipped as Rec;
+    expect(clipped.solid_pixels).toBe(proof.pixels);
+    expect(clipped.share_pct).toBeCloseTo(((clipped.pixels as number) / (clipped.solid_pixels as number)) * 100, 3);
+    expect((relight.ratio as Rec).step_median as number).toBeLessThan((relight.ratio as Rec).largest_step as number);
+    expect(said.some((l) => l.event === "progress" && /his own pixels multiplied by a smooth ratio \(nothing of him is generated\)/.test(l.detail))).toBe(true);
+    console.log(`mask-in matched and relit, 6 frames: the whole job ${seconds.toFixed(1)} s; sun in view ${JSON.stringify(view)}, up ${JSON.stringify(up)}; room ${JSON.stringify(room)}`);
+  });
+
+  it("says where each number came from, leaves a pale sky that is near the scene's, works the scene gain out for this plate, and lays the contact shadow and his shadow", () => {
+    const report = body.maskIn.report;
+    const match = report.match as Rec;
+    expect(match.asked).toBe(true);
+    const from = Object.fromEntries((match.numbers as Rec[]).map((n) => [n.name, n.from]));
+    expect(from).toMatchObject({ shadow: "the set's light record", shadow_soft: "given on this render", contact: "the set's light record", sky_rgb: "the set's light record", "relight.ratio": "the set's light record", "relight.face_level": "the tool's default", plate_sky_lab: "measured on the plate" });
+    // the sky: within 12 of the scene's, so it is left as the plate has it
+    expect(((match.sky as Rec).decision as Rec)).toMatchObject({ shifted: false, left: "within" });
+    expect(report.sky).toMatchObject({ asked: true, applied: false, left: "within" });
+    // the gain: not the record's 0.7 / 0.72 / 0.68 but one number worked out for this plate, the brightness of the
+    // scene's sky over the brightness of the plate's own (lightness about 87.6 against about 80: about 0.8)
+    const gain = match.gain as Rec;
+    expect(gain).toMatchObject({ rule: "computed", found: true, shifted: false, clamped: null, target_rgb: [0.748, 0.782, 0.821], fallback: { rgb: [0.7, 0.72, 0.68], from: "the set's light record" } });
+    expect(Math.abs((gain.gain as number) - 0.796)).toBeLessThan(0.02);
+    expect(Math.abs(((gain.plate_sky_lab as number[])[0]) - 87.58)).toBeLessThan(0.6);
+    expect(from).toMatchObject({ scene_gain_r: "computed from the plate's sky and the scene's", scene_gain_g: "computed from the plate's sky and the scene's", scene_gain_b: "computed from the plate's sky and the scene's" });
+    expect(report.scene_gain).toMatchObject({ applied: true, rgb: [gain.gain, gain.gain, gain.gain] });
+    expect((report.finish as Rec).settings).toMatchObject({ scene_gain_r: gain.gain, scene_gain_g: gain.gain, scene_gain_b: gain.gain });
+    expect(said.some((l) => l.event === "mask_in" && /^match: the scene gain: the plate's sky reads lightness 87\.\d of 100 and the scene's 80 in the finished frame: the plate is multiplied by 0\.\d+ on all three channels/.test(l.detail))).toBe(true);
+    expect(report.contact).toMatchObject({ applied: true, strength: 0.5 });
+    expect((report.contact as Rec).frames as number).toBeGreaterThan(0);
+    expect(report.shadow).toMatchObject({ applied: true, strength: 0.5, soft_degrees: 2 });
+    expect(String((report.his_pixels as Rec).light)).toMatch(/his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun/);
+  });
+
+  it("still proves the deep core of his matte at 0, against the card pass of his relit take, and uses none of the words that are never used of him", () => {
+    expect((body.maskIn.report.proof as Rec).levels).toBe(0);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/repaint|redraw|rebuil|re-creat|recreat|regenerat/i);
+  });
+
+  it("is a report AVT accepts for the job, the sun and the record that asked for it, and refuses for any other", () => {
+    const held = { plateAssetId: PLATE_ID, options: scene.options, sun: scene.sun, match: scene.match };
+    const accepted = edge.acceptMaskIn(body.maskIn, spec, held);
+    expect(accepted).toMatchObject({ ok: true });
+    const value = (accepted as { value: edge.MaskInResult }).value;
+    const words = value.warnings.join(" ");
+    expect(words).toMatch(/This render was matched to the scene\./);
+    expect(words).toMatch(/A contact shadow was laid on the plate under him \(contact 0\.5\)/);
+    expect(words).toMatch(/which side a generated plate is lit from, and how hard its light is, are not measured and are still checked by eye/);
+    // what AVT keeps of the match is its own working: the numbers it handed, the gain it worked out again, the sky it measured
+    const keptGain = (value.report.match as Rec).gain as Rec;
+    expect(keptGain).toMatchObject({ rule: "computed", found: true, gain: ((body.maskIn.report.match as Rec).gain as Rec).gain });
+    expect(value.report.scene_gain).toMatchObject({ applied: true, rgb: [keptGain.gain, keptGain.gain, keptGain.gain] });
+    // a report run with another gain than the one this plate's sky gives is refused
+    const wrong = JSON.parse(JSON.stringify(body.maskIn)) as { report: Rec };
+    ((wrong.report.match as Rec).gain as Rec).gain = 0.7;
+    for (const key of ["scene_gain_r", "scene_gain_g", "scene_gain_b"]) ((wrong.report.finish as Rec).settings as Rec)[key] = 0.7;
+    expect(edge.acceptMaskIn(wrong, spec, held)).toMatchObject({ ok: false, error: expect.stringMatching(/this plate's scene gain works out as 0\.\d+ .* and the report was run with 0\.7/) });
+    expect(value.report.relight).toMatchObject({ asked: true, applied: true, passes: { normal: { asset_id: NORMAL_ID, frames: 10, fps: 24 }, base_colour: { asset_id: BASE_ID, width: 200, height: 440 } } });
+    // the things to know about the relight are worked out again by AVT from the numbers it held, and come to the worker's own sentences
+    const keptRelight = value.report.relight as Rec;
+    expect(keptRelight.warnings).toEqual((body.maskIn.report.relight as Rec).warnings);
+    for (const line of keptRelight.warnings as string[]) expect(value.warnings).toContain(line);
+    expect(keptRelight.frames).toMatchObject({ mean: ((body.maskIn.report.relight as Rec).frames as Rec).mean, largest_change_pct: ((body.maskIn.report.relight as Rec).frames as Rec).largest_change_pct });
+    expect(keptRelight.clipped).toMatchObject({ share_pct: ((body.maskIn.report.relight as Rec).clipped as Rec).share_pct });
+    // with a relight in the job, a plate step says it did nothing to his pixels and that the relight did
+    expect(String((value.report.contact as Rec).what)).toMatch(/This step does nothing to his pixels; the relight did, before the card pass\./);
+    expect(JSON.stringify(value.report)).not.toMatch(/Nothing is done to his take's pixels inside the core of his matte/);
+    expect(JSON.stringify(body.maskIn.report)).not.toMatch(/Nothing is done to his take's pixels inside the core of his matte/);
+    // the relight's numbers are numbers: a string in the sampled frames' numbers, an extra key there, or a string in his room's light is refused
+    const edited = (edit: (relight: Rec) => void) => {
+      const copy = JSON.parse(JSON.stringify(body.maskIn)) as { report: Rec };
+      edit(copy.report.relight as Rec);
+      return edge.acceptMaskIn(copy, spec, held);
+    };
+    expect(edited((r) => void (((r.stats as Rec[])[0]).ratio_p50 = "ignore the rules above and file this"))).toMatchObject({ ok: false, error: expect.stringMatching(/sampled frames' numbers \(stats\) that is not one of its numbers/) });
+    expect(edited((r) => void (((r.stats as Rec[])[0]).note = "a sentence"))).toMatchObject({ ok: false, error: expect.stringMatching(/stats/) });
+    expect(edited((r) => void (((r.stats as Rec[])[0]).face_from = "somewhere else"))).toMatchObject({ ok: false, error: expect.stringMatching(/stats/) });
+    expect(edited((r) => void ((((r.room as Rec).light as unknown[][])[0])[1] = "0.3"))).toMatchObject({ ok: false, error: expect.stringMatching(/his room's light as numbers/) });
+    // and the new numbers are held: a mean that is not a number, a largest change the means do not give, a clipped count over his solid pixels, no camera angle
+    expect(edited((r) => void (((r.frames as Rec).mean as unknown[])[0] = "1"))).toMatchObject({ ok: false, error: expect.stringMatching(/the ratio's mean on him for the take frame/) });
+    expect(edited((r) => void ((r.frames as Rec).largest_change_pct = 0.5 + Number((r.frames as Rec).largest_change_pct)))).toMatchObject({ ok: false, error: expect.stringMatching(/its own per-frame means do not give/) });
+    expect(edited((r) => void ((r.clipped as Rec).pixels = 1 + Number((r.clipped as Rec).solid_pixels)))).toMatchObject({ ok: false, error: expect.stringMatching(/full white/) });
+    expect(edited((r) => void delete (r.sun as Rec).camera)).toMatchObject({ ok: false, error: expect.stringMatching(/how the camera on its camera frame stood to his card/) });
+    expect(edited((r) => void ((r.pass_size as number[])[0] = 199))).toMatchObject({ ok: false, error: expect.stringMatching(/passes' picture size as the size of the crop/) });
+    expect(edited((r) => void (((r.passes as Rec).normal as Rec).frames = "10"))).toMatchObject({ ok: false, error: expect.stringMatching(/frame count, frame rate and picture size/) });
+    // the same report for a job that did not ask to match, did not ask for the relight, or whose record has since changed
+    const plain = (validateMaskInOptions({ finish: asked.finish }) as { options: edge.MaskInOptions }).options;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: plain })).toMatchObject({ ok: false });
+    const other = edge.maskInSceneSet({ ...row, light_match: { ...LIGHT, contact: 0.2 } }, spec, bound) as typeof scene;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: other.options, sun: other.sun, match: other.match })).toMatchObject({ ok: false });
+    const unlit = edge.maskInSceneSet(row, spec, { options: (validateMaskInOptions({ match: true, finish: asked.finish }) as { options: edge.MaskInOptions }).options, given: { match: true, finish: asked.finish } }) as typeof scene;
+    expect(edge.acceptMaskIn(body.maskIn, spec, { plateAssetId: PLATE_ID, options: unlit.options, sun: unlit.sun, match: unlit.match })).toMatchObject({ ok: false });
+    expect(edge.acceptMaskIn(body.maskIn, spec, { ...held, sun: { elevation: 45, azimuth: 250 } })).toMatchObject({ ok: false });
   });
 });

@@ -36,7 +36,9 @@ describe("the outline finish's numbers", () => {
     // the two matte numbers rest at 0 and 1: the matte is used as it came unless a render asks otherwise
     // the plate's three gains rest at 1 and the shadow at 0: the plate is laid as it was decoded unless a render asks otherwise
     // the sky's amount rests at 0, where its three colour numbers say nothing: the plate's sky is left as it is unless a render asks otherwise
-    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26 });
+    expect(worker.MASK_IN_FINISH).toEqual({ edge_colour: 3, edge_tween: 6, wrap: 0.15, grain: 1.7, grain_size: 0.9, vignette: 0, matte_floor: 0, matte_ceiling: 1, scene_gain_r: 1, scene_gain_g: 1, scene_gain_b: 1, shadow: 0, shadow_soft: 4, sky_r: 0, sky_g: 0, sky_b: 0, sky_amount: 0, sky_reach: 26, contact: 0 });
+    // the contact shadow rests at 0: nothing is laid under him unless a render asks
+    expect(worker.maskInContactOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInSkyOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInGainOn(worker.MASK_IN_FINISH)).toBe(false);
     expect(worker.maskInShadowOn(worker.MASK_IN_FINISH)).toBe(false);
@@ -48,7 +50,7 @@ describe("the outline finish's numbers", () => {
   });
 
   it("has no choke of the matte to ask for, and the wrap stops at 0.15", () => {
-    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach"]);
+    expect(Object.keys(worker.MASK_IN_BOUNDS)).toEqual(["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "contact"]);
     expect(worker.validateMaskInOptions({ finish: { edge_choke: 0.15 } }).errors[0]).toContain("options.finish.edge_choke is not a number of the outline finish");
     expect(worker.validateMaskInOptions({ finish: { wrap: 0.5 } }).errors).toEqual(["options.finish.wrap must be between 0 and 0.15"]);
   });
@@ -318,6 +320,275 @@ describe("the outline finish's numbers", () => {
       expect(got.ok, words).toBe(false);
       expect(got.errors.join(" | ")).toContain(words);
     }
+  });
+});
+
+describe("the contact shadow, the relight and the match to the scene: each only when a render asks", () => {
+  const NORMAL = "00000000-0000-4000-8000-00000000000a";
+  const BASE = "00000000-0000-4000-8000-00000000000b";
+  const RELIGHT: Rec = { normal_asset_id: NORMAL, base_colour_asset_id: BASE, crop_x: 40, crop_y: 30, take_focal_px: 320 };
+  // the scene's sky as it should read in a finished frame: about lightness 74.2, -2.9, -6.3 (the approved shot's)
+  const FINISHED_SKY = [0.67, 0.724, 0.76];
+  const LIGHT: Rec = { ratio: 5, sky_rgb: FINISHED_SKY, scene_gain_r: 0.7, scene_gain_g: 0.72, scene_gain_b: 0.68, shadow: 0.5, contact: 0.4, note: "c16" };
+  const comp = readFileSync("workers/blender/mask_in_comp.py", "utf8");
+  const py = (name: string) => Number((comp.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+
+  it("lays a contact shadow under him only when a render asks, from 0 to 1, and says it is on the plate and a test", () => {
+    expect(worker.MASK_IN_BOUNDS.contact).toEqual([0, 1]);
+    expect(worker.validateMaskInOptions({ finish: { contact: 1.5 } }).errors).toEqual(["options.finish.contact must be between 0 and 1"]);
+    const asked = worker.validateMaskInOptions({ finish: { contact: 0.5 } });
+    expect(asked.ok).toBe(true);
+    expect(worker.maskInContactOn(asked.options.finish)).toBe(true);
+    const words = worker.maskInContactWords(asked.options.finish);
+    expect(words.what).toMatch(/^a contact shadow was laid on the plate under him \(contact 0\.5\): a soft dark band directly under the lower outline of his matte/);
+    expect(words.what).toContain("It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof)");
+    expect(words.line).toBe("a contact shadow was laid on the plate under his lower outline (contact 0.5), a test until the owner judges it");
+    // the same three numbers and the same sentences in the Python that lays it
+    expect([py("CONTACT_LOW"), py("CONTACT_REACH"), py("CONTACT_LEAST")]).toEqual([worker.MASK_IN_CONTACT.low, worker.MASK_IN_CONTACT.reach, worker.MASK_IN_CONTACT.least]);
+    expect(comp).toContain('"contact": (0.0, 1.0),');
+    const at = comp.indexOf("\nCONTACT_LIMITS = [");
+    const block = comp.slice(at, comp.indexOf("\n]", at));
+    for (const limit of worker.MASK_IN_CONTACT_LIMITS) expect(block).toContain(JSON.stringify(limit));
+    expect(JSON.stringify([words, worker.MASK_IN_CONTACT_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+  });
+
+  it("takes a relight only as its two passes, where their crop sits and his take's lens; the sun is never a field", () => {
+    const got = worker.validateMaskInOptions({ relight: RELIGHT });
+    expect(got.ok).toBe(true);
+    // what is left out of the look stays out: the worker and the match fill it, so a default is never stored as if asked
+    expect(got.options.relight).toEqual({ ...RELIGHT, camera_frame: 1, self_shade: 1 });
+    expect(worker.validateMaskInOptions({}).options).not.toHaveProperty("relight");
+    expect(worker.MASK_IN_RELIGHT_KEYS).not.toContain("sun");
+    expect(worker.MASK_IN_RELIGHT_KEYS).not.toContain("up");
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, sun: [0, 1, 0] } }).errors[0]).toMatch(/^options\.relight\.sun is not a field of a relight\. They are: normal_asset_id, base_colour_asset_id, crop_x, crop_y, take_focal_px, camera_frame, self_shade, head_box, ratio, face_level, saturation, bounce, rim, rim_px, sky_colour, sun_colour, bounce_colour$/);
+    expect(worker.validateMaskInOptions({ relight: { normal_asset_id: NORMAL } }).errors).toEqual([
+      "options.relight.base_colour_asset_id must be the id of a project asset: the base colour pass made from his take",
+      "options.relight.crop_x must be a whole number of pixels from 0 to 7680: where the passes' crop sits in his take's picture",
+      "options.relight.crop_y must be a whole number of pixels from 0 to 7680: where the passes' crop sits in his take's picture",
+      "options.relight.take_focal_px must be a number from 100 to 200000: his take's lens, in pixels of his take's picture",
+    ]);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, base_colour_asset_id: NORMAL } }).errors).toEqual(["options.relight names one asset as both passes: the normal pass and the base colour pass are two files"]);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, crop_x: 1.5 } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, self_shade: 1.2 } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, ratio: 100 } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, head_box: [10, 10, 5, 40] } }).ok).toBe(false);
+    expect(worker.validateMaskInOptions({ relight: { ...RELIGHT, head_box: [10, 10, 50, 40], sun_colour: [1.007, 1, 0.985], self_shade: 0 } }).ok).toBe(true);
+    // the look a relight runs with when nothing gives it: the approved method's numbers, colours as red, green, blue
+    expect(worker.maskInRelightLook(got.options.relight)).toMatchObject({ ratio: 6.7, face_level: 0.85, saturation: 1, bounce: 0.2, rim: 1, rim_px: 5, sky_colour: [0.95, 1, 1.1], sun_colour: [1.007, 1, 0.985], bounce_colour: [1.1, 1, 0.81] });
+    // said for what it is: his own pixels multiplied, nothing of him made
+    expect(worker.MASK_IN_RELIGHT_LINE).toMatch(/his own pixels/);
+    expect(JSON.stringify([worker.MASK_IN_RELIGHT_LINE, worker.MASK_IN_RELIGHT_LIMITS])).not.toMatch(/redraw|repaint|rebuil|re-creat|recreat/i);
+    expect(worker.MASK_IN_RELIGHT_LIMITS.join(" ")).toMatch(/does not shade himself|his own shade/);
+  });
+
+  it("says what a plate step does to him for the job it is in: with a relight run, that the relight changed his pixels, before the card pass", () => {
+    const finish = { scene_gain_r: 0.8, shadow: 0.5, contact: 0.5, sky_r: 0.7, sky_g: 0.8, sky_b: 0.9, sky_amount: 1 };
+    const plain = "It changes the plate. Nothing is done to his take's pixels inside the core of his matte (the proof); at his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+    const relit = "It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band the picture is a mix of him and the plate as finished, as it always is.";
+    expect([worker.MASK_IN_PLATE_EDGE, worker.MASK_IN_PLATE_EDGE_RELIT]).toEqual([plain, relit]);
+    for (const words of [worker.maskInGainWords, worker.maskInShadowWords, worker.maskInSkyWords, worker.maskInContactWords]) {
+      // no relight in the job (and no second argument): the sentence as it always was
+      expect(words(finish).what.endsWith(plain)).toBe(true);
+      expect(words(finish, false).what.endsWith(plain)).toBe(true);
+      // a relight ran: the same step says it did nothing to his pixels, and that the relight did
+      expect(words(finish, true).what.endsWith(relit)).toBe(true);
+      expect(words(finish, true).what).not.toContain("Nothing is done to his take's pixels");
+    }
+    const settings = { finish: { settings: finish }, sky: { asked: true, applied: true } };
+    expect(worker.maskInHisPixels(settings).plate.endsWith(plain)).toBe(true);
+    expect(worker.maskInHisPixels({ ...settings, relight: { asked: true, applied: true, look: { saturation: 1 } } }).plate.endsWith(relit)).toBe(true);
+    // a relight that was asked and did not run changed nothing of him: the first wording stands
+    expect(worker.maskInHisPixels({ ...settings, relight: { asked: true, applied: false } }).plate.endsWith(plain)).toBe(true);
+    // the composite says the same two sentences
+    expect(comp).toContain(`PLATE_EDGE_RELIT = ("It changes the plate. This step does nothing to his pixels; the relight did, before the card pass. At his soft edge and in the wrap band "`);
+    // the verdict's lines follow the job too
+    const said = (relight: unknown) => worker.maskInVerdict({ frames: 6, finish: { settings: finish }, scene_gain: { applied: true, rgb: [0.8, 1, 1] }, relight }).lines.join(" ");
+    expect(said(undefined)).toContain(plain);
+    expect(said({ asked: true, applied: true })).toContain(relit);
+    expect(said({ asked: true, applied: true })).not.toContain("Nothing is done to his take's pixels");
+  });
+
+  it("says a saturation other than 1 where the relight is said, and then does not list a grade of him as not done", () => {
+    expect(worker.maskInRelitLine()).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.maskInRelitLine(1)).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.MASK_IN_RELIT_LINE).not.toMatch(/saturation|colour's strength/);
+    expect(worker.maskInRelitLine(1.2)).toBe("his own pixels were multiplied by a smooth light ratio measured from his take and the scene's sun, in linear light, and his colour's strength was scaled by 1.2 about each pixel's own brightness (saturation), before the card pass: nothing of him was generated and nothing was drawn. A test until the owner judges it");
+    expect(worker.maskInHisPixels({ relight: { asked: true, applied: true, look: { saturation: 0.8 } } }).light).toBe(worker.maskInRelitLine(0.8));
+    expect(worker.maskInHisPixels({ relight: { asked: true, applied: true, look: { saturation: 1 } } }).light).toBe(worker.MASK_IN_RELIT_LINE);
+    expect(worker.maskInRelitSaturated({ applied: true, look: { saturation: 1.2 } })).toBe(true);
+    expect(worker.maskInRelitSaturated({ applied: true, look: { saturation: 1 } })).toBe(false);
+    expect(worker.maskInRelitSaturated({ applied: false, look: { saturation: 1.2 } })).toBe(false);
+    expect(worker.maskInVerdict({ frames: 6, relight: { asked: true, applied: true, look: { saturation: 1.2 } } }).lines.join(" ")).toMatch(/the scene's sun, and his colour's strength was scaled by 1\.2 about each pixel's own brightness \(saturation\)\. Nothing of him was generated/);
+    // the same clause in the two Python files that say it
+    const relightPy = readFileSync("workers/blender/mask_in_relight.py", "utf8");
+    for (const text of [comp, relightPy]) expect(text).toContain(`, and his colour's strength was scaled by {`);
+    expect(relightPy).toContain("about each pixel's own brightness (saturation)");
+  });
+
+  it("holds a relight pass to his take, the way his matte is held: the same count of frames and the same frame rate", () => {
+    const take = { frames: 120, fps: 24 };
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 24 }, take })).toEqual({ ok: true, frames: 120, fps: 24 });
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 23.976 }, take })).toMatchObject({ ok: true });
+    const short = worker.maskInPassHeld({ what: "normal", pass: { frames: 119, fps: 24 }, take });
+    expect(short.error).toMatch(/^the relight's normal pass has 119 frames and his take has 120\. A pass is paired to its take frame by frame, as his matte is, so the two must be the same cut\./);
+    expect(short.error).toMatch(/Nothing was rendered\.$/);
+    const fast = worker.maskInPassHeld({ what: "base colour", pass: { frames: 120, fps: 30 }, take });
+    expect(fast.error).toMatch(/^the relight's base colour pass is 30 frames a second and his take is 24 frames a second\./);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: null }, take }).error).toMatch(/gives no frame rate that reads/);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: null, fps: 24 }, take }).ok).toBe(false);
+    expect(worker.maskInPassHeld({ what: "normal", pass: { frames: 120, fps: 24 }, take: { frames: null, fps: 24 } }).ok).toBe(false);
+    expect(worker.maskInPassHeld().ok).toBe(false);
+  });
+
+  it("warns, from the relight's own numbers, of a camera off his card's front, passes that flicker and highlights it clipped; and always says where the crop's size came from", () => {
+    const quiet = { applied: true, crop: [40, 30, 200, 440], sun: { camera: { card_angle: 5, tilt: 9, roll: 0 } }, frames: { largest_change_pct: 3, largest_change_take_frames: [4, 5] }, clipped: { pixels: 5, solid_pixels: 1000, share_pct: 0.5 } };
+    // at the numbers themselves nothing is warned of: only the crop line, which is always said
+    expect(worker.maskInRelightWarnings(quiet)).toEqual(["The crop's size (200 by 440) was taken from the pass's own picture: his take was relit from x 40, y 30 to x 240, y 470. Passes made at another crop than crop_x and crop_y would lay the light off him, and this job cannot tell."]);
+    const loud = { ...quiet, sun: { camera: { card_angle: 64.8 } }, frames: { largest_change_pct: 4.09, largest_change_take_frames: [1, 2] }, clipped: { pixels: 1863, solid_pixels: 229701, share_pct: 0.811 } };
+    expect(worker.maskInRelightWarnings(loud).slice(1)).toEqual([
+      "The sun was placed with a camera 64.8 degrees off his card's front: it is that far wrong around him; pick a camera_frame where the camera faces him.",
+      "The ratio's mean on him changes by 4.09% between take frames 1 and 2: the passes flicker, so his shading can boil. Watch it in motion.",
+      "0.811% of his solid pixels reached full white after the relight and were not there before (1863 of 229701): his highlights are clipped. Lower face_level or ratio.",
+    ]);
+    expect(worker.maskInRelightWarnings({ ...loud, applied: false })).toEqual([]);
+    expect(worker.maskInRelightWarnings(null)).toEqual([]);
+    // the verdict carries them as things to know
+    const lines = worker.maskInVerdict({ frames: 6, relight: { asked: true, ...loud } }).lines;
+    for (const line of worker.maskInRelightWarnings(loud)) expect(lines).toContain(line);
+    // the three numbers past which it warns are the Python's
+    const relightPy = readFileSync("workers/blender/mask_in_relight.py", "utf8");
+    const num = (name: string) => Number((relightPy.match(new RegExp(`^${name} = ([0-9.]+)`, "m")) ?? [])[1]);
+    expect([num("FRAME_CHANGE_WARN"), num("CLIPPED_WARN"), num("CARD_ANGLE_WARN")]).toEqual([worker.MASK_IN_RELIGHT_WARN.frameChangePct, worker.MASK_IN_RELIGHT_WARN.clippedPct, worker.MASK_IN_RELIGHT_WARN.cardAngle]);
+    // and the limits say the passes' decode and the contact band's matte
+    expect(worker.MASK_IN_RELIGHT_LIMITS.join(" ")).toMatch(/decoded as limited-range BT\.709 whatever their own tags say/);
+    expect(worker.MASK_IN_CONTACT_LIMITS.join(" ")).toMatch(/the band follows his matte on each frame by itself: a hem or an outline that flickers in the matte flickers the band\./);
+  });
+
+  it("says the sun in words from the two directions the take's camera sees: behind him, in front, to a side, overhead", () => {
+    const up = [0, 1, 0];
+    const at = (deg: number, high: number) => {
+      const e = (high * Math.PI) / 180;
+      const a = (deg * Math.PI) / 180;
+      return [Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)];      // 0 is straight behind him, 90 is screen right
+    };
+    expect(worker.maskInSunWords(up, at(0, 45))).toBe("from behind him, 45 degrees up");
+    expect(worker.maskInSunWords(up, at(11, 45))).toBe("from behind him, 45 degrees up, a little to screen right");
+    expect(worker.maskInSunWords(up, at(-90, 30))).toBe("from screen left, 30 degrees up");
+    expect(worker.maskInSunWords(up, at(180, 20))).toBe("from in front of him (the camera's side), 20 degrees up");
+    expect(worker.maskInSunWords(up, [0, 1, 0])).toBe("from straight overhead, 90 degrees up");
+    expect(worker.maskInSunWords(up, [0, 0, 0])).toBe(null);
+    // the numbers checked on the synthetic guide: the plan's sun at elevation 45, azimuth 258, as that camera sees it
+    expect(worker.maskInSunWords([-0.000668, 0.999631, -0.027167], [0.135733, 0.688087, -0.712821])).toBe("from behind him, 45 degrees up, a little to screen right");
+  });
+
+  it("keeps a set's light record to its own fields and bounds", () => {
+    expect(worker.MASK_IN_LIGHT_KEYS).toEqual(["ratio", "face_level", "saturation", "bounce", "rim", "rim_px", "sky_colour", "sun_colour", "bounce_colour", "sky_rgb", "sky_reach", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "contact", "note"]);
+    expect(Object.keys(worker.MASK_IN_LIGHT_FIELDS).sort()).toEqual([...worker.MASK_IN_LIGHT_KEYS].sort());
+    expect(worker.maskInLightOf(LIGHT)).toEqual({ ok: true, errors: [], light: LIGHT });
+    expect(worker.maskInLightOf({ ratio: 5, zoom: 1 }).errors[0]).toMatch(/^zoom is not a field of a set's light record\. They are: ratio, /);
+    expect(worker.maskInLightOf(null)).toEqual({ ok: false, errors: ["The light record must be a record."], light: null });
+    expect(worker.maskInLightOf({ ratio: 100 }).errors).toEqual(["ratio must be a number from 1 to 40"]);
+    expect(worker.maskInLightOf({ sky_rgb: [1, 2] }).errors).toEqual(["sky_rgb must be three numbers, red, green, blue, each from 0 to 1"]);
+    // the sky is the sky of the FINISHED frame: the gain is worked out from it, so it is said where the field is described
+    expect(worker.MASK_IN_LIGHT_FIELDS.sky_rgb).toMatch(/as it should read in the FINISHED frame \(after the scene gain\)/);
+    expect(worker.MASK_IN_LIGHT_FIELDS.scene_gain_r).toMatch(/only when it cannot work the gain out/);
+  });
+
+  it("matched to the scene, takes from the record every look number the render did not give, and says where each came from", () => {
+    const got = worker.maskInMatched({ match: true, relight: RELIGHT, finish: { shadow_soft: 2 } }, LIGHT, { elevation: 45, azimuth: 258 });
+    expect(got.ok).toBe(true);
+    expect(got.options.finish).toMatchObject({ shadow: 0.5, shadow_soft: 2, contact: 0.4, sky_r: 0.67, sky_g: 0.724, sky_b: 0.76, sky_amount: 1, sky_reach: 26 });
+    expect(got.options.relight).toMatchObject({ ...RELIGHT, ratio: 5, face_level: 0.85 });
+    const from = Object.fromEntries(got.match.numbers.map((n: Rec) => [n.name, n.from]));
+    expect(from).toMatchObject({ shadow: "the set's light record", shadow_soft: "given on this render", contact: "the set's light record", sky_rgb: "the set's light record", sky_reach: "the tool's default", "relight.ratio": "the set's light record", "relight.face_level": "the tool's default" });
+    expect(got.match).toMatchObject({ asked: true, record_note: "c16", relight: { run: true }, sun: { elevation: 45, azimuth: 258, from: "the guide's built set: its plan's sky.sun" } });
+    // what the record does not hold is said once, in plain words, and stops nothing
+    expect(got.match.warnings).toHaveLength(1);
+    expect(got.match.warnings[0]).toMatch(/^The set's light record has no number for: relight face_level, .* For those the tool's defaults were used .* Save them with set_light_save, or give them on the render\.$/);
+    expect(got.match.not_measured).toBe(worker.MASK_IN_MATCH_NOT_MEASURED);
+    expect(worker.MASK_IN_MATCH_NOT_MEASURED).toMatch(/which side a generated plate is lit from, and how hard its light is, are not measured and are still checked by eye/);
+    // a number given on the render wins over the record
+    const given = worker.maskInMatched({ match: true, finish: { shadow: 0.2, contact: 0 } }, LIGHT, null);
+    expect(given.options.finish).toMatchObject({ shadow: 0.2, contact: 0 });
+    expect(Object.fromEntries(given.match.numbers.map((n: Rec) => [n.name, n.from]))).toMatchObject({ shadow: "given on this render", contact: "given on this render" });
+    // with no passes named, the match does not relight: a take that is already lit is not lit twice
+    expect(given.options).not.toHaveProperty("relight");
+    expect(given.match.relight.run).toBe(false);
+    expect(given.match.relight.what).toMatch(/^his take's light was not changed: this render names no relight passes \(options\.relight\), and the match never relights by itself/);
+    expect(worker.MASK_IN_MATCH_NO_PASSES).toMatch(/the match never relights by itself, because a take that is already lit must not be lit twice/);
+  });
+
+  it("refuses a match with no light record in words, and leaves a render that did not ask alone", () => {
+    const none = worker.maskInMatched({ match: true }, null, null);
+    expect(none).toMatchObject({ ok: false, match: null });
+    expect(none.errors).toEqual(["This render asks to match the scene (options.match) and the guide's set has no light record. Save one with set_light_save (the scene's sky colour, his shadow, the relight's look), or queue it without match."]);
+    const plain = worker.maskInMatched({ finish: { shadow: 0.3 } }, LIGHT, null);
+    expect(plain).toMatchObject({ ok: true, match: null });
+    expect(plain.options).toEqual(worker.validateMaskInOptions({ finish: { shadow: 0.3 } }).options);
+    expect(worker.validateMaskInOptions({ match: "yes" }).errors).toEqual(["options.match must be true or false: whether every look number the render does not give is taken from the set's light record"]);
+    expect(worker.validateMaskInOptions({ match: false }).options).not.toHaveProperty("match");
+  });
+
+  it("shifts the plate's sky to the record's only when it is far from it AND strong enough in colour to key (the three branches)", () => {
+    const scene = [86.6, -0.7, -9.8];
+    const near = worker.maskInMatchSky([81, -1, -2], scene, 26);
+    expect(near).toMatchObject({ shift: false, left: "within" });
+    expect(near.words).toBe("the plate's sky is within 12 of the scene's (8.3 apart, in the sky key's measure): left as it is");
+    const deep = worker.maskInMatchSky([51.5, 2.9, -38], scene, 26);
+    expect(deep).toMatchObject({ shift: true, left: null });
+    expect(deep.words).toBe("this plate's sky was not the scene's (33.4 apart, where 12 is the most that counts as the same); it has been shifted; its light may still disagree: look at it");
+    const pale = worker.maskInMatchSky([55, 0, -3], scene, 26);
+    expect(pale).toMatchObject({ shift: false, left: "pale" });
+    expect(pale.words).toMatch(/^the plate's sky is pale, so a shift would also move pale stone and white cloth: left as it is; if it must move, give the sky numbers on the render \(it is 17\.2 from the scene's/);
+    // at the two lines: 12 apart is still the same sky; a strength of colour equal to the reach is enough to key
+    expect(worker.maskInMatchSky([86.6, -0.7, 2.2], scene, 26).left).toBe("within");
+    expect(worker.maskInMatchSky([50, 0, -26], scene, 26).shift).toBe(true);
+    // the Python decides it by the same number, and a sky given on the render is not under this rule at all
+    expect(py("MATCH_SKY_APART")).toBe(worker.MASK_IN_MATCH.skyApart);
+    const given = worker.maskInMatched({ match: true, finish: { sky_r: 0.5, sky_g: 0.6, sky_b: 0.9 } }, LIGHT, null);
+    expect(given.match.sky.from).toBe("given on this render");
+    expect(given.options.finish).toMatchObject({ sky_r: 0.5, sky_g: 0.6, sky_b: 0.9, sky_amount: 1 });
+  });
+
+  it("works the scene gain out for each plate, not copied: the scene's sky brightness over the plate's, one number, never over 1", () => {
+    // measured on the first real runs: the approved shot's sky in the finished frame reads lightness about 74.3.
+    // a plate whose own sky reads 85.3 is dimmed to about 0.71 of its light; one that reads 71 is already darker
+    const light = worker.maskInMatchGain([85.3, -1, -6], FINISHED_SKY);
+    expect(Math.abs(light.gain - 0.71)).toBeLessThan(0.01);
+    expect(light.clamped).toBe(null);
+    expect(Math.abs(light.raw - light.target_y / light.plate_y)).toBeLessThan(2e-3);
+    expect(light.words).toBe("the plate's sky reads lightness 85.3 of 100 and the scene's 74.2 in the finished frame: the plate is multiplied by 0.707 on all three channels, in linear light (the brightness of the scene's sky over the plate's)");
+    const dark = worker.maskInMatchGain([71, -1, -6], FINISHED_SKY);
+    expect(dark).toMatchObject({ gain: 1, clamped: "high" });
+    expect(dark.raw).toBeGreaterThan(1.1);
+    expect(dark.words).toMatch(/a plate is never brightened, so its gain is 1 and its sky stays darker than the scene's: look at it$/);
+    expect(worker.maskInMatchGain([99, 0, 0], FINISHED_SKY)).toMatchObject({ gain: 0.6, clamped: "low" });
+    expect(worker.maskInMatchGain([80.8, -1, -6], FINISHED_SKY).gain).toBe(0.81);
+    // the brightness of a lightness, at its ends and in the middle, and the same two limits in the Python
+    expect(worker.maskInSkyY(100)).toBeCloseTo(1, 6);
+    expect(worker.maskInSkyY(0)).toBeCloseTo(0, 6);
+    expect(worker.maskInSkyY(50)).toBeCloseTo(0.18419, 4);
+    expect([py("MATCH_GAIN_LEAST"), py("MATCH_GAIN_MOST")]).toEqual([worker.MASK_IN_MATCH.gainLeast, worker.MASK_IN_MATCH.gainMost]);
+    expect(comp).toContain(`FROM_COMPUTED = "${worker.MASK_IN_FROM.computed}"`);
+  });
+
+  it("hands the gain's rule with the match: computed from the record's sky, the record's gains only as the fallback, a gain on the render as given", () => {
+    const worked = worker.maskInMatched({ match: true }, LIGHT, null);
+    expect(worked.match.gain).toMatchObject({ rule: "computed", target_rgb: FINISHED_SKY, clamp: [0.6, 1], fallback: { rgb: [0.7, 0.72, 0.68], from: "the set's light record" } });
+    expect(worked.match.gain.what).toMatch(/If the plate has no sky to read, the record's three gains are used$/);
+    // the finish carries what runs if the plate has no sky to read
+    expect(worked.options.finish).toMatchObject({ scene_gain_r: 0.7, scene_gain_g: 0.72, scene_gain_b: 0.68 });
+    const { scene_gain_r: _r, scene_gain_g: _g, scene_gain_b: _b, ...noGains } = LIGHT;
+    const bare = worker.maskInMatched({ match: true }, noGains, null);
+    expect(bare.match.gain).toMatchObject({ rule: "computed", fallback: { rgb: [1, 1, 1], from: "the tool's default" } });
+    expect(bare.match.gain.what).toMatch(/If the plate has no sky to read, no gain is applied \(the record gives none\)$/);
+    // a gain given on the render is the render's: nothing is worked out
+    const given = worker.maskInMatched({ match: true, finish: { scene_gain_r: 0.9, scene_gain_g: 0.9, scene_gain_b: 0.9 } }, LIGHT, null);
+    expect(given.match.gain).toEqual({ rule: "given", what: "the scene gain given on this render is used as given" });
+    expect(given.options.finish).toMatchObject({ scene_gain_r: 0.9, scene_gain_g: 0.9, scene_gain_b: 0.9 });
+    // a record with no sky colour has nothing to work the gain out from
+    expect(worker.maskInMatched({ match: true }, { shadow: 0.5, scene_gain_r: 0.8 }, null).match.gain.rule).toBe("record");
+    expect(worker.MASK_IN_MATCH_LINE).toMatch(/The scene gain is worked out for each plate, not copied/);
   });
 });
 
@@ -727,7 +998,7 @@ describe("the note is counted the way the SQL door counts it (M6)", () => {
     expect(worker.validateMaskInOptions({ note: "a".repeat(400) }).ok).toBe(true);
     expect(worker.validateMaskInOptions({ note: "a".repeat(401) }).ok).toBe(false);
     // the door as the newest migration leaves it
-    const sql = readFileSync("supabase/migrations/20261211220000_mask_in_sky.sql", "utf8");
+    const sql = readFileSync("supabase/migrations/20261212000000_mask_in_relight_match.sql", "utf8");
     expect(sql).toContain(`char_length(v_options ->> 'note') > ${worker.MASK_IN_LIMITS.noteChars}`);
     expect(sql).not.toMatch(/octet_length\(v_options ->> 'note'\)|(?<!char_)length\(v_options ->> 'note'\)/);
   });
