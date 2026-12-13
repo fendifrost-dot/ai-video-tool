@@ -10,6 +10,9 @@ export const ARTIST = "aaaaaaaa-0000-4000-8000-00000000000a";
 export const SHOT_PERF = "928ff526-26d3-44cd-b9c9-299590524b9a";
 export const SHOT_PLACE = "50505050-0000-4000-8000-000000000050";
 export const SHOT_PLACE_NO_LIGHT = "51515151-0000-4000-8000-000000000051";
+export const SHOT_PLACE_RACKS = "52525252-0000-4000-8000-000000000052";
+export const RACKS_ANCHOR = "1a6e0000-0000-4000-8000-0000000000a1";
+export const TERRACE_REF = "1a6e0000-0000-4000-8000-0000000000a2";
 
 export const TAKE = "6eea726d-a243-478a-8f4e-09f5b5665b77";
 export const SILENT = "5151e000-0000-4000-8000-0000000000f1";
@@ -54,6 +57,14 @@ export function seed(): Record<string, Record<string, unknown>[]> {
         id: SHOT_PLACE_NO_LIGHT, project_id: P, variation_id: V, spec_key: "c051", shot_type: "b_roll",
         timestamp_start: 86, timestamp_end: 92, updated_at: at(1),
         spec_json: { events: [] },
+        generated_json: null,
+      },
+      {
+        // a terrace shot that points at the place and its props (the board's override names the racks first)
+        id: SHOT_PLACE_RACKS, project_id: P, variation_id: V, spec_key: "c052", shot_type: "b_roll",
+        timestamp_start: 92, timestamp_end: 98, updated_at: at(1),
+        spec_json: { events: [], continuity: { location: "TERRACE", props: ["GONG"] } },
+        override_json: { continuity: { props: ["WEAPON_RACKS", "GONG", "WEAPON_RACKS"] } },
         generated_json: null,
       },
     ],
@@ -119,6 +130,14 @@ export function seed(): Record<string, Record<string, unknown>[]> {
         file_url: "u/p/refs/guards.png", metadata_json: { mime_type: "image/png", bucket: "project-references" },
       },
       {
+        id: RACKS_ANCHOR, project_id: P, user_id: U, asset_type: "generated_still", created_at: at(3),
+        file_url: "u/p/stills/racks_anchor.jpg", metadata_json: { mime_type: "image/jpeg", bucket: "project-references" },
+      },
+      {
+        id: TERRACE_REF, project_id: P, user_id: U, asset_type: "reference_image", created_at: at(3),
+        file_url: "u/p/stills/terrace_wide.jpg", metadata_json: { mime_type: "image/jpeg" },
+      },
+      {
         // another project's clip: under the caller's row policy and the project filter it is never returned
         id: NOT_MINE, project_id: OTHER_P, user_id: "99999999-0000-4000-8000-000000000009", asset_type: "edited_clip", created_at: at(3),
         file_url: "x/q/guides/theirs.mp4", metadata_json: { duration_seconds: 6, mime_type: "video/mp4" },
@@ -135,6 +154,10 @@ export function seed(): Record<string, Record<string, unknown>[]> {
     continuity_entities: [
       { id: "ce000000-0000-4000-8000-000000000001", project_id: P, variation_id: V, kind: "character", cast_role: "primary_artist", artist_id: ARTIST },
       { id: "ce000000-0000-4000-8000-000000000002", project_id: P, variation_id: V, kind: "lighting", key: "TERRACE_DAYLIGHT", description: "Bright hard morning sun on a mountain terrace", constraints: "no dusk, no snow falling, no frost, no lamps" },
+      { id: "ce000000-0000-4000-8000-000000000003", project_id: P, variation_id: V, kind: "prop", key: "WEAPON_RACKS", name: "two wooden weapon racks", description: "Thin spears, crescent-blade halberds, glaives and one trident.", constraints: "Always full.", approved_asset_id: null, reference_asset_ids: [RACKS_ANCHOR] },
+      { id: "ce000000-0000-4000-8000-000000000004", project_id: P, variation_id: null, kind: "location", key: "TERRACE", name: "the monastery terrace", description: "Pale flagstones, a carved balustrade, prayer flags", constraints: null, approved_asset_id: TERRACE_REF, reference_asset_ids: [] },
+      { id: "ce000000-0000-4000-8000-000000000005", project_id: P, variation_id: V, kind: "prop", key: "GONG", name: "the gong", description: "A bronze gong", constraints: null, approved_asset_id: null, reference_asset_ids: [] },
+      { id: "ce000000-0000-4000-8000-000000000006", project_id: P, variation_id: V, kind: "prop", key: "WEAPON_RACKS_OLD", name: "old racks", archived: true, reference_asset_ids: [RACKS_ANCHOR] },
     ],
     character_features: [
       { id: "face0000-0000-4000-8000-000000000001", artist_id: ARTIST, feature_type: "face", label: "neutral", storage_path: "a/faces/neutral.jpg", is_primary: true },

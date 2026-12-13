@@ -16,6 +16,7 @@ methods page; `avt_project_rules_get`).
 | Is a generated clip checked before he sees it? | [`CHECK_GENERATIONS_FOR_REALISM.md`](CHECK_GENERATIONS_FOR_REALISM.md) | Yes. Each moving figure is read on a dense strip of frames before any post. A figure that glides or slides is re-rolled with real strides written into the action text, never posted as a note. |
 | Are the AVT skills read before a step? | [`ALWAYS_CHECK_THE_SKILLS.md`](ALWAYS_CHECK_THE_SKILLS.md) | Always. Every matching skill and its recipe are read, their steps and checks ticked in the chat, and their checks run on the finished file before posting. Non-negotiable. |
 | Is a mask-in laid through the guide's own camera? | [`STATIONARY_ON_THE_PLATE.md`](STATIONARY_ON_THE_PLATE.md) | No. The guide follows the slot's camera; the plate's own camera is solved and put on the mask-in guide; the skill's floor-lock check runs on the result and its numbers go in the post. |
+| Do the place and its props stay the same from shot to shot? | [`SCENE_CONTINUITY.md`](SCENE_CONTINUITY.md) | Yes. Each recurring place or prop has one anchor picture in AVT; every Seedance send carries it; a plate is compared with it before posting, and the shots that break the majority look are re-rendered. |
 
 ## Adding a rule
 
