@@ -19,7 +19,11 @@ would have been a good starting point".
   override first, then the spec) and sends each entity's picture after the caller's own pictures: its approved asset,
   else the first of its references. The words come from the entity's name, description and constraints.
 - The dry run lists `continuity.used` (key, asset, path) and `continuity.skipped` with the reason (no entity, no picture,
-  a character or lighting entity, no room). The job settings record `continuity` (key and asset) for every send.
+  a lighting entity, the primary artist, no room). The job settings record `continuity` (key and asset) for every send.
+- Recurring people are sent the same way from `continuity.characters` (13 Dec 2026): one anchor picture per character,
+  worded as the same person in every shot. The rule and its checks: [`CHARACTER_CONTINUITY.md`](CHARACTER_CONTINUITY.md).
+  How a slot is rolled, read and cut from the good stretches of its rolls:
+  [`../recipes/MONTAGE_FROM_ROLLS.md`](../recipes/MONTAGE_FROM_ROLLS.md).
 - Before this, only the lighting entity was read. Seedance redrew the racks from the place still alone, and they changed
   shot to shot (Meditate: C6, C7, C19, D3 with leaf-head spears; C5, C13a, B1, C3, E12 with the still's spears,
   crescent halberds, glaives and trident).

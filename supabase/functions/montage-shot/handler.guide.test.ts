@@ -21,7 +21,10 @@ import {
   SHOT_PLACE,
   SHOT_PLACE_NO_LIGHT,
   SHOT_PLACE_RACKS,
+  SHOT_PLACE_CAST,
   RACKS_ANCHOR,
+  CAPTAIN_ANCHOR,
+  ARCHER_REF,
   TERRACE_REF,
   SILENT,
   TAKE,
@@ -399,6 +402,81 @@ describe("montage-shot with a guide: scene continuity (Fendi, 13 Dec 2026)", () 
       "@Image3 u/p/stills/terrace_wide.jpg",
       "@Image4 u/p/stills/racks_anchor.jpg",
     ]);
+  });
+
+  const cast = (cont: Record<string, unknown> = {}) => ({
+    projectId: P,
+    shotId: SHOT_PLACE_CAST,
+    guide: { assetId: GUIDE },
+    continuous: { action: ACTION, ...cont },
+  });
+  const CAPTAIN_WORDS =
+    "@Image3 is the guard captain, the same person in every shot of this video (A tall lean man, dark brown skin, a shaved head, a grey robe with a red sash; Carries one long straight-blade spear): the same face, skin tone, build, hair, clothes and weapon as this picture shows, in every frame; never swapped for another person.";
+
+  it("sends each character the shot lists as its anchor picture, worded for a person, and says why the others were not sent (Fendi, 13 Dec 2026)", async () => {
+    world(seed(), USER);
+    const r = await call(handler, { ...cast(), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    // the place, then the board's characters (its list replaces the spec's archer), then the spec's props
+    expect(a.continuity.used.map((c: Json) => [c.key, c.kind, c.assetId, c.path])).toEqual([
+      ["TERRACE", "location", TERRACE_REF, "u/p/stills/terrace_wide.jpg"],
+      ["CAPTAIN", "character", CAPTAIN_ANCHOR, "u/p/stills/captain_anchor.jpg"],
+      ["WEAPON_RACKS", "prop", RACKS_ANCHOR, "u/p/stills/racks_anchor.jpg"],
+    ]);
+    expect(a.continuity.skipped).toEqual([
+      { key: "FENDI", why: "the primary artist: his likeness comes from his face pictures and his takes, never from an entity's still" },
+      { key: "TERRACE_DAYLIGHT", why: "a lighting entity: only locations, characters and props are sent as pictures here" },
+    ]);
+    expect(a.labels.slice(2).map((l: Json) => [l.label, l.path])).toEqual([
+      ["@Image2", "u/p/stills/terrace_wide.jpg"],
+      ["@Image3", "u/p/stills/captain_anchor.jpg"],
+      ["@Image4", "u/p/stills/racks_anchor.jpg"],
+    ]);
+    expect(a.prompt).toContain(CAPTAIN_WORDS);
+    expect(a.prompt).not.toContain("u/p/refs/guards.png");
+    expect(a.settings.continuity).toEqual([
+      { key: "TERRACE", assetId: TERRACE_REF },
+      { key: "CAPTAIN", assetId: CAPTAIN_ANCHOR },
+      { key: "WEAPON_RACKS", assetId: RACKS_ANCHOR },
+    ]);
+  });
+
+  it("with no characters on the board, the spec's own list is sent: a character's first reference stands in for an anchor", async () => {
+    const t = seed();
+    const shot = t.shots.find((s) => s.id === SHOT_PLACE_CAST)!;
+    shot.override_json = null;
+    world(t, USER);
+    const r = await call(handler, { ...cast(), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    expect(a.continuity.used.map((c: Json) => [c.key, c.assetId])).toEqual([
+      ["TERRACE", TERRACE_REF],
+      ["ARCHER", ARCHER_REF],
+      ["WEAPON_RACKS", RACKS_ANCHOR],
+    ]);
+    expect(a.continuity.skipped).toEqual([]);
+    expect(a.prompt).toContain(
+      "@Image3 is the monk archer, the same person in every shot of this video (A short broad monk in saffron): the same face, skin tone, build, hair, clothes and weapon as this picture shows, in every frame; never swapped for another person.",
+    );
+  });
+
+  it("characters count against the cap of 8 pictures after the place: one that does not fit is listed, never dropped silently", async () => {
+    world(seed(), USER);
+    const own = Array.from({ length: 7 }, (_, i) => ({ assetId: PICTURE, as: `the guards' white tunics, view ${i + 1}` }));
+    const r = await call(handler, { ...cast({ images: own }), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    expect(a.continuity.used.map((c: Json) => c.key)).toEqual(["TERRACE"]);
+    expect(a.continuity.skipped).toEqual([
+      { key: "CAPTAIN", why: "no room: at most 8 pictures after the place" },
+      { key: "WEAPON_RACKS", why: "no room: at most 8 pictures after the place" },
+      { key: "FENDI", why: "the primary artist: his likeness comes from his face pictures and his takes, never from an entity's still" },
+      { key: "TERRACE_DAYLIGHT", why: "a lighting entity: only locations, characters and props are sent as pictures here" },
+    ]);
+    expect(a.labels.slice(2)).toHaveLength(8);
+    expect(a.prompt).not.toContain("the guard captain");
+    expect(a.settings.continuity).toEqual([{ key: "TERRACE", assetId: TERRACE_REF }]);
   });
 
   it("a shot that points at nothing is sent exactly as before", async () => {

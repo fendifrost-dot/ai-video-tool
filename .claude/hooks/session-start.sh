@@ -18,8 +18,7 @@ fi
 ord="$(dirname "$idx")/PERFORMANCE_SHOT_ORDER.md"
 if [ -f "$ord" ]; then
   echo
-  echo "Shot with him in a generated place: open docs/PERFORMANCE_SHOT_ORDER.md"
-  echo "and tick its steps before a paid call."
+  echo "Him in a generated place: tick docs/PERFORMANCE_SHOT_ORDER.md before a paid call."
 fi
 # The Meditate build book and the AVT tool catalog (Fendi, 8 Dec 2026: "A folder with Md files that you have to
 # reference before executing ... so we quit wasting time and money"; the AVT toolset "should be referenced constantly
@@ -30,6 +29,6 @@ if [ -f "$bk" ]; then
 fi
 tl="$(dirname "$idx")/avt-toolset/README.md"
 if [ -f "$tl" ]; then
-  echo "Every video: docs/avt-toolset/README.md lists every AVT tool; check it before building anything by hand."
+  echo "Every video: check docs/avt-toolset/README.md (every AVT tool) before building by hand."
 fi
 exit 0

@@ -44,6 +44,7 @@ The pages below are the evidence and the detail behind them.
 | Page | What |
 |---|---|
 | [`MONTAGE_MUSIC_VIDEO_WORKFLOW.md`](MONTAGE_MUSIC_VIDEO_WORKFLOW.md) | the song-to-board workflow: beat grid, scenes, plates, dress, montage per shot, review, ledger |
+| [`MONTAGE_FROM_ROLLS.md`](MONTAGE_FROM_ROLLS.md) | the render methodology for a generated slot (Fendi, 13 Dec 2026): at least 2 rolls on one prompt before changing it, up to 5; every roll read every second frame; each roll's usable frames logged on its asset (`metadata_json.usable_ranges`); the slot cut from the best stretches of 2 or 3 rolls; neighbouring slots of one setup are one generation cut in two. With [`../rules/CHARACTER_CONTINUITY.md`](../rules/CHARACTER_CONTINUITY.md) |
 | [`DRESS_AND_INSERT_WORKFLOW.md`](DRESS_AND_INSERT_WORKFLOW.md) | the storyboard's six steps (Dress this shot, Composite over plate) and what the tool automates |
 | [`WARDROBE_SWAP_RECIPE.md`](WARDROBE_SWAP_RECIPE.md) | the tests that chose Genjutsu as the swap engine and the approved looks (superseded in part by the canonical swap) |
 | [`PLATE_REALISM_PROMPT.md`](PLATE_REALISM_PROMPT.md) | the prompt rules for place stills and plates |

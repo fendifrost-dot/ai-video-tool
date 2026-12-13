@@ -381,6 +381,12 @@ export type Production = z.infer<typeof ProductionSchema>;
 export const ContinuityRefsSchema = z.object({
   location: z.string().nullable().default(null),
   props: z.array(z.string()).default([]),
+  /**
+   * The recurring people of this shot, by the key of their `character` entity. montage-shot sends each one's anchor
+   * picture with words for the same person in every shot (docs/rules/CHARACTER_CONTINUITY.md). Optional so a spec
+   * that never named any reads back unchanged.
+   */
+  characters: z.array(z.string()).optional(),
   lighting: z.string().nullable().default(null),
   /** What this shot owes another shot of the same board (see SHOT_LINK_KINDS). */
   links: z.array(z.lazy(() => ShotLinkSchema)).default([]),

@@ -40,6 +40,8 @@ export type ContinuityOverride = {
   location?: string;
   /** continuity_entities.key of each prop. */
   props?: string[];
+  /** continuity_entities.key of each recurring character (kind `character`), sent as pictures by montage-shot. */
+  characters?: string[];
   /** continuity_entities.key of the lighting state the shot opens in. */
   lighting?: string;
   /** The wardrobe look: an existing Look record (artist_looks.id). Applied to the shot's wardrobe.lookId — looks are not duplicated as entities. */
@@ -57,7 +59,7 @@ export type ContinuityOverride = {
 function statesContinuity(c: ContinuityOverride | null | undefined): boolean {
   return (
     !!c &&
-    (typeof c.location === "string" || Array.isArray(c.props) || typeof c.lighting === "string" || typeof c.look === "string" || Array.isArray(c.links) || Array.isArray(c.garments) || !!c.outfit || !!c.production)
+    (typeof c.location === "string" || Array.isArray(c.props) || Array.isArray(c.characters) || typeof c.lighting === "string" || typeof c.look === "string" || Array.isArray(c.links) || Array.isArray(c.garments) || !!c.outfit || !!c.production)
   );
 }
 
@@ -312,6 +314,11 @@ export function applyShotOverride(
       continuity: {
         location: typeof c.location === "string" ? c.location.trim() || null : next.continuity.location,
         props: Array.isArray(c.props) ? c.props.filter((x) => typeof x === "string" && x.trim()) : next.continuity.props,
+        ...(Array.isArray(c.characters)
+          ? { characters: c.characters.filter((x) => typeof x === "string" && x.trim()) }
+          : next.continuity.characters !== undefined
+            ? { characters: next.continuity.characters }
+            : {}),
         lighting: typeof c.lighting === "string" ? c.lighting.trim() || null : next.continuity.lighting,
         links: Array.isArray(c.links) ? overrideLinks(c.links, next.id) : next.continuity.links,
       },

@@ -31,6 +31,12 @@
 // `guide: { assetId }` with `continuous` (method guide-to-seedance, untested): a shot he is NOT in, generated from
 // a guide clip: @Video1 = the guide (camera path, blocking), @Image1 = the place (the look). See Body.
 //
+// Continuity (a continuous take, guided or not): the shot's spec.continuity.location, .characters and .props (the
+// board's override_json.continuity first, each list on its own) are sent as each entity's anchor picture with its
+// words, after the caller's own pictures and within the cap of 8. A character is worded as the same person in every
+// shot (face, skin tone, build, hair, clothes, weapon). The answer lists continuity.used and continuity.skipped with
+// the reason; nothing is dropped silently. docs/rules/SCENE_CONTINUITY.md, docs/rules/CHARACTER_CONTINUITY.md.
+//
 // Cost: one Seedance 2.5 call, 720p, the dressed take's whole length (4 s → about $2.22 list; the API has charged
 // ≈ $1.55 for it). dryRun: true answers with the exact prompt, request and job settings and sends nothing.
 // continuous.resolution "1080p" (a continuous take only): about 2.5 times the 720p estimate, a price never charged
@@ -489,6 +495,9 @@ serve(async (req) => {
   // override first) rides along after the caller's pictures, as its own picture with its own words, so the racks, the
   // cushion or the gate are sent as the same objects in every shot. Before this, only the lighting entity was read and
   // Seedance redrew the weapon racks differently from shot to shot (Meditate C6, C7, C19, D3 against C5 and C13a).
+  // The characters too (spec.continuity.characters, the override first; Fendi, 13 Dec 2026: "You can't say you are using
+  // character continuation and not using it"): each recurring person rides as the anchor picture of their entity, worded
+  // as the same person in every shot. They count against the same cap; one that does not fit is listed as skipped.
   const continuityUsed: ContinuityPicture[] = [];
   const continuitySkipped: { key: string; why: string }[] = [];
   if (continuous) {
@@ -957,28 +966,39 @@ async function referenceClipOf(
  */
 type ContinuityPicture = { key: string; kind: string; name: string; assetId: string; bucket: string; path: string; as: string };
 
-/** The location and prop keys a shot points at: the board's override first, else the spec's. In order, no repeats. */
+/**
+ * The location, character and prop keys a shot points at: the board's override first, else the spec's, for each list
+ * on its own. In order (the place, then the characters, then the props), no repeats. The characters come before the
+ * props so that a full cap drops a prop before a person (Fendi, 13 Dec 2026: "You can't say you are using character
+ * continuation and not using it").
+ */
 function continuityKeysOf(spec: Row, override: unknown): string[] {
   const o = (override && typeof override === "object" ? (override as Row).continuity : null) as Row | null;
   const s = (spec.continuity && typeof spec.continuity === "object" ? spec.continuity : null) as Row | null;
+  const list = (name: string): unknown[] =>
+    Array.isArray(o?.[name]) ? (o?.[name] as unknown[]) : Array.isArray(s?.[name]) ? (s?.[name] as unknown[]) : [];
   const location = str(o?.location) ?? str(s?.location);
-  const props = Array.isArray(o?.props) ? (o?.props as unknown[]) : Array.isArray(s?.props) ? (s?.props as unknown[]) : [];
-  const keys = [location, ...props].filter((k): k is string => typeof k === "string" && !!k.trim()).map((k) => k.trim());
+  const keys = [location, ...list("characters"), ...list("props")]
+    .filter((k): k is string => typeof k === "string" && !!k.trim())
+    .map((k) => k.trim());
   return [...new Set(keys)];
 }
 
-/** The words a continuity picture is sent with. */
+/** The words a continuity picture is sent with. A character is worded for a person, a place or a prop for objects. */
 function continuityWords(kind: string, name: string, description: string | null, constraints: string | null): string {
   const sentence = (t: string | null) => (t && t.trim() ? t.trim().replace(/\s+/g, " ").replace(/[.\s]+$/, "") : "");
-  const what = kind === "location" ? `the place, ${name}` : `the ${name}`;
   const facts = [sentence(description), sentence(constraints)].filter(Boolean).join("; ");
+  if (kind === "character")
+    return `${name}, the same person in every shot of this video${facts ? ` (${facts})` : ""}: the same face, skin tone, build, hair, clothes and weapon as this picture shows, in every frame; never swapped for another person`;
+  const what = kind === "location" ? `the place, ${name}` : `the ${name}`;
   return `${what}, the same in every shot of this video${facts ? ` (${facts})` : ""}: exactly as this picture shows it, the same objects, the same number of them, in the same order and size; nothing swapped, added or left out unless the action says one is taken`;
 }
 
 /**
- * The picture of each location or prop entity the shot points at: its approved asset, else the first of its
- * references. An entity with no picture, an archived one, a character or a lighting entity is listed as skipped with
- * the reason, never silently dropped. A variation's own entity wins over a project-wide one of the same key.
+ * The picture of each location, character or prop entity the shot points at: its approved asset, else the first of
+ * its references. An entity with no picture, an archived one, a lighting entity or the primary artist (his likeness
+ * comes from his face pictures and his takes, never from a still on an entity) is listed as skipped with the reason,
+ * never silently dropped. A variation's own entity wins over a project-wide one of the same key.
  */
 async function continuityPicturesOf(
   user: import("https://esm.sh/@supabase/supabase-js@2.45.0").SupabaseClient,
@@ -991,7 +1011,7 @@ async function continuityPicturesOf(
 > {
   const { data: rows, error } = await user
     .from("continuity_entities")
-    .select("key, kind, name, description, constraints, approved_asset_id, reference_asset_ids, variation_id, archived")
+    .select("key, kind, name, description, constraints, approved_asset_id, reference_asset_ids, variation_id, archived, cast_role")
     .eq("project_id", projectId)
     .in("key", keys);
   if (error) return { ok: false, status: 500, body: { ok: false, error: "continuity_lookup_failed", detail: error.message } };
@@ -1007,8 +1027,12 @@ async function continuityPicturesOf(
       skipped.push({ key, why: "no continuity entity of this project has this key" });
       continue;
     }
-    if (row.kind !== "location" && row.kind !== "prop") {
-      skipped.push({ key, why: `a ${String(row.kind)} entity: only locations and props are sent as pictures here` });
+    if (row.kind !== "location" && row.kind !== "prop" && row.kind !== "character") {
+      skipped.push({ key, why: `a ${String(row.kind)} entity: only locations, characters and props are sent as pictures here` });
+      continue;
+    }
+    if (row.kind === "character" && row.cast_role === "primary_artist") {
+      skipped.push({ key, why: "the primary artist: his likeness comes from his face pictures and his takes, never from an entity's still" });
       continue;
     }
     const refs = Array.isArray(row.reference_asset_ids) ? (row.reference_asset_ids as unknown[]) : [];
