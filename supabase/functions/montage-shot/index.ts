@@ -230,7 +230,7 @@ serve(async (req) => {
   const shotId = typeof body.shotId === "string" ? body.shotId.trim() : "";
   const shotKey = typeof body.shotKey === "string" ? body.shotKey.trim() : "";
   const select =
-    "id, spec_key, shot_type, timestamp_start, timestamp_end, variation_id, project_id, spec_json, generated_json, updated_at";
+    "id, spec_key, shot_type, timestamp_start, timestamp_end, variation_id, project_id, spec_json, generated_json, override_json, updated_at";
   if (shotId) {
     if (!UUID_RE.test(shotId)) return json(400, { ok: false, error: "bad_shot_id" });
     const { data, error } = await user
@@ -484,6 +484,29 @@ serve(async (req) => {
     } else return json(400, { ok: false, error: "bad_image", detail: "each picture is { assetId } or { featureId }, with as" });
   }
   if (contImages.length > 8) return json(400, { ok: false, error: "too_many_images", detail: "at most 8 pictures after the place" });
+  // the scene's continuity (Fendi, 13 Dec 2026: "What's the purpose of building a scene if we weren't going to make
+  // sure scene continuity wasn't respected"): every location and prop the shot points at (spec.continuity, the board's
+  // override first) rides along after the caller's pictures, as its own picture with its own words, so the racks, the
+  // cushion or the gate are sent as the same objects in every shot. Before this, only the lighting entity was read and
+  // Seedance redrew the weapon racks differently from shot to shot (Meditate C6, C7, C19, D3 against C5 and C13a).
+  const continuityUsed: ContinuityPicture[] = [];
+  const continuitySkipped: { key: string; why: string }[] = [];
+  if (continuous) {
+    const keys = continuityKeysOf(spec, shotRow.override_json);
+    if (keys.length > 0) {
+      const found = await continuityPicturesOf(user, projectId, shot.variationId ?? null, keys);
+      if (!found.ok) return json(found.status, found.body);
+      for (const c of found.used) {
+        if (contImages.length >= 8) {
+          continuitySkipped.push({ key: c.key, why: "no room: at most 8 pictures after the place" });
+          continue;
+        }
+        contImages.push({ bucket: c.bucket, path: c.path, as: c.as });
+        continuityUsed.push(c);
+      }
+      continuitySkipped.push(...found.skipped);
+    }
+  }
   if (continuous && faces.length > 0) {
     // his face pictures ride along, after the caller's pictures, as many as the cap leaves room for (the face set first)
     for (const f of faces.slice(0, Math.max(0, 8 - contImages.length)))
@@ -611,6 +634,8 @@ serve(async (req) => {
     ? { ...(body.preflight ?? {}), references: plan.references }
     : body.preflight ?? null;
   if (preflight) settingsRow.preflight = preflight;
+  if (continuityUsed.length > 0)
+    settingsRow.continuity = continuityUsed.map((c) => ({ key: c.key, assetId: c.assetId }));
   const advisory = guide
     ? `${GUIDE_METHOD_ID} is under "Needs confirmation" in VERIFIED_METHODS.md: no result made this way has been approved. The call proceeds.`
     : broll && body.methodId === "recipe-f-silent-broll"
@@ -628,6 +653,14 @@ serve(async (req) => {
         }
       : {}),
     ...(continuous ? { pictures: contImages.map((i) => ({ path: i.path, as: i.as })) } : {}),
+    ...(continuityUsed.length > 0 || continuitySkipped.length > 0
+      ? {
+          continuity: {
+            used: continuityUsed.map((c) => ({ key: c.key, kind: c.kind, name: c.name, assetId: c.assetId, path: c.path })),
+            skipped: continuitySkipped,
+          },
+        }
+      : {}),
     ...(continuous && take ? { lyrics: takeLyrics, vocals: vocals ? { assetId: vocals.id, songWindow } : null } : {}),
     shot: { id: shot.id, key: shot.key, start: shot.start, end: shot.end },
     take: take
@@ -922,6 +955,99 @@ async function referenceClipOf(
  * Reference-role assignments on this shot: cast stills and plates. A read only.
  * A plate path (or a note that says plate) is the place; every other still is a cast picture.
  */
+type ContinuityPicture = { key: string; kind: string; name: string; assetId: string; bucket: string; path: string; as: string };
+
+/** The location and prop keys a shot points at: the board's override first, else the spec's. In order, no repeats. */
+function continuityKeysOf(spec: Row, override: unknown): string[] {
+  const o = (override && typeof override === "object" ? (override as Row).continuity : null) as Row | null;
+  const s = (spec.continuity && typeof spec.continuity === "object" ? spec.continuity : null) as Row | null;
+  const location = str(o?.location) ?? str(s?.location);
+  const props = Array.isArray(o?.props) ? (o?.props as unknown[]) : Array.isArray(s?.props) ? (s?.props as unknown[]) : [];
+  const keys = [location, ...props].filter((k): k is string => typeof k === "string" && !!k.trim()).map((k) => k.trim());
+  return [...new Set(keys)];
+}
+
+/** The words a continuity picture is sent with. */
+function continuityWords(kind: string, name: string, description: string | null, constraints: string | null): string {
+  const sentence = (t: string | null) => (t && t.trim() ? t.trim().replace(/\s+/g, " ").replace(/[.\s]+$/, "") : "");
+  const what = kind === "location" ? `the place, ${name}` : `the ${name}`;
+  const facts = [sentence(description), sentence(constraints)].filter(Boolean).join("; ");
+  return `${what}, the same in every shot of this video${facts ? ` (${facts})` : ""}: exactly as this picture shows it, the same objects, the same number of them, in the same order and size; nothing swapped, added or left out unless the action says one is taken`;
+}
+
+/**
+ * The picture of each location or prop entity the shot points at: its approved asset, else the first of its
+ * references. An entity with no picture, an archived one, a character or a lighting entity is listed as skipped with
+ * the reason, never silently dropped. A variation's own entity wins over a project-wide one of the same key.
+ */
+async function continuityPicturesOf(
+  user: import("https://esm.sh/@supabase/supabase-js@2.45.0").SupabaseClient,
+  projectId: string,
+  variationId: string | null,
+  keys: string[],
+): Promise<
+  | { ok: true; used: ContinuityPicture[]; skipped: { key: string; why: string }[] }
+  | { ok: false; status: number; body: Record<string, unknown> }
+> {
+  const { data: rows, error } = await user
+    .from("continuity_entities")
+    .select("key, kind, name, description, constraints, approved_asset_id, reference_asset_ids, variation_id, archived")
+    .eq("project_id", projectId)
+    .in("key", keys);
+  if (error) return { ok: false, status: 500, body: { ok: false, error: "continuity_lookup_failed", detail: error.message } };
+  const used: ContinuityPicture[] = [];
+  const skipped: { key: string; why: string }[] = [];
+  const chosen: { key: string; row: Row; assetId: string }[] = [];
+  for (const key of keys) {
+    const candidates = ((rows ?? []) as Row[]).filter(
+      (r) => r.key === key && r.archived !== true && (r.variation_id == null || r.variation_id === variationId),
+    );
+    const row = candidates.find((r) => r.variation_id === variationId) ?? candidates[0] ?? null;
+    if (!row) {
+      skipped.push({ key, why: "no continuity entity of this project has this key" });
+      continue;
+    }
+    if (row.kind !== "location" && row.kind !== "prop") {
+      skipped.push({ key, why: `a ${String(row.kind)} entity: only locations and props are sent as pictures here` });
+      continue;
+    }
+    const refs = Array.isArray(row.reference_asset_ids) ? (row.reference_asset_ids as unknown[]) : [];
+    const assetId = [row.approved_asset_id, ...refs].map((x) => (typeof x === "string" ? x : "")).find((x) => UUID_RE.test(x));
+    if (!assetId) {
+      skipped.push({ key, why: "the entity has no picture: set its approved asset or a reference" });
+      continue;
+    }
+    chosen.push({ key, row, assetId });
+  }
+  if (chosen.length === 0) return { ok: true, used, skipped };
+  const { data: assets, error: assetErr } = await user
+    .from("project_assets")
+    .select("id, file_url, metadata_json")
+    .in("id", chosen.map((c) => c.assetId))
+    .eq("project_id", projectId);
+  if (assetErr) return { ok: false, status: 500, body: { ok: false, error: "continuity_lookup_failed", detail: assetErr.message } };
+  const byId = new Map(((assets ?? []) as Row[]).map((a) => [String(a.id), a]));
+  for (const c of chosen) {
+    const a = byId.get(c.assetId);
+    if (!a || /\.(mp4|mov|webm)$/i.test(String(a.file_url))) {
+      skipped.push({ key: c.key, why: a ? "its picture is a clip, not a still" : "its picture is not an asset of this project" });
+      continue;
+    }
+    const kind = String(c.row.kind);
+    const name = str(c.row.name) ?? c.key;
+    used.push({
+      key: c.key,
+      kind,
+      name,
+      assetId: c.assetId,
+      bucket: str(((a.metadata_json ?? {}) as Row).bucket) ?? "project-references",
+      path: String(a.file_url),
+      as: continuityWords(kind, name, str(c.row.description), str(c.row.constraints)),
+    });
+  }
+  return { ok: true, used, skipped };
+}
+
 async function referenceAssignmentsOf(
   user: import("https://esm.sh/@supabase/supabase-js@2.45.0").SupabaseClient,
   projectId: string,

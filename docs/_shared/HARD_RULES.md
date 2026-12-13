@@ -56,6 +56,10 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   mask-in guide; the floor-lock check of the skill `his-take-in-built-plate` runs on the finished clip and its numbers
   go in the post. One page:
   [`docs/rules/STATIONARY_ON_THE_PLATE.md`](../rules/STATIONARY_ON_THE_PLATE.md).
+- **The place and its props are the same in every shot** (Fendi, 13 Dec 2026: "What's the purpose of building a scene if
+  we weren't going to make sure scene continuity wasn't respected"). Each recurring place or prop is a continuity entity
+  with one anchor picture; `montage-shot` sends it with every shot that points at it; a plate is compared with it before
+  posting. One page: [`docs/rules/SCENE_CONTINUITY.md`](../rules/SCENE_CONTINUITY.md).
 - **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
   majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
   visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not

@@ -20,6 +20,9 @@ import {
   SHOT_PERF,
   SHOT_PLACE,
   SHOT_PLACE_NO_LIGHT,
+  SHOT_PLACE_RACKS,
+  RACKS_ANCHOR,
+  TERRACE_REF,
   SILENT,
   TAKE,
   USER,
@@ -349,5 +352,61 @@ describe("montage-shot with a guide: a shot he is not in", () => {
     expect(without.json).not.toHaveProperty("guide");
     expect(without.json).not.toHaveProperty("labels");
     expect(without.json).not.toHaveProperty("cost");
+  });
+});
+
+describe("montage-shot with a guide: scene continuity (Fendi, 13 Dec 2026)", () => {
+  const racks = (over: Record<string, unknown> = {}, cont: Record<string, unknown> = {}) => ({
+    projectId: P,
+    shotId: SHOT_PLACE_RACKS,
+    guide: { assetId: GUIDE },
+    continuous: { action: ACTION, ...cont },
+    ...over,
+  });
+
+  it("sends the picture of every location and prop the shot points at, with its words, and lists what it could not send", async () => {
+    world(seed(), USER);
+    const r = await call(handler, { ...racks(), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    // the board's override names the racks (once, though written twice); the spec names the place
+    expect(a.continuity.used.map((c: Json) => [c.key, c.assetId, c.path])).toEqual([
+      ["TERRACE", TERRACE_REF, "u/p/stills/terrace_wide.jpg"],
+      ["WEAPON_RACKS", RACKS_ANCHOR, "u/p/stills/racks_anchor.jpg"],
+    ]);
+    expect(a.continuity.skipped).toEqual([{ key: "GONG", why: "the entity has no picture: set its approved asset or a reference" }]);
+    expect(a.labels.slice(2).map((l: Json) => [l.label, l.path])).toEqual([
+      ["@Image2", "u/p/stills/terrace_wide.jpg"],
+      ["@Image3", "u/p/stills/racks_anchor.jpg"],
+    ]);
+    expect(a.prompt).toContain(
+      "@Image3 is the two wooden weapon racks, the same in every shot of this video (Thin spears, crescent-blade halberds, glaives and one trident; Always full): exactly as this picture shows it, the same objects, the same number of them, in the same order and size; nothing swapped, added or left out unless the action says one is taken.",
+    );
+    expect(a.prompt).toContain("@Image2 is the place, the monastery terrace, the same in every shot of this video (Pale flagstones, a carved balustrade, prayer flags)");
+    expect(a.settings.continuity).toEqual([
+      { key: "TERRACE", assetId: TERRACE_REF },
+      { key: "WEAPON_RACKS", assetId: RACKS_ANCHOR },
+    ]);
+  });
+
+  it("puts the caller's own pictures first, so the numbers the action text uses do not move", async () => {
+    world(seed(), USER);
+    const r = await call(handler, { ...racks({}, { images: [{ assetId: PICTURE, as: "the guards' white tunics" }] }), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    expect(a.labels.slice(2).map((l: Json) => l.label + " " + l.path)).toEqual([
+      "@Image2 u/p/refs/guards.png",
+      "@Image3 u/p/stills/terrace_wide.jpg",
+      "@Image4 u/p/stills/racks_anchor.jpg",
+    ]);
+  });
+
+  it("a shot that points at nothing is sent exactly as before", async () => {
+    world(seed(), USER);
+    const r = await call(handler, { ...place(), dryRun: true });
+    expect(r.status).toBe(200);
+    const a = r.json as Json;
+    expect(a.continuity).toBeUndefined();
+    expect(a.prompt).toBe(PLACE_PROMPT);
   });
 });
