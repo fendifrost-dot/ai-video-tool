@@ -1,16 +1,16 @@
 # PROBLEM INDEX: symptom → the tool that already fixed it
 
-Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost at once once he pointed at them, after the money was spent.
+Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed each issue at once when he pointed at them, after the money was spent.
 
 **The rule:** find the row before solving anything visible (flicker, edge, face, mouth, matte, timing, a model). Use its tool unchanged. No scratch script for a repo script. If it fails, tell Fendi the row, the measurement, and the next try before trying it. Never repeat a Never cell. One change per pass, on the whole picture, his legs included. Watch the final file. A metric must not share thresholds with the fix it judges. A new approved fix gets a row here in the same PR.
 
-**Him in a generated place: `PERFORMANCE_SHOT_ORDER.md` first.** The tool for a shot: `docs/_shared/VERIFIED_METHODS.md` (it overrides older handoffs).
+**Him in a generated place: `PERFORMANCE_SHOT_ORDER.md` first.** Tool for a shot: `docs/_shared/VERIFIED_METHODS.md` (overrides older handoffs).
 
 ## Mattes and composites
 
 | Symptom | Use (proven) | Proven on | Never |
 |---|---|---|---|
-| Him + a creature/prop + a chain or leash in one matte | `matte-video-proxy` (veed) on the put-back, **as delivered**; `composite_over_plate.py` | Hyenas verse (13 Nov); YSL c033 showroom `8a527bab` | RVM + a one-frame SAM mask carried by flow; SAM 2 tracker; "keep what the swap changed" rule (door-frame box, wall between arm and body, frayed chain) |
+| Him + a creature/prop + a chain or leash in one matte | `matte-video-proxy` (veed) on the put-back, **as delivered**; `composite_over_plate.py` | Hyenas verse (13 Nov); YSL c033 showroom `8a527bab` | RVM + a one-frame SAM mask carried by flow; SAM 2 tracker; "keep what the swap changed" rule (door-frame box, wall by the arm, frayed chain) |
 | A part of him or the creature fades for 1–2 frames | recipe Creature step 5: measure (`matte_stability.py --fg`); frame the part out (SHOT_RULES 7) or put a plate object in front (`composite_over_plate.py --occlude-y Y`); a matte fix only as a test shown to Fendi, `--baseline` printing `added 0` | c009 v3 `b06b32f9` (occlusion line) | **Holding, freezing, dip-filling or flow-carrying the matte** (YSL c033 room 2: ghost trails; Hyenas v7: legs flickered); a per-frame colour gate; median, choke or re-key ("choking erased the chain") |
 | A dark garment fades in and out or stays see-through | if the put-back picture behind it is light: `composite_over_plate.py --key-dark-box x0,y0,x1,y1` (`matte_repair.py`: per frame, adds only dark regions touching him); measure: `matte_stability.py` | Hyenas v6: leg flicker 9.84 → 5.28; Fendi: "Perfect" | a temporal fill; `--solidify-box` alone; cropping the creature out without asking |
 | Black blob flashes at a creature's ground contact (floor shadow in the matte) | on Fendi's word: `matte_repair.py --drop-floor-shadow --box …` | Hyenas 35.7 | add-only dark key |
@@ -18,7 +18,7 @@ Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost 
 | A strip of the take's white wall inside his outline on fast moves | pair matte and picture **frame by frame**; frame counts must match (`matte_stability.py --fg`) | c044, 16 Oct (`pixels.ts pairingFor`) | pairing by clock with header lengths |
 | Pale rim / halo round him on a dark plate | edge decontamination (unmix, feather stops at the raw matte), light wrap ≤ 0.15 or 0 | c033 v6 (`lens.wrap` 0.15), `pixels.ts cleanEdges` | wrap 0.5 (pale rim on cap, jaw, shoulders) |
 | He looks pasted on a still; the scene is flat, nothing moves | FIRST the still made into VIDEO (`PERFORMANCE_SHOT_ORDER.md` step 3); THEN him over that moving plate | SHOT_RULES 3; c033 showroom | a still JPG plate with a 3 % push-in (Hyenas: "looks 2D … no smoke no glare no lights or tree movement"); a still cut into layers and moved in place of the video (Meditate: eight paid generations) |
-| A swapped creature does not move like the animal it replaces | before any put-back: side by side, take vs swap, pose matched frame by frame; reference still in the animal's pose and size, placed where it is | Hyenas (failed) | judging the swap from stills; patching the matte of a swap that already fails this |
+| A swapped creature does not move like the animal it replaces | before any put-back: side by side, take vs swap, pose matched frame by frame; a reference still in the animal's pose, size and place | Hyenas (failed) | judging the swap from stills; patching the matte of a swap that already fails this |
 | Room motion looks AI-made | Blender: `room_layers.py`, `snow.py`, `room_motion.py`, `comp_scene.py` (5.3) | v9 `436ffebe`, NOT judged | — |
 
 ## His face, the put-back and the swap
@@ -49,13 +49,13 @@ Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost 
 | Generated b-roll of him, face not his | recipe F: `montage-shot` with his `character_features` face set + `@Video1` = his real non-rapping footage; re-roll on rejection | c026, c033, c039 ("PERFECT!") | a generated still of him as the face source; text-to-video of him; refusing because he never filmed the action |
 | His mouth moves in b-roll | `montage-shot` `mouth: "still"`; check: `mouth_scan.py` | c041–c046 re-renders | generated lip-sync; any face-altering pass |
 | A bystander who looks like him talks | `mouth_scan.py`; a talking lookalike is a reject | c013 | posting it "for the record" |
-| A still that must look like a photograph | Gemini `gemini-nano-banana-2.1` via `world-still-proxy`, `model` named on every request | YSL plates | Grok (the tool's default is still Grok) |
+| A still that must look like a photograph | Gemini `gemini-nano-banana-2.1` via `world-still-proxy`, `model` named on every request | YSL plates | Grok (still the tool's default) |
 | Animating a still / clothing on real footage | Seedance (`montage-shot`) / Genjutsu (`dress-clip`) | YSL | `grok-broll-proxy`, any `grok-imagine-video*` |
 | Allen's likeness | his photo: clothes-only Gemini edit + `still_face_putback.py`; in a scene: whole head, `AVT_FACE_EXACT` | `34bd95ac`, `077a3515` | the default face mode |
-| Generated clip: wrong trousers/shoes | animate a full-figure still; crop after | storm s04 `ca645fd0` | a knees-up still as source |
+| Generated clip: wrong trousers/shoes | animate a full-figure still, crop after | storm s04 `ca645fd0` | a knees-up still as source |
 | He raps while an action is added to his take (a block) | `seedance-2.5-edit`, draft conformed: `recipes/ALTER_ACTION_ON_A_RAPPING_TAKE.md` | IMG_6550, 480p, 4 s ("definitely a pass") | edit wording on `seedance-2.5-reference`; his face laid back on the redraw (warps) |
 | Lip sync? | `rules/LIP_SYNC.md` | 10 Dec | `lipsync-shot` only |
-| Which model for a shot (Grok, Gemini, Seedance, Wan, Kling, Veo) | picked with Fendi per shot while the video is mapped, by the look (Grok for fantasy/VR/surreal; Gemini and Seedance for realism); sends follow the approved map | 8 Dec | a model not on the approved map; a hard-coded gate in the tool |
+| Which model for a shot | picked with Fendi per shot while mapping, by the look (Grok: fantasy, VR, surreal; Gemini, Seedance: realism); sends follow the approved map | 8 Dec | a model off the approved map; a hard-coded gate |
 
 ## The build
 
@@ -70,3 +70,4 @@ Fendi, 13 Nov 2026: the agent overlooked the notes, then fixed the issue almost 
 | A decision lives in an open PR | merge it (lesson 15) | starting from `main` without it |
 | Treatment reads like a plain rap video | per line ONE impossible event, deadpan, cued to its words (lesson 19) | a literal picture per line; the AI writer's text |
 | Re-cut: colour drift, stalls | `recipes/RECUT_FROM_RAW_RENDERS.md` | re-encoding twice |
+| Stale/sliding renders; characters change across cuts | `recipes/MONTAGE_FROM_ROLLS.md`, `rules/CHARACTER_CONTINUITY.md` | one roll posted; two generations of one setup |

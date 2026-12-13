@@ -60,6 +60,12 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   we weren't going to make sure scene continuity wasn't respected"). Each recurring place or prop is a continuity entity
   with one anchor picture; `montage-shot` sends it with every shot that points at it; a plate is compared with it before
   posting. One page: [`docs/rules/SCENE_CONTINUITY.md`](../rules/SCENE_CONTINUITY.md).
+- **The same people in every shot, said exactly** (Fendi, 13 Dec 2026: "You can't say you are using character
+  continuation and not using it"). Each recurring character is a continuity entity with one anchor picture and a written
+  description; `montage-shot` sends it with every shot that lists it in `continuity.characters`; a plate whose character
+  differs is re-rolled. A slot is rolled at least 2 times on one prompt before it is changed, up to 5, and cut from the
+  good stretches of 2 or 3 rolls. One page each: [`docs/rules/CHARACTER_CONTINUITY.md`](../rules/CHARACTER_CONTINUITY.md),
+  [`docs/recipes/MONTAGE_FROM_ROLLS.md`](../recipes/MONTAGE_FROM_ROLLS.md).
 - **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
   majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
   visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not

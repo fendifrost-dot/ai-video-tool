@@ -13,6 +13,9 @@ export const SHOT_PLACE_NO_LIGHT = "51515151-0000-4000-8000-000000000051";
 export const SHOT_PLACE_RACKS = "52525252-0000-4000-8000-000000000052";
 export const RACKS_ANCHOR = "1a6e0000-0000-4000-8000-0000000000a1";
 export const TERRACE_REF = "1a6e0000-0000-4000-8000-0000000000a2";
+export const SHOT_PLACE_CAST = "53535353-0000-4000-8000-000000000053";
+export const CAPTAIN_ANCHOR = "1a6e0000-0000-4000-8000-0000000000a3";
+export const ARCHER_REF = "1a6e0000-0000-4000-8000-0000000000a4";
 
 export const TAKE = "6eea726d-a243-478a-8f4e-09f5b5665b77";
 export const SILENT = "5151e000-0000-4000-8000-0000000000f1";
@@ -65,6 +68,15 @@ export function seed(): Record<string, Record<string, unknown>[]> {
         timestamp_start: 92, timestamp_end: 98, updated_at: at(1),
         spec_json: { events: [], continuity: { location: "TERRACE", props: ["GONG"] } },
         override_json: { continuity: { props: ["WEAPON_RACKS", "GONG", "WEAPON_RACKS"] } },
+        generated_json: null,
+      },
+      {
+        // a terrace shot with recurring people: the board's override names the captain (and, by mistake, him and the
+        // light); the spec's own characters list (the archer) is replaced by it, its props are kept
+        id: SHOT_PLACE_CAST, project_id: P, variation_id: V, spec_key: "c053", shot_type: "b_roll",
+        timestamp_start: 98, timestamp_end: 104, updated_at: at(1),
+        spec_json: { events: [], continuity: { location: "TERRACE", props: ["WEAPON_RACKS"], characters: ["ARCHER"] } },
+        override_json: { continuity: { characters: ["CAPTAIN", "FENDI", "TERRACE_DAYLIGHT", "CAPTAIN"] } },
         generated_json: null,
       },
     ],
@@ -138,6 +150,14 @@ export function seed(): Record<string, Record<string, unknown>[]> {
         file_url: "u/p/stills/terrace_wide.jpg", metadata_json: { mime_type: "image/jpeg" },
       },
       {
+        id: CAPTAIN_ANCHOR, project_id: P, user_id: U, asset_type: "generated_still", created_at: at(3),
+        file_url: "u/p/stills/captain_anchor.jpg", metadata_json: { mime_type: "image/jpeg", bucket: "project-references" },
+      },
+      {
+        id: ARCHER_REF, project_id: P, user_id: U, asset_type: "generated_still", created_at: at(3),
+        file_url: "u/p/stills/archer.jpg", metadata_json: { mime_type: "image/jpeg", bucket: "project-references" },
+      },
+      {
         // another project's clip: under the caller's row policy and the project filter it is never returned
         id: NOT_MINE, project_id: OTHER_P, user_id: "99999999-0000-4000-8000-000000000009", asset_type: "edited_clip", created_at: at(3),
         file_url: "x/q/guides/theirs.mp4", metadata_json: { duration_seconds: 6, mime_type: "video/mp4" },
@@ -152,12 +172,14 @@ export function seed(): Record<string, Record<string, unknown>[]> {
     ],
     shot_asset_assignments: [],
     continuity_entities: [
-      { id: "ce000000-0000-4000-8000-000000000001", project_id: P, variation_id: V, kind: "character", cast_role: "primary_artist", artist_id: ARTIST },
+      { id: "ce000000-0000-4000-8000-000000000001", project_id: P, variation_id: V, kind: "character", key: "FENDI", name: "Fendi", cast_role: "primary_artist", identity_mode: "preserve", artist_id: ARTIST, approved_asset_id: PICTURE },
       { id: "ce000000-0000-4000-8000-000000000002", project_id: P, variation_id: V, kind: "lighting", key: "TERRACE_DAYLIGHT", description: "Bright hard morning sun on a mountain terrace", constraints: "no dusk, no snow falling, no frost, no lamps" },
       { id: "ce000000-0000-4000-8000-000000000003", project_id: P, variation_id: V, kind: "prop", key: "WEAPON_RACKS", name: "two wooden weapon racks", description: "Thin spears, crescent-blade halberds, glaives and one trident.", constraints: "Always full.", approved_asset_id: null, reference_asset_ids: [RACKS_ANCHOR] },
       { id: "ce000000-0000-4000-8000-000000000004", project_id: P, variation_id: null, kind: "location", key: "TERRACE", name: "the monastery terrace", description: "Pale flagstones, a carved balustrade, prayer flags", constraints: null, approved_asset_id: TERRACE_REF, reference_asset_ids: [] },
       { id: "ce000000-0000-4000-8000-000000000005", project_id: P, variation_id: V, kind: "prop", key: "GONG", name: "the gong", description: "A bronze gong", constraints: null, approved_asset_id: null, reference_asset_ids: [] },
       { id: "ce000000-0000-4000-8000-000000000006", project_id: P, variation_id: V, kind: "prop", key: "WEAPON_RACKS_OLD", name: "old racks", archived: true, reference_asset_ids: [RACKS_ANCHOR] },
+      { id: "ce000000-0000-4000-8000-000000000007", project_id: P, variation_id: V, kind: "character", key: "CAPTAIN", name: "the guard captain", cast_role: "recurring", identity_mode: "recurring", description: "A tall lean man, dark brown skin, a shaved head, a grey robe with a red sash.", constraints: "Carries one long straight-blade spear", approved_asset_id: CAPTAIN_ANCHOR, reference_asset_ids: [] },
+      { id: "ce000000-0000-4000-8000-000000000008", project_id: P, variation_id: V, kind: "character", key: "ARCHER", name: "the monk archer", cast_role: "fictional", identity_mode: "invent", description: "A short broad monk in saffron", constraints: null, approved_asset_id: null, reference_asset_ids: [ARCHER_REF] },
     ],
     character_features: [
       { id: "face0000-0000-4000-8000-000000000001", artist_id: ARTIST, feature_type: "face", label: "neutral", storage_path: "a/faces/neutral.jpg", is_primary: true },

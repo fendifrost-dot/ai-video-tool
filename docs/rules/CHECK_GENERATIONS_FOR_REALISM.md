@@ -7,7 +7,7 @@ real movement written into the action text. It is never posted with the fault li
 | | |
 |---|---|
 | Out | Posting a generated clip or plate that has a figure gliding, sliding or holding one pose while it travels. Posting it "with a note". Judging a generated clip from three or four stills. |
-| In use | A dense strip per moving figure before any post (every second to fourth frame over the stretch where that figure moves, each figure cut out large enough to see its legs). Real movement said in the action text: strides, knees, arms, feet, each man at his own speed. A fake move is re-rolled. At most two re-rolls of a clip before he is told. |
+| In use | A dense strip per moving figure before any post (every second to fourth frame over the stretch where that figure moves, each figure cut out large enough to see its legs). Real movement said in the action text: strides, knees, arms, feet, each man at his own speed. A fake move is re-rolled: at least 2 rolls on one prompt before it is changed, up to 5 per slot, then he is told ([`../recipes/MONTAGE_FROM_ROLLS.md`](../recipes/MONTAGE_FROM_ROLLS.md), his words of 13 Dec 2026). |
 | His words | "That last clip needs to be redone the sliding looks fake". Then: "Make sure you're checking the generations for realism". |
 | When and where | 11 Dec 2026, late evening CT, chat with Claude, on Meditate C4 roll 1. The first sentence came between that roll's result (11:26 PM) and its re-roll (11:29 PM); the second a minute or two later. The clock time of each sentence was not recorded. |
 | Stored in AVT as | `standing_rules` entry `check-generations-for-realism` in the project rules document of Meditate (`295ebf3f-3d92-449c-be13-e2b0f8b3fbc3`), version 7 (read back 12 Dec 2026). Read it with `avt_project_rules_get`. |
@@ -50,7 +50,8 @@ real movement written into the action text. It is never posted with the fault li
 4. Also read for the faults already on record: a wound or red on cloth where someone is struck, a rope or object
    hanging from nothing, figures in step. In the action text, a figure that travels is never given a held pose.
 5. A fault found: re-roll with the movement written out, or cut the slot from a clean stretch. Log the clean
-   stretches of every roll on its asset. After two re-rolls of one clip, tell him before a third.
+   stretches of every roll on its asset (`metadata_json.usable_ranges`). Up to 5 rolls per slot, at least 2 on one
+   prompt before it is changed; then tell him ([`../recipes/MONTAGE_FROM_ROLLS.md`](../recipes/MONTAGE_FROM_ROLLS.md)).
 6. The post says what was read (which frames, which figures) and that it was read on strips, not watched in motion,
    when that is the case.
 
@@ -60,7 +61,7 @@ real movement written into the action text. It is never posted with the fault li
   listed what it covers.
 - The density of the strip (every second to fourth frame) and the list of what is read on it are the agent's
   practice on C4, C2 and C8. He gave no number and no list.
-- The limit of two re-rolls is the Meditate send ritual's
+- The earlier limit of two re-rolls (replaced 13 Dec 2026 by his "at least 2x ... up to 5x") was the Meditate send ritual's
   ([`../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`](../videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md)),
   not part of these two sentences.
 

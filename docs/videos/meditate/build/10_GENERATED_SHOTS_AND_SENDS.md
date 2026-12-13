@@ -70,7 +70,9 @@ Run sheet: [`../../../recipes/GUIDE_TO_SEEDANCE.md`](../../../recipes/GUIDE_TO_S
    mapping process"). A shot whose model is not on the map, a ruled-out route, lip-sync, top-ups or deletes: his word first.
 4. Ledger row the same hour: `| time CT | what | why | est | actual |` in `LEDGER` (and the repo copy
    `docs/LEDGER_MEDITATE_2026-11-26.md` when committing).
-5. Post the result inline with the check-off; at most two re-rolls per clip before telling him.
+5. Post the result inline with the check-off. Rolls: at least 2 on one prompt before it is changed, up to 5 per slot,
+   then tell him; the slot is cut from the good stretches of its rolls
+   ([`../../../recipes/MONTAGE_FROM_ROLLS.md`](../../../recipes/MONTAGE_FROM_ROLLS.md), Fendi, 13 Dec 2026).
 6. Free work ($0, Beeble credits) needs no permission: do it and post it.
 
 ## Scene 2 sends, 11 and 12 Dec 2026: his words and the lessons

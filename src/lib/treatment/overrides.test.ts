@@ -301,3 +301,20 @@ describe("the frame — the picture the shot opens on", () => {
     expect(out.environment.description).toBe("Black background");
   });
 });
+
+describe("continuity characters (Fendi, 13 Dec 2026: character continuity, not said vaguely)", () => {
+  it("a spec keeps the characters it names, and one that names none reads back without the key", () => {
+    expect(spec({ continuity: { location: "TERRACE", props: [], characters: ["CAPTAIN"], lighting: null, links: [] } }).continuity.characters).toEqual(["CAPTAIN"]);
+    expect(spec().continuity).not.toHaveProperty("characters");
+  });
+
+  it("an override's characters replace the spec's; an override that does not name them keeps the spec's", () => {
+    const base = spec({ continuity: { location: "TERRACE", props: ["RACKS"], characters: ["ARCHER"], lighting: null, links: [] } });
+    const replaced = applyShotOverride(base, override({ continuity: { characters: ["CAPTAIN", " ", "MONK"] } }));
+    expect(replaced.continuity.characters).toEqual(["CAPTAIN", "MONK"]);
+    expect(replaced.continuity.props).toEqual(["RACKS"]);
+    const kept = applyShotOverride(base, override({ continuity: { props: ["GONG"] } }));
+    expect(kept.continuity.characters).toEqual(["ARCHER"]);
+    expect(kept.continuity.props).toEqual(["GONG"]);
+  });
+});
