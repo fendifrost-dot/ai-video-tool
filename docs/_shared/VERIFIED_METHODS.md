@@ -57,6 +57,7 @@ Recipe F (`broll-with-him`) applies when the shot type is performance and a sile
 | [Upscale](#upscale) | 1 (rejected) |
 | [Checks before a post](#checks) | 1 |
 | [End card](#end-card) | 1 |
+| [Post grade and grain](#post-grade-grain) | 1 (approved result; methods pending non-author audit) |
 | [Approved direction](#approved-direction) | 3 (no result approved) |
 
 <a id="performance-wardrobe"></a>
@@ -358,6 +359,33 @@ One change per pass. The symptom row's tool is used unchanged ([`../PROBLEM_INDE
 | Steps and settings | Variants: 9:16 at 720×1280 and 1080×1920, plus 16:9 at 1920×1080. Each has a hit version and a quiet version. Every file is 3.5 s, 84 frames at 24 fps, H.264. Mosaic tiles lock at about 1.3 s, then a gold glint, a blur-to-sharp wordmark, about a 1 s hold, and a fade to black. The hit version has a whoosh and a soft hit at 1.32 s, at −18 LUFS. The quiet version has a silent track. |
 | Don'ts | End of every new video. Hit by default. Quiet where the audio does not fit. Meditate uses quiet, after the last shot, with no song under it. Already-locked videos stay as they are unless he says otherwise. |
 | Proof | His 8 Dec confirmation of the 4 Dec and 7 Dec lines. The standing mention is the 7 Dec handoff above. |
+
+<a id="post-grade-grain"></a>
+
+## Post grade and grain
+
+### Meditate cut 16: v3d vintage HK grade with balanced HK grain, cards clean over the grain
+
+| Field | Record |
+|---|---|
+| Method id | `meditate-cut16-v3d-grain-final` |
+| Status | approved result (the finished cut 16). The methods used are **pending non-author audit** and are not approved skills; see below. |
+| When | 2026-12-15, 11:55 AM CT. |
+| His words | "love it just watched in on the big screen it's perfect" |
+| Where | AVT Execution Manager chat, sent from the Mac Studio. |
+| Assets | AVT project_assets: 1080x1920 review `1128b39b-4f16-4375-8836-015e5f7699d2` (uploaded to Storage, sha256 `09b31f8e3c4134c203c2c50574d4778ced613b5e18a418e6aaf45954dc624032`); 4K master `7b402f20-666c-4640-86ed-cd361b107aa1` (record only: Storage refused the 2.57 GB upload with 413). Files: `MEDITATE_cut16_v3d_grain_cards_clean_master_4K.mp4` (sha256 `c4c80ae1d59aff2a6b2e806c9943959a05457a9e32efcb13bce567ad8fa17294`) and `MEDITATE_cut16_v3d_grain_cards_clean_review_1080x1920.mp4`, on the Mac Studio in `~/meditate_v7/final_grain_v3d/`, copied to iCloud `Ursa Hause/Fendi Frost/Meditate/Final/` (size and sha256 matched). 3928 frames, 163.667 s, song from 0. |
+| Steps and settings | Grade: locked v3d (`graded_v3d_bal`), vintage 1970s HK look, no further edits (his 9:04 AM CT: "No more edits on the video just focus on grain"). Grain: `hk_grain_balanced.py` as the last pass, picture frames only, seeded by timeline frame. Main segment A3.0 (his pick, 15 Dec 12:46 AM CT: "Light is the grain strength I picked I think it was 3.0 I believe"); c003 at A1.45; frames 0-119 under Title B at A3.0. Target about 0.72 hp_Y (720p-equivalent); measured on the master, main segment 0.721, c003 0.776. Cards composited over the grain through their own alpha, so they stay clean: Title B v1 (frames 0-119), ink D1 侵 INVASION (tl 1714-1740), ink F1 圍 THE RING (tl 2709-2761). Ursa Hause card c074 byte-identical, no grain. |
+| Don'ts | Do not change the locked v3d grade, joins, cuts, audio or punch haze of this final. Do not grain the Ursa Hause card. Do not treat the methods below as approved skills until a non-author audit passes. |
+| Proof | His words above; the AVT asset rows above. |
+
+**Pending non-author audit** (not registered as approved skills):
+
+- NLM balance (title-card denoise / c003 balance)
+- HK grain (`hk_grain_balanced.py`)
+- Look (vintage HK look, v3d grade)
+- Luma toe
+- Neighbour cap
+- Cards-over-grain composite (cards restored over the grain through their own alpha)
 
 <a id="approved-direction"></a>
 
