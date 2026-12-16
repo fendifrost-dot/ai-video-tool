@@ -102,7 +102,20 @@ export function toolText(value: unknown, isError = false) {
 /** Never reachable from the generic tools: credentials. */
 export const HIDDEN_TABLES = new Set(["batch_credentials", "batch_credential_mints"]);
 /** Readable, never writable from the generic tools: server-side configuration. */
-export const READ_ONLY_TABLES = new Set(["provider_capabilities", "job_runner_config", "generation_feasibility", "mcp_upload_events", "mcp_write_events", "skill_method_audits", "skill_method_approvals"]);
+export const READ_ONLY_TABLES = new Set([
+  "provider_capabilities",
+  "job_runner_config",
+  "generation_feasibility",
+  "mcp_upload_events",
+  "mcp_write_events",
+  "skill_method_audits",
+  "skill_method_approvals",
+  // Brand delivery receipts (S6): readable after catalog regen; writes stay refused by grants.
+  "avt_brand_runs",
+  "avt_brand_file_status",
+  "avt_brand_run_status",
+  "avt_production_archives",
+]);
 /** RPCs an AI may call. claim_provider_jobs belongs to the job runner, not to a client. */
 export const RPC_ALLOWED = new Set(["duplicate_variation", "lyric_lines_in_window", "avt_brand_plan_v1", "avt_save_brand_run_v1"]);
 
