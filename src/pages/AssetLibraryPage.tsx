@@ -1,3 +1,4 @@
+import { BrandDeliveries } from "@/components/assets/BrandDeliveries";
 import { useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowLeft, Filter } from "lucide-react";
@@ -104,6 +105,7 @@ export default function AssetLibraryPage({ projectId }: { projectId: string }) {
         subtitle="Every reference, generated take, approved clip, and export tied to this project."
       />
       <div className="space-y-6 px-8 py-6">
+        <BrandDeliveries key={projectId} projectId={projectId} />
         <AssetUploadDropzone projectId={projectId} />
 
         <div className="flex flex-wrap items-center gap-3">
