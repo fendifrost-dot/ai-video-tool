@@ -56,7 +56,7 @@ const portraitOrWide = (aspect: string) => {
  */
 export const PLATE_MODELS: readonly PlateModel[] = [
   {
-    id: "seedance-2.5-i2v", label: "Seedance 2.5", look: "realism (the approved route)",
+    id: "seedance-2.5-i2v", label: "Seedance 2.5", look: "photoreal motion",
     endpoint: "video-providers-higgsfield-model", provider: "higgsfield", modelVariant: "seedance-2.5-i2v",
     seconds: 5, usdPerSecond: 0.6518, priceNote: "1080p list price, no audio input",
     extra: () => ({ resolution: "1080p", generate_audio: false }),
@@ -80,7 +80,7 @@ export const PLATE_MODELS: readonly PlateModel[] = [
     extra: () => ({}),
   },
   {
-    id: "veo-3.1", label: "Gemini Veo 3.1", look: "realism",
+    id: "veo-3.1", label: "Gemini Veo 3.1", look: "photoreal motion",
     endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-generate-preview",
     // Veo renders 1080p only as an 8 s clip (Google's Veo 3.1 rule); 1080p to match the other plates
     seconds: 8, usdPerSecond: 0.5, priceNote: "Control Center's estimate",

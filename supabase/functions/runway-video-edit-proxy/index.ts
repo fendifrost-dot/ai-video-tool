@@ -34,6 +34,7 @@ import { callerMayReadAny, refusalResponse } from "../_shared/storageAccess.ts";
 import { composeConstraintsFirst, lookSpecificationText, orderLookReferences, resolveReferencePolicy, type ReferencePolicy } from "../_shared/lookReferences.ts";
 import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callControlCenter, controlCenterConfig, type ControlCenterConfig } from "../_shared/controlCenterClient.ts";
+import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
 import { buildRunwayVideoEditRequest } from "./contract.ts";
 
 const corsHeaders = {
@@ -431,6 +432,19 @@ async function handleRequest(req: Request): Promise<Response> {
   if (!cc) return json(503, { error: "control_center_not_configured", detail: "CONTROL_CENTER_URL and AVT_PROXY_KEY must be set as AVT edge-function secrets — nothing was billed", ...plan });
 
   if (estimatedCostUsd > maxCostUsd) return json(400, { error: "cost_ceiling_exceeded", detail: `Estimated $${estimatedCostUsd} exceeds maxCostUsd $${maxCostUsd}`, ...plan });
+
+  if (estimatedCostUsd !== 0) {
+    const blocked = await blockUnconfirmedModel(userClient, {
+      endpoint: CC_VIDEO_EDIT_ENDPOINT,
+      model: modelId,
+      projectId: body.projectId,
+      shotId: body.shotId ?? null,
+      jobKind: "motion",
+      dryRun: false,
+      estimatedUsd: estimatedCostUsd,
+    });
+    if (blocked) return json(blocked.status, blocked.body);
+  }
 
   // ---- submit through Control Center -------------------------------------
   const submit = await callControlCenter(cc, { endpoint: CC_VIDEO_EDIT_ENDPOINT, body: ccRequestBody });

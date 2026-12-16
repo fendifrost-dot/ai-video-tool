@@ -41,6 +41,7 @@ import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callXaiImageEditsDetailed } from "../_shared/xaiImageEdits.ts";
 import { boundedInt, normalizeResolution, parseReferenceRequest, planStillRequest, redactSigned, resolveReferences, STILL_RESOLUTIONS, type ResolvedReference } from "../_shared/stillReferences.ts";
 import { GEMINI_MODEL, geminiPlan, geminiStill, recoverGeminiJob, unsupportedNanoAlias, validateGeminiRequest } from "./gemini.ts";
+import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -76,6 +77,8 @@ type Body = {
    * gone before the answer arrives, and the server can finish the job (provider-jobs-tick).
    */
   jobRowId?: string;
+  /** When set, a shot-level model confirmation is the one this call must use. */
+  shotId?: string;
   /** Gemini only: file an already-stored image of a failed job (asset_filing_failed) without regenerating. */
   recoverJobRowId?: string;
   /** Reference pictures, by record (see the header). Absent or empty = drawn from the prompt alone, as before. */
@@ -240,6 +243,18 @@ serve(async (req) => {
     return json(result.ok ? 200 : 409, { ...plan, provider: "gemini", billingAccount: "Google Gemini API", billed: false, recovery: true, ...result });
   }
   if (isGemini) {
+    if (body.dryRun !== true && estimatedCostUsd !== 0) {
+      const blocked = await blockUnconfirmedModel(userClient, {
+        endpoint: "world-still-proxy",
+        model,
+        projectId: body.projectId,
+        shotId: typeof body.shotId === "string" ? body.shotId : null,
+        jobKind: "still",
+        dryRun: false,
+        estimatedUsd: estimatedCostUsd,
+      });
+      if (blocked) return json(blocked.status, blocked.body);
+    }
     const result = await geminiStill({ userId, projectId: body.projectId, prompt: body.prompt, resolution, aspectRatio: aspect, maxCostUsd, dryRun: body.dryRun, jobRowId: body.jobRowId, references: resolvedRefs }, {
       admin, userClient,
       file: ({ bytes, mime, extraMeta }) => fileStill(admin, { userId, projectId: body.projectId, bytes, mime, index: 0, stamp: body.jobRowId!, shotLabel: body.shotLabel, sceneTitle: body.sceneTitle, promptVersion: body.promptVersion, model, resolution, aspect, rate, provider: "gemini", extraMeta }),
@@ -247,6 +262,19 @@ serve(async (req) => {
     return json(200, { ...plan, provider: "gemini", billingAccount: "Google Gemini API", ...result });
   }
   if (body.dryRun) return json(200, { ok: true, dryRun: true, billed: false, ...plan, referencesSent: 0, referencesChecked: resolvedRefs.length });
+
+  if (estimatedCostUsd !== 0) {
+    const blocked = await blockUnconfirmedModel(userClient, {
+      endpoint: "world-still-proxy",
+      model,
+      projectId: body.projectId,
+      shotId: typeof body.shotId === "string" ? body.shotId : null,
+      jobKind: "still",
+      dryRun: false,
+      estimatedUsd: estimatedCostUsd,
+    });
+    if (blocked) return json(blocked.status, blocked.body);
+  }
 
   if (withRefs) {
     const images: { url: string; type: "image_url" }[] = [];

@@ -33,6 +33,7 @@
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { blockUnconfirmedModel, generationCallFromProxy } from "../_shared/modelChoice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -113,6 +114,12 @@ Deno.serve(async (req) => {
   if (method !== "POST" && method !== "GET") {
     return jsonResponse(400, { ok: false, errorCode: "INVALID_INPUT", errorMessage: `Invalid method: ${method}` });
   }
+
+  const inner = body.body && typeof body.body === "object" && !Array.isArray(body.body)
+    ? body.body as Record<string, unknown>
+    : {};
+  const blocked = await blockUnconfirmedModel(supabase, generationCallFromProxy(endpoint, inner));
+  if (blocked) return jsonResponse(blocked.status, blocked.body);
 
   // Inject the authenticated user id into the body so CC can stamp it on
   // its audit log without trusting the client-supplied value.

@@ -13,7 +13,7 @@ import { SHOT_GUIDE_TOOLS } from "./shotGuideHandlers.ts";
 import { MASK_IN_TOOLS } from "./maskInHandlers.ts";
 
 export const SERVER_NAME = "avt";
-export const SERVER_VERSION = "1.13.0";
+export const SERVER_VERSION = "1.14.0";
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export const INSTRUCTIONS = [
@@ -21,6 +21,7 @@ export const INSTRUCTIONS = [
   "Read and edit anything in his projects with avt_select / avt_insert / avt_update / avt_delete (row-level security still applies).",
   "Generate and edit pictures and video by calling AVT's own edge functions with avt_call; avt_functions lists them with the request each one takes.",
   "Generation is billed to the owner's provider accounts at list price; prefer a dryRun first where a function offers one.",
+  "Before any paid generation, avt_model_choice_get. If nothing is confirmed for that project or shot, ask Fendi which model to use and record his words and the time with avt_model_choice_record. Do not send the paid call until the model he named is the one confirmed. No model is the only approved route. A dry run does not need a confirmation.",
   "Projects: video_projects; boards: shots (per video_variations); casting/continuity: continuity_entities; generated files: project_assets + provider_jobs.",
   "Put bytes into Storage with avt_upload_asset (a signed upload URL, or base64 up to 50 MB). File a shot primary in one transaction with avt_file_asset. Delete one of your own objects with avt_delete_object. None of these call a paid provider.",
   "Camera moves: avt_camera_move_list, avt_camera_move_get, avt_camera_move_prompt, avt_camera_move_match, avt_camera_move_plan. The plan builds a fal Seedance reference-to-video body and does not submit it. The default plate has no generated person.",
@@ -110,6 +111,8 @@ export const READ_ONLY_TABLES = new Set([
   "mcp_write_events",
   "skill_method_audits",
   "skill_method_approvals",
+  // Confirmed generation models. Written only by avt_record_generation_model.
+  "generation_model_choices",
   // Brand delivery receipts (S6): readable after catalog regen; writes stay refused by grants.
   "avt_brand_runs",
   "avt_brand_file_status",
@@ -139,6 +142,7 @@ export const TABLE_NOTES: Record<string, string> = {
   skill_method_audits: "a second agent's comparison of a skill draft to the recorded job settings. The author cannot write this. Read only here; avt_skill_audit_record writes it",
   skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author and the auditor cannot write this",
   provider_jobs: "every generation job: status, request/response payloads, cost, result_asset_id",
+  generation_model_choices: "the model Fendi confirmed for a project or a shot, with his words and the time, or an in-app confirm by the owner. Read only here; avt_model_choice_record writes it. A paid generation is refused until the call uses one of these.",
   writer_runs: "treatment-writer runs and their evidence",
   lyric_lines: "the song's lyric lines on the song clock",
   song_analyses: "beat grid / sections",
@@ -780,7 +784,7 @@ export const TOOLS = [
   },
   {
     name: "avt_call",
-    description: "Call an AVT edge function as the owner. Returns the function's own answer (HTTP status + body). Generation is billed to the owner's provider accounts. The model for each shot is picked with Fendi while the video is mapped, by the look (realism: Gemini stills via world-still-proxy with model gemini-nano-banana-2.1, Seedance via montage-shot or Genjutsu via dress-clip for motion; fantasy, virtual reality, surreal: Grok); send what the approved map names. world-still-proxy without a model runs Grok.",
+    description: "Call an AVT edge function as the owner. Returns the function's own answer (HTTP status + body). Generation is billed to the owner's provider accounts. Before a paid call, avt_model_choice_get. If nothing is confirmed, ask Fendi which model to use for this client and this job and record his words and the time with avt_model_choice_record. Then send that model. No model is the only approved route: Seedance, Veo 3.1 (veo-image-to-video), Wan, Kling, Gemini stills (world-still-proxy), Grok and Genjutsu are all available. A dry run is allowed without a confirmation. world-still-proxy without a model runs Grok, and that paid call is refused unless Grok is the confirmed model.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1305,6 +1309,32 @@ export const TOOLS = [
     name: "avt_project_rules_get",
     description: "The current avt.project_rules asset for a project. QC reads this. Read only. $0.",
     inputSchema: { type: "object", properties: { project_id: { type: "string" } }, required: ["project_id"] },
+  },
+  {
+    name: "avt_model_choice_get",
+    description: "The models Fendi has confirmed for a project, and for one shot when shot_id is sent. Read only. $0. Also lists the models AVT can call today. That list is not an approval: a paid call is allowed only when its model is one of the confirmed rows. If choices is empty, ask Fendi which model to use before any generation. Do not pick one and send it.",
+    inputSchema: {
+      type: "object",
+      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      required: ["project_id"],
+    },
+  },
+  {
+    name: "avt_model_choice_record",
+    description: "Record the model Fendi chose for a project, or for one shot. An agent can do this only with fendi_words (his exact words) and instructed_at (when he said them). An agent cannot confirm on its own say-so. Fendi confirms in the app without this tool. model is the id the paid call will send (veo-3.1-generate-preview, gemini-nano-banana-2.1, seedance-2.5-reference, …). job_kind is still or motion, or omit it to cover every call that uses this model. supersede true retires the other active choice for the same project, shot and job_kind. Does not generate. $0. Audited by the row itself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        shot_id: { type: "string" },
+        model: { type: "string" },
+        job_kind: { type: "string" },
+        fendi_words: { type: "string" },
+        instructed_at: { type: "string", description: "ISO time he named the model." },
+        supersede: { type: "boolean" },
+      },
+      required: ["project_id", "model", "fendi_words", "instructed_at"],
+    },
   },
   {
     name: "avt_project_rules_save",

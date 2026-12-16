@@ -17,6 +17,7 @@ import {
   redactSignedUrls,
 } from "../_shared/grokVideoEditRequest.ts";
 import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
+import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -418,6 +419,19 @@ serve(async (req) => {
   };
 
   if (body.dryRun) return json(200, { dryRun: true, billed: false, ...plan });
+
+  if (plan.estimatedCostUsd !== 0) {
+    const blocked = await blockUnconfirmedModel(userClient, {
+      endpoint: "grok-video-edit-proxy",
+      model,
+      projectId: body.projectId,
+      shotId: body.shotId ?? null,
+      jobKind: "motion",
+      dryRun: false,
+      estimatedUsd: plan.estimatedCostUsd,
+    });
+    if (blocked) return json(blocked.status, blocked.body);
+  }
 
   if (plan.estimatedCostUsd > maxCostUsd) {
     return json(400, {

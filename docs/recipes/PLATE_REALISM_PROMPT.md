@@ -7,6 +7,7 @@ out better prompts to create better realism."
 
 A **plate** is a still of a place with nobody in it, drawn so a performance take can be composited into it. It is
 made with `world-still-proxy` (`promptVersion` names the recipe) and filed under `project-references/…/worlds/`.
+Which model draws it is confirmed with Fendi for this job before the paid call ([`../rules/ASK_WHICH_MODEL.md`](../rules/ASK_WHICH_MODEL.md)). Gemini is a strong photoreal still route. It is not the only one.
 
 ## What made the first plate read as AI (OBSERVED, c019 test, prompt `plate-v1-2026-10-15`)
 

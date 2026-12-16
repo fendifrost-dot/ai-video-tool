@@ -99,6 +99,12 @@ describe("provider registry", () => {
     expect(getProvider("runway").apiReady).toBe(true);
   });
 
+  it("Veo 3.1 image-to-video is a wired route", () => {
+    const veo = getProvider("veo");
+    expect(veo.apiReady).toBe(true);
+    expect(veo.capabilities).toContain("image_to_video");
+  });
+
   it("async methods reject with NotImplementedError when called", async () => {
     const runway = getProvider("runway");
     await expect(

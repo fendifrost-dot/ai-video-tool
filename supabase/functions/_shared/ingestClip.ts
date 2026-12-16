@@ -12,6 +12,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { decodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { DRESSED_ROUTE } from "./jobProgress.ts";
 import { acceptDownloadHeaders, DOWNLOAD_MAX_BYTES, readBounded } from "./dressConform.ts";
+import { isGeminiDownloadUrl, veoIngestTarget, veoInlineExceeded, VEO_INLINE_LIMIT } from "./veoDelivery.ts";
 
 export type IngestRow = {
   id: string;
@@ -91,6 +92,7 @@ export async function ingestOne(
 
   // 3. Fetch resultUrl (small JSON envelope, never hits the size ceiling) — unless the caller already has it.
   let resultUrl: string;
+  let veoNeedsKey = false;
   if (opts.resultUrl) resultUrl = opts.resultUrl;
   else {
   const ctrlMeta = new AbortController();
@@ -101,25 +103,26 @@ export async function ingestOne(
       { method: "GET", headers: { "x-api-key": ccKey }, signal: ctrlMeta.signal },
     );
     const metaText = await metaResp.text();
-    let metaBody: { ok?: boolean; resultUrl?: string; errorMessage?: string };
+    let metaBody: { ok?: boolean; resultUrl?: string; deliveryUrl?: string; errorMessage?: string };
     try { metaBody = metaText ? JSON.parse(metaText) : {}; }
     catch { throw new Error(`CC job-result returned non-JSON: ${metaText.slice(0, 200)}`); }
-    if (!metaResp.ok || metaBody.ok === false || !metaBody.resultUrl) {
-      throw new Error(`CC job-result returned ${metaResp.status}: ${metaBody.errorMessage ?? "no_result_url"}`);
+    const target = veoIngestTarget(metaBody);
+    if (!metaResp.ok || metaBody.ok === false || "error" in target) {
+      throw new Error(`CC job-result returned ${metaResp.status}: ${metaBody.errorMessage ?? ("error" in target ? target.error : "no_result_url")}`);
     }
-    resultUrl = metaBody.resultUrl;
+    resultUrl = target.url;
+    veoNeedsKey = row.provider === "veo" && target.needsGeminiKey;
   } finally { clearTimeout(metaTimer); }
   }
 
   // 4. Stream bytes. Most providers serve unauthenticated CDN URLs
   //    (Runway → CloudFront, Fal → fal.media, Higgsfield → higgsfield CDN,
   //    Grok → x.ai CDN, Pika → fal.media) and AVT can hit them directly.
-  //    Veo's :download URL is the exception — it needs the Gemini API key.
-  //    For Veo we fall back to the legacy CC inline path; size is usually
-  //    under the ceiling for 5s/720p clips. Larger Veo outputs will still
-  //    need a follow-up (CC-side direct-to-storage upload).
-  const veoNeedsAuth =
-    row.provider === "veo" && resultUrl.includes("generativelanguage.googleapis.com");
+  //    Veo's generativelanguage URL needs the Gemini API key, which stays on
+  //    Control Center. A deliveryUrl that is not that host is fetched like any
+  //    other CDN. Inline base64 remains only for the key-gated URL, and it
+  //    fails once the clip exceeds the edge response cap.
+  const veoNeedsAuth = veoNeedsKey || (row.provider === "veo" && isGeminiDownloadUrl(resultUrl));
 
   let bytes: Uint8Array;
   let contentType = "video/mp4";
@@ -141,11 +144,11 @@ export async function ingestOne(
       try { ccBody = ccText ? JSON.parse(ccText) : {}; }
       catch { throw new Error(`CC job-result returned non-JSON: ${ccText.slice(0, 200)}`); }
       if (!ccResp.ok || ccBody.ok === false || !ccBody.bytes_base64) {
-        throw new Error(
-          `CC job-result (inline) returned ${ccResp.status}: ${ccBody.errorMessage ?? "no_bytes"}` +
-            ` — Veo clip likely exceeds Supabase 6MB response limit; ` +
-            `needs CC-side direct-to-storage upload (tracked).`,
-        );
+        const said = ccBody.errorMessage ?? "no_bytes";
+        if (veoInlineExceeded(ccResp.status, said) || veoInlineExceeded(ccResp.status, ccText.slice(0, 300))) {
+          throw new Error(VEO_INLINE_LIMIT);
+        }
+        throw new Error(`CC job-result (inline) returned ${ccResp.status}: ${said}`);
       }
       bytes = decodeBase64(ccBody.bytes_base64);
       contentType = ccBody.contentType || contentType;

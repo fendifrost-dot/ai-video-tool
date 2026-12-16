@@ -164,6 +164,10 @@ verify_jwt = false
 [functions.montage-shot]
 verify_jwt = true
 
+# Veo 3.1 image-to-video. User JWT. Calls Control Center directly.
+[functions.veo-image-to-video]
+verify_jwt = true
+
 [functions.lipsync-shot]
 verify_jwt = true
 

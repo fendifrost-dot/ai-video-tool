@@ -18,7 +18,7 @@ export class VeoProvider extends BaseProvider {
     "text_to_video",
     "image_to_video",
   ];
-  readonly apiReady = false;
+  readonly apiReady = true;
 
   formatPrompt(compiled: CompiledPrompt): FormattedPrompt {
     let text = compiled.promptText.trim();

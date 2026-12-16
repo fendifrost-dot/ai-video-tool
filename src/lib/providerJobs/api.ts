@@ -273,7 +273,11 @@ export async function createGenerationJob(input: GenerationInput): Promise<{
 
   const modelVariant =
     safeInput.modelVariant ??
-    (safeInput.provider === "grok" ? GROK_DEFAULT_MODEL : undefined);
+    (safeInput.provider === "grok"
+      ? GROK_DEFAULT_MODEL
+      : safeInput.provider === "veo" || safeInput.provider === "gemini"
+        ? "veo-3.1-generate-preview"
+        : undefined);
 
   // Insert the queued row up-front so we always have an audit trail even if
   // the CC call errors immediately.
