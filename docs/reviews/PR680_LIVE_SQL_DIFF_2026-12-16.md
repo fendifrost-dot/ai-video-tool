@@ -82,28 +82,40 @@ Live `avt_file_archived_media_v1` (`md5` `b2c639d85e533a591c50ab81c681c470`, len
 - `hash_verified_by`, `'client'`
 - `requires_review`, true
 
+### `20261216130000` is applied live (S2)
+
+Confirmed via Lovable `query_database` on `bd21b544…` (16 Dec 2026 CT): live `avt_brand_plan_v1` contains the cap markers, and live md5/length match the three-migration fixture below.
+
 Live lengths / md5 after Class C + S2 plan caps (`20261216130000`):
 
-| Function | def_len | def_md5 |
-|---|---|---|
-| `avt_brand_plan_v1` | 4557 | `84024a875779ef265ba97e6e57f32760` |
-| `avt_save_brand_run_v1` | 918 | `b8263a3769e7e9babf91472e60e21aa0` |
-| `avt_read_production_archive` | 949 | `353fc05f7812c49f4a3e5131734e9306` |
-| `avt_file_archived_media_v1` | 3629 | `b2c639d85e533a591c50ab81c681c470` |
+| Function | def_len | def_md5 | EXECUTE grantees |
+|---|---|---|---|
+| `avt_brand_plan_v1` | 4557 | `84024a875779ef265ba97e6e57f32760` | authenticated, service_role, postgres (**not** anon/public) |
+| `avt_register_brand_run` | 2538 | `6b90750835d76efcb11801097f61e173` | authenticated, service_role, postgres (**not** anon/public) |
+| `avt_save_brand_run_v1` | 918 | `b8263a3769e7e9babf91472e60e21aa0` | authenticated, service_role, postgres (**not** anon/public) |
+| `avt_read_production_archive` | 949 | `353fc05f7812c49f4a3e5131734e9306` | authenticated, service_role, postgres (**not** anon/public) |
+| `avt_file_archived_media_v1` | 3629 | `b2c639d85e533a591c50ab81c681c470` | authenticated, service_role, postgres (**not** anon/public) |
 
 `avt_brand_plan_v1` live markers (S2): `Shot count must be between 1 and 500`, `Deliverable count must be between 1 and 50`, `Spec too large` (`pg_column_size > 262144`).
 
 ## Fixture run (A3.1)
 
-Ran `scripts/db/brand-delivery-rls.sql` on disposable local Postgres 16 DB `brand_rls_fixture` (two `auth.users`, stub `video_projects` / `project_assets` / `storage.objects`, both migrations applied).
+Re-ran on disposable local Postgres 16 DB `brand_rls_fixture` with **all three** migrations applied:
 
-Result: **BEGIN / DO / ROLLBACK — exit 0** (2026-12-16 CT). Anon traps catch only `42501`; sentinel uses `errcode = 'P0099'` and is re-raised (fixes vacuous anon blocks).
+1. `scripts/db/brand-delivery-fixture-bootstrap.sql` (stubs + minimal `video_projects` / `project_assets`)
+2. two `auth.users` rows
+3. `20261216093000_brand_delivery.sql`
+4. `20261216123000_brand_delivery_class_c_fixes.sql`
+5. `20261216130000_brand_delivery_plan_caps.sql`
+6. `scripts/db/brand-delivery-rls.sql`
 
-Bootstrap for that disposable DB is not shipped as a product surface; the fixture itself is.
+Result: **BEGIN / DO / ROLLBACK — exit 0** (16 Dec 2026 CT, after S2). Anon traps catch only `42501`; sentinel uses `errcode = 'P0099'` and is re-raised.
+
+Fixture `md5(pg_get_functiondef)` / length for all five functions **match live exactly** (including plan `84024a87…` / 4557 and register `6b907508…` / 2538).
 
 ## Applied live
 
-`20261216123000_brand_delivery_class_c_fixes.sql` was run through Lovable `query_database`. Note: Lovable Cloud also tracks `drizzle/migrations`. This lane’s SQL lives under `supabase/migrations` (same as #680). If a later drizzle migrate fails because an object already exists, contact Lovable support — do not drop the live KHS archive.
+`20261216123000_brand_delivery_class_c_fixes.sql` and `20261216130000_brand_delivery_plan_caps.sql` were run through Lovable `query_database`. Note: Lovable Cloud also tracks `drizzle/migrations`. This lane’s SQL lives under `supabase/migrations` (same as #680). If a later drizzle migrate fails because an object already exists, contact Lovable support — do not drop the live KHS archive.
 
 ## Conflict note
 
