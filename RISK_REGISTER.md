@@ -46,6 +46,7 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 | [WORKER-GUIDE-1](#worker-guide-1--a-shots-camera-move-and-blocking-is-rendered-on-the-worker-from-a-spec-stored-in-avt) | The Studio worker renders a shot's guide clip from a spec stored on a new table: a built set drawn from its plan, a keyed camera, stand-in figures and the performer's take, decoded from two video assets of the project that AVT signs at the claim | Low | Confirmed (design) | Open (not yet run live; SQL not applied) | Platform (AVT) |
 | [WORKER-MASKIN-1](#worker-maskin-1--the-performers-take-is-laid-over-a-plate-on-the-worker-through-a-guides-camera) | The Studio worker lays the performer's real take, on a saved guide's one flat take card, over a plate (a video asset of the project) through that guide's camera, and AVT files the clip, five stills and a report from its result on a new table | Low | Confirmed (design) | Open (not yet run live; SQL not applied or run) | Platform (AVT) |
 | [MCP-UPLOAD-3](#mcp-upload-3--a-resumable-uploads-hash-is-the-uploaders-own) | A tus upload's sha256 is the uploader's own; finalize compares, and reads back only small objects | Low | Confirmed | Open (mitigated in code, PR #608) | Platform (AVT) |
+| [BRAND-1](#brand-1--project-archive-recovery-and-brand-run-receipts) | Project archive recovery + brand-run receipts | Medium | Confirmed | **In-remediation** (Class C; A1–A3 + S2 caps on #683) | Platform (AVT) |
 | [SKILL-1](#skill-1--a-drafted-method-can-become-the-locked-standard-without-a-second-look) | A drafted method can become the locked standard without a second look | Medium | Confirmed | Mitigated in code (audit + Fendi approval; nine skills published before the gate stay published) | Products (AVT) |
 | [STORE-5](#store-5--catalog-resumable-upload-and-locked-asset-delete) | Catalog, tus upload, locked-asset delete | Medium | Confirmed (design) | Open (in review; not deployed) | Platform (AVT) |
 | [MCP-LIST-1](#mcp-list-1--shot-list-save-leaves-a-file-when-the-row-insert-fails) | Shot-list save can leave `vN.json` when the row insert fails | Low | Confirmed | Open (code fixed; SQL and `avt-mcp` redeploy still required) | Platform (AVT) |
@@ -870,3 +871,45 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **What does not hold (existing gaps, unchanged).** No server-side spend cap, rate limit, in-flight check or idempotency key in `montage-shot`; a retry after a client timeout is a new paid job. The billed input seconds come from the asset row's recorded length, not from the file (SEC-4): a guide whose record understates its length is under-estimated. The trace (`sha256`, `set_id`, `plan_revision`) is copied from the asset's record as the worker filed it and is not recomputed here; a hand-uploaded guide carries none.
 - **Also on this change.** A run sheet for a shot he is in (`docs/recipes/GUIDE_TO_SEEDANCE.md`, "Guide to ALTER"): the guide clip as the clip an ALTER `new-location` pass edits. No ALTER code changed; that pass redraws him and stays under ALTER-1 (his eye clears the face; `new-location` has not been run on his footage).
 - **DoD:** merged with the three sign-offs; `montage-shot` and `avt-mcp` redeployed from the merge commit and named; a live dry run on a real guide asset read to its last word; one paid draft on Fendi's word, its clip probed for size and frame count, its charge reconciled against the estimate; his verdict recorded in `docs/_shared/VERIFIED_METHODS.md` in his words, or the input withdrawn.
+
+## BRAND-1 — project archive recovery and brand-run receipts
+
+| | |
+|---|---|
+| **ID** | BRAND-1 |
+| **Severity** | Medium |
+| **Confidence** | Confirmed |
+| **Status** | In-remediation (Class C reviews on #680 / fixes on #683) |
+| **Owner** | Platform (AVT) |
+| **Opened** | 2026-12-16 |
+| **Class** | C (storage + auth/RLS + connector RPC) |
+
+### Mitigations (in code / live)
+
+- Browser reads bounded archive chunks for the signed-in owner; SHA-256 before extract; no external URL ingestion; originals never overwritten; no approval or provider-job side effects.
+- Filing RPC verifies ownership, path, object size and storage mimetype; client proof labeled `hash_verified_by=client`.
+- Archives in Postgres for this pass: `archive_bytes` STORAGE EXTERNAL, `size_bytes ≤ 200 MiB`; authenticated has no INSERT (operator ingest via Lovable SQL / service-role only).
+- One live KHS archive row (~18.8 MiB, uncompressed). Never treat receipt as approval, billing evidence or playback proof.
+- RLS fixture `scripts/db/brand-delivery-rls.sql` expanded and run exit 0 on disposable Postgres; live grants/policies/defs compared in `docs/reviews/PR680_LIVE_SQL_DIFF_2026-12-16.md`.
+- Plan CPU caps (≤500 shots, ≤50 deliverables, ≤256 KiB spec) on `avt_brand_plan_v1` / register (S2).
+- MCP: brand status tables listed read-only when catalog regenerates; only plan+save on `RPC_ALLOWED`.
+
+### Residual
+
+- Client-only byte proof (same class as MCP-UPLOAD-3); label is honest.
+- Plan/receipt content is owner-writable metadata, not approval evidence; `records_matched` is metadata match only.
+- Owner browser token can reach read/filing RPCs around the MCP allowlist (AUTH-1).
+- Archives inserted out of band; server does not re-verify zip vs manifest.
+- SQL applied before Class C review (S11); parity documented after the fact.
+- Guided draft `drft_01m9wcxf0hfqdbmvxmqqq94g83` overlaps Assets/MCP — do not publish over this.
+
+### DoD
+
+- [x] Two-account RLS fixture run with output (disposable DB) + live parity doc
+- [ ] Real storage round trip + interrupted-upload retry
+- [ ] Signed-in playback on a phone
+- [ ] `avt-mcp` redeployed from the merge commit and named
+- [ ] User-facing connector lists the new allowlist
+- [ ] Lovable Publish of frontend
+- [ ] Architecture + security + product Class C sign-offs recorded
+
