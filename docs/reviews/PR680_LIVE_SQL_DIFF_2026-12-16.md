@@ -82,15 +82,16 @@ Live `avt_file_archived_media_v1` (`md5` `b2c639d85e533a591c50ab81c681c470`, len
 - `hash_verified_by`, `'client'`
 - `requires_review`, true
 
-Other four functions unchanged from `20261216093000` (plan / save / read / register). Live lengths:
+Live lengths / md5 after Class C + S2 plan caps (`20261216130000`):
 
 | Function | def_len | def_md5 |
 |---|---|---|
-| `avt_brand_plan_v1` | 3665 | `5a07d73d…` |
-| `avt_save_brand_run_v1` | 918 | `b8263a37…` |
-| `avt_read_production_archive` | 949 | `353fc05f…` |
-| `avt_register_brand_run` | 2074 | `a263d235…` |
-| `avt_file_archived_media_v1` | 3629 | `b2c639d8…` |
+| `avt_brand_plan_v1` | 4557 | `84024a875779ef265ba97e6e57f32760` |
+| `avt_save_brand_run_v1` | 918 | `b8263a3769e7e9babf91472e60e21aa0` |
+| `avt_read_production_archive` | 949 | `353fc05f7812c49f4a3e5131734e9306` |
+| `avt_file_archived_media_v1` | 3629 | `b2c639d85e533a591c50ab81c681c470` |
+
+`avt_brand_plan_v1` live markers (S2): `Shot count must be between 1 and 500`, `Deliverable count must be between 1 and 50`, `Spec too large` (`pg_column_size > 262144`).
 
 ## Fixture run (A3.1)
 
