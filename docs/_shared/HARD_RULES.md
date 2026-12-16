@@ -149,12 +149,18 @@ These four ids are not in the manifest. This table is their only copy.
 
 | The look | Reach for | Why |
 |---|---|---|
-| Photoreal still (plate, scene, cutaway, reference) | **Gemini** (`gemini-nano-banana-2.1` via `world-still-proxy`, `model` named; on Meditate in his browser plan) | his realism choice (9 and 12 Nov) |
-| Photoreal motion from a still, any realistic generated clip | **Seedance** (`montage-shot`, Animate the plate) and **Genjutsu** (`dress-clip`, clothing on real footage); Wan 3, Kling and Veo are options to try | approved on YSL and Meditate |
-| Fantasy, virtual reality, surreal, stylised | **Grok** (Imagine image and video) is the tool | his words, 8 Dec |
+| Photoreal still (plate, scene, cutaway, reference) | **Gemini** (`gemini-nano-banana-2.1` via `world-still-proxy`, `model` named) is a strong route. Grok image stays available when he chooses it | his realism choice (9 and 12 Nov). It is not the only still model |
+| Photoreal motion from a still, any realistic generated clip | **Seedance** (`montage-shot`, Animate the plate) and **Veo 3.1** (`veo-image-to-video`, `video-providers-veo-generate`) are both first-class. **Genjutsu** (`dress-clip`) dresses real footage. Wan and Kling stay available | Fendi, 16 Dec 2026, 11:28 AM CT: Seedance is not the only approved route; Gemini animations are particularly good for this kind of shot too |
+| Fantasy, virtual reality, surreal, stylised | **Grok** (Imagine image and video) is a strong route | his words, 8 Dec. Not a ban on using it when he asks for it |
 | A video clip with him in it | his real footage where it exists; otherwise recipe F (point 2 below) | never a model given only stills of him |
 
-**The model is picked with him while the video is mapped, one shot at a time** (Fendi, 8 Dec 2026: "An agent needs my words before sending any job we should be consulting and picking the best model for the video we are doing. Each job is unique", then "Not each generation but before during the mapping process" and "This should not be hard coded in the tool"). While mapping, the agent proposes, for each shot, the model that fits this video's look, why, and the cost; he approves the map in his words; sends on the approved map then go without asking per generation. A shot whose model is not on the approved map goes back to him first. No tool hard-codes this: it is the mapping step, not a gate in AVT (the MCP's per-call `grok_approval` gate was removed on his word, 8 Dec 2026). Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
+**The model is chosen with him per client and per job before work starts** (Fendi, 16 Dec 2026, 11:29 AM CT: "We should not be pigeon holed on models because each client will want something different so have cursor update that and that the approved model should be requested and consulted with me before any work starts so all agents can remember to ask instead of just executing"). One page: [`docs/rules/ASK_WHICH_MODEL.md`](../rules/ASK_WHICH_MODEL.md).
+
+Before a paid generation, `avt_model_choice_get`. If that project or shot has no confirmed model, ask him which model to use and record his words and the time with `avt_model_choice_record`. He can also confirm in the app (the shot screen, Confirm model). A paid call is refused until the call uses a model he confirmed. A dry run and a $0 call are not refused. Sends on a confirmed model then go without asking again for that same model. A different model goes back to him first.
+
+No tool names a winning model. The confirmation is a row, not a rule written into the tool. Seedance, Veo 3.1, Wan, Kling, Gemini, Grok and Genjutsu all stay available. A skill may name a tool (`animate-a-still` names `montage-shot`). It does not lock the model. The 8 Dec line that this was only a mapping step and not a gate is amended by the 16 Dec instruction: agents were executing without asking. The old per-call `grok_approval` gate, which singled out Grok, stays removed. Billing and surfaces for the three Grok products: [`GROK_LANES.md`](GROK_LANES.md).
+
+His 8 Dec words still hold for when to ask: "An agent needs my words before sending any job we should be consulting and picking the best model for the video we are doing. Each job is unique", then "Not each generation but before during the mapping process" and "This should not be hard coded in the tool".
 
 **2. Him in generated b-roll: generate it, with his face built from HIS sources** (Fendi, 12 Nov: "the face redraw isn't an issue").
 

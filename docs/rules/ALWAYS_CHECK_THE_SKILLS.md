@@ -26,5 +26,5 @@ as he sits. C6 run 2 was posted without that check, and its guide's camera was n
 |---|---|---|
 | His take placed in a scene | `his-take-in-built-plate` | `docs/recipes/HIS_TAKE_IN_A_BUILT_PLATE.md` |
 | The camera move | `crane-and-lens` | `docs/videos/meditate/build/06_CAMERA_MOVES.md` |
-| A plate made from a still or a guide | `animate-a-still` | `docs/videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md` |
+| A plate made from a still or a guide | `animate-a-still` | `docs/videos/meditate/build/10_GENERATED_SHOTS_AND_SENDS.md`. The skill names the tool. The model is not locked: confirm it with him first ([`ASK_WHICH_MODEL.md`](ASK_WHICH_MODEL.md)) |
 | Joining renders into the cut | `recut-from-raw` | `docs/recipes/RECUT_FROM_RAW_RENDERS.md` |

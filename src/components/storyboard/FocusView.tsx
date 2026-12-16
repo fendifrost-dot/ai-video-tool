@@ -31,6 +31,7 @@ import { Overlay } from "./Overlay";
 import { useStoryboard } from "./useStoryboardController";
 import { mediaRefKey, useSignedRefs } from "./signedUrls";
 import { PLATE_MODELS } from "@/lib/composite/plateMotion";
+import { ModelChoice } from "./ModelChoice";
 
 type Tab = "details" | "media" | "versions";
 const usd = (n: number) => `$${n.toFixed(2)}`;
@@ -264,7 +265,7 @@ export function FocusView() {
                   onChange={(e) => sb.setPlateModelId(e.target.value)}
                   disabled={!!busy || comp.plateMotion.inFlight}
                   aria-label="Video model for Animate the plate"
-                  title="The video model that animates the plate: pick it by the look (Grok for fantasy, virtual reality or surreal; the others for realism)"
+                  title="The video model that animates the plate. Confirm it with Fendi before a paid send. No model is the only route."
                   className="h-9 rounded-md border border-border bg-background/60 px-2 text-xs text-foreground/80"
                   data-testid="focus-animate-plate-model"
                 >
@@ -295,6 +296,7 @@ export function FocusView() {
                 </p>
               );
             })()}
+            <ModelChoice projectId={sb.projectId} shotId={box.id} plateModelId={sb.plateModelId} />
             {dress.dressed.length > 0 && (
               <ul className="space-y-0.5 text-[11px]" data-testid="focus-dress-state">
                 {dress.dressed.map((d) => (
