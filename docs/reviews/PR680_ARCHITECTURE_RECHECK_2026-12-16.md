@@ -8,9 +8,8 @@ sign-off.
 
 ## Verdict
 
-> **Superseded by the addenda at the end.** At `18a950f6`: A3 CLOSED, verdict APPROVE. At head `591b1a62`: A3 is
-> blocking again on one narrow item, because the third migration has no live-comparison or fixture evidence
-> (addendum 2).
+> **Superseded by the addenda at the end.** Current state, at `2f6c17d6` (addendum 3): **A3 CLOSED. Architecture
+> verdict: APPROVE.** No architecture findings block.
 
 **APPROVE WITH CHANGES. Still blocking: A3.** A1 and A2 are closed.
 
@@ -171,3 +170,36 @@ and the live database, and commit the fixture bootstrap or a transcript.
 
 A1 and A2 stay CLOSED (not re-opened by `591b1a62`, which does not touch the filing function, the archive storage
 settings or the upload path).
+
+## Addendum 3 — A3 at `2f6c17d6`
+
+This covers commits `681d4729` and `2f6c17d6` on `cursor/pr680-class-c-fixes-2384`, diffed against `591b1a62`. Both
+change only docs and scripts. Scope is A3 only. It was done read-only: no SQL was run here and nothing was deployed.
+
+**A3: CLOSED.** **Architecture verdict on #680 with #683: APPROVE.** No architecture finding blocks any more. Product
+and security sign-offs are separate and still required.
+
+Both steps from addendum 2 are done:
+
+1. **The live state of the third migration is recorded** (OBSERVED; author-reported reads through Lovable
+   `query_database`).
+   - `PR680_LIVE_SQL_DIFF_2026-12-16.md` now states that `20261216130000` is applied live.
+   - It gives a full `md5` and length for all five functions: plan `84024a87…`/4557, register `6b907508…`/2538,
+     save `b8263a37…`/918, read `353fc05f…`/949, filing `b2c639d8…`/3629.
+   - It lists the `EXECUTE` grantees as `authenticated`, `service_role` and `postgres`; `anon` and `public` have none.
+   - It quotes the cap messages found in the live `avt_brand_plan_v1`.
+2. **The fixture was re-run with all three migrations** (OBSERVED; author-reported). It exited 0 on a disposable
+   Postgres 16 database. The fixture database's `md5(pg_get_functiondef)` and length match live for all five
+   functions. That proves the live bodies are the migration text that was reviewed and tested. It also settles the
+   earlier recommendation about the hashes, including for `avt_read_production_archive`.
+3. **The run can be reproduced** (VERIFIED by reading).
+   - `scripts/db/brand-delivery-fixture-bootstrap.sql` sources the existing `scripts/db/stubs.sql`. That file
+     provides `auth.users`, an `auth.uid()` reading `request.jwt.claim.sub` (the same setting the fixture writes),
+     the three roles and a stub `storage.objects`.
+     The bootstrap then adds an owner-scoped `video_projects` and `project_assets`.
+   - The bootstrap's broad `grant execute on all functions … to authenticated` runs before the migrations, so it
+     does not mask their own `revoke … from public, anon`.
+   - The stub `storage.objects` has no RLS. That doesn't matter here, because the fixture does not test a successful
+     filing; that path is in the BRAND-1 DoD as the real storage round trip.
+
+A1 and A2 stay CLOSED.
