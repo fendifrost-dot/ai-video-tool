@@ -1,6 +1,6 @@
 # PR #680 — live SQL vs migration diff · 16 Dec 2026 CT
 
-Required by architecture finding **A3**. Read via Lovable `query_database` on project `bd21b544-c7b8-4780-bdde-391ac9d4bfa8`. No paid call.
+Required by architecture finding **A3**. Read via Lovable `query_database` on project `bd21b544-c7b8-4780-bdde-391ac9d4bfa8`. Compared against `20261216093000_brand_delivery.sql` + `20261216123000_brand_delivery_class_c_fixes.sql`. No paid call.
 
 ## Objects present live
 
@@ -10,40 +10,99 @@ Required by architecture finding **A3**. Read via Lovable `query_database` on pr
 | `public.avt_brand_runs` | yes |
 | `public.avt_brand_file_status` | yes |
 | `public.avt_brand_run_status` | yes |
-| `avt_brand_plan_v1` | yes (callable in DB; not yet in live `avt-mcp` allowlist) |
-| `avt_save_brand_run_v1` | yes |
-| `avt_read_production_archive` | yes |
-| `avt_file_archived_media_v1` | yes |
-| `avt_register_brand_run` | yes |
+| five brand functions | yes |
 
 ## Archive storage (A2)
 
-| Check | Live before fix migration | Required |
+| Check | Live | Match |
 |---|---|---|
-| `archive_bytes` attstorage | was **extended**; **now external** (applied 16 Dec CT) | **external** |
-| size cap | was `size_bytes > 0` only; **now ≤ 209715200** | `size_bytes <= 209715200` |
+| `archive_bytes` attstorage | **external** | yes (was extended; fixed) |
+| size cap | `size_bytes > 0 and <= 209715200` | yes |
+| `pg_column_compression(archive_bytes)` on KHS row | **null** (not compressed) | good — no re-insert needed |
 | Live rows | **1** | documented |
 
-Live row (verified 16 Dec 2026):
+Live row:
 
 | Field | Value |
 |---|---|
 | id | `a0e3ce76-3601-4845-a291-fc9c7a3238fa` |
 | project_id | `e176e110-86cd-4dc7-ac7b-77eac648e6d2` (KHS Sports Academy Dubai) |
 | filename | `KHS-Production-Archive.zip` |
-| size_bytes | 19,762,379 (~18.8 MiB) |
+| size_bytes | 19,762,379 |
 | sha256 prefix | `9fb509824a8dabdb…` |
 | verified_at | 2026-12-16 06:21:39 UTC |
 
-**Decision (architecture + product for this lane):** keep `archive_bytes` in Postgres for this Class C pass because the KHS archive is already live there. Apply `STORAGE EXTERNAL` + 200 MiB CHECK via `20261216123000_brand_delivery_class_c_fixes.sql`. Future large deliveries (>200 MiB) stay on the direct storage upload path named by the client error. Operator ingest remains Lovable SQL / service-role insert of a verified `(sha256, size_bytes, archive_bytes)` row for the project owner — no authenticated INSERT grant.
+**Decision:** keep Postgres for this pass. Authenticated has no INSERT. Operator ingest = Lovable SQL / service-role.
 
-## Applied live (16 Dec CT)
+## Policies (`pg_policies`)
 
-`20261216123000_brand_delivery_class_c_fixes.sql` was run through Lovable `query_database` (same connector path as the original brand tables). Confirmed `archive_bytes` storage = `external`. Filing function now checks mimetype; `media_to_file` filtered; origins file as `edit`.
+| Table | Policy | Command | Using | Match |
+|---|---|---|---|---|
+| `avt_production_archives` | `owner_reads_archive` | SELECT | `EXISTS (video_projects p WHERE p.id = project_id AND p.user_id = auth.uid())` | yes |
+| `avt_brand_runs` | `read_own_runs` | SELECT | same ownership join | yes |
 
-**Note:** Lovable Cloud also tracks `drizzle/migrations`. This lane’s SQL lives under `supabase/migrations` (same as #680). If a later Lovable drizzle migrate fails because an object already exists, contact Lovable support — do not drop the live KHS archive.
+No INSERT/UPDATE/DELETE policies (tables are select-only for authenticated).
 
-Still required: run `scripts/db/brand-delivery-rls.sql` on a **disposable** two-user database (not this live project).
+## Column grants (`avt_production_archives`)
+
+`authenticated` has SELECT on: `id, project_id, filename, sha256, size_bytes, manifest, provider_job_id, provider_credits, verified_at`.
+
+**`archive_bytes` is not granted** to authenticated, anon, or public. Match.
+
+`anon` / `public`: no column privileges.
+
+## Routine grants
+
+| Function | authenticated EXECUTE | anon / public |
+|---|---|---|
+| `avt_brand_plan_v1` | yes | none |
+| `avt_save_brand_run_v1` | yes | none |
+| `avt_read_production_archive` | yes | none |
+| `avt_file_archived_media_v1` | yes | none |
+| `avt_register_brand_run` | yes | none |
+
+Match (anon revoked).
+
+## View reloptions
+
+| View | reloptions | Match |
+|---|---|---|
+| `avt_brand_file_status` | `security_invoker=true` | yes |
+| `avt_brand_run_status` | `security_invoker=true` | yes |
+
+Both views: revoke all from public/anon/authenticated; grant SELECT to authenticated (fix migration).
+
+## Function bodies vs migrations (markers)
+
+Live `avt_file_archived_media_v1` (`md5` `b2c639d85e533a591c50ab81c681c470`, len 3629) contains the Class C fix markers:
+
+- `expected_mime` / `actual_mime`
+- refuses `'Stored media has the wrong content type'`
+- `origin` hardcoded `'edit'`
+- `hash_verified_by`, `'client'`
+- `requires_review`, true
+
+Other four functions unchanged from `20261216093000` (plan / save / read / register). Live lengths:
+
+| Function | def_len | def_md5 |
+|---|---|---|
+| `avt_brand_plan_v1` | 3665 | `5a07d73d…` |
+| `avt_save_brand_run_v1` | 918 | `b8263a37…` |
+| `avt_read_production_archive` | 949 | `353fc05f…` |
+| `avt_register_brand_run` | 2074 | `a263d235…` |
+| `avt_file_archived_media_v1` | 3629 | `b2c639d8…` |
+
+## Fixture run (A3.1)
+
+Ran `scripts/db/brand-delivery-rls.sql` on disposable local Postgres 16 DB `brand_rls_fixture` (two `auth.users`, stub `video_projects` / `project_assets` / `storage.objects`, both migrations applied).
+
+Result: **BEGIN / DO / ROLLBACK — exit 0** (2026-12-16 CT). Anon traps catch only `42501`; sentinel uses `errcode = 'P0099'` and is re-raised (fixes vacuous anon blocks).
+
+Bootstrap for that disposable DB is not shipped as a product surface; the fixture itself is.
+
+## Applied live
+
+`20261216123000_brand_delivery_class_c_fixes.sql` was run through Lovable `query_database`. Note: Lovable Cloud also tracks `drizzle/migrations`. This lane’s SQL lives under `supabase/migrations` (same as #680). If a later drizzle migrate fails because an object already exists, contact Lovable support — do not drop the live KHS archive.
 
 ## Conflict note
 
