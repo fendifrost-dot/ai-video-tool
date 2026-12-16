@@ -8,7 +8,9 @@ sign-off.
 
 ## Verdict
 
-> **Superseded by the addendum at the end (re-check of `18a950f6`): A3 CLOSED. Verdict APPROVE, architecture only.**
+> **Superseded by the addenda at the end.** At `18a950f6`: A3 CLOSED, verdict APPROVE. At head `591b1a62`: A3 is
+> blocking again on one narrow item, because the third migration has no live-comparison or fixture evidence
+> (addendum 2).
 
 **APPROVE WITH CHANGES. Still blocking: A3.** A1 and A2 are closed.
 
@@ -134,3 +136,38 @@ Non-blocking recommendations, best done before the frontend and `avt-mcp` deploy
 - The fixture's bootstrap is not in the repo: the `auth.users` stub, `auth.uid()`, the stub `video_projects`,
   `project_assets` and `storage.objects`, and their grants. So no one else can reproduce the run. Commit it under
   `scripts/db/`, marked disposable-only, or attach the run's transcript to #683.
+
+## Addendum 2 — A3 at head `591b1a62`
+
+This covers commit `591b1a62` on `cursor/pr680-class-c-fixes-2384`, diffed against `18a950f6`. Scope is A3 only. It
+was done read-only: no SQL was run here and nothing was deployed.
+
+**A3: still blocking, on one narrow item.** The evidence accepted in the first addendum still stands for what it
+covered. Since then, `591b1a62` (the security fixes S1–S3) adds a third migration,
+`20261216130000_brand_delivery_plan_caps.sql`. It replaces two of the five functions, `avt_brand_plan_v1` and
+`avt_register_brand_run`, with size and count caps.
+
+- VERIFIED (read): `PR680_LIVE_SQL_DIFF_2026-12-16.md` was not changed in `591b1a62` and does not mention
+  `20261216130000`. Its live `md5` and length rows for plan and register describe the pre-caps bodies.
+- OBSERVED: neither the commit nor the dispositions say whether `20261216130000` has been applied live. The fixture
+  run reported in the first addendum used two migrations.
+- VERIFIED (read): the new bodies keep the isolation shape. `avt_register_brand_run` is still `security definer`
+  with `search_path=''` and checks `auth.uid()` and project ownership before anything else. Grants are unchanged:
+  `anon` and `public` revoked, `authenticated` granted. The fixture's single shot and single deliverable are within
+  the new caps, so I expect it to still pass. That is a reading, not a run.
+
+**To close A3 at this head:**
+
+1. State in `PR680_LIVE_SQL_DIFF_2026-12-16.md` whether `20261216130000` is applied live.
+   - If it is applied: re-read the `md5` and length of `avt_brand_plan_v1` and `avt_register_brand_run`, and confirm
+     the two routine grants.
+   - If it is not applied: record that it is to be applied after merge, together with the frontend and `avt-mcp`
+     deploy.
+2. Re-run `scripts/db/brand-delivery-rls.sql` on the disposable database with all three migrations applied, and
+   record the result.
+
+The two earlier non-blocking recommendations still apply: compare function-body hashes between the fixture database
+and the live database, and commit the fixture bootstrap or a transcript.
+
+A1 and A2 stay CLOSED (not re-opened by `591b1a62`, which does not touch the filing function, the archive storage
+settings or the upload path).
