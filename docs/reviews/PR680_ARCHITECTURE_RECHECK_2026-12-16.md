@@ -8,6 +8,8 @@ sign-off.
 
 ## Verdict
 
+> **Superseded by the addendum at the end (re-check of `18a950f6`): A3 CLOSED. Verdict APPROVE, architecture only.**
+
 **APPROVE WITH CHANGES. Still blocking: A3.** A1 and A2 are closed.
 
 | ID | Status |
@@ -95,3 +97,40 @@ fixed, the fixture has been run on a disposable database, and the definition com
   supabase/functions/avt-mcp/contract.test.ts` passed 32 tests in 2 files, and `npx tsc --noEmit -p tsconfig.json`
   exited 0.
 - NOT run: the SQL fixture (no Postgres on this machine), anything against the live project, the UI.
+
+## Addendum — A3 re-check at `18a950f6`
+
+This covers commit `18a950f6` on `cursor/pr680-class-c-fixes-2384`, diffed against `8e2f228a`. Scope is A3 only. It
+was done read-only: no SQL was run here and nothing was deployed.
+
+**A3: CLOSED.** **Architecture verdict on #680 with #683: APPROVE.** No architecture finding blocks any more. Product
+and security sign-offs are still separate and still required.
+
+1. **The fixture traps are sound** (VERIFIED by reading, PL/pgSQL semantics).
+   - Every failure sentinel now raises with `errcode = 'P0099'`. The `raise_exception` condition matches only
+     `P0001`, so no handler swallows a sentinel, and each block re-raises it explicitly.
+   - The `anon` blocks catch only `insufficient_privilege` (`42501`). The test therefore asserts that `EXECUTE` is
+     revoked. An `anon` call that reached the function body and failed its own check with `P0001` would now fail
+     the fixture, which is the right strictness.
+   - The cross-account blocks accept only the expected `sqlerrm`, and any other error propagates. A third `anon`
+     case (`avt_save_brand_run_v1`) was added, and the swallow-everything `avt_brand_plan_v1` block was removed.
+2. **The live comparison now covers what isolation depends on** (OBSERVED; author-reported reads through Lovable
+   `query_database`):
+   - `pg_policies`: one `SELECT` ownership policy per table, and no write policies.
+   - Column grants: `archive_bytes` is granted to no role.
+   - Routine grants: `authenticated` only, none for `anon` or `public`.
+   - Both views have `security_invoker=true`.
+   - The filing function carries the fix markers (mimetype check, `origin='edit'`, `hash_verified_by`).
+   - `pg_column_compression` on the KHS row is null, which settles the note under A2: no re-insert is needed.
+3. **The fixture was run** (OBSERVED; author-reported). It exited 0 on a disposable local Postgres 16 database
+   (`brand_rls_fixture`) with both migrations applied. No transcript is attached.
+
+Non-blocking recommendations, best done before the frontend and `avt-mcp` deploy:
+
+- For the four functions recorded as "unchanged" (plan, save, read, register), the live record gives `md5` and
+  length only. Nothing shows a comparison with the migration text. Run `md5(pg_get_functiondef(...))` on the fixture
+  database and put those values next to the live ones; equal hashes prove the bodies are identical. This matters most
+  for `avt_read_production_archive`, the definer function that returns bytes.
+- The fixture's bootstrap is not in the repo: the `auth.users` stub, `auth.uid()`, the stub `video_projects`,
+  `project_assets` and `storage.objects`, and their grants. So no one else can reproduce the run. Commit it under
+  `scripts/db/`, marked disposable-only, or attach the run's transcript to #683.
