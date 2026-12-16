@@ -12,26 +12,41 @@ Owner assessment after the KHS as-is audit asked Cursor to correct seven gaps. W
 
 Also fixed: dispatch re-check when a saved job is sent after the guide was turned on.
 
-### Still open after Pass A
-- Mocked refusals only partial for 7 job tools
-- Reference-only not inherited by trim/restyle derivatives
-- Jobs can still target a plain shot when a board also exists
-- Logo PDF → decal, published commercial method, paid KHS render — not started
-
 ## Pass B — items 3, 4 (+ inheritance / plain-shot job block)
 
-Partial commit landed: `e5324d3c` (~5:13 PM CT). Lovable then paused `awaiting_input` **without** `event_id` (editor check-in / credit pause). Do **not** send another draft message until that pause is cleared in the Lovable editor — a new send supersedes the pending turn.
+Partial mid-turn: `e5324d3c` (~5:13 PM CT), then Lovable editor pause. Finish turn completed: **`0aca520b`** (~6:04 PM CT).
 
-### Already in `e5324d3c` (unfinished turn — tests/KHS apply may be incomplete)
-- Exact mark derive: browser PDF→SVG/PNG via pdf.js, shape/colour check, no generative redraw (`src/lib/marks/*`, `LogoMarkPanel`)
-- Placement plans table + guards (`shot_mark_placements`, tracked_decal_composite)
-- Beat windows from timed events → montage/plate plan text + guide card (`beatWindows.ts`, `BeatsCard`)
-- Guided jobs refuse plain/non-board shots (`avt_is_board_shot` in job + dispatch gates)
-- Reference-only inheritance for trim/restyle descendants
+| Item | Result |
+|---|---|
+| 3 Logo PDF → exact mark | Browser pdf.js SVG/PNG derive; 0.00% shape diff vs PDF reader; filed under source PDF; two planned placements on shot 001 (decal 0–13 s, end card 13–15 s). No generative redraw. No licence invented. |
+| 4 Structured beats | Five windows with frames in the guide; active beat named; Selects beat-bindable; montage/plate dialogs prefilled from beats (tested). |
+| Holes | Guided jobs refuse non-board shots; reference-only inherited by trim/restyle descendants. |
 
-### Still needed to finish Pass B
-- Clear Lovable editor pause and let the turn complete (boundary/vitest/build report + KHS logo apply verification)
-- Preview rebuild may still be on `344f3dcf` until materialization catches up
+### Pass B tests (`0aca520b`)
+| Command | Result |
+|---|---|
+| guided-production-boundary | **92/92** |
+| provider-dispatch-boundary | **55/55** |
+| vitest | **4591** pass / 0 fail / 47 skip |
+| bun build | passed |
+
+### Still open after Pass B
+- No method yet carries a placement plan into a paid render (needs owner-published method)
+- Decal x/y/width placeholders (no plate frame to measure tram)
+- Mark check on derive only, not on a finished frame
+- Mocked refusals still partial for 4 of 7 job tools
+- Draft not accepted; nothing live
+
+## Remaining owner list
+| # | Status |
+|---|---|
+| 1 Unify shots | Done (Pass A) |
+| 2 Verified commercial-generation workflow | Open — scaffolding only; no fabricated approvals |
+| 3 Logo PDF exact path | Done (Pass B) — placement → render method still open |
+| 4 Structured beats → generation | Done for plan/prefill (Pass B); paid generation still blocked |
+| 5 Reference-only protection | Done (Pass A + B inheritance) |
+| 6 Test failures | Done (Pass A/B greens) |
+| 7 End-to-end KHS before success | Dry readiness next; paid render not started |
 
 ## Constraints
 Draft-only. Owner creative/spend decisions and Class C / deploy remain separate.
