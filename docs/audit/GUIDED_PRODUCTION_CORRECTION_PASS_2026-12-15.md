@@ -47,6 +47,28 @@ Partial mid-turn: `e5324d3c` (~5:13 PM CT), then Lovable editor pause. Finish tu
 - Closed hole: draft versions could previously be pinned (boundary fixtures were doing it).
 - Tests: guided-production-boundary **115/115**; provider-dispatch-boundary **55/55**; vitest **4611**/0 fail; build OK.
 
+## Editor layout — brand/commercial editor IA (`863fd170`, ~8:36 PM CT 15 Dec / early 16 Dec UTC)
+
+Owner asked for layout with no preference; built as a video editor cutting company/brand spots would use it. Presentation only — no gate, rule, table, or function change.
+
+| Surface | What |
+|---|---|
+| Page | “Client spot · what to do next”; Selects tab “· usable footage” |
+| Spot strip | Shot cards with Ready / Blocked / Needs sign-off / Done chips; Continue when off the first unfinished shot |
+| Next | Dominant card; plain amber blocker; active beat as rundown line |
+| Rundown + brand + method | Spot rundown rows; exact mark + placement summary; commercial checklist; JSON/recipe/fingerprints under Advanced |
+| Sign-offs | Slim Storyboard · Style strip |
+| Folded | Steps recorded, All tools, Methods |
+
+### Layout tests (`863fd170`)
+| Command | Result |
+|---|---|
+| guided-production-boundary | **115/115** |
+| provider-dispatch-boundary | **55/55** |
+| vitest | **4618** pass / 0 fail / 47 skip |
+| bun build | passed |
+| KHS browser | desktop + phone; no horizontal page scroll; strip intentional; no spend |
+
 ## Remaining owner list
 | # | Status |
 |---|---|
@@ -55,8 +77,9 @@ Partial mid-turn: `e5324d3c` (~5:13 PM CT), then Lovable editor pause. Finish tu
 | 3 Logo PDF exact path | Done (Pass B) — placement → render tool still open |
 | 4 Structured beats → generation | Done for plan/prefill (Pass B); paid generation still blocked |
 | 5 Reference-only protection | Done (Pass A + B inheritance) |
-| 6 Test failures | Done (Pass A/B/item2 greens) |
+| 6 Test failures | Done (Pass A/B/item2 + layout greens) |
 | 7 End-to-end KHS before success | Dry readiness: `docs/audit/GUIDED_PRODUCTION_KHS_READINESS_2026-12-15.md` |
+| Layout for editors | Done (`863fd170`) — wording/IA only |
 
 ## Constraints
 Draft-only. Owner creative/spend decisions and Class C / deploy remain separate.

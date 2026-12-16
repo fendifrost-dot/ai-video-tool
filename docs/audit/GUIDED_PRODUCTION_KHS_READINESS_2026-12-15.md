@@ -1,18 +1,18 @@
 # KHS Sports Academy Dubai — dry readiness report (15 Dec 2026 CT)
 
-**Draft:** `drft_01m9wcxf0hfqdbmvxmqqq94g83` · latest commit **`b03d12fb`**  
+**Draft:** `drft_01m9wcxf0hfqdbmvxmqqq94g83` · latest commit **`863fd170`**  
 **Preview:** https://id-preview-1--bd21b544-c7b8-4780-bdde-391ac9d4bfa8.lovable.app  
 **Constraints held:** no publish, no spend, no Meditate, no fabricated approvals.
 
 ## Verdict
 
-**Not ready to declare commercial success.** The draft now *prevents wrong production* and *shows the real next gates*, but it cannot complete a KHS advertisement until you sign off the storyboard/style, publish and pin the commercial method, attach logo usage evidence, and authorize spend.
+**Not ready to declare commercial success.** The draft now *prevents wrong production* and *shows the real next gates* in editor language, but it cannot complete a KHS advertisement until you sign off the storyboard/style, publish and pin the commercial method, attach logo usage evidence, and authorize spend.
 
-Owner line from the audit still stands in spirit: enforcement is ahead of completion — now with a clear candidate path instead of a silent dead end.
+Owner line from the audit still stands in spirit: enforcement is ahead of completion — now with a clear candidate path instead of a silent dead end. Layout (16 Dec 2026 CT) is editor-first: spot strip, one Next card, rundown + brand + method, folded JSON/tools.
 
 ## Owner correction list
 
-| # | Ask | Status in draft `b03d12fb` |
+| # | Ask | Status in draft `863fd170` |
 |---|---|---|
 | 1 | Unify shot data across screens | **Done** — board-shot universe; promote orphan → board; Guided/Storyboard/Review/Export align |
 | 2 | Verified commercial-generation workflow | **Scaffolded** — candidate “Commercial with an exact logo” (v1 draft, not published); guide names gates; pin refuses unpublished |
@@ -35,16 +35,17 @@ Owner line from the audit still stands in spirit: enforcement is ahead of comple
 | Jobs / renders | 0 |
 | Licence / usage record on logo | none (not invented) |
 
-Guide blocker (paraphrased): exact-logo shot requires published+pinned “Commercial with an exact logo”; candidate v1 is draft and cannot be pinned; still need storyboard/style sign-off, publish, pin, usage record.
+Guide blocker (editor surface): “The commercial method for this shot is not published yet… Still open: Storyboard sign-off · Style sign-off · Method published · Method pinned · Usage record for the logo.” Shot chip reads **Blocked** while the method is unpublished (even when next step is storyboard sign-off).
 
-## Tests at `b03d12fb`
+## Tests at `863fd170`
 
 | Command | Result |
 |---|---|
 | guided-production-boundary | **115/115** |
 | provider-dispatch-boundary | **55/55** |
-| vitest | **4611** pass / 0 fail / 47 skip |
+| vitest | **4618** pass / 0 fail / 47 skip |
 | bun build | passed |
+| KHS desktop + phone walk-through | no sideways page scroll at 390 px; strip snaps; 0 function calls; 0 page errors |
 
 ## What works without spend
 
@@ -72,5 +73,6 @@ Guide blocker (paraphrased): exact-logo shot requires published+pinned “Commer
 | `344f3dcf` | Pass A — unify shots, reference-only, test greens |
 | `e5324d3c` / `0aca520b` | Pass B — marks, beats, board-only jobs, inheritance |
 | `b03d12fb` | Item 2 — commercial candidate scaffolding |
+| `863fd170` | Editor layout — spot strip, Next, rundown/brand/method, folded Advanced |
 
 GitHub PR #679 tracks the handoff/audit/readiness docs only until draft code is accepted into the repo.
