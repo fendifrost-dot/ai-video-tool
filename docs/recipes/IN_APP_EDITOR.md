@@ -31,6 +31,37 @@ The stored hero files have no audio because the June 2026 trim recipe passed `-a
 
 Seedance's “4 s” file is 97 frames (4.041667 s). New filings store that. A stored `4` on a montage or restage is read as 97/24 without writing the row.
 
+## Voiceovers and sound effects in a cut (17 Dec 2026)
+
+A voiceover or sound effect made on the Voiceover & FX page (an `sfx` asset, `metadata_json.audio_kind`) is placed in a
+cut from the Timeline's "Voiceover & FX" panel. It is an `edit_clips` row on its own track: `A3` for a voiceover, `A4`
+for an effect. `A1` and `A2` stay the song.
+
+- **Where:** placed at the playhead on a whole frame; "Starts at" moves it, or drag it on its lane. Its whole file plays.
+- **Level:** `gain_db`, -60 to +12 dB. **Song under it:** `song_duck_db`, 0 (left alone) to 40 dB, ramped over 0.2 s
+  before and after. Where two sounds overlap the lower song level holds; they do not add.
+- **The song does not move.** A sound never shifts or retimes the song and never makes the cut longer; what runs past
+  the end of the cut is cut off there (the panel and the plan say so).
+- **Preview:** each sound plays from its own `<audio>` over its stretch. The song goes through a Web Audio gain only
+  when a sound lowers it; otherwise its element is the plain one it was.
+- **Render:** `planRender` mixes the sounds over the song's own trim (`soundClips.ts` `mixChains`): each file trimmed,
+  at 48 kHz, a mono file at full level on both sides, its level, delayed to its start in samples; `amix` with no
+  automatic levelling; a limiter that acts only above full scale. **A cut with no placed sound gets the same command as
+  before**, byte for byte (`src/lib/editor/soundClips.test.ts`, hashes taken on `main` at 02522977).
+- **Measured** (`scripts/edit-render/measure-sound-mix.mjs`, test tones, ffmpeg 9.1): the voice starts at 4.000 s as
+  placed, at 0.2379 against the expected 0.2381 on both sides; the song is lowered 12.00 dB under it, and before and
+  after it matches the song-only render with 0 samples of lag. The mixed file is 48 kHz.
+- **Premiere XML:** each sound on its own pair of tracks after the song's two (overlapping sounds on further pairs), its
+  level as an Audio Levels filter, the song's dips as keyframes on the song clips. The file names match the export
+  package's `audio/` names. NOT checked in Premiere: that keyframe `when` counts from the start of the song file (as this
+  export's clip markers do), and that a stereo effect comes in whole (the XML feeds both sides from its first channel).
+- **Locks:** a locked cut keeps its sounds: the panel is disabled, the app's save and `avt_edit_save` refuse a change to
+  them, and `edit-render` now refuses a locked cut without `unlock`, as `avt_edit_render` already did.
+- **Worker:** a cut with placed sounds is handed only to a render worker that says `can: ["sound_clips"]`; an older
+  worker's claim fails the job with the reason instead of leaving the sounds out.
+
+Deploy and checks: [`../handoffs/HANDOFF_TIMELINE_SOUND_CLIPS_2026-12-17.md`](../handoffs/HANDOFF_TIMELINE_SOUND_CLIPS_2026-12-17.md).
+
 ## What Fendi runs
 
 1. Lovable SQL editor: `supabase/migrations/20261018020000_edit_sequences.sql`. Do not use the Supabase CLI.

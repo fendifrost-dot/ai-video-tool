@@ -136,10 +136,10 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | Tool | What it does | Cost / provider | DR | Source |
 |---|---|---|---|---|
 | `avt_edit_list/_get/_save` | Cut sequences with clips and markers; `commit` snapshots a version | $0 | n/a | MCP:830-840 |
-| `avt_edit_render` / `edit-render` | ffmpeg proxy or final plan (9:16, 1:1, 16:9; grain, captions); real runs queue for `scripts/edit-render.mjs` or the worker | $0 | default true | MCP:853 |
+| `avt_edit_render` / `edit-render` | ffmpeg proxy or final plan (9:16, 1:1, 16:9; grain, captions); real runs queue for `scripts/edit-render.mjs` or the worker. Placed voiceovers (A3) and sound effects (A4) are mixed over the song at their level, with the song lowered under each by its `songDuckDb`; a cut with none gets the old audio command. A locked cut is refused without `unlock` (in `edit-render` too since 17 Dec 2026) | $0 | default true | MCP:853 |
 | `avt_edit_lock` | Lock/unlock a sequence and its clips; a lock refuses re-render | $0 | n/a | MCP:1208 |
 | `edit-render-worker-api` | Worker door: claim, progress, finish | $0 | n/a | EF |
-| Timeline ("Editor") page | Cut over edit_sequences, waveform, sync panel | $0 | n/a | `src/pages/EditorPage.tsx:1` |
+| Timeline ("Editor") page | Cut over edit_sequences, waveform, sync panel. "Voiceover & FX" panel: place a saved voiceover or effect at the playhead, set its start, level and how far the song goes down under it; heard in the monitor | $0 | n/a | `src/pages/EditorPage.tsx:1`, `src/components/editor/SoundPanel.tsx` |
 | Review page | Plays the storyboard in song order over the song | $0 | n/a | `src/pages/StoryboardReviewPage.tsx:1` |
 | Clip Scorecards / Continuity / Export pages | Per-clip scorecards; drift and lint across approved clips; export | $0 | n/a | `ReviewBoardPage`, `ContinuityOverviewPage`, `ExportPage` |
 | `astra-visual-review-proxy` | Frame strips of a draft reviewed against treatment and ShotSpec | OpenAI, $10/$50 per 1M tokens, cost gate | n/a | EF:3, :29-31 |
@@ -148,7 +148,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `scripts/render/render_contract.py` | Review's storyboard_timeline.json rendered to one file | $0 | n/a | :1 |
 | `scripts/edit/review_reel.py`, `assemble_section.py`, `insert_broll.py` | Labelled review reel; section assembly on the song clock; gated b-roll on the bar grid | $0 | n/a | :1 |
 | Recipes | IN_APP_EDITOR.md, RECUT_FROM_RAW_RENDERS.md | | | |
-| `elevenlabs-audio` (`avt_call`); the project's "Voiceover & FX" page | ElevenLabs. `voices` lists the account's voices and speech models, `speak` makes a voiceover (5,000 characters a read), `sound` makes a sound effect (0.5 to 30 s, optional loop), `status` reads the credits left. Saved as an `sfx` asset with `audio_kind` `voiceover` or `sound_effect`, never as `audio` (the newest `audio` asset is the song). The Timeline renders the song only: the files are downloaded or taken from the export package's `audio/`. Not a lip sync; does not touch his picture or his vocal. Ask him for the voice and the words first. Not run live yet | the ElevenLabs account's credits | yes | `elevenlabs-audio/index.ts`, `contract.ts`, `src/pages/VoiceoverPage.tsx` |
+| `elevenlabs-audio` (`avt_call`); the project's "Voiceover & FX" page | ElevenLabs. `voices` lists the account's voices and speech models, `speak` makes a voiceover (5,000 characters a read), `sound` makes a sound effect (0.5 to 30 s, optional loop), `status` reads the credits left. Saved as an `sfx` asset with `audio_kind` `voiceover` or `sound_effect`, never as `audio` (the newest `audio` asset is the song). On the Timeline a saved one is placed in a cut (tracks A3 and A4, below) and is heard in the preview, the render and the Premiere XML; it also goes in the export package's `audio/`. Not a lip sync; does not touch his picture or his vocal. Ask him for the voice and the words first. Not run live yet | the ElevenLabs account's credits | yes | `elevenlabs-audio/index.ts`, `contract.ts`, `src/pages/VoiceoverPage.tsx` |
 
 ## I. Assets, jobs, validation, workers, skills
 

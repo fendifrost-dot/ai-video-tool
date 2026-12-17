@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  addSound,
   applyGesture,
   applyPerformanceProvenance,
   durationSeconds,
   mediaWarnings,
+  removeSound,
   replaceTake,
+  soundFingerprint,
+  updateSound,
   type EditSequence,
   type Gesture,
 } from "../../../supabase/functions/edit-render/model";
+import { exportedAudioName, usableAudioOf, type GeneratedAudio } from "@/lib/audio/elevenlabs";
 import { signedUrls, type StorageBucket } from "@/lib/storage";
 import {
   canRedo,
@@ -39,6 +44,7 @@ import { MediaBrowser } from "./MediaBrowser";
 import { RenderStatus } from "./RenderStatus";
 import { SequencePreview } from "./SequencePreview";
 import { SongWaveform } from "./SongWaveform";
+import { SoundLane, SoundPanel } from "./SoundPanel";
 import { SyncPanel } from "./SyncPanel";
 import { TimelineCanvas } from "./TimelineCanvas";
 import { cn } from "@/lib/utils";
@@ -62,6 +68,7 @@ function editFingerprint(seq: EditSequence): string {
       c.timelineOut,
       c.enabled,
     ]),
+    sounds: soundFingerprint(seq.clips),
     markers: seq.markers.map((m) => [m.id, m.timeIn, m.timeOut, m.kind]),
     songOffset: seq.songOffset,
   });
@@ -71,6 +78,22 @@ function assetDuration(asset: ProjectAsset): number | null {
   const meta = (asset.metadata_json ?? {}) as Record<string, unknown>;
   const d = meta.duration_seconds;
   return typeof d === "number" && d > 0 ? d : null;
+}
+
+/** The length of a sound the project has no length for (a WAV), read from the file itself. */
+function measuredDuration(url: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    const el = new Audio();
+    const done = (seconds: number | null) => {
+      clearTimeout(timer);
+      resolve(seconds);
+    };
+    const timer = setTimeout(() => done(null), 15_000);
+    el.onloadedmetadata = () => done(Number.isFinite(el.duration) && el.duration > 0 ? el.duration : null);
+    el.onerror = () => done(null);
+    el.preload = "metadata";
+    el.src = url;
+  });
 }
 
 export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, onDirtyChange }: Props) {
@@ -154,7 +177,7 @@ export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, on
   const view = labelled.sequence;
   const selected = sequence.clips.find((c) => c.id === selectedId) ?? null;
   const selectedView = view.clips.find((c) => c.id === selectedId) ?? null;
-  const activeClip = selected ?? sequence.clips.find((c) => playhead >= c.timelineIn && playhead < c.timelineOut) ?? null;
+  const activeClip = selected ?? sequence.clips.find((c) => c.track === "V1" && playhead >= c.timelineIn && playhead < c.timelineOut) ?? null;
   const warnings = useMemo(() => mediaWarnings(view), [view]);
   const dur = durationSeconds(sequence);
   const phraseMarker = useMemo(
@@ -279,6 +302,33 @@ export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, on
       enabled: true,
     };
     commit({ ...sequence, clips: [...sequence.clips, clip] });
+  }
+
+  const saved = useMemo(() => usableAudioOf(assetsQ.data ?? []), [assetsQ.data]);
+
+  /** Adds a saved voiceover or effect where the playhead is. Returns why not, or null. */
+  async function placeSound(a: GeneratedAudio): Promise<string | null> {
+    const start = playhead;
+    const url = await ensureAssetUrl(a.asset);
+    if (!url) return `${a.label} could not be opened, so it was not placed.`;
+    const durationSeconds = assetDuration(a.asset) ?? (await measuredDuration(url));
+    if (!durationSeconds) return `The length of ${a.label} could not be read, so it was not placed.`;
+    // the cut as it is now: the length may have taken a moment to read
+    setHistory((h) =>
+      pushEdit(
+        h,
+        addSound(h.present, {
+          kind: a.kind,
+          assetId: a.asset.id,
+          name: a.label,
+          fileName: exportedAudioName(a),
+          durationSeconds,
+          start,
+        }),
+      ),
+    );
+    setSaveState("idle");
+    return null;
   }
 
   function replaceSelected(asset: ProjectAsset) {
@@ -550,7 +600,7 @@ export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, on
                       setExportNote(
                         [
                           dry.media
-                            ? `Found ${dry.media.resolved} picture file(s)${dry.media.missing?.length ? `; missing: ${dry.media.missing.join(", ")}` : ""}`
+                            ? `Found ${dry.media.realCount} picture file(s)${dry.media.sounds ? ` and ${dry.media.sounds} placed sound(s)` : ""}${dry.media.missing?.length ? `; missing: ${dry.media.missing.map((m) => m.name).join(", ")}` : ""}`
                             : "Plan ready",
                           queued.renderId
                             ? `Queued preview (free). The render worker encodes it; the MP4 appears below when ready.`
@@ -589,6 +639,16 @@ export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, on
                 setPlaying(false);
               }}
             />
+            <SoundLane
+              sequence={sequence}
+              pxPerSecond={zoom}
+              playhead={playhead}
+              onSeek={(t) => {
+                setPlayhead(t);
+                setPlaying(false);
+              }}
+              onMove={(id, start) => commit(updateSound(sequence, id, { start }))}
+            />
             <TimelineCanvas
               sequence={view}
               playhead={playhead}
@@ -624,6 +684,15 @@ export function EditorWorkspace({ projectId, sequence: initial, onSequenceId, on
                 ),
               });
             }}
+          />
+          <SoundPanel
+            projectId={projectId}
+            sequence={sequence}
+            saved={saved}
+            playhead={playhead}
+            onPlace={placeSound}
+            onChange={(id, change) => commit(updateSound(sequence, id, change))}
+            onRemove={(id) => commit(removeSound(sequence, id))}
           />
           <div className="min-h-[280px] flex-1">
             <MediaBrowser

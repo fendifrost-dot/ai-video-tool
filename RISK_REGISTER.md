@@ -932,3 +932,20 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Key scope.** Fendi's key has every ElevenLabs feature enabled. The function can reach five fixed paths only (subscription, voices, models, text-to-speech, sound-generation). A leaked key would reach everything, including voice cloning. RECOMMENDATION: limit the key to those features and set a credit quota on it in ElevenLabs.
 - **Mitigations in code.** User JWT, anonymous sessions refused, project ownership checked before any paid call, reads and writes under the caller's RLS. The key is never returned or logged. Voice and model ids are matched against a strict pattern before they reach a URL. Text is capped at 5,000 characters. `dryRun` sends nothing.
 - **Residual.** No spend cap in AVT (owner's decision, 8 Oct 2026: spend is controlled on the provider account). Not covered by the model confirmation in `_shared/modelChoice.ts`, which is for stills and motion. If the save fails after the audio is made, the credits are spent and the reply says `billed: true`.
+
+---
+
+## RISK: SOUND-CLIPS-1: placed voiceovers and effects change the cut's audio
+
+- **Status:** OPEN (coded 17 Dec 2026, not deployed). Class C (timelines, rendering): architecture, product and security sign-off.
+- **What moved.** `edit_clips` takes tracks A3 and A4 and two levels (`gain_db`, `song_duck_db`); migration
+  `20261217220000_edit_clip_sounds.sql`. The render plan mixes those files over the song; `edit-render-worker-api` signs
+  them like any other input (same buckets, same project-folder check), and the resolver takes only `sfx` assets of the
+  cut's own project.
+- **Mitigations in code.** A cut with no placed sound renders, exports and saves exactly as before (hash test against
+  `main`). The level columns are written only when a cut has a sound, so the app keeps saving if it is published before
+  the SQL. A worker that does not say `sound_clips` is not handed a cut with sounds. A locked cut keeps its sounds
+  (app save, `avt_edit_save`), and `edit-render` now refuses a locked cut without `unlock` as `avt_edit_render` does.
+- **Residual.** Old edge functions read an A3/A4 row as a picture clip (unknown tracks fall back to V1), so the SQL and
+  the redeploys must go before Publish. The app's save still writes a whole cut over a locked one for picture edits (it
+  has no lock check for them; only sounds are guarded). The Premiere XML's keyframe placement is not checked in Premiere.

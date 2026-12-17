@@ -8,6 +8,9 @@
 // dryRun defaults to true and returns the plan plus how many real inputs resolved and which are missing.
 // cost is always 0. This function does not run ffmpeg. A dryRun of false only queues an edit_renders
 // row (status queued) for scripts/edit-render.mjs.
+// Placed voiceovers and sound effects (tracks A3 and A4) are signed the same way and mixed over the song
+// (_shared/soundClips.ts). A cut with none of them gets the same audio command as before.
+// A locked cut, or a cut with a locked clip, is refused unless `unlock` is true, the same rule as avt_edit_render.
 //
 // Class C. Auth: caller JWT, anonymous refused. Writes go through the caller's RLS.
 
@@ -33,6 +36,7 @@ import {
   loadProvenance,
   provenanceCounts,
 } from "../_shared/performanceProvenance.ts";
+import { soundProblem } from "../_shared/soundClips.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -53,6 +57,8 @@ type Body = {
   grain?: boolean;
   captions?: boolean;
   upscale?: boolean;
+  /** Render a locked cut this once. The lock stays. */
+  unlock?: boolean;
 };
 
 serve(async (req) => {
@@ -98,6 +104,14 @@ serve(async (req) => {
     (clips ?? []) as Record<string, unknown>[],
     (markers ?? []) as Record<string, unknown>[],
   );
+  if (body.unlock !== true && (seq.locked || seq.clips.some((c) => c.locked && c.enabled)))
+    return json(409, {
+      ok: false,
+      error: "cut_locked",
+      detail: "This cut is locked, so it is not rendered again. Unlock it first.",
+    });
+  const badSound = seq.clips.map(soundProblem).find(Boolean);
+  if (badSound) return json(422, { ok: false, error: "bad_sound", detail: badSound });
   let rows;
   try {
     rows = await loadStoredAssets(user, seq);

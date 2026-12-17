@@ -5,6 +5,16 @@
 // Premiere the way the YSL cold-open was built. It does not write shots, takes, or slip_seconds — that
 // board alignment stays in lyricSync / shot_asset_assignments.
 
+import {
+  dbToGain,
+  gainDbOf,
+  isSoundTrack,
+  mixChains,
+  songDuckDbOf,
+  songGainKeyframes,
+  soundClips,
+} from "./soundClips.ts";
+
 export const EDIT_FPS = 24;
 export const MEDIA_ROOT = "__MEDIA_ROOT__";
 export const YSL_PROJECT_ID = "764a63d2-93cd-44f3-905f-292f14ab2f51";
@@ -12,7 +22,8 @@ export const YSL_VARIATION_ID = "c067efb9-90af-418e-aa6d-58834f6e19de";
 
 export const TRANSITIONS = ["cut", "crossfade", "dip", "whip", "flash"] as const;
 export type EditTransition = (typeof TRANSITIONS)[number];
-export const TRACKS = ["V1", "A1", "A2"] as const;
+/** V1 picture, A1 and A2 the song, A3 voiceovers, A4 sound effects (soundClips.ts). */
+export const TRACKS = ["V1", "A1", "A2", "A3", "A4"] as const;
 export type EditTrack = (typeof TRACKS)[number];
 export const LABEL_COLORS = ["Rose", "Mango", "Iris", "Lavender"] as const;
 export type LabelColor = (typeof LABEL_COLORS)[number] | string;
@@ -63,6 +74,9 @@ export type EditClip = {
   locked?: boolean;
   /** False means speed must stay 1. Omitted means a legacy clip, which may already use speed. */
   timeRemapAllowed?: boolean;
+  /** Placed sounds (A3, A4) only: level in dB, and how many dB the song is lowered while it plays. */
+  gainDb?: number;
+  songDuckDb?: number;
 };
 
 export const MOUTH_LABELS = ["camera", "model", "lipsync", "unknown"] as const;
@@ -129,9 +143,10 @@ export function videoClips(seq: EditSequence): EditClip[] {
     .sort((a, b) => a.timelineIn - b.timelineIn || a.order - b.order);
 }
 
+/** The cut's length is its picture and its song. A placed sound never makes it longer. */
 export function durationFrames(seq: EditSequence): number {
   const ends = seq.clips
-    .filter((c) => c.enabled)
+    .filter((c) => c.enabled && !isSoundTrack(c.track))
     .map((c) => secondsToFrames(c.timelineOut, seq.fps));
   return ends.length ? Math.max(...ends) : 0;
 }
@@ -496,7 +511,16 @@ export function importXmeml(
     const clipItems = blocksBetween(video, "<clipitem ", "</clipitem>");
     seq.clips = clipItems.map((item, order) => clipFromItem(item, order, fps, files, "V1"));
     const audioItems = blocksBetween(audio, "<clipitem ", "</clipitem>");
+    const placed = new Set<string>();
     audioItems.forEach((item, i) => {
+      if (item.includes('<file id="file-sound-')) {
+        // this export writes a placed sound twice, left and right
+        const key = item.match(/^<clipitem id="(.*)-[12]">/)?.[1] ?? `sound-${i}`;
+        if (placed.has(key)) return;
+        placed.add(key);
+        seq.clips.push(soundFromItem(item, placed.size, fps, files));
+        return;
+      }
       const track = i === 0 ? "A1" : "A2";
       seq.clips.push(clipFromItem(item, i + 1, fps, files, track));
     });
@@ -556,6 +580,23 @@ function clipFromItem(
   return c;
 }
 
+/** A voiceover or effect this export wrote. Its level and the song's are in its comment. */
+function soundFromItem(
+  item: string,
+  order: number,
+  fps: number,
+  files: Map<string, FileRec>,
+): EditClip {
+  const note = inner(item, "mastercomment1") ?? "";
+  const db = (re: RegExp) => Number(note.match(re)?.[1] ?? 0) || 0;
+  return {
+    ...clipFromItem(item, order - 1, fps, files, note.startsWith("voiceover") ? "A3" : "A4"),
+    comment: "",
+    gainDb: db(/\blevel (-?[\d.]+) dB/),
+    songDuckDb: db(/song lowered ([\d.]+) dB/),
+  };
+}
+
 function markerFromXml(
   block: string,
   index: number,
@@ -598,9 +639,10 @@ function fileXml(
   width: number,
   height: number,
   audio: boolean,
+  channels = 2,
 ): string {
   const media = audio
-    ? `<media><audio><samplecharacteristics><depth>24</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>2</channelcount></audio></media>`
+    ? `<media><audio><samplecharacteristics><depth>24</depth><samplerate>48000</samplerate></samplecharacteristics><channelcount>${channels}</channelcount></audio></media>`
     : `<media><video><samplecharacteristics>${rateXml(fps)}<width>${width}</width><height>${height}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></video></media>`;
   return `<file id="${escapeXml(id)}"><name>${escapeXml(file.name)}</name><pathurl>file://localhost/${MEDIA_ROOT}/${escapeXml(file.name)}</pathurl>${rateXml(fps)}<duration>${file.durationFrames}</duration><timecode>${rateXml(fps)}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>${media}</file>`;
 }
@@ -609,6 +651,60 @@ function fileXml(
 export function exportXmeml(sequences: readonly EditSequence[], projectName = "AVT cut"): string {
   const body = sequences.map((seq) => exportSequence(seq)).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n<xmeml version="4"><project><name>${escapeXml(projectName)}</name><children>${body}</children></project></xmeml>\n`;
+}
+
+/** Final Cut's Audio Levels filter. Nothing is written for an untouched level, so a song-only cut exports as before. */
+function levelXml(gain: number, keyframes: readonly { frame: number; gain: number }[] = []): string {
+  if (Math.abs(gain - 1) < 1e-6 && keyframes.length === 0) return "";
+  const keys = keyframes
+    .map((k) => `<keyframe><when>${k.frame}</when><value>${k.gain.toFixed(5)}</value></keyframe>`)
+    .join("");
+  return `<filter><effect><name>Audio Levels</name><effectid>audiolevels</effectid><effectcategory>audiolevels</effectcategory><effecttype>audiolevels</effecttype><mediatype>audio</mediatype><parameter><parameterid>level</parameterid><name>Level</name><valuemin>0</valuemin><valuemax>3.98107</valuemax><value>${gain.toFixed(5)}</value>${keys}</parameter></effect></filter>`;
+}
+
+/**
+ * Placed sounds on tracks of their own after the song's two. Sounds that overlap go on separate tracks. Each is a pair,
+ * left and right, both fed by the file's first channel: a voiceover is mono, and the file's channel count is not stored.
+ */
+function soundTracksXml(seq: EditSequence, dur: number): string {
+  const fps = seq.fps;
+  const lanes: { track: EditTrack; end: number; items: { c: EditClip; start: number; end: number }[] }[] = [];
+  for (const c of soundClips(seq)) {
+    const start = secondsToFrames(c.timelineIn, fps);
+    const end = Math.min(secondsToFrames(c.timelineOut, fps), dur);
+    if (end <= start) continue;
+    let lane = lanes.find((l) => l.track === c.track && l.end <= start);
+    if (!lane) lanes.push((lane = { track: c.track, end: 0, items: [] }));
+    lane.items.push({ c, start, end });
+    lane.end = end;
+  }
+  lanes.sort((a, b) => a.track.localeCompare(b.track));
+  const emitted = new Set<string>();
+  return lanes
+    .flatMap((lane) =>
+      [1, 2].map((side) => {
+        const items = lane.items.map(({ c, start, end }) => {
+          const id = `file-sound-${c.assetId ?? c.id}`;
+          const frames = Math.ceil((c.mediaDuration ?? c.sourceOut) * fps - 1e-6);
+          const file = emitted.has(id)
+            ? `<file id="${escapeXml(id)}"/>`
+            : fileXml(id, { id, name: c.fileName || `${c.name}.mp3`, durationFrames: frames }, fps, seq.width, seq.height, true, 1);
+          emitted.add(id);
+          const srcIn = secondsToFrames(c.sourceIn, fps);
+          const note = [
+            c.track === "A3" ? "voiceover" : "sound effect",
+            c.assetId ? `asset ${c.assetId}` : "",
+            `level ${gainDbOf(c)} dB`,
+            `song lowered ${songDuckDbOf(c)} dB`,
+          ]
+            .filter(Boolean)
+            .join(" | ");
+          return `<clipitem id="${escapeXml(seq.id)}-${c.track.toLowerCase()}-${escapeXml(c.id)}-${side}"><name>${escapeXml(c.name)}</name><enabled>TRUE</enabled><duration>${frames}</duration>${rateXml(fps)}<start>${start}</start><end>${end}</end><in>${srcIn}</in><out>${srcIn + end - start}</out>${file}<sourcetrack><mediatype>audio</mediatype><trackindex>1</trackindex></sourcetrack>${levelXml(dbToGain(gainDbOf(c)))}<comments><mastercomment1>${escapeXml(note)}</mastercomment1></comments></clipitem>`;
+        });
+        return `<track>${items.join("")}<enabled>TRUE</enabled><locked>FALSE</locked><outputchannelindex>${side}</outputchannelindex></track>`;
+      }),
+    )
+    .join("");
 }
 
 function exportSequence(seq: EditSequence): string {
@@ -662,15 +758,20 @@ function exportSequence(seq: EditSequence): string {
       i === 0
         ? fileXml("file-song", songRec, fps, seq.width, seq.height, true)
         : `<file id="file-song"/>`;
-    return `<clipitem id="${escapeXml(seq.id)}-${track.toLowerCase()}"><name>${escapeXml(seq.songName || "Song")}</name><enabled>TRUE</enabled><duration>${songFrames}</duration>${rateXml(fps)}<start>0</start><end>${dur}</end><in>${srcIn}</in><out>${srcOut}</out>${file}<sourcetrack><mediatype>audio</mediatype><trackindex>${i + 1}</trackindex></sourcetrack></clipitem>`;
+    return `<clipitem id="${escapeXml(seq.id)}-${track.toLowerCase()}"><name>${escapeXml(seq.songName || "Song")}</name><enabled>TRUE</enabled><duration>${songFrames}</duration>${rateXml(fps)}<start>0</start><end>${dur}</end><in>${srcIn}</in><out>${srcOut}</out>${file}<sourcetrack><mediatype>audio</mediatype><trackindex>${i + 1}</trackindex></sourcetrack>${levelXml(
+      1,
+      // a keyframe is placed on the file's own frames, as this export's clip markers are
+      songGainKeyframes(seq, durationSeconds(seq), fps).map((k) => ({ ...k, frame: k.frame + srcIn })),
+    )}</clipitem>`;
   });
+  const sounds = soundTracksXml(seq, dur);
   const markers = seq.markers
     .map(
       (m) =>
         `<marker><name>${escapeXml(m.name)}</name><comment>${escapeXml(m.comment)}</comment><in>${secondsToFrames(m.timeIn, fps)}</in><out>${m.timeOut == null ? -1 : secondsToFrames(m.timeOut, fps)}</out></marker>`,
     )
     .join("");
-  return `<sequence id="${escapeXml(seq.id)}"><name>${escapeXml(seq.name)}</name><duration>${dur}</duration>${rateXml(fps)}<timecode>${rateXml(fps)}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode><media><video><format><samplecharacteristics>${rateXml(fps)}<width>${seq.width}</width><height>${seq.height}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format><track>${videoXml}<enabled>TRUE</enabled><locked>FALSE</locked></track></video><audio><numOutputChannels>2</numOutputChannels><format><samplecharacteristics><depth>24</depth><samplerate>48000</samplerate></samplecharacteristics></format><track>${audios[0]}<enabled>TRUE</enabled><locked>FALSE</locked><outputchannelindex>1</outputchannelindex></track><track>${audios[1]}<enabled>TRUE</enabled><locked>FALSE</locked><outputchannelindex>2</outputchannelindex></track></audio></media>${markers}</sequence>`;
+  return `<sequence id="${escapeXml(seq.id)}"><name>${escapeXml(seq.name)}</name><duration>${dur}</duration>${rateXml(fps)}<timecode>${rateXml(fps)}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode><media><video><format><samplecharacteristics>${rateXml(fps)}<width>${seq.width}</width><height>${seq.height}</height><anamorphic>FALSE</anamorphic><pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance><colordepth>24</colordepth></samplecharacteristics></format><track>${videoXml}<enabled>TRUE</enabled><locked>FALSE</locked></track></video><audio><numOutputChannels>2</numOutputChannels><format><samplecharacteristics><depth>24</depth><samplerate>48000</samplerate></samplecharacteristics></format><track>${audios[0]}<enabled>TRUE</enabled><locked>FALSE</locked><outputchannelindex>1</outputchannelindex></track><track>${audios[1]}<enabled>TRUE</enabled><locked>FALSE</locked><outputchannelindex>2</outputchannelindex></track>${sounds}</audio></media>${markers}</sequence>`;
 }
 
 // ----------------------------------------------------------------------------------------------------- gestures
@@ -1013,6 +1114,9 @@ export function sequenceToRows(
   userId: string,
 ): { sequence: Row; clips: Row[]; markers: Row[] } {
   const ready = withDatabaseIds(seq);
+  // The two level columns are written only when the cut has a placed sound, so a song-only cut still saves on a
+  // database that does not have them yet. Every row of one save carries the same columns.
+  const levels = ready.clips.some((c) => isSoundTrack(c.track));
   return {
     sequence: {
       id: ready.id,
@@ -1065,6 +1169,7 @@ export function sequenceToRows(
       grade: c.grade ?? {},
       locked: c.locked === true,
       time_remap_allowed: c.timeRemapAllowed !== false,
+      ...(levels ? { gain_db: gainDbOf(c), song_duck_db: songDuckDbOf(c) } : {}),
     })),
     markers: ready.markers.map((m) => ({
       id: m.id,
@@ -1141,6 +1246,9 @@ export function sequenceFromRows(sequence: Row, clips: Row[], markers: Row[]): E
           grade: c.grade !== null && typeof c.grade === "object" && !Array.isArray(c.grade) ? (c.grade as Record<string, unknown>) : {},
           locked: c.locked === true,
           timeRemapAllowed: c.time_remap_allowed !== false,
+          ...(isSoundTrack(str(c.track))
+            ? { gainDb: num(c.gain_db), songDuckDb: num(c.song_duck_db) }
+            : {}),
         }),
       )
       .sort((a, b) => a.track.localeCompare(b.track) || a.order - b.order),
@@ -1164,7 +1272,7 @@ export type RenderKind = "proxy" | "final";
 export type RenderAspect = "9:16" | "1:1" | "16:9";
 
 export type RenderMediaItem = {
-  role: "picture" | "song";
+  role: "picture" | "song" | "sound";
   clipId: string | null;
   name: string;
   assetId: string;
@@ -1192,6 +1300,8 @@ export type RenderMediaReport = {
   /** Picture inputs that resolved to a stored file. The song is counted separately. */
   realCount: number;
   song: boolean;
+  /** Placed voiceovers and effects that go into the mix. Absent on a cut that has none. */
+  sounds?: number;
   missing: RenderMediaGap[];
   slate: RenderMediaGap[];
   items: RenderMediaItem[];
@@ -1293,6 +1403,8 @@ export function planRender(
     durations?: Record<string, number>;
     songPath?: string | null;
     songDurationSeconds?: number | null;
+    /** Placed sounds by clip id: a local path or token, and the file's length when it is known. */
+    sounds?: Record<string, { path: string; durationSeconds: number | null }>;
     grain?: boolean;
     lut?: string | null;
     captions?: boolean;
@@ -1429,18 +1541,38 @@ export function planRender(
   const songFits = Boolean(song) && !(songKnown != null && songKnown > 0 && songStart >= songKnown);
   if (song && !songFits)
     warnings.push("song offset is past the end of the file; the proxy stays silent");
+  let songChain: string;
   if (song && songFits) {
     structural = false;
     if (songKnown != null && songKnown > 0) songEnd = Math.min(songEnd, songKnown);
     args.push("-i", song);
-    chains.push(
-      `[${audioIndex}:a]atrim=start=${filterSeconds(songStart)}:end=${filterSeconds(songEnd)},asetpts=PTS-STARTPTS[a]`,
-    );
+    songChain = `[${audioIndex}:a]atrim=start=${filterSeconds(songStart)}:end=${filterSeconds(songEnd)},asetpts=PTS-STARTPTS`;
   } else {
     args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
-    chains.push(
-      `[${audioIndex}:a]atrim=start=0.000000:end=${filterSeconds(dur)},asetpts=PTS-STARTPTS[a]`,
-    );
+    songChain = `[${audioIndex}:a]atrim=start=0.000000:end=${filterSeconds(dur)},asetpts=PTS-STARTPTS`;
+  }
+  const mixed: { clip: EditClip; input: number; sourceEnd: number }[] = [];
+  for (const c of soundClips(seq)) {
+    const given = options.sounds?.[c.id];
+    const path = safeLocal(given?.path);
+    const known = given?.durationSeconds;
+    const sourceEnd = known != null && known > 0 ? Math.min(c.sourceOut, known) : c.sourceOut;
+    if (c.timelineIn >= dur) warnings.push(`${c.name}: starts after the cut ends, so it is not heard`);
+    else if (!path) warnings.push(`${c.name}: no sound file, so it is not in the mix`);
+    else if (!(sourceEnd > c.sourceIn)) warnings.push(`${c.name}: its file has no sound in that range`);
+    else {
+      if (c.timelineOut > dur + 1 / fps)
+        warnings.push(`${c.name}: runs ${(c.timelineOut - dur).toFixed(2)} s past the end of the cut and is cut off there`);
+      args.push("-i", path);
+      mixed.push({ clip: c, input: audioIndex + 1 + mixed.length, sourceEnd });
+    }
+  }
+  // with nothing to mix, the audio is the song's own chain and nothing else
+  if (mixed.length === 0) chains.push(`${songChain}[a]`);
+  else {
+    structural = false;
+    // only a sound that is in the mix lowers the song
+    chains.push(...mixChains({ clips: mixed.map((m) => m.clip) }, dur, songChain, mixed));
   }
 
   const filterComplex = chains.join(";");
@@ -1495,6 +1627,7 @@ export function planRender(
     inputs: {
       realCount,
       song: Boolean(song && songFits),
+      ...(mixed.length ? { sounds: mixed.length } : {}),
       missing: [],
       slate: [],
       items: [],

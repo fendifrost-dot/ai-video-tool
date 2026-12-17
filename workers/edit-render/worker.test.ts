@@ -228,6 +228,7 @@ describe("worker runOnce with a put-back job", () => {
   it("a worker that says nothing claims the edit queue, as before", async () => {
     const calls: Record<string, unknown>[] = [];
     await runOnce({ api: async (body: Record<string, unknown>) => (calls.push(body), { ok: true, render: null }), workerId: "t" });
-    expect(calls[0]).toEqual({ action: "claim", workerId: "t", kinds: ["edit"] });
+    // and says it mixes placed sounds, so the door hands it a cut that has some
+    expect(calls[0]).toEqual({ action: "claim", workerId: "t", kinds: ["edit"], can: ["sound_clips"] });
   });
 });

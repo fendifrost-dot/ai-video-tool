@@ -56,6 +56,7 @@ import {
   bucketOfStoredAsset,
   signAssets,
 } from "../_shared/editMedia.ts";
+import { SOUND_CLIPS_CAN } from "../_shared/soundClips.ts";
 import { acceptNativeReport, isNativeKind, locateNativeInput, nativeOutputPath, planNativeJob } from "../_shared/nativeJobs.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
@@ -158,7 +159,7 @@ function clipDuration(raw: unknown): number | null {
   return n;
 }
 
-type Item = { assetId: string; bucket: string; path: string };
+type Item = { assetId: string; bucket: string; path: string; role?: string };
 
 serve(async (req) => {
   if (req.method !== "POST") return json(405, { ok: false, error: "method_not_allowed" });
@@ -928,6 +929,11 @@ serve(async (req) => {
         typeof i.path === "string" &&
         i.path.split("/")[1] === projectId,
     );
+    // A worker started before placed sounds existed would leave them out and file the cut as finished.
+    if (items.some((i) => i.role === "sound") && !(Array.isArray(body.can) && body.can.includes(SOUND_CLIPS_CAN))) {
+      await failRow(row.id, "This cut has voiceovers or sound effects and the render worker is older than that. Update the worker (pull and restart), then export the cut again.");
+      return json(200, { ok: true, render: null, skipped: row.id });
+    }
     const signed = await signAssets(items, async (bucket, paths) => {
       const { data } = await db.storage.from(bucket).createSignedUrls(paths, SIGN_TTL_SECONDS);
       return alignSigned(paths, data ?? null);

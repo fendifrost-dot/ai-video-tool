@@ -128,7 +128,7 @@ export async function encodePlan(plan, output, opts = {}) {
     assertPlanSafe(rebuilt);
     assertMediaUrls(rebuilt);
     log(
-      `encoding ${rebuilt.inputs.realCount} picture inputs${rebuilt.inputs.song ? " plus song" : ""}`,
+      `encoding ${rebuilt.inputs.realCount} picture inputs${rebuilt.inputs.song ? " plus song" : ""}${rebuilt.inputs.sounds ? ` plus ${rebuilt.inputs.sounds} sounds` : ""}`,
     );
     runFfmpeg(rebuilt.argv, output, stdio);
     return { realCount: rebuilt.inputs.realCount };

@@ -820,6 +820,7 @@ export type Database = {
           created_at: string
           enabled: boolean
           file_name: string | null
+          gain_db: number
           grade: NonNullable<Json>
           id: string
           item_order: number
@@ -833,6 +834,7 @@ export type Database = {
           sequence_id: string
           shot_id: string | null
           shot_key: string | null
+          song_duck_db: number
           song_zero_offset_seconds: number | null
           source_in_seconds: number
           source_out_seconds: number
@@ -856,6 +858,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           file_name?: string | null
+          gain_db?: number
           grade?: NonNullable<Json>
           id?: string
           item_order?: number
@@ -869,6 +872,7 @@ export type Database = {
           sequence_id: string
           shot_id?: string | null
           shot_key?: string | null
+          song_duck_db?: number
           song_zero_offset_seconds?: number | null
           source_in_seconds: number
           source_out_seconds: number
@@ -891,6 +895,7 @@ export type Database = {
           created_at?: string
           enabled?: boolean
           file_name?: string | null
+          gain_db?: number
           grade?: NonNullable<Json>
           id?: string
           item_order?: number
@@ -904,6 +909,7 @@ export type Database = {
           sequence_id?: string
           shot_id?: string | null
           shot_key?: string | null
+          song_duck_db?: number
           song_zero_offset_seconds?: number | null
           source_in_seconds?: number
           source_out_seconds?: number

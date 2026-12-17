@@ -10,6 +10,7 @@ import { createReadStream, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsS
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodePlan } from "../../scripts/edit-render/encode.mjs";
+import { SOUND_CLIPS_CAN } from "../../supabase/functions/_shared/soundClips.ts";
 import { capabilityManifest } from "./blenderProbe.mjs";
 import { mayClearScratch } from "./cache.mjs";
 import { nativeCapability, runNative } from "./native.mjs";
@@ -98,7 +99,7 @@ export async function runOnce({
   let render = null;
   try {
     disk();
-    const claim = await api({ action: "claim", workerId, kinds });
+    const claim = await api({ action: "claim", workerId, kinds, can: [SOUND_CLIPS_CAN] });
     if (!claim.render) {
       // the door may have set a bad row aside instead of handing one over: said, so an empty answer is not read as
       // an empty queue (the caller may ask again)
