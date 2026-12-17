@@ -224,6 +224,100 @@ export type Database = {
         }
         Relationships: []
       }
+      avt_brand_runs: {
+        Row: {
+          archive_id: string | null
+          brief: NonNullable<Json>
+          expected_files: NonNullable<Json>
+          id: string
+          project_id: string
+          recorded_at: string
+          run_key: string
+        }
+        ComputedFields: never
+        Insert: {
+          archive_id?: string | null
+          brief: NonNullable<Json>
+          expected_files: NonNullable<Json>
+          id?: string
+          project_id: string
+          recorded_at?: string
+          run_key: string
+        }
+        Update: {
+          archive_id?: string | null
+          brief?: NonNullable<Json>
+          expected_files?: NonNullable<Json>
+          id?: string
+          project_id?: string
+          recorded_at?: string
+          run_key?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "avt_brand_runs_archive_id_fkey"
+            columns: ["archive_id"]
+            isOneToOne: false
+            referencedRelation: "avt_production_archives"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "avt_brand_runs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      avt_production_archives: {
+        Row: {
+          archive_bytes: string
+          filename: string
+          id: string
+          manifest: NonNullable<Json>
+          project_id: string
+          provider_credits: number | null
+          provider_job_id: string | null
+          sha256: string
+          size_bytes: number
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          archive_bytes: string
+          filename: string
+          id?: string
+          manifest: NonNullable<Json>
+          project_id: string
+          provider_credits?: number | null
+          provider_job_id?: string | null
+          sha256: string
+          size_bytes: number
+          verified_at?: string
+        }
+        Update: {
+          archive_bytes?: string
+          filename?: string
+          id?: string
+          manifest?: NonNullable<Json>
+          project_id?: string
+          provider_credits?: number | null
+          provider_job_id?: string | null
+          sha256?: string
+          size_bytes?: number
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "avt_production_archives_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       batch_credential_mints: {
         Row: {
           at: string
@@ -532,6 +626,13 @@ export type Database = {
             foreignKeyName: "clip_reviews_asset_id_fkey"
             columns: ["asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "clip_reviews_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -678,6 +779,13 @@ export type Database = {
             foreignKeyName: "continuity_entities_approved_asset_id_fkey"
             columns: ["approved_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "continuity_entities_approved_asset_id_fkey"
+            columns: ["approved_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -812,6 +920,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "edit_clips_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
           {
             foreignKeyName: "edit_clips_asset_id_fkey"
             columns: ["asset_id"]
@@ -1058,8 +1173,22 @@ export type Database = {
             foreignKeyName: "edit_renders_log_asset_id_fkey"
             columns: ["log_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "edit_renders_log_asset_id_fkey"
+            columns: ["log_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "edit_renders_output_asset_id_fkey"
+            columns: ["output_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "edit_renders_output_asset_id_fkey"
@@ -1214,6 +1343,13 @@ export type Database = {
             foreignKeyName: "edit_sequences_song_asset_id_fkey"
             columns: ["song_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "edit_sequences_song_asset_id_fkey"
+            columns: ["song_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -1317,6 +1453,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "effect_presets"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "effect_presets_preview_asset_id_fkey"
+            columns: ["preview_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "effect_presets_preview_asset_id_fkey"
@@ -1436,6 +1579,49 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      generation_model_choices: {
+        Row: {
+          confirmed_by: string
+          created_at: string
+          fendi_words: string | null
+          id: string
+          instructed_at: string | null
+          job_kind: string | null
+          model: string
+          project_id: string
+          shot_id: string | null
+          superseded_at: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          confirmed_by: string
+          created_at?: string
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          job_kind?: string | null
+          model: string
+          project_id: string
+          shot_id?: string | null
+          superseded_at?: string | null
+          user_id: string
+        }
+        Update: {
+          confirmed_by?: string
+          created_at?: string
+          fendi_words?: string | null
+          id?: string
+          instructed_at?: string | null
+          job_kind?: string | null
+          model?: string
+          project_id?: string
+          shot_id?: string | null
+          superseded_at?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       identity_consolidation_backup_20260806: {
         Row: {
@@ -1698,6 +1884,13 @@ export type Database = {
             foreignKeyName: "mask_ins_plate_asset_id_fkey"
             columns: ["plate_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "mask_ins_plate_asset_id_fkey"
+            columns: ["plate_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -1862,6 +2055,13 @@ export type Database = {
             foreignKeyName: "performance_syncs_performance_asset_id_fkey"
             columns: ["performance_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "performance_syncs_performance_asset_id_fkey"
+            columns: ["performance_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -1871,6 +2071,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "video_projects"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "performance_syncs_song_asset_id_fkey"
+            columns: ["song_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "performance_syncs_song_asset_id_fkey"
@@ -2097,6 +2304,13 @@ export type Database = {
             foreignKeyName: "production_skill_versions_preview_asset_id_fkey"
             columns: ["preview_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "production_skill_versions_preview_asset_id_fkey"
+            columns: ["preview_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -2106,6 +2320,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "production_skills"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "production_skill_versions_test_result_asset_id_fkey"
+            columns: ["test_result_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "production_skill_versions_test_result_asset_id_fkey"
@@ -2309,6 +2530,13 @@ export type Database = {
             foreignKeyName: "project_assets_parent_asset_id_fkey"
             columns: ["parent_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "project_assets_parent_asset_id_fkey"
+            columns: ["parent_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -2332,6 +2560,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "shots"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "project_assets_source_take_asset_id_fkey"
+            columns: ["source_take_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "project_assets_source_take_asset_id_fkey"
@@ -2612,6 +2847,13 @@ export type Database = {
             foreignKeyName: "prompts_result_asset_fk"
             columns: ["result_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "prompts_result_asset_fk"
+            columns: ["result_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -2804,6 +3046,13 @@ export type Database = {
             foreignKeyName: "provider_jobs_result_asset_id_fkey"
             columns: ["result_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "provider_jobs_result_asset_id_fkey"
+            columns: ["result_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -2879,6 +3128,13 @@ export type Database = {
           variation_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "shot_asset_assignments_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
           {
             foreignKeyName: "shot_asset_assignments_asset_id_fkey"
             columns: ["asset_id"]
@@ -3511,6 +3767,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "effect_presets"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "skill_validations_qc_asset_id_fkey"
+            columns: ["qc_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "skill_validations_qc_asset_id_fkey"
@@ -4164,6 +4427,13 @@ export type Database = {
             foreignKeyName: "timeline_items_asset_id_fkey"
             columns: ["asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "timeline_items_asset_id_fkey"
+            columns: ["asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -4185,6 +4455,13 @@ export type Database = {
             foreignKeyName: "timeline_items_output_asset_id_fkey"
             columns: ["output_asset_id"]
             isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
+          },
+          {
+            foreignKeyName: "timeline_items_output_asset_id_fkey"
+            columns: ["output_asset_id"]
+            isOneToOne: false
             referencedRelation: "project_assets"
             referencedColumns: ["id"]
           },
@@ -4194,6 +4471,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "shots"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "timeline_items_source_asset_id_fkey"
+            columns: ["source_asset_id"]
+            isOneToOne: false
+            referencedRelation: "avt_brand_file_status"
+            referencedColumns: ["asset_id"]
           },
           {
             foreignKeyName: "timeline_items_source_asset_id_fkey"
@@ -4708,7 +4992,63 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      avt_brand_file_status: {
+        Row: {
+          approval_status: Database["public"]["Enums"]["approval_status"] | null
+          asset_id: string | null
+          bytes: number | null
+          file_role: string | null
+          file_state: string | null
+          filename: string | null
+          project_id: string | null
+          run_id: string | null
+          run_key: string | null
+          sha256: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "avt_brand_runs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      avt_brand_run_status: {
+        Row: {
+          archive_id: string | null
+          archived_only_count: number | null
+          expected_count: number | null
+          matched_count: number | null
+          media_to_file: Json | null
+          missing_count: number | null
+          missing_files: Json | null
+          project_id: string | null
+          recorded_at: string | null
+          run_id: string | null
+          run_key: string | null
+          state: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "avt_brand_runs_archive_id_fkey"
+            columns: ["archive_id"]
+            isOneToOne: false
+            referencedRelation: "avt_production_archives"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "avt_brand_runs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       approve_skill_method: {
@@ -4737,6 +5077,11 @@ export type Database = {
         }
         Returns: string
       }
+      avt_brand_plan_v1: { Args: { p_spec: Json }; Returns: Json }
+      avt_file_archived_media_v1: {
+        Args: { p_name: string; p_project: string; p_run: string }
+        Returns: string
+      }
       avt_lookup_setting: {
         Args: { p_key: string; p_settings: Json }
         Returns: string
@@ -4745,9 +5090,50 @@ export type Database = {
         Args: { p_method: Json; p_records: Json }
         Returns: Json
       }
+      avt_read_production_archive: {
+        Args: {
+          p_archive_id: string
+          p_length?: number
+          p_offset: number
+          p_project_id: string
+        }
+        Returns: Json
+      }
+      avt_record_generation_model: {
+        Args: {
+          p_fendi_words?: string
+          p_instructed_at?: string
+          p_job_kind?: string
+          p_model: string
+          p_project_id: string
+          p_shot_id?: string
+          p_supersede?: boolean
+        }
+        Returns: Json
+      }
+      avt_register_brand_run: {
+        Args: {
+          p_archive_id?: string
+          p_brief: Json
+          p_files: Json
+          p_project_id: string
+          p_run_key: string
+        }
+        Returns: string
+      }
       avt_request_credential: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      avt_save_brand_run_v1: {
+        Args: {
+          p_archive_id?: string
+          p_files: Json
+          p_project_id: string
+          p_run_key: string
+          p_spec: Json
+        }
+        Returns: Json
       }
       avt_skill_body_sha: {
         Args: {
