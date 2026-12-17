@@ -921,3 +921,14 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - [ ] Lovable Publish of frontend
 - [ ] Architecture + security + product Class C sign-offs recorded
 
+
+---
+
+## RISK: ELEVENLABS-1: ElevenLabs is a new provider with its own key on AVT
+
+- **Status:** OPEN (built 17 Dec 2026, not run live)
+- **Owner:** Products (AVT). Class C (providers): architecture, product and security sign-off.
+- **What moved.** The edge function `elevenlabs-audio` calls `api.elevenlabs.io` with `ELEVENLABS_API_KEY`, held in AVT's Lovable Cloud secrets (as `XAI_API_KEY` is). Voiceovers and sound effects are saved in `project-clips` as `sfx` assets.
+- **Key scope.** Fendi's key has every ElevenLabs feature enabled. The function can reach five fixed paths only (subscription, voices, models, text-to-speech, sound-generation). A leaked key would reach everything, including voice cloning. RECOMMENDATION: limit the key to those features and set a credit quota on it in ElevenLabs.
+- **Mitigations in code.** User JWT, anonymous sessions refused, project ownership checked before any paid call, reads and writes under the caller's RLS. The key is never returned or logged. Voice and model ids are matched against a strict pattern before they reach a URL. Text is capped at 5,000 characters. `dryRun` sends nothing.
+- **Residual.** No spend cap in AVT (owner's decision, 8 Oct 2026: spend is controlled on the provider account). Not covered by the model confirmation in `_shared/modelChoice.ts`, which is for stills and motion. If the save fails after the audio is made, the credits are spent and the reply says `billed: true`.
