@@ -150,7 +150,7 @@ These four ids are not in the manifest. This table is their only copy.
 | The look | Reach for | Why |
 |---|---|---|
 | Photoreal still (plate, scene, cutaway, reference) | **Gemini** (`gemini-nano-banana-2.1` via `world-still-proxy`, `model` named) is a strong route. Grok image stays available when he chooses it | his realism choice (9 and 12 Nov). It is not the only still model |
-| Photoreal motion from a still, any realistic generated clip | **Seedance** (`montage-shot`, Animate the plate) and **Veo 3.1** (`veo-image-to-video`, `video-providers-veo-generate`) are both first-class. **Genjutsu** (`dress-clip`) dresses real footage. Wan and Kling stay available | Fendi, 16 Dec 2026, 11:28 AM CT: Seedance is not the only approved route; Gemini animations are particularly good for this kind of shot too |
+| Photoreal motion from a still, any realistic generated clip | **Seedance** (`montage-shot`, Animate the plate) and **Veo 3.1** on Vertex (`veo-image-to-video`, `video-providers-veo-generate`; the caller names `veo-3.1-generate-001` or `veo-3.1-fast-generate-001`) are both first-class. **Genjutsu** (`dress-clip`) dresses real footage. Wan and Kling stay available | Fendi, 16 Dec 2026, 11:28 AM CT: Seedance is not the only approved route; Gemini animations are particularly good for this kind of shot too |
 | Fantasy, virtual reality, surreal, stylised | **Grok** (Imagine image and video) is a strong route | his words, 8 Dec. Not a ban on using it when he asks for it |
 | A video clip with him in it | his real footage where it exists; otherwise recipe F (point 2 below) | never a model given only stills of him |
 

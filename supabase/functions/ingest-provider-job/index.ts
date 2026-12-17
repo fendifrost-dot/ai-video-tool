@@ -7,7 +7,9 @@
 // the browser, or just navigation mid-ingest), the asset was never written
 // and the failure was swallowed by the React Query effect's try/catch.
 //
-// This function moves the entire ingest server-side. It:
+// This function moves the entire ingest server-side. A Veo job whose id is a Vertex
+// operation is downloaded from Cloud Storage with the Vertex service account; other
+// providers still come from Control Center. It:
 //   1. Reads the provider_jobs row (service role; we enforce caller user_id
 //      matches the row's user_id).
 //   2. Calls Control Center's video-providers-job-result endpoint with

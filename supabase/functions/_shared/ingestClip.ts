@@ -13,6 +13,8 @@ import { decodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { DRESSED_ROUTE } from "./jobProgress.ts";
 import { acceptDownloadHeaders, DOWNLOAD_MAX_BYTES, readBounded } from "./dressConform.ts";
 import { isGeminiDownloadUrl, veoIngestTarget, veoInlineExceeded, VEO_INLINE_LIMIT } from "./veoDelivery.ts";
+import { isVertexOperationName, readVertexEnv } from "./vertexVeo.ts";
+import { downloadVertexVideo } from "./vertexVeoClient.ts";
 
 export type IngestRow = {
   id: string;
@@ -82,6 +84,16 @@ export async function ingestOne(
     (row.request_payload_json?.modelVariant as string | undefined) ?? "";
   const shotId = (row.request_payload_json?.shotId as string | undefined) ?? null;
 
+  let bytes: Uint8Array | null = null;
+  let contentType = "video/mp4";
+  if (row.provider === "veo" && row.external_job_id && isVertexOperationName(row.external_job_id)) {
+    const vertex = readVertexEnv((name) => Deno.env.get(name));
+    if (!vertex.ok) throw new Error(vertex.detail);
+    const downloaded = await downloadVertexVideo(vertex.env, row.external_job_id);
+    bytes = downloaded.bytes;
+    contentType = downloaded.contentType || contentType;
+  }
+
   const urlParams = new URLSearchParams({
     provider: row.provider,
     id: row.external_job_id,
@@ -90,10 +102,13 @@ export async function ingestOne(
     urlParams.set("modelPath", modelVariant);
   }
 
-  // 3. Fetch resultUrl (small JSON envelope, never hits the size ceiling) — unless the caller already has it.
-  let resultUrl: string;
+  // 3. Fetch resultUrl (small JSON envelope, never hits the size ceiling) — unless the caller already has it,
+  //    or this is a Vertex Veo operation already downloaded above.
+  let resultUrl = "";
   let veoNeedsKey = false;
-  if (opts.resultUrl) resultUrl = opts.resultUrl;
+  if (bytes) {
+    // Vertex clip is already in hand.
+  } else if (opts.resultUrl) resultUrl = opts.resultUrl;
   else {
   const ctrlMeta = new AbortController();
   const metaTimer = setTimeout(() => ctrlMeta.abort(), 30_000);
@@ -122,12 +137,11 @@ export async function ingestOne(
   //    Control Center. A deliveryUrl that is not that host is fetched like any
   //    other CDN. Inline base64 remains only for the key-gated URL, and it
   //    fails once the clip exceeds the edge response cap.
-  const veoNeedsAuth = veoNeedsKey || (row.provider === "veo" && isGeminiDownloadUrl(resultUrl));
+  const veoNeedsAuth = !bytes && (veoNeedsKey || (row.provider === "veo" && isGeminiDownloadUrl(resultUrl)));
 
-  let bytes: Uint8Array;
-  let contentType = "video/mp4";
-
-  if (veoNeedsAuth) {
+  if (bytes) {
+    // downloaded from Vertex above
+  } else if (veoNeedsAuth) {
     // Legacy path: ask CC to base64 the bytes for us (key stays server-side
     // on CC). Will fail for clips that exceed Supabase's response limit.
     const inlineParams = new URLSearchParams(urlParams);
@@ -154,6 +168,7 @@ export async function ingestOne(
       contentType = ccBody.contentType || contentType;
     } finally { clearTimeout(timer); }
   } else {
+    if (!resultUrl) throw new Error("no_result_url");
     const dlCtrl = new AbortController();
     const dlTimer = setTimeout(() => dlCtrl.abort(), 90_000);
     try {
@@ -174,6 +189,8 @@ export async function ingestOne(
       contentType = dl.headers.get("content-type") ?? contentType;
     } finally { clearTimeout(dlTimer); }
   }
+
+  if (!bytes) throw new Error("the clip download produced no bytes");
 
   // 4a. The caller's own step on the bytes (a dressed take is conformed to its source's length here). When it
   //     refuses, the RAW bytes are stored anyway with the reason — a paid result is never stranded on a CDN — and

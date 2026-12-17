@@ -1,6 +1,7 @@
 // AVT edge function — provider-jobs-tick
 //
-// Moves submitted provider jobs to their end on the SERVER, so a job finishes whether or not any page is open:
+// Moves submitted provider jobs to their end on the SERVER, so a job finishes whether or not any page is open.
+// A Veo job whose id is a Vertex operation is polled on Vertex, not Control Center.
 // ask the provider where it stands → save the finished clip → put it on its shot (a restaged take is filed as a take
 // in sync first; a dressed take is conformed to its source's length, filed in sync and put on its shot unselected)
 // → finished. What one job needs next is decided in _shared/jobProgress.ts; this file only gives that
@@ -23,6 +24,8 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { callControlCenter, controlCenterConfig } from "../_shared/controlCenterClient.ts";
+import { isVertexOperationName, readVertexEnv } from "../_shared/vertexVeo.ts";
+import { pollVertexOperation } from "../_shared/vertexVeoClient.ts";
 import { ingestOne } from "../_shared/ingestClip.ts";
 import { conformDressedClip, dressResultUrl } from "../_shared/dressConform.ts";
 import { checkDressOwnership, dressOwnershipFacts } from "../_shared/dressOwnership.ts";
@@ -84,6 +87,12 @@ Deno.serve(async (req) => {
   const deps: ProgressDeps = {
     now: () => new Date(),
     providerStatus: async (job) => {
+      if (job.provider === "veo" && job.external_job_id && isVertexOperationName(job.external_job_id)) {
+        const vertex = readVertexEnv((name) => Deno.env.get(name));
+        if (!vertex.ok) throw new Error(vertex.detail);
+        const polled = await pollVertexOperation(vertex.env, job.external_job_id);
+        return polled.envelope;
+      }
       const query: Record<string, string> = { provider: job.provider, id: job.external_job_id! };
       const modelVariant = String((job.request_payload_json as any)?.modelVariant ?? "");
       if ((job.provider === "fal" || job.provider === "pika") && modelVariant) query.modelPath = modelVariant;

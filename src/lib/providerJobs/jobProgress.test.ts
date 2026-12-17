@@ -468,7 +468,7 @@ describe("the server's assignment is the app's assignment", () => {
   });
 
   it("reads a provider's answer the way the runner does", () => {
-    for (const env of [{ resultUrl: "https://x/y.mp4" }, { status: "FAILED" }, { status: "nsfw" }, { status: "processing" }, {}, { resultUrl: "not a url", status: "completed" }]) {
+    for (const env of [{ resultUrl: "https://x/y.mp4" }, { status: "FAILED" }, { status: "nsfw" }, { status: "processing" }, {}, { resultUrl: "not a url", status: "completed" }, { vertexVeo: true, status: "succeeded" }, { vertexVeo: true, status: "running", resultUrl: "https://cdn.example/x.mp4" }, { vertexVeo: true, status: "failed" }]) {
       expect(serverStatusFromEnvelope(env)).toBe(statusFromEnvelope(env));
     }
   });

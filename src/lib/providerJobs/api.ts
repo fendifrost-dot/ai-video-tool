@@ -271,13 +271,18 @@ export async function createGenerationJob(input: GenerationInput): Promise<{
     safeInput.mode,
   );
 
+  if ((safeInput.provider === "veo" || safeInput.provider === "gemini") && !safeInput.modelVariant) {
+    throw new ProviderCallError(
+      "INVALID_INPUT",
+      "Name the Veo model: veo-3.1-generate-001 or veo-3.1-fast-generate-001. Nothing was sent.",
+    );
+  }
+
   const modelVariant =
     safeInput.modelVariant ??
     (safeInput.provider === "grok"
       ? GROK_DEFAULT_MODEL
-      : safeInput.provider === "veo" || safeInput.provider === "gemini"
-        ? "veo-3.1-generate-preview"
-        : undefined);
+      : undefined);
 
   // Insert the queued row up-front so we always have an audit trail even if
   // the CC call errors immediately.
@@ -327,6 +332,8 @@ export async function createGenerationJob(input: GenerationInput): Promise<{
         modelVariant,
         duration: safeInput.duration,
         aspectRatio: safeInput.aspectRatio,
+        resolution: typeof safeInput.settings?.resolution === "string" ? safeInput.settings.resolution : undefined,
+        generateAudio: typeof safeInput.settings?.generateAudio === "boolean" ? safeInput.settings.generateAudio : undefined,
         seed: safeInput.seed,
         settings: safeInput.settings,
       },

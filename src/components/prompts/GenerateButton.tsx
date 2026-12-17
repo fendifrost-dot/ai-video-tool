@@ -23,6 +23,7 @@ import {
   inferGenerationMode,
   pickReferencePathsForProvider,
 } from "@/lib/providerJobs/api";
+import { VEO_STANDARD_MODEL } from "../../../supabase/functions/_shared/vertexVeo.ts";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -81,7 +82,11 @@ export function GenerateButton({
       });
       const mode = inferGenerationMode(provider, referencePaths.length);
       const defaultModel =
-        provider === "grok" ? GROK_DEFAULT_MODEL : undefined;
+        provider === "grok"
+          ? GROK_DEFAULT_MODEL
+          : provider === "veo" || provider === "gemini"
+            ? VEO_STANDARD_MODEL
+            : undefined;
       const modelFromSettings =
         typeof formatted.settings.modelVariant === "string"
           ? (formatted.settings.modelVariant as string)

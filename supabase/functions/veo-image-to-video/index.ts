@@ -1,28 +1,35 @@
 // AVT edge function — veo-image-to-video
 //
-// Veo 3.1 image-to-video through Control Center video-providers-veo-generate.
-// One starting image (a project_assets id), 9:16 or 16:9, a dry run, and a cost estimate.
+// Veo 3.1 image-to-video on Google Cloud Vertex AI.
+// One starting image (a project_assets id), 9:16 or 16:9, a duration of 4, 6, or 8 seconds,
+// 720p or 1080p, and the model the caller names:
+//   veo-3.1-generate-001 or veo-3.1-fast-generate-001.
+// veo-3.1 and veo-3.1-fast are accepted as those two ids. The retired
+// veo-3.1-generate-preview id is refused and is not rewritten. Another model
+// family is refused and is not substituted.
 // dryRun: true checks the asset and answers with the plan. It does not sign a URL,
-// write a job, or call Control Center.
+// write a job, or call Vertex.
 // A paid call is refused until Fendi has confirmed this model for the project or the shot
 // (avt_model_choice_get / avt_model_choice_record). The function does not treat Veo as
-// the only route. It is the route for this model.
+// the only route. It is the route for the model the caller named.
 //
-// The clip is saved later by provider-jobs-tick / ingest-provider-job. A clip over the
-// edge response cap needs Control Center to return deliveryUrl (see _shared/veoDelivery.ts).
-// AVT calls Control Center directly. It does not hop through proxy-provider-call.
+// The clip is saved later by provider-jobs-tick / ingest-provider-job, which poll the
+// Vertex operation and download the mp4 from Cloud Storage with the same service account.
 //
 // Request:
-//   { projectId, assetId, prompt, shotId?, aspectRatio?: "9:16" | "16:9",
-//     resolution?: "720p" | "1080p", duration?: 4 | 6 | 8, dryRun?: boolean }
+//   { projectId, assetId, prompt, model, shotId?, aspectRatio?: "9:16" | "16:9",
+//     resolution?: "720p" | "1080p", duration?: 4 | 6 | 8, generateAudio?: boolean,
+//     dryRun?: boolean }
 //
 // Auth: user JWT. Required secrets: SUPABASE_URL, SUPABASE_ANON_KEY,
-// SUPABASE_SERVICE_ROLE_KEY, CONTROL_CENTER_URL, AVT_PROXY_KEY.
+// SUPABASE_SERVICE_ROLE_KEY, VERTEX_AI_PROJECT, VERTEX_SERVICE_ACCOUNT_JSON,
+// VERTEX_VEO_OUTPUT_URI. VERTEX_AI_LOCATION defaults to us-central1.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { callControlCenter, controlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { blockUnconfirmedModel, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
-import { planVeoImageToVideo, veoGenerateBody, type VeoImagePlan } from "./plan.ts";
+import { readVertexEnv } from "../_shared/vertexVeo.ts";
+import { fetchStartFrame, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
+import { planVeoImageToVideo, type VeoImagePlan } from "./plan.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,11 +44,14 @@ type Body = {
   /** project_assets id of the starting image. */
   assetId: string;
   prompt: string;
+  /** veo-3.1-generate-001 or veo-3.1-fast-generate-001. */
+  model?: string;
   shotId?: string;
   aspectRatio?: "9:16" | "16:9";
   resolution?: "720p" | "1080p";
-  /** 1080p is only valid at 8 seconds. */
+  /** 4, 6, or 8. */
   duration?: 4 | 6 | 8;
+  generateAudio?: boolean;
   dryRun?: boolean;
 };
 
@@ -94,6 +104,7 @@ Deno.serve(async (req) => {
   const planned = planVeoImageToVideo(raw);
   if (!planned.ok) return json(400, { ok: false, error: planned.error, detail: planned.detail, billed: false });
   const plan: VeoImagePlan = planned.plan;
+  const vertex = readVertexEnv((name) => Deno.env.get(name));
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
   const { data: project, error: projectErr } = await admin.from("video_projects").select("id, user_id").eq("id", plan.projectId).maybeSingle();
@@ -132,12 +143,15 @@ Deno.serve(async (req) => {
       billed: false,
       ...plan,
       referenceImageUrl: null,
+      vertexConfigured: vertex.ok,
+      vertexMissing: vertex.ok ? [] : vertex.missing,
       modelChoice: decided.ok ? { confirmed: true, model: decided.matched } : { confirmed: false, detail: decided.detail },
     });
   }
 
   const blocked = await blockUnconfirmedModel(userClient, choiceCall);
   if (blocked) return json(blocked.status, blocked.body);
+  if (!vertex.ok) return json(503, { ok: false, error: "vertex_not_configured", detail: vertex.detail, missing: vertex.missing, billed: false });
 
   const meta = (asset.metadata_json ?? {}) as { bucket?: string };
   const preferred = typeof meta.bucket === "string" ? meta.bucket : "project-references";
@@ -153,8 +167,9 @@ Deno.serve(async (req) => {
   if (!signedUrl) {
     return json(400, { ok: false, error: "asset_sign_failed", detail: "The starting image could not be signed. Nothing was sent.", billed: false });
   }
+  const frame = await fetchStartFrame(signedUrl);
+  if (!frame.ok) return json(400, { ok: false, error: frame.error, detail: frame.detail, billed: false });
 
-  const ccBody = veoGenerateBody(plan, signedUrl, userId);
   const { data: job, error: jobErr } = await userClient
     .from("provider_jobs")
     .insert({
@@ -166,12 +181,12 @@ Deno.serve(async (req) => {
         promptText: plan.prompt,
         mode: "image_to_video",
         modelVariant: plan.model,
-        duration: plan.duration,
+        duration: plan.durationSeconds,
         aspectRatio: plan.aspectRatio,
         resolution: plan.resolution,
         shotId: plan.shotId,
         referenceImagePath: asset.file_url,
-        settings: { route: "veo_image_to_video", model: plan.model, asset_id: plan.assetId },
+        settings: { route: "veo_image_to_video", model: plan.model, asset_id: plan.assetId, provider: "vertex" },
       },
     })
     .select("id")
@@ -181,31 +196,20 @@ Deno.serve(async (req) => {
   }
   const rowId = String(job.id);
 
-  const cc = controlCenterConfig();
-  if (!cc) {
-    await userClient.from("provider_jobs").update({ status: "failed", error_text: "control_center_not_configured" }).eq("id", rowId);
-    return json(503, { ok: false, error: "control_center_not_configured", detail: "CONTROL_CENTER_URL and AVT_PROXY_KEY must be set. Nothing was billed.", jobId: rowId, billed: false });
-  }
-
-  let result;
+  let operationName = "";
   try {
-    result = await callControlCenter(cc, { endpoint: plan.endpoint, body: ccBody });
+    const submitted = await submitVertexVideo(vertex.env, plan, { base64: frame.base64, mimeType: frame.mimeType });
+    operationName = submitted.operationName;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await userClient.from("provider_jobs").update({ status: "failed", error_text: message.slice(0, 500) }).eq("id", rowId);
     return json(502, { ok: false, error: "provider_refused", detail: message, jobId: rowId, billed: false });
   }
-  const payload = result.payload;
-  const providerJobId = typeof payload.providerJobId === "string" ? payload.providerJobId : typeof payload.jobId === "string" ? payload.jobId : "";
-  if (!result.httpStatus || result.httpStatus >= 400 || payload.ok === false || !providerJobId) {
-    const detail = String(payload.errorMessage ?? payload.error ?? payload.detail ?? `HTTP ${result.httpStatus}`).slice(0, 500);
-    await userClient.from("provider_jobs").update({ status: "failed", error_text: detail, response_payload_json: payload }).eq("id", rowId);
-    return json(502, { ok: false, error: "provider_refused", detail, jobId: rowId, billed: false, ...plan });
-  }
+
   await userClient.from("provider_jobs").update({
-    external_job_id: providerJobId,
-    status: payload.status === "running" ? "running" : "queued",
-    response_payload_json: payload,
+    external_job_id: operationName,
+    status: "queued",
+    response_payload_json: { ok: true, vertexVeo: true, provider: "vertex", providerJobId: operationName, status: "queued", model: plan.model },
   }).eq("id", rowId);
 
   return json(200, {
@@ -213,12 +217,13 @@ Deno.serve(async (req) => {
     dryRun: false,
     billed: true,
     jobId: rowId,
-    providerJobId,
+    providerJobId: operationName,
+    status: "queued",
     model: plan.model,
     estimatedUsd: plan.estimatedUsd,
     aspectRatio: plan.aspectRatio,
     resolution: plan.resolution,
-    duration: plan.duration,
-    ingestNote: plan.ingestNote,
+    duration: plan.durationSeconds,
+    provider: "vertex",
   });
 });

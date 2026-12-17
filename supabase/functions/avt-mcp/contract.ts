@@ -1321,7 +1321,7 @@ export const TOOLS = [
   },
   {
     name: "avt_model_choice_record",
-    description: "Record the model Fendi chose for a project, or for one shot. An agent can do this only with fendi_words (his exact words) and instructed_at (when he said them). An agent cannot confirm on its own say-so. Fendi confirms in the app without this tool. model is the id the paid call will send (veo-3.1-generate-preview, gemini-nano-banana-2.1, seedance-2.5-reference, …). job_kind is still or motion, or omit it to cover every call that uses this model. supersede true retires the other active choice for the same project, shot and job_kind. Does not generate. $0. Audited by the row itself.",
+    description: "Record the model Fendi chose for a project, or for one shot. An agent can do this only with fendi_words (his exact words) and instructed_at (when he said them). An agent cannot confirm on its own say-so. Fendi confirms in the app without this tool. model is the id the paid call will send (veo-3.1-generate-001, veo-3.1-fast-generate-001, gemini-nano-banana-2.1, seedance-2.5-reference, …). job_kind is still or motion, or omit it to cover every call that uses this model. supersede true retires the other active choice for the same project, shot and job_kind. Does not generate. $0. Audited by the row itself.",
     inputSchema: {
       type: "object",
       properties: {
