@@ -909,12 +909,13 @@ export const TOOLS = [
   {
     name: "avt_edit_save",
     description:
-      "Insert or replace a cut sequence, its clips and its markers. Does not write shots, assignments, slip_seconds, or performance_syncs. commit: true also stores a snapshot in edit_sequence_versions.",
+      "Insert or replace a cut sequence, its clips and its markers. Does not write shots, assignments, slip_seconds, or performance_syncs. commit: true also stores a snapshot in edit_sequence_versions. A saved voiceover or sound effect (an sfx asset) is placed as a clip on track A3 (voiceover) or A4 (effect): sourceIn/sourceOut in the file, timelineIn/timelineOut in the cut, speed 1, gainDb -60 to 12, songDuckDb 0 to 40 (how far the song is lowered under it). It does not move the song or lengthen the cut. On a locked cut the sounds cannot be changed without unlock: true.",
     inputSchema: {
       type: "object",
       properties: {
         sequence: { type: "object" },
         commit: { type: "boolean" },
+        unlock: { type: "boolean", description: "Required to change a locked cut or clip." },
       },
       required: ["sequence"],
     },
@@ -922,7 +923,7 @@ export const TOOLS = [
   {
     name: "avt_edit_render",
     description:
-      "Plan an ffmpeg proxy or final for a sequence from the stored clip and song files. dry_run defaults to true and returns the plan, how many real picture inputs resolved, and any missing media. cost_usd is 0. Nothing is generated and no provider is called. dry_run false only queues an edit_renders row; scripts/edit-render.mjs downloads the files, probes them, and runs ffmpeg.",
+      "Plan an ffmpeg proxy or final for a sequence from the stored clip and song files, with any placed voiceovers and sound effects mixed over the song. dry_run defaults to true and returns the plan, how many real picture inputs resolved, and any missing media. cost_usd is 0. Nothing is generated and no provider is called. dry_run false only queues an edit_renders row; scripts/edit-render.mjs downloads the files, probes them, and runs ffmpeg.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  dbToGain,
   durationSeconds,
+  gainDbOf,
+  songDuckDbOf,
+  songGainAt,
+  soundClips,
+  type EditClip,
   type EditSequence,
 } from "../../../supabase/functions/edit-render/model";
 import { clipAtTime, formatTimecode, sourceTimeAt, songTimeAt } from "@/lib/editor/playback";
+import { setElementGain } from "@/lib/editor/elementGain";
 import { needsSeek, seekMediaExact, snapToFrame } from "@/lib/editor/mediaSeek";
 import { effectsAt, effectsLabel, effectsMediaTime, type EffectsSpan } from "@/lib/storyboard/effectsPreview";
 import { cn } from "@/lib/utils";
@@ -86,6 +93,44 @@ async function syncElement(
   else el.pause();
 }
 
+/** One placed voiceover or effect. Before its start it waits, loaded, on its first frame. */
+function PreviewSound({
+  clip,
+  url,
+  playhead,
+  playing,
+  playbackRate,
+  fps,
+}: {
+  clip: EditClip;
+  url: string | null;
+  playhead: number;
+  playing: boolean;
+  playbackRate: number;
+  fps: number;
+}) {
+  const ref = useRef<HTMLAudioElement>(null);
+  const heard = playhead >= clip.timelineIn - 1e-6 && playhead < clip.timelineOut - 1e-6;
+  const at = heard ? sourceTimeAt(clip, playhead) : clip.sourceIn;
+  const gain = dbToGain(gainDbOf(clip));
+  useEffect(() => {
+    void syncElement(ref.current, url, at, playing && heard, playbackRate, fps, true);
+  }, [url, at, playing, heard, playbackRate, fps]);
+  useEffect(() => {
+    if (url) setElementGain(ref.current, gain, playing);
+  }, [url, gain, playing]);
+  return (
+    <audio
+      ref={ref}
+      crossOrigin="anonymous"
+      preload="auto"
+      data-testid="preview-sound"
+      data-clip={clip.id}
+      data-heard={heard ? "true" : "false"}
+    />
+  );
+}
+
 /**
  * Large monitor: active clip + locked song. Timing uses the same edit model as export
  * (source in/out, timeline placement, song offset applied once).
@@ -117,6 +162,10 @@ export function SequencePreview({
   const songTime = songTimeAt(sequence, playhead);
   const dur = durationSeconds(sequence);
   const fps = sequence.fps;
+  const sounds = soundClips(sequence);
+  // The song plays through a gain only when a sound lowers it. Otherwise its element is the plain one it always was.
+  const songIsLowered = sounds.some((c) => songDuckDbOf(c) > 0);
+  const songGain = songIsLowered ? songGainAt(sequence, dur, playhead) : 1;
   // a preview copy of built effects owns this moment of the song when there is one and the switch is on
   const fx = effectsOn && effects?.length ? effectsAt(effects, songTime) : null;
   const fxUrl = fx ? effectsUrls?.[fx.preview.assetId] ?? null : null;
@@ -134,7 +183,11 @@ export function SequencePreview({
 
   useEffect(() => {
     void syncElement(audioRef.current, songUrl, songTime, playing, playbackRate, fps);
-  }, [songUrl, songTime, playing, playbackRate, fps]);
+  }, [songUrl, songTime, playing, playbackRate, fps, songIsLowered]);
+
+  useEffect(() => {
+    if (songUrl && songIsLowered) setElementGain(audioRef.current, songGain, playing);
+  }, [songUrl, songIsLowered, songGain, playing]);
 
   useEffect(() => {
     if (!fxUrl) {
@@ -231,7 +284,27 @@ export function SequencePreview({
           </div>
         )}
       </div>
-      {songUrl && <audio ref={audioRef} preload="auto" data-testid="preview-song" />}
+      {songUrl && (
+        <audio
+          key={songIsLowered ? "lowered" : "plain"}
+          ref={audioRef}
+          crossOrigin={songIsLowered ? "anonymous" : undefined}
+          preload="auto"
+          data-testid="preview-song"
+          data-gain={songGain.toFixed(3)}
+        />
+      )}
+      {sounds.map((c) => (
+        <PreviewSound
+          key={c.id}
+          clip={c}
+          url={c.assetId ? (mediaByAsset[c.assetId] ?? null) : null}
+          playhead={playhead}
+          playing={playing}
+          playbackRate={playbackRate}
+          fps={fps}
+        />
+      ))}
     </div>
   );
 }

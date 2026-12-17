@@ -66,15 +66,23 @@ export function generatedAudioOf(assets: readonly ProjectAsset[]): GeneratedAudi
   });
 }
 
-/** Where each one goes in the export zip. The id keeps two takes of the same words apart. */
+/** The name a file has in the export zip and in a cut's Premiere XML. The id keeps two takes of the same words apart. */
+export const exportedAudioName = (a: GeneratedAudio): string =>
+  `${a.asset.id.slice(0, 8)}_${a.filename}`;
+
+/** The ones that can still be used: not rejected and not archived. */
+export const usableAudioOf = (assets: readonly ProjectAsset[]): GeneratedAudio[] =>
+  generatedAudioOf(assets).filter(
+    (a) => a.asset.approval_status !== "rejected" && a.asset.approval_status !== "archived",
+  );
+
+/** Where each one goes in the export zip. */
 export function audioExportFiles(
   assets: readonly ProjectAsset[],
 ): { folder: string; filename: string; asset: ProjectAsset }[] {
-  return generatedAudioOf(assets)
-    .filter((a) => a.asset.approval_status !== "rejected" && a.asset.approval_status !== "archived")
-    .map((a) => ({
+  return usableAudioOf(assets).map((a) => ({
       folder: a.kind === "voiceover" ? "audio/voiceover" : "audio/sound_fx",
-      filename: `${a.asset.id.slice(0, 8)}_${a.filename}`,
+      filename: exportedAudioName(a),
       asset: a.asset,
     }));
 }

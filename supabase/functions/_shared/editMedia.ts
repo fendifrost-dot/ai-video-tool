@@ -17,6 +17,7 @@ import {
   type RenderMediaReport,
   type RenderPlan,
 } from "./editModel.ts";
+import { soundClips } from "./soundClips.ts";
 
 export const EDIT_MEDIA_BUCKETS = [
   "project-clips",
@@ -40,6 +41,8 @@ export type StoredAsset = {
 export type MediaResolution = {
   pictures: RenderMediaItem[];
   song: RenderMediaItem | null;
+  /** Placed voiceovers and effects, one per clip. */
+  sounds: RenderMediaItem[];
   missing: RenderMediaGap[];
   slate: RenderMediaGap[];
 };
@@ -57,7 +60,8 @@ export function trustedDuration(seconds: number | null | undefined): number | nu
   return seconds;
 }
 
-export function mediaToken(assetId: string, role: "picture" | "song"): string {
+export function mediaToken(assetId: string, role: RenderMediaItem["role"]): string {
+  if (role === "sound") return `avt-sound/${assetId}.bin`;
   return role === "song" ? `avt-song/${assetId}.bin` : `avt-media/${assetId}.bin`;
 }
 
@@ -126,6 +130,7 @@ export function assetIdsOf(seq: EditSequence): string[] {
   const ids = new Set<string>();
   for (const clip of videoClips(seq)) if (clip.assetId) ids.add(clip.assetId);
   if (seq.songAssetId) ids.add(seq.songAssetId);
+  for (const clip of soundClips(seq)) if (clip.assetId) ids.add(clip.assetId);
   return [...ids];
 }
 
@@ -248,7 +253,42 @@ export function resolveSequenceMedia(
       }
     }
   }
-  return { pictures, song, missing, slate };
+
+  const sounds: RenderMediaItem[] = [];
+  for (const clip of soundClips(seq)) {
+    const asset = clip.assetId ? byId.get(clip.assetId) : undefined;
+    if (!asset) {
+      missing.push(gap(clip.id, clip.name, clip.assetId, "missing_asset"));
+      continue;
+    }
+    // a voiceover or effect is filed as sfx; type audio is the project's song
+    if (asset.asset_type !== "sfx") {
+      missing.push(gap(clip.id, clip.name, asset.id, "not_a_sound"));
+      continue;
+    }
+    const found = locate(asset, seq.projectId);
+    if ("reason" in found) {
+      missing.push(gap(clip.id, clip.name, asset.id, found.reason));
+      continue;
+    }
+    sounds.push({
+      role: "sound",
+      clipId: clip.id,
+      name: clip.name,
+      assetId: asset.id,
+      bucket: found.bucket,
+      path: found.path,
+      url: null,
+      sourceIn: clip.sourceIn,
+      sourceOut: clip.sourceOut,
+      timelineIn: clip.timelineIn,
+      timelineOut: clip.timelineOut,
+      // only a probe is trusted: the filed length is worked out from the file's size
+      durationSeconds: null,
+      placeholder: false,
+    });
+  }
+  return { pictures, song, sounds, missing, slate };
 }
 
 export function applyProbes(
@@ -272,6 +312,10 @@ export function applyProbes(
           durationSeconds: dur(resolution.song.assetId, resolution.song.durationSeconds),
         }
       : null,
+    sounds: resolution.sounds.map((item) => ({
+      ...item,
+      durationSeconds: dur(item.assetId, item.durationSeconds),
+    })),
   };
 }
 
@@ -352,6 +396,7 @@ function withUrls(
     ...resolution,
     pictures: resolution.pictures.map(apply),
     song: resolution.song ? apply(resolution.song) : null,
+    sounds: resolution.sounds.map(apply),
   };
 }
 
@@ -401,6 +446,19 @@ export function renderPlanFor(
       items.push(resolved.song);
     }
   }
+  const sounds: Record<string, { path: string; durationSeconds: number | null }> = {};
+  for (const sound of resolved.sounds) {
+    const local = options.locals?.[sound.assetId];
+    if (!local && !sound.url) {
+      missing.push(gap(sound.clipId, sound.name, sound.assetId, "unsigned"));
+      continue;
+    }
+    sounds[sound.clipId!] = {
+      path: local || mediaToken(sound.assetId, "sound"),
+      durationSeconds: sound.durationSeconds,
+    };
+    items.push(sound);
+  }
   const plan = planRender(seq, {
     kind: options.kind,
     aspect: options.aspect,
@@ -408,6 +466,7 @@ export function renderPlanFor(
     durations,
     songPath,
     songDurationSeconds: songItem?.durationSeconds ?? null,
+    sounds,
     grain: options.grain,
     captions: options.captions,
     upscale: options.upscale,
@@ -416,6 +475,7 @@ export function renderPlanFor(
   const report: RenderMediaReport = {
     realCount: items.filter((item) => item.role === "picture").length,
     song: songItem != null,
+    ...(plan.inputs.sounds ? { sounds: plan.inputs.sounds } : {}),
     missing,
     slate: resolved.slate,
     items,
@@ -438,7 +498,8 @@ export function assertMediaUrls(plan: RenderPlan): void {
 export function resolutionFromReport(report: RenderMediaReport): MediaResolution {
   const pictures = report.items.filter((item) => item.role === "picture");
   const song = report.items.find((item) => item.role === "song") ?? null;
-  return { pictures, song, missing: report.missing, slate: report.slate };
+  const sounds = report.items.filter((item) => item.role === "sound");
+  return { pictures, song, sounds, missing: report.missing, slate: report.slate };
 }
 
 export async function planForSequence(
@@ -469,6 +530,11 @@ export async function planForSequence(
           },
         ]
       : []),
+    ...resolution.sounds.map((item) => ({
+      assetId: item.assetId,
+      bucket: item.bucket,
+      path: item.path,
+    })),
   ];
   const urls = await signAssets(wanted, signBucket);
   return renderPlanFor(seq, resolution, urls, options);
@@ -477,12 +543,14 @@ export async function planForSequence(
 export function mediaSummary(plan: RenderPlan): {
   realCount: number;
   song: boolean;
+  sounds?: number;
   missing: RenderMediaGap[];
   slate: RenderMediaGap[];
 } {
   return {
     realCount: plan.inputs.realCount,
     song: plan.inputs.song,
+    ...(plan.inputs.sounds ? { sounds: plan.inputs.sounds } : {}),
     missing: plan.inputs.missing,
     slate: plan.inputs.slate,
   };

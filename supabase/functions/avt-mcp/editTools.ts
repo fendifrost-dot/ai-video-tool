@@ -22,6 +22,7 @@ import {
   loadProvenance,
   provenanceCounts,
 } from "../_shared/performanceProvenance.ts";
+import { lockedSoundReason, soundProblem } from "../_shared/soundClips.ts";
 import { lockedClipMutation, preserveLocks, remapReason, renderLockReason } from "./storeContract.ts";
 
 type Row = Record<string, unknown>;
@@ -128,6 +129,11 @@ export async function editSave(db: Db, sequence: EditSequence, commit: boolean, 
       if (reason) throw new Error(reason);
     }
   }
+  // this save never deletes a clip, so what the cut ends up with is the stored sounds under the ones sent
+  const sent = new Set(kept.value.clips.map((clip) => clip.id));
+  const after = { clips: [...kept.value.clips, ...(prior?.clips ?? []).filter((clip) => !sent.has(clip.id))] };
+  const soundRefused = lockedSoundReason(prior, after, unlock) ?? kept.value.clips.map(soundProblem).find(Boolean);
+  if (soundRefused) throw new Error(soundRefused);
   const remap = remapReason(kept.value.clips);
   if (remap) throw new Error(remap);
   // the label is read from the assets, not taken from the caller

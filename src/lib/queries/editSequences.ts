@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { functionFailure } from "@/lib/functionsError";
 import { renderIsActive, type EditRenderRow } from "@/lib/editor/renderStatus";
 import {
   exportXmeml,
+  lockedSoundReason,
   sequenceFromRows,
   sequenceToRows,
   type EditSequence,
@@ -79,6 +81,22 @@ export function useSaveEditSequence(projectId: string) {
       const { data: auth } = await supabase.auth.getUser();
       if (!auth.user) throw new Error("Not signed in");
       const nextVersion = Math.max(1, (seq.version || 1) + 1);
+      // the cut may have been locked elsewhere since this page read it
+      const { data: stored, error: lockErr } = await db
+        .from("edit_sequences")
+        .select("*")
+        .eq("id", seq.id)
+        .maybeSingle();
+      if (lockErr) throw new Error(lockErr.message);
+      if (stored?.locked === true) {
+        const { data: kept, error: keptErr } = await db
+          .from("edit_clips")
+          .select("*")
+          .eq("sequence_id", seq.id);
+        if (keptErr) throw new Error(keptErr.message);
+        const refused = lockedSoundReason(sequenceFromRows(stored, kept ?? [], []), seq);
+        if (refused) throw new Error(refused);
+      }
       const rows = sequenceToRows({ ...seq, projectId, version: nextVersion }, auth.user.id);
       const { error } = await db.from("edit_sequences").upsert(rows.sequence);
       if (error) throw new Error(error.message);
@@ -145,7 +163,12 @@ export type EditRenderResult = {
   dryRun: boolean;
   costUsd: number;
   renderId?: string;
-  media?: { resolved: number; missing: string[] };
+  media?: {
+    realCount: number;
+    song: boolean;
+    sounds?: number;
+    missing: { name: string; reason: string }[];
+  };
   plan?: unknown;
   note?: string;
   error?: string;
@@ -166,7 +189,7 @@ export async function requestEditRender(input: {
       aspect: "9:16",
     },
   });
-  if (error) throw new Error(error.message);
+  if (error) throw new Error((await functionFailure(error, data)).reason);
   if (!data) throw new Error("No response from edit-render");
   return data;
 }
