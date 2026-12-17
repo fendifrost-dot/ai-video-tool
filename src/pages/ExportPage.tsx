@@ -426,8 +426,8 @@ export default function ExportPage({ projectId }: { projectId: string }) {
             <Toggle
               checked={options.includeAudio}
               onChange={(v) => setOptions((o) => ({ ...o, includeAudio: v }))}
-              label="Song audio"
-              hint={totals.audio ? "1 file" : "no audio uploaded"}
+              label="Song, voiceovers and sound FX"
+              hint={totals.audio ? "the song, plus any voiceovers and FX made here" : "no song uploaded"}
               disabled={totals.audio === 0}
             />
             <Toggle

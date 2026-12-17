@@ -61,6 +61,7 @@ import { Route as ProjectsIdSwapRouteImport } from './routes/projects.$id.swap'
 import { Route as ProjectsIdTimelineRouteImport } from './routes/projects.$id.timeline'
 import { Route as ProjectsIdTreatmentRouteImport } from './routes/projects.$id.treatment'
 import { Route as ProjectsIdVideoRouteImport } from './routes/projects.$id.video'
+import { Route as ProjectsIdVoiceoverRouteImport } from './routes/projects.$id.voiceover'
 import { Route as ArtistsIdLooksIndexRouteImport } from './routes/artists.$id.looks.index'
 import { Route as ArtistsIdLooksLookIdRouteImport } from './routes/artists.$id.looks.$lookId'
 import { Route as ArtistsIdLooksNewRouteImport } from './routes/artists.$id.looks.new'
@@ -326,6 +327,11 @@ const ProjectsIdVideoRoute = ProjectsIdVideoRouteImport.update({
   path: '/video',
   getParentRoute: () => ProjectsIdRoute,
 } as any)
+const ProjectsIdVoiceoverRoute = ProjectsIdVoiceoverRouteImport.update({
+  id: '/voiceover',
+  path: '/voiceover',
+  getParentRoute: () => ProjectsIdRoute,
+} as any)
 const ArtistsIdLooksIndexRoute = ArtistsIdLooksIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -398,6 +404,7 @@ export interface FileRoutesByFullPath {
   '/projects/$id/timeline': typeof ProjectsIdTimelineRoute
   '/projects/$id/treatment': typeof ProjectsIdTreatmentRoute
   '/projects/$id/video': typeof ProjectsIdVideoRoute
+  '/projects/$id/voiceover': typeof ProjectsIdVoiceoverRoute
   '/artists/$id/': typeof ArtistsIdIndexRoute
   '/projects/$id/': typeof ProjectsIdIndexRoute
   '/artists/$id/looks/$lookId': typeof ArtistsIdLooksLookIdRoute
@@ -447,6 +454,7 @@ export interface FileRoutesByTo {
   '/projects/$id/timeline': typeof ProjectsIdTimelineRoute
   '/projects/$id/treatment': typeof ProjectsIdTreatmentRoute
   '/projects/$id/video': typeof ProjectsIdVideoRoute
+  '/projects/$id/voiceover': typeof ProjectsIdVoiceoverRoute
   '/artists/$id': typeof ArtistsIdIndexRoute
   '/projects/$id': typeof ProjectsIdIndexRoute
   '/artists/$id/looks/$lookId': typeof ArtistsIdLooksLookIdRoute
@@ -506,6 +514,7 @@ export interface FileRoutesById {
   '/projects/$id/timeline': typeof ProjectsIdTimelineRoute
   '/projects/$id/treatment': typeof ProjectsIdTreatmentRoute
   '/projects/$id/video': typeof ProjectsIdVideoRoute
+  '/projects/$id/voiceover': typeof ProjectsIdVoiceoverRoute
   '/artists/$id/': typeof ArtistsIdIndexRoute
   '/projects/$id/': typeof ProjectsIdIndexRoute
   '/artists/$id/looks/$lookId': typeof ArtistsIdLooksLookIdRoute
@@ -566,6 +575,7 @@ export interface FileRouteTypes {
     | '/projects/$id/timeline'
     | '/projects/$id/treatment'
     | '/projects/$id/video'
+    | '/projects/$id/voiceover'
     | '/artists/$id/'
     | '/projects/$id/'
     | '/artists/$id/looks/$lookId'
@@ -615,6 +625,7 @@ export interface FileRouteTypes {
     | '/projects/$id/timeline'
     | '/projects/$id/treatment'
     | '/projects/$id/video'
+    | '/projects/$id/voiceover'
     | '/artists/$id'
     | '/projects/$id'
     | '/artists/$id/looks/$lookId'
@@ -673,6 +684,7 @@ export interface FileRouteTypes {
     | '/projects/$id/timeline'
     | '/projects/$id/treatment'
     | '/projects/$id/video'
+    | '/projects/$id/voiceover'
     | '/artists/$id/'
     | '/projects/$id/'
     | '/artists/$id/looks/$lookId'
@@ -1061,6 +1073,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProjectsIdVideoRouteImport
       parentRoute: typeof ProjectsIdRoute
     }
+    '/projects/$id/voiceover': {
+      id: '/projects/$id/voiceover'
+      path: '/voiceover'
+      fullPath: '/projects/$id/voiceover'
+      preLoaderRoute: typeof ProjectsIdVoiceoverRouteImport
+      parentRoute: typeof ProjectsIdRoute
+    }
     '/artists/$id/looks/': {
       id: '/artists/$id/looks/'
       path: '/'
@@ -1240,6 +1259,7 @@ interface ProjectsIdRouteChildren {
   ProjectsIdTimelineRoute: typeof ProjectsIdTimelineRoute
   ProjectsIdTreatmentRoute: typeof ProjectsIdTreatmentRoute
   ProjectsIdVideoRoute: typeof ProjectsIdVideoRoute
+  ProjectsIdVoiceoverRoute: typeof ProjectsIdVoiceoverRoute
   ProjectsIdIndexRoute: typeof ProjectsIdIndexRoute
 }
 
@@ -1266,6 +1286,7 @@ const ProjectsIdRouteChildren: ProjectsIdRouteChildren = {
   ProjectsIdTimelineRoute: ProjectsIdTimelineRoute,
   ProjectsIdTreatmentRoute: ProjectsIdTreatmentRoute,
   ProjectsIdVideoRoute: ProjectsIdVideoRoute,
+  ProjectsIdVoiceoverRoute: ProjectsIdVoiceoverRoute,
   ProjectsIdIndexRoute: ProjectsIdIndexRoute,
 }
 

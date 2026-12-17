@@ -11,6 +11,7 @@ import type {
 } from "@/integrations/supabase/aliases";
 import { bucketForAssetType } from "@/lib/queries/projectAssets";
 import { signedUrl } from "@/lib/storage";
+import { audioExportFiles } from "@/lib/audio/elevenlabs";
 import {
   buildShotListCsv,
   buildPromptLogCsv,
@@ -180,6 +181,8 @@ export async function buildAndDownloadPackage(input: {
       asset: audioAsset,
     });
   }
+
+  if (options.includeAudio) binaries.push(...audioExportFiles(assets));
 
   if (options.includeApprovedClips) {
     for (const [shotId, asset] of Object.entries(clipsByShot)) {
@@ -364,7 +367,7 @@ function buildReadme(
     options.includeApprovedClips ? "- `approved_clips/` — clips marked Approved" : "",
     options.includeRejectedClips ? "- `rejected_clips/` — for reference, not for edit" : "",
     options.includeReferences ? "- `references/` — input references uploaded to the project" : "",
-    options.includeAudio ? "- `audio/` — the song audio file" : "",
+    options.includeAudio ? "- `audio/` — the song, with voiceovers in `voiceover/` and sound effects in `sound_fx/`" : "",
     project.lyrics ? "- `lyrics/lyrics.md` — pasted song lyrics" : "",
     "",
     "Open `project_manifest.json` for full programmatic detail.",

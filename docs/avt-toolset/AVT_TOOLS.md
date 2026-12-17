@@ -148,6 +148,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `scripts/render/render_contract.py` | Review's storyboard_timeline.json rendered to one file | $0 | n/a | :1 |
 | `scripts/edit/review_reel.py`, `assemble_section.py`, `insert_broll.py` | Labelled review reel; section assembly on the song clock; gated b-roll on the bar grid | $0 | n/a | :1 |
 | Recipes | IN_APP_EDITOR.md, RECUT_FROM_RAW_RENDERS.md | | | |
+| `elevenlabs-audio` (`avt_call`); the project's "Voiceover & FX" page | ElevenLabs. `voices` lists the account's voices and speech models, `speak` makes a voiceover (5,000 characters a read), `sound` makes a sound effect (0.5 to 30 s, optional loop), `status` reads the credits left. Saved as an `sfx` asset with `audio_kind` `voiceover` or `sound_effect`, never as `audio` (the newest `audio` asset is the song). The Timeline renders the song only: the files are downloaded or taken from the export package's `audio/`. Not a lip sync; does not touch his picture or his vocal. Ask him for the voice and the words first. Not run live yet | the ElevenLabs account's credits | yes | `elevenlabs-audio/index.ts`, `contract.ts`, `src/pages/VoiceoverPage.tsx` |
 
 ## I. Assets, jobs, validation, workers, skills
 

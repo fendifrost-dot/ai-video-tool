@@ -56,6 +56,17 @@ export default function EditorPage({ projectId }: { projectId: string }) {
         <Button size="sm" variant="default">
           Timeline
         </Button>
+        <Button asChild size="sm" variant="outline">
+          <Link
+            to="/projects/$id/voiceover"
+            params={{ id: projectId }}
+            onClick={(e) => {
+              if (!confirmLeave()) e.preventDefault();
+            }}
+          >
+            Voiceover & FX
+          </Link>
+        </Button>
         <span className="text-xs text-muted-foreground">Song stays locked while you move picture</span>
       </div>
 
