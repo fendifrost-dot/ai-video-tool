@@ -49,10 +49,9 @@ describe("method audit", () => {
     if (pass.ok) expect(pass.value.status).toBe("audited");
   });
 
-  it("lets Fendi approve and refuses the author and the auditor", () => {
+  it("lets Fendi approve, refuses the author, and lets a designated auditor approve", () => {
     const base = {
       authorId: "author",
-      auditorId: "auditor",
       approverId: "fendi",
       agent: false,
       designated: false,
@@ -67,7 +66,6 @@ describe("method audit", () => {
     expect(fendi.ok).toBe(true);
     if (fendi.ok) expect(fendi.value.display).toMatch(/Fendi in the app/);
     expect(planSkillApprove({ ...base, approverId: "author", agent: true, designated: true, fendiWords: "yes", instructedAt: "2026-12-10T12:00:00Z" }).ok).toBe(false);
-    expect(planSkillApprove({ ...base, approverId: "auditor", agent: true, designated: true, fendiWords: "yes", instructedAt: "2026-12-10T12:00:00Z" }).ok).toBe(false);
     const quiet = planSkillApprove({ ...base, approverId: "approver", agent: true, designated: true, approverLabel: "ChatGPT" });
     expect(quiet.ok).toBe(false);
     if (!quiet.ok) expect(quiet.error).toMatch(/exact words/);
@@ -82,6 +80,17 @@ describe("method audit", () => {
     });
     expect(quoted.ok).toBe(true);
     if (quoted.ok) expect(quoted.value.display).toMatch(/Publish it/);
+    const auditorApprove = planSkillApprove({
+      ...base,
+      approverId: "auditor",
+      agent: true,
+      designated: true,
+      fendiWords: "Publish it.",
+      instructedAt: "2026-12-10T12:00:00Z",
+      approverLabel: "Grok",
+    });
+    expect(auditorApprove.ok).toBe(true);
+    expect(planSkillApprove({ ...base, approverId: "auditor", agent: true, designated: false, fendiWords: "Publish it.", instructedAt: "2026-12-10T12:00:00Z" }).ok).toBe(false);
     expect(planSkillApprove({ ...base, auditPass: false }).ok).toBe(false);
     expect(planSkillApprove({ ...base, sameVersion: false }).ok).toBe(false);
   });
