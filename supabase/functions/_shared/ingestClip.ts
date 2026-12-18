@@ -8,7 +8,7 @@
 // (an earlier attempt died between the two writes) is linked to that asset rather than downloaded again.
 
 // deno-lint-ignore-file no-explicit-any
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { decodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import { DRESSED_ROUTE } from "./jobProgress.ts";
 import { acceptDownloadHeaders, DOWNLOAD_MAX_BYTES, readBounded } from "./dressConform.ts";
@@ -43,7 +43,9 @@ export async function ingestOne(
   row: IngestRow,
   ccUrl: string,
   ccKey: string,
-  admin: ReturnType<typeof createClient>,
+  // `ReturnType<typeof createClient>` resolves the schema param to `never` under
+  // Deno check. Callers pass the client `createClient()` actually returns.
+  admin: SupabaseClient,
   opts: IngestOptions = {},
 ): Promise<{ jobId: string; assetId: string; sizeBytes: number }> {
   // 1. Already ingested? Bail idempotently.

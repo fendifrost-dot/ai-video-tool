@@ -96,6 +96,31 @@ describe("the model is confirmed per job, not hard-wired", () => {
     expect(generationCallIsGated(generationCallFromProxy("video-providers-job-result", {}))).toBe(false);
   });
 
+  it("reads a confirmation from the thenable a supabase query builder returns", async () => {
+    let queried = false;
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            is: () => {
+              queried = true;
+              return {
+                then(resolve: (value: { data: unknown; error: null }) => unknown) {
+                  return resolve({
+                    data: [{ shot_id: null, model: "veo-3.1", job_kind: "motion" }],
+                    error: null,
+                  });
+                },
+              };
+            },
+          }),
+        }),
+      }),
+    };
+    expect(await blockUnconfirmedModel(db, call())).toBeNull();
+    expect(queried).toBe(true);
+  });
+
   it("does not query when the call is a dry run", async () => {
     let queried = false;
     const db = {

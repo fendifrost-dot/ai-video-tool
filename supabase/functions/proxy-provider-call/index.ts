@@ -195,8 +195,10 @@ Deno.serve(async (req) => {
   }
 });
 
+// `ReturnType<typeof createClient>` resolves the schema param to `never` under
+// Deno check, while a real createClient() call is SupabaseClient<any, "public", any>.
 async function vertexGenerate(
-  supabase: ReturnType<typeof createClient>,
+  supabase: import("https://esm.sh/@supabase/supabase-js@2.49.4").SupabaseClient,
   inner: Record<string, unknown>,
 ): Promise<Response> {
   const planned = planVertexGenerate(inner);

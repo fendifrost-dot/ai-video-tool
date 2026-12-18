@@ -213,25 +213,37 @@ export function planModelChoiceRecord(input: {
   return { ok: true, model, jobKind, fendiWords: words, instructedAt: when };
 }
 
+/**
+ * A Supabase client. Kept to `from(): unknown` on purpose. Naming the
+ * `.select().eq().is()` chain here makes Deno instantiate supabase-js's select
+ * parser, and that instantiation does not terminate (TS2589). The cast in
+ * `readActiveChoices` is the same query the check has always run.
+ */
 type ChoiceQuery = {
-  from: (table: string) => {
-    select: (columns: string) => {
-      eq: (column: string, value: string) => {
-        is: (column: string, value: null) => Promise<{ data: unknown; error: { message: string } | null }>;
+  from(table: string): unknown;
+};
+
+type ChoiceRows = PromiseLike<{ data: unknown; error: { message: string } | null }>;
+
+function readActiveChoices(db: ChoiceQuery, projectId: string): ChoiceRows {
+  const query = db.from("generation_model_choices") as {
+    select(columns: string): {
+      eq(column: string, value: string): {
+        is(column: string, value: null): ChoiceRows;
       };
     };
   };
-};
+  return query
+    .select("id, shot_id, model, job_kind")
+    .eq("project_id", projectId)
+    .is("superseded_at", null);
+}
 
 export async function loadActiveModelChoices(
   db: ChoiceQuery,
   projectId: string,
 ): Promise<{ ok: true; rows: GenerationModelChoice[] } | { ok: false; error: string }> {
-  const { data, error } = await db
-    .from("generation_model_choices")
-    .select("id, shot_id, model, job_kind")
-    .eq("project_id", projectId)
-    .is("superseded_at", null);
+  const { data, error } = await readActiveChoices(db, projectId);
   if (error) return { ok: false, error: error.message };
   const rows = Array.isArray(data) ? data : [];
   return {
