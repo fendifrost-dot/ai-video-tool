@@ -23,6 +23,8 @@ A paid call without a matching row is refused. The refusal says to ask him. Noth
 
 "Gemini animations" is read here as Veo 3.1 on Google Cloud Vertex AI. The caller names `veo-3.1-generate-001` or `veo-3.1-fast-generate-001` (`veo-image-to-video` and `video-providers-veo-generate`). The retired Gemini AI Studio id `veo-3.1-generate-preview` is refused and is not rewritten. He did not say the string Veo. Veo is offered beside Seedance. It is not the new only route.
 
+Google's Gemini Omni 1.2 Flash (`gemini-omni-1.2-flash`, edge function `omni-video`) was added on 17 Dec 2026 on his "Yes" to wiring it into AVT on his Gemini API key. It needs its own confirmation: a Veo row does not cover it, and Runway's `gemini_omni_flash_1.1` is a different model on a different route.
+
 ## Earlier wording this replaces
 
 `HARD_RULES.md` used to name Seedance as the photoreal motion route and Veo, Wan and Kling as options to try, and it said the choice was a mapping step rather than a gate. The 16 Dec instruction adds the confirmation, and it keeps the 8 Dec rule that the tool must not hard-code which model wins. The old `grok_approval` gate, which singled out Grok, stays removed.

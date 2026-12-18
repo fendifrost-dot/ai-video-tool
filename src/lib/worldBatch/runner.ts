@@ -562,7 +562,8 @@ export function spentEstimateUsd(runJobs: readonly BatchJobRow[]): number {
 export function statusFromEnvelope(env: Record<string, unknown> | null | undefined): "running" | "succeeded" | "failed" {
   // A Vertex Veo poll says succeeded before a public URL exists: the file is in Cloud Storage
   // or inline on the operation, and ingest downloads it with the service account.
-  if (env?.vertexVeo === true) {
+  // A Gemini Omni poll is the same: the clip is inline on the interaction and ingest reads it with the key.
+  if (env?.vertexVeo === true || env?.geminiOmni === true) {
     const vertexStatus = typeof env.status === "string" ? env.status.toLowerCase() : "";
     if (["failed", "canceled", "cancelled", "error"].includes(vertexStatus)) return "failed";
     if (vertexStatus === "succeeded") return "succeeded";

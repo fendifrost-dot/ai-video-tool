@@ -15,6 +15,13 @@ import {
 } from "@/lib/providerJobs/queries";
 import { useProviderCapabilities } from "@/lib/providers/capabilities";
 import { VEO_FAST_MODEL, VEO_STANDARD_MODEL } from "../../../supabase/functions/_shared/vertexVeo.ts";
+import {
+  OMNI_MODEL,
+  OMNI_RESOLUTIONS,
+  generateOmniVideo,
+  omniDurationRange,
+  type OmniResolution,
+} from "@/lib/providerJobs/omni";
 import { LookSelector } from "@/components/looks/LookSelector";
 import { ProviderSelector } from "@/components/providers/ProviderSelector";
 import { Button } from "@/components/ui/button";
@@ -126,7 +133,12 @@ export function VideoComposer({
   const [veoModel, setVeoModel] = useState<string>(VEO_STANDARD_MODEL);
   const [veoAspect, setVeoAspect] = useState<"9:16" | "16:9">("16:9");
   const [veoResolution, setVeoResolution] = useState<"720p" | "1080p">("720p");
-  const veoProvider = selectedProvider === "veo" || selectedProvider === "gemini";
+  const [omniResolution, setOmniResolution] = useState<OmniResolution>("720p");
+  const [omniPending, setOmniPending] = useState(false);
+  const googleProvider = selectedProvider === "veo" || selectedProvider === "gemini";
+  // Gemini Omni 1.2 Flash is its own route (omni-video), not Veo: the Veo rules below do not apply to it.
+  const omni = googleProvider && veoModel === OMNI_MODEL;
+  const veoProvider = googleProvider && !omni;
   const [promptText, setPromptText] = useState("");
   const [firstPreviewUrl, setFirstPreviewUrl] = useState<string | null>(null);
   const [lastPreviewUrl, setLastPreviewUrl] = useState<string | null>(null);
@@ -147,7 +159,13 @@ export function VideoComposer({
   const providerCap = capsQuery.data?.[selectedProvider] ?? null;
   const maxDuration = providerCap?.max_duration_seconds ?? 12;
 
+  const omniRange = omniDurationRange(!!lastFrameLookId);
+
   useEffect(() => {
+    if (omni) {
+      if (duration < omniRange.min || duration > omniRange.max) setDuration(Math.min(Math.max(duration, omniRange.min), omniRange.max));
+      return;
+    }
     if (veoProvider) {
       if (duration !== 4 && duration !== 6 && duration !== 8) setDuration(8);
       return;
@@ -156,7 +174,7 @@ export function VideoComposer({
       setDuration(maxDuration);
       toast.info(`Duration clamped to ${maxDuration}s for ${selectedProvider}.`);
     }
-  }, [duration, maxDuration, selectedProvider, veoProvider]);
+  }, [duration, maxDuration, selectedProvider, veoProvider, omni, omniRange.min, omniRange.max]);
 
   useEffect(() => {
     let cancelled = false;
@@ -189,6 +207,7 @@ export function VideoComposer({
   const canSubmit =
     !!firstFrameLook &&
     !generate.isPending &&
+    !omniPending &&
     !ingestState.ingesting &&
     promptText.trim().length >= 12;
 
@@ -218,6 +237,31 @@ export function VideoComposer({
     }
     if (promptText.trim().length < 12) {
       toast.error("Add a prompt with at least 12 characters.");
+      return;
+    }
+    if (omni) {
+      if (!firstFrameLook.generated_storage_path) {
+        toast.error("Gemini Omni starts from a rendered look. This look has no picture yet.");
+        return;
+      }
+      setOmniPending(true);
+      try {
+        const result = await generateOmniVideo({
+          projectId,
+          prompt: promptText.trim(),
+          lookId: firstFrameLook.id,
+          endLookId: lastFrameLook?.generated_storage_path ? lastFrameLook.id : null,
+          aspectRatio: veoAspect,
+          resolution: omniResolution,
+          duration,
+        });
+        setActiveJobId(result.jobId);
+        toast.success(`Submitted to Gemini Omni 1.2 Flash (about $${result.estimatedUsd.toFixed(2)}).`);
+      } catch (err) {
+        toast.error(parseSubmitError(err));
+      } finally {
+        setOmniPending(false);
+      }
       return;
     }
     try {
@@ -255,7 +299,7 @@ export function VideoComposer({
     <div className="space-y-6 px-4 py-4 md:px-8 md:py-6">
       <div className="flex items-center justify-end">
         <Button onClick={handleSubmit} disabled={!canSubmit}>
-          {generate.isPending ? (
+          {generate.isPending || omniPending ? (
             <>
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               Generating...
@@ -356,11 +400,15 @@ export function VideoComposer({
             <Slider
               value={[veoProvider ? (duration === 4 || duration === 6 || duration === 8 ? duration : 8) : duration]}
               onValueChange={([v]) => setDuration(veoProvider ? (v <= 4 ? 4 : v <= 6 ? 6 : 8) : v)}
-              min={veoProvider ? 4 : 3}
-              max={veoProvider ? 8 : Math.max(3, maxDuration)}
+              min={omni ? omniRange.min : veoProvider ? 4 : 3}
+              max={omni ? omniRange.max : veoProvider ? 8 : Math.max(3, maxDuration)}
               step={veoProvider ? 2 : 1}
             />
-            {providerCap?.max_duration_seconds && (
+            {omni ? (
+              <p className="text-xs text-muted-foreground">
+                Gemini Omni: {omniRange.min} to {omniRange.max}s{lastFrameLookId ? " with a last frame" : ""}
+              </p>
+            ) : providerCap?.max_duration_seconds && (
               <p className="text-xs text-muted-foreground">
                 {selectedProvider} max: {providerCap.max_duration_seconds}s
               </p>
@@ -392,9 +440,9 @@ export function VideoComposer({
             />
           </div>
 
-          {veoProvider && (
+          {googleProvider && (
             <div className="space-y-2">
-              <Label>Veo model</Label>
+              <Label>Google model</Label>
               <Select value={veoModel} onValueChange={setVeoModel}>
                 <SelectTrigger>
                   <SelectValue />
@@ -402,6 +450,7 @@ export function VideoComposer({
                 <SelectContent>
                   <SelectItem value={VEO_STANDARD_MODEL}>Veo 3.1 ({VEO_STANDARD_MODEL})</SelectItem>
                   <SelectItem value={VEO_FAST_MODEL}>Veo 3.1 Fast ({VEO_FAST_MODEL})</SelectItem>
+                  <SelectItem value={OMNI_MODEL}>Gemini Omni 1.2 Flash ({OMNI_MODEL})</SelectItem>
                 </SelectContent>
               </Select>
               <div className="grid grid-cols-2 gap-2">
@@ -414,16 +463,34 @@ export function VideoComposer({
                     <SelectItem value="9:16">9:16</SelectItem>
                   </SelectContent>
                 </Select>
-                <Select value={veoResolution} onValueChange={(value) => setVeoResolution(value === "1080p" ? "1080p" : "720p")}>
-                  <SelectTrigger aria-label="Resolution">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="720p">720p</SelectItem>
-                    <SelectItem value="1080p">1080p</SelectItem>
-                  </SelectContent>
-                </Select>
+                {omni ? (
+                  <Select value={omniResolution} onValueChange={(value) => setOmniResolution(OMNI_RESOLUTIONS.find((r) => r === value) ?? "720p")}>
+                    <SelectTrigger aria-label="Resolution">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {OMNI_RESOLUTIONS.map((r) => (
+                        <SelectItem key={r} value={r}>{r === "1080p" || r === "4k" ? `${r} (upsampled)` : r}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Select value={veoResolution} onValueChange={(value) => setVeoResolution(value === "1080p" ? "1080p" : "720p")}>
+                    <SelectTrigger aria-label="Resolution">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="720p">720p</SelectItem>
+                      <SelectItem value="1080p">1080p</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
+              {omni && (
+                <p className="text-xs text-muted-foreground">
+                  Gemini Omni makes sound by default and may cut between shots: say "no audio" or "single continuous shot" in the prompt if you need that. A paid call needs the model confirmed for this project first.
+                </p>
+              )}
             </div>
           )}
 

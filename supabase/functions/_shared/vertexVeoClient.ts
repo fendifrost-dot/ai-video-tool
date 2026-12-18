@@ -236,6 +236,8 @@ export async function downloadVertexVideo(
 export async function fetchStartFrame(
   url: string,
   fetchImpl: FetchLike = fetch,
+  /** Who reads the frame, for the refusal sentence. */
+  who = "Vertex image-to-video",
 ): Promise<{ ok: true; base64: string; mimeType: "image/jpeg" | "image/png" } | { ok: false; error: string; detail: string }> {
   const checked = validateUrl(url);
   if (!checked.ok) {
@@ -262,7 +264,7 @@ export async function fetchStartFrame(
       return {
         ok: false,
         error: "start_frame_type",
-        detail: `Vertex image-to-video takes a JPEG or PNG start frame. This file is ${mime || "an unknown type"}. Nothing was sent.`,
+        detail: `${who} takes a JPEG or PNG image. This file is ${mime || "an unknown type"}. Nothing was sent.`,
       };
     }
     const declared = response.headers.get("content-length");
