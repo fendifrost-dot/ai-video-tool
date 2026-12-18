@@ -98,7 +98,7 @@ describe("the model picker (Fendi, 8 Dec 2026: every model we have, the user pic
     const veo = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 8, projectId: "proj", option: plateModelOf("veo-3.1"), aspect: "4:5" });
     expect(veo.endpoint).toBe("video-providers-veo-generate");
     expect(veo.provider).toBe("veo");
-    expect(veo.body).toMatchObject({ modelVariant: "veo-3.1-generate-preview", aspectRatio: "9:16", resolution: "1080p", duration: 8 });
+    expect(veo.body).toMatchObject({ modelVariant: "veo-3.1-generate-001", aspectRatio: "9:16", resolution: "1080p", duration: 8, generateAudio: false });
     const grok = composePlateMotionRequest({ prompt: "P", stillUrl: "https://x/s.png", seconds: 5, projectId: "proj", option: plateModelOf("grok-imagine-video"), aspect: "16:9" });
     expect(grok.endpoint).toBe("video-providers-grok-generate");
     expect(grok.provider).toBe("grok");
@@ -107,7 +107,7 @@ describe("the model picker (Fendi, 8 Dec 2026: every model we have, the user pic
     expect(wan.endpoint).toBe("video-providers-higgsfield-model");
     expect(wan.body).toMatchObject({ modelVariant: "wan-3.0-i2v", resolution: "1080p", generate_audio: false });
     const s = plateMotionSettings({ still: asset({ id: "still-1" }), seconds: 8, prompt: "P", option: plateModelOf("veo-3.1") });
-    expect(s).toMatchObject({ model: "veo-3.1-generate-preview", model_id: "veo-3.1", provider: "veo" });
+    expect(s).toMatchObject({ model: "veo-3.1-generate-001", model_id: "veo-3.1", provider: "veo" });
   });
 });
 

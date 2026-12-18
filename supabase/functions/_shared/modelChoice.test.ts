@@ -18,7 +18,7 @@ const shot = "22222222-2222-4222-8222-222222222222";
 function call(over: Partial<GenerationCall> = {}): GenerationCall {
   return {
     endpoint: "video-providers-veo-generate",
-    model: "veo-3.1-generate-preview",
+    model: "veo-3.1-generate-001",
     projectId: project,
     shotId: null,
     jobKind: "motion",
@@ -56,7 +56,7 @@ describe("the model is confirmed per job, not hard-wired", () => {
   it("lets a shot choose a different model from the project, and does not let a motion confirmation block a still", () => {
     const rows: GenerationModelChoice[] = [
       { shot_id: null, model: "gemini-nano-banana-2.1", job_kind: "still" },
-      { shot_id: shot, model: "veo-3.1-generate-preview", job_kind: "motion" },
+      { shot_id: shot, model: "veo-3.1-generate-001", job_kind: "motion" },
     ];
     expect(decideModelChoice(rows, call({ shotId: shot })).ok).toBe(true);
     expect(decideModelChoice(rows, call({ shotId: shot, model: "seedance-2.5-reference" })).ok).toBe(false);
@@ -73,7 +73,7 @@ describe("the model is confirmed per job, not hard-wired", () => {
     expect(planModelChoiceRecord({ actor: "agent", model: "veo-3.1", jobKind: "motion", fendiWords: "use veo", instructedAt: null }).ok).toBe(false);
     const recorded = planModelChoiceRecord({
       actor: "agent",
-      model: "veo-3.1-generate-preview",
+      model: "veo-3.1-generate-001",
       jobKind: "motion",
       fendiWords: "Use Veo for this one.",
       instructedAt: "2026-12-16T11:29:00-06:00",

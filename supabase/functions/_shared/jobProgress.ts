@@ -90,6 +90,14 @@ export const shotIdOf = (job: ProgressJob): string | null => (typeof payloadOf(j
 
 /** The same reading of a status envelope the runner uses (src/lib/worldBatch/runner.ts statusFromEnvelope). */
 export function statusFromEnvelope(env: Record<string, unknown> | null | undefined): "running" | "succeeded" | "failed" {
+  // A Vertex Veo poll says succeeded before a public URL exists: the file is in Cloud Storage
+  // or inline on the operation, and ingest downloads it with the service account.
+  if (env?.vertexVeo === true) {
+    const vertexStatus = typeof env.status === "string" ? env.status.toLowerCase() : "";
+    if (["failed", "canceled", "cancelled", "error"].includes(vertexStatus)) return "failed";
+    if (vertexStatus === "succeeded") return "succeeded";
+    return "running";
+  }
   const url = env?.resultUrl;
   if (typeof url === "string" && url.startsWith("http")) return "succeeded";
   const s = typeof env?.status === "string" ? env.status.toLowerCase() : "";

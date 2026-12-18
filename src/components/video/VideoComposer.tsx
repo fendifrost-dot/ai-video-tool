@@ -14,6 +14,7 @@ import {
   useProviderJob,
 } from "@/lib/providerJobs/queries";
 import { useProviderCapabilities } from "@/lib/providers/capabilities";
+import { VEO_FAST_MODEL, VEO_STANDARD_MODEL } from "../../../supabase/functions/_shared/vertexVeo.ts";
 import { LookSelector } from "@/components/looks/LookSelector";
 import { ProviderSelector } from "@/components/providers/ProviderSelector";
 import { Button } from "@/components/ui/button";
@@ -122,6 +123,10 @@ export function VideoComposer({
   const [motionStrength, setMotionStrength] = useState(0.65);
   const [cameraMove, setCameraMove] = useState<string>("static");
   const [selectedProvider, setSelectedProvider] = useState<ProviderName>("veo");
+  const [veoModel, setVeoModel] = useState<string>(VEO_STANDARD_MODEL);
+  const [veoAspect, setVeoAspect] = useState<"9:16" | "16:9">("16:9");
+  const [veoResolution, setVeoResolution] = useState<"720p" | "1080p">("720p");
+  const veoProvider = selectedProvider === "veo" || selectedProvider === "gemini";
   const [promptText, setPromptText] = useState("");
   const [firstPreviewUrl, setFirstPreviewUrl] = useState<string | null>(null);
   const [lastPreviewUrl, setLastPreviewUrl] = useState<string | null>(null);
@@ -143,11 +148,15 @@ export function VideoComposer({
   const maxDuration = providerCap?.max_duration_seconds ?? 12;
 
   useEffect(() => {
+    if (veoProvider) {
+      if (duration !== 4 && duration !== 6 && duration !== 8) setDuration(8);
+      return;
+    }
     if (duration > maxDuration) {
       setDuration(maxDuration);
       toast.info(`Duration clamped to ${maxDuration}s for ${selectedProvider}.`);
     }
-  }, [duration, maxDuration, selectedProvider]);
+  }, [duration, maxDuration, selectedProvider, veoProvider]);
 
   useEffect(() => {
     let cancelled = false;
@@ -223,13 +232,16 @@ export function VideoComposer({
         promptText: promptText.trim(),
         mode,
         referenceImagePath: firstFrameLook.generated_storage_path ?? null,
-        duration: Math.min(duration, maxDuration),
+        duration: veoProvider ? (duration === 4 || duration === 6 || duration === 8 ? duration : 8) : Math.min(duration, maxDuration),
+        aspectRatio: veoProvider ? veoAspect : undefined,
+        modelVariant: veoProvider ? veoModel : undefined,
         settings: {
           motionStrength,
           cameraMove,
           firstFrameLookId,
           lastFrameLookId,
           lookIds: selectedLookIds,
+          ...(veoProvider ? { resolution: veoResolution, generateAudio: true, model: veoModel } : {}),
         },
       });
       setActiveJobId(result.providerJobRowId);
@@ -342,11 +354,11 @@ export function VideoComposer({
           <div className="space-y-2">
             <Label>Duration: {duration}s</Label>
             <Slider
-              value={[duration]}
-              onValueChange={([v]) => setDuration(v)}
-              min={3}
-              max={Math.max(3, maxDuration)}
-              step={1}
+              value={[veoProvider ? (duration === 4 || duration === 6 || duration === 8 ? duration : 8) : duration]}
+              onValueChange={([v]) => setDuration(veoProvider ? (v <= 4 ? 4 : v <= 6 ? 6 : 8) : v)}
+              min={veoProvider ? 4 : 3}
+              max={veoProvider ? 8 : Math.max(3, maxDuration)}
+              step={veoProvider ? 2 : 1}
             />
             {providerCap?.max_duration_seconds && (
               <p className="text-xs text-muted-foreground">
@@ -379,6 +391,41 @@ export function VideoComposer({
               capabilitiesFilter="video"
             />
           </div>
+
+          {veoProvider && (
+            <div className="space-y-2">
+              <Label>Veo model</Label>
+              <Select value={veoModel} onValueChange={setVeoModel}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={VEO_STANDARD_MODEL}>Veo 3.1 ({VEO_STANDARD_MODEL})</SelectItem>
+                  <SelectItem value={VEO_FAST_MODEL}>Veo 3.1 Fast ({VEO_FAST_MODEL})</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="grid grid-cols-2 gap-2">
+                <Select value={veoAspect} onValueChange={(value) => setVeoAspect(value === "9:16" ? "9:16" : "16:9")}>
+                  <SelectTrigger aria-label="Aspect ratio">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="16:9">16:9</SelectItem>
+                    <SelectItem value="9:16">9:16</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select value={veoResolution} onValueChange={(value) => setVeoResolution(value === "1080p" ? "1080p" : "720p")}>
+                  <SelectTrigger aria-label="Resolution">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="720p">720p</SelectItem>
+                    <SelectItem value="1080p">1080p</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label>Camera movement</Label>

@@ -24,7 +24,8 @@ export const OFFERED_GENERATION_MODELS: readonly {
   { id: "wan-3.0-i2v", label: "Wan 3.0", kind: "motion", route: "video-providers-higgsfield-model", sends: "wan-3.0-i2v" },
   { id: "kling-4.0-i2v", label: "Kling 4.0", kind: "motion", route: "video-providers-higgsfield-model", sends: "kling-4.0-i2v" },
   { id: "kling-2.5-turbo-pro-i2v", label: "Kling 2.5 Turbo Pro", kind: "motion", route: "video-providers-higgsfield-model", sends: "kling-2.5-turbo-pro-i2v" },
-  { id: "veo-3.1-generate-preview", label: "Veo 3.1", kind: "motion", route: "veo-image-to-video", sends: "veo-3.1-generate-preview", also: ["veo-3.1"] },
+  { id: "veo-3.1-generate-001", label: "Veo 3.1", kind: "motion", route: "veo-image-to-video", sends: "veo-3.1-generate-001", also: ["veo-3.1"] },
+  { id: "veo-3.1-fast-generate-001", label: "Veo 3.1 Fast", kind: "motion", route: "veo-image-to-video", sends: "veo-3.1-fast-generate-001", also: ["veo-3.1-fast"] },
   { id: "grok-imagine-video", label: "Grok Imagine video", kind: "motion", route: "video-providers-grok-generate", sends: "grok-imagine-video" },
   { id: "grok-imagine-video-1.5", label: "Grok Imagine video 1.5", kind: "motion", route: "grok-video-edit-proxy", sends: "grok-imagine-video-1.5" },
   { id: "genjutsu-object-swap", label: "Genjutsu object swap", kind: "motion", route: "dress-clip", sends: "genjutsu-object-swap" },
@@ -184,7 +185,7 @@ export function planModelChoiceRecord(input: {
 }): { ok: true; model: string; jobKind: string | null; fendiWords: string | null; instructedAt: string | null } | { ok: false; error: string } {
   const model = text(input.model);
   if (!model || !MODEL_RE.test(model)) {
-    return { ok: false, error: "model is the id the generation call will send, such as veo-3.1-generate-preview or gemini-nano-banana-2.1" };
+    return { ok: false, error: "model is the id the generation call will send, such as veo-3.1-generate-001 or gemini-nano-banana-2.1" };
   }
   let jobKind: string | null = null;
   if (input.jobKind != null && input.jobKind !== "") {

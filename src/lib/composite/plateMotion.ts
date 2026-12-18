@@ -1,7 +1,7 @@
 /**
  * The moving plate: the scene's plate still animated into a few seconds of the place with its own life — traffic,
- * lights, a passer-by — by an image-to-video model the director picks (PLATE_MODELS: Seedance, Wan, Kling, Gemini's Veo,
- * Grok, all through Control Center; Fendi, 8 Dec 2026: the button offers every model we have and the user picks), so a composite is a man in a place that moves, not a man pinned to a photograph. One moving plate serves
+ * lights, a passer-by — by an image-to-video model the director picks (PLATE_MODELS: Seedance, Wan, Kling, Gemini's Veo
+ * on Vertex, Grok; Fendi, 8 Dec 2026: the button offers every model we have and the user picks), so a composite is a man in a place that moves, not a man pinned to a photograph. One moving plate serves
  * every shot of the scene; the composite (plan.ts) takes the newest usable one of its still.
  *
  * What is decided is pure (planPlateMotion, composePlateMotionRequest, plateMotionSettings); animatePlate submits:
@@ -81,10 +81,15 @@ export const PLATE_MODELS: readonly PlateModel[] = [
   },
   {
     id: "veo-3.1", label: "Gemini Veo 3.1", look: "photoreal motion",
-    endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-generate-preview",
-    // Veo renders 1080p only as an 8 s clip (Google's Veo 3.1 rule); 1080p to match the other plates
-    seconds: 8, usdPerSecond: 0.5, priceNote: "Control Center's estimate",
-    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect), resolution: "1080p" }),
+    endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-generate-001",
+    seconds: 8, usdPerSecond: 0.2, priceNote: "Google's list rate, video only, 1080p",
+    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect), resolution: "1080p", generateAudio: false }),
+  },
+  {
+    id: "veo-3.1-fast", label: "Gemini Veo 3.1 Fast", look: "photoreal motion, faster",
+    endpoint: "video-providers-veo-generate", provider: "veo", modelVariant: "veo-3.1-fast-generate-001",
+    seconds: 8, usdPerSecond: 0.1, priceNote: "Google's list rate, video only, 1080p",
+    extra: (aspect) => ({ aspectRatio: portraitOrWide(aspect), resolution: "1080p", generateAudio: false }),
   },
   {
     id: "grok-imagine-video", label: "Grok Imagine", look: "fantasy, virtual reality, surreal",

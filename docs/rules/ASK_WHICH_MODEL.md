@@ -21,7 +21,7 @@ A paid call without a matching row is refused. The refusal says to ask him. Noth
 
 ## The agent's reading (not his words)
 
-"Gemini animations" is read here as Veo 3.1, the Gemini video model AVT already calls (`veo-3.1-generate-preview` through `veo-image-to-video` and `video-providers-veo-generate`). He did not say the string Veo. Veo is offered beside Seedance. It is not the new only route.
+"Gemini animations" is read here as Veo 3.1 on Google Cloud Vertex AI. The caller names `veo-3.1-generate-001` or `veo-3.1-fast-generate-001` (`veo-image-to-video` and `video-providers-veo-generate`). The retired Gemini AI Studio id `veo-3.1-generate-preview` is refused and is not rewritten. He did not say the string Veo. Veo is offered beside Seedance. It is not the new only route.
 
 ## Earlier wording this replaces
 

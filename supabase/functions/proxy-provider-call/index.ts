@@ -1,6 +1,11 @@
 /**
  * proxy-provider-call — thin AVT-side wrapper for Control Center video proxy.
  *
+ * video-providers-veo-generate, and a Veo status or result whose id is a Vertex
+ * operation, run on Google Cloud Vertex AI in this function. They are not
+ * forwarded to Control Center. The caller names veo-3.1-generate-001 or
+ * veo-3.1-fast-generate-001. veo-3.1-generate-preview is refused and not rewritten.
+ *
  * Validates the calling AVT user JWT (default verify_jwt = true), looks up
  * the AVT_PROXY_KEY secret, and forwards the request to Control Center's
  * matching edge function. Returns CC's response envelope verbatim.
@@ -29,11 +34,13 @@
  *     "body": { ...forwarded verbatim, generate endpoints... }
  *   }
  *
- * Response: { ok, ... } — whatever CC returned.
+ * Response: { ok, ... } — whatever CC returned, or the Vertex envelope for Veo.
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, generationCallFromProxy } from "../_shared/modelChoice.ts";
+import { isVertexOperationName, planVertexGenerate, readVertexEnv } from "../_shared/vertexVeo.ts";
+import { fetchStartFrame, pollVertexOperation, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -89,17 +96,6 @@ Deno.serve(async (req) => {
     return jsonResponse(401, { ok: false, errorCode: "UNAUTHORISED", errorMessage: "Invalid bearer token" });
   }
 
-  const ccUrl = Deno.env.get("CONTROL_CENTER_URL")?.trim();
-  const ccKey = Deno.env.get("AVT_PROXY_KEY")?.trim();
-  if (!ccUrl || !ccKey) {
-    return jsonResponse(503, {
-      ok: false,
-      errorCode: "PROVIDER_KEY_NOT_CONFIGURED",
-      errorMessage:
-        "AVT cannot reach Control Center. CONTROL_CENTER_URL and AVT_PROXY_KEY must be configured as Edge Function secrets on the AI Video Tool Supabase project.",
-    });
-  }
-
   let body: Record<string, unknown>;
   try {
     body = await req.json();
@@ -118,8 +114,33 @@ Deno.serve(async (req) => {
   const inner = body.body && typeof body.body === "object" && !Array.isArray(body.body)
     ? body.body as Record<string, unknown>
     : {};
+  const query = body.query as Record<string, string> | undefined;
+
+  if (endpoint === "video-providers-veo-generate") {
+    return vertexGenerate(supabase, { ...inner, avt_user_id: userData.user.id });
+  }
+  if (
+    (endpoint === "video-providers-job-status" || endpoint === "video-providers-job-result") &&
+    query?.provider === "veo" &&
+    typeof query.id === "string" &&
+    isVertexOperationName(query.id)
+  ) {
+    return vertexPoll(query.id);
+  }
+
   const blocked = await blockUnconfirmedModel(supabase, generationCallFromProxy(endpoint, inner));
   if (blocked) return jsonResponse(blocked.status, blocked.body);
+
+  const ccUrl = Deno.env.get("CONTROL_CENTER_URL")?.trim();
+  const ccKey = Deno.env.get("AVT_PROXY_KEY")?.trim();
+  if (!ccUrl || !ccKey) {
+    return jsonResponse(503, {
+      ok: false,
+      errorCode: "PROVIDER_KEY_NOT_CONFIGURED",
+      errorMessage:
+        "AVT cannot reach Control Center. CONTROL_CENTER_URL and AVT_PROXY_KEY must be configured as Edge Function secrets on the AI Video Tool Supabase project.",
+    });
+  }
 
   // Inject the authenticated user id into the body so CC can stamp it on
   // its audit log without trusting the client-supplied value.
@@ -128,7 +149,6 @@ Deno.serve(async (req) => {
     avt_user_id: userData.user.id,
   };
 
-  const query = body.query as Record<string, string> | undefined;
   const qs = query
     ? "?" + new URLSearchParams(query).toString()
     : "";
@@ -164,3 +184,77 @@ Deno.serve(async (req) => {
     clearTimeout(timer);
   }
 });
+
+async function vertexGenerate(
+  supabase: ReturnType<typeof createClient>,
+  inner: Record<string, unknown>,
+): Promise<Response> {
+  const planned = planVertexGenerate(inner);
+  if (!planned.ok) {
+    return jsonResponse(400, {
+      ok: false,
+      error: planned.error,
+      errorCode: "INVALID_INPUT",
+      errorMessage: planned.detail,
+      billed: false,
+    });
+  }
+  const blocked = await blockUnconfirmedModel(
+    supabase,
+    generationCallFromProxy("video-providers-veo-generate", { ...inner, modelVariant: planned.plan.model }),
+  );
+  if (blocked) return jsonResponse(blocked.status, blocked.body);
+  const vertex = readVertexEnv((name) => Deno.env.get(name));
+  if (!vertex.ok) {
+    return jsonResponse(503, {
+      ok: false,
+      error: "vertex_not_configured",
+      errorCode: "PROVIDER_KEY_NOT_CONFIGURED",
+      errorMessage: vertex.detail,
+      billed: false,
+    });
+  }
+  let image: { base64: string; mimeType: "image/jpeg" | "image/png" } | null = null;
+  if (planned.plan.mode === "image_to_video") {
+    const frame = await fetchStartFrame(planned.plan.referenceImageUrl ?? "");
+    if (!frame.ok) {
+      return jsonResponse(400, { ok: false, error: frame.error, errorCode: "INVALID_INPUT", errorMessage: frame.detail, billed: false });
+    }
+    image = { base64: frame.base64, mimeType: frame.mimeType };
+  }
+  try {
+    const submitted = await submitVertexVideo(vertex.env, planned.plan, image);
+    return jsonResponse(200, {
+      ok: true,
+      providerJobId: submitted.operationName,
+      status: "queued",
+      model: planned.plan.model,
+      modelVariant: planned.plan.model,
+      provider: "vertex",
+      costEstimateCents: Math.round(planned.plan.estimatedUsd * 100),
+      resultUrl: null,
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return jsonResponse(502, { ok: false, error: "provider_refused", errorCode: "PROVIDER_API_ERROR", errorMessage: message.slice(0, 500), billed: false, retryable: true });
+  }
+}
+
+async function vertexPoll(operationName: string): Promise<Response> {
+  const vertex = readVertexEnv((name) => Deno.env.get(name));
+  if (!vertex.ok) {
+    return jsonResponse(503, {
+      ok: false,
+      error: "vertex_not_configured",
+      errorCode: "PROVIDER_KEY_NOT_CONFIGURED",
+      errorMessage: vertex.detail,
+    });
+  }
+  try {
+    const polled = await pollVertexOperation(vertex.env, operationName);
+    return jsonResponse(200, polled.envelope);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return jsonResponse(502, { ok: false, errorCode: "PROVIDER_API_ERROR", errorMessage: message.slice(0, 500), retryable: true });
+  }
+}
