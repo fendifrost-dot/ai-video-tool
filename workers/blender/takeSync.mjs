@@ -6,7 +6,7 @@
 // unchanged; the job row cannot add an argument to it.
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync, utimesSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -61,6 +61,12 @@ export function cacheFileName(input) {
   if (!key) return null;
   const ext = extname(String(input?.name ?? "")).toLowerCase();
   return `${key}${/^\.[a-z0-9]{1,5}$/.test(ext) ? ext : ""}`;
+}
+
+/** Mark a cached file as just used: its mtime is now. */
+export function touchFile(file) {
+  const now = new Date();
+  utimesSync(file, now, now);
 }
 
 export function hashFile(file, { createReadStreamImpl = createReadStream } = {}) {
@@ -124,7 +130,7 @@ function rangeStartsAt(res, from) {
  * One input on disk, checked. A cached copy is hashed again before it is trusted; a copy that fails is removed
  * and fetched once more. Returns { path, sha256, verified, cached }.
  */
-export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync, storageHost = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, retryWaitMs = 2000 } = {}) {
+export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fetch, hash = hashFile, exists = existsSync, stat = statSync, remove = unlinkSync, touch = touchFile, storageHost = null, timeoutMs = DOWNLOAD_TIMEOUT_MS, retryWaitMs = 2000 } = {}) {
   if (!dir) throw new Error("no scratch folder is set for files from AVT: set AVT_SCRATCH_DIR (or AVT_INPUT_CACHE) on the worker");
   const name = cacheFileName(input);
   if (!name) throw new Error(`the ${input?.role ?? "input"} file has no hash and no asset id to cache it under`);
@@ -138,7 +144,15 @@ export async function fetchInput(input, { dir = inputCacheDir(), fetchImpl = fet
     if (hasHash) {
       const found = { bytes: stat(file).size, sha256: await hash(file) };
       const verdict = judgeInput(input, found);
-      if (verdict.ok) return { path: file, sha256: found.sha256, verified: verdict.verified, cached: true };
+      if (verdict.ok) {
+        // the scratch sweep prunes the cache by last use, read off the file's mtime
+        try {
+          touch(file);
+        } catch {
+          // a file that cannot be touched is still the right file
+        }
+        return { path: file, sha256: found.sha256, verified: verdict.verified, cached: true };
+      }
     }
     remove(file);
   }

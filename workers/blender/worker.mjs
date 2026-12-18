@@ -29,7 +29,8 @@ import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planCommands, reliefScriptPath } from "./allowlist.mjs";
-import { TAKE_SYNC_METHOD, runTakeSync } from "./takeSync.mjs";
+import { TAKE_SYNC_METHOD, inputCacheDir, runTakeSync } from "./takeSync.mjs";
+import { dirBytes, sweepLimits, sweepScratch } from "./scratchCleanup.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
 import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
@@ -765,12 +766,25 @@ export async function pollOnce({
     // AVT writes this line on the job itself when the copy was uploaded and could not be filed
     if (typeof done?.songCopyNote === "string") console.log(JSON.stringify({ ts: new Date().toISOString(), event: "song_copy", renderId: render.id, detail: done.songCopyNote.slice(0, 300) }));
     await say("done", { progress: 1, detail: render.id });
+    // the passes, the frames and both review files are uploaded and the job is complete: its folder goes
+    if (!outDir) rmSync(workDir, { recursive: true, force: true });
     return { id: render.id, ok: true };
   } catch (error) {
     if (beat) clearInterval(beat);
     const message = error instanceof Error ? error.message : String(error);
     const failed = message.startsWith("Failed") ? message : `Failed. ${message}`;
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: failed }));
+    // A failed crane job keeps its folder so its frames can be looked at; the scratch sweep removes it once it is
+    // older than AVT_SCRATCH_KEEP_HOURS. The other job kinds have already removed theirs in their own finally.
+    if (!outDir && existsSync(workDir))
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          event: "kept",
+          renderId: render.id,
+          detail: `job folder kept for ${sweepLimits().keepHours} h: ${workDir}`,
+        }),
+      );
     // The API may already have failed the row with its own reason (a refused result), and then it refuses this
     // call too. That must not stop the worker: the reason is on the row and in this log.
     try {
@@ -801,8 +815,30 @@ async function main() {
   };
   const workerId = process.env.AVT_WORKER_ID || `blender-${hostname()}`;
   const once = process.argv.includes("--once");
+  // Between jobs nothing is in flight, so the sweep can hold every job folder to its age alone.
+  const sweep = () => {
+    const swept = sweepScratch({ cacheDir: inputCacheDir(), sizeOfDir: dirBytes });
+    if (swept.jobs.length || swept.cache.length || swept.errors) {
+      console.log(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          event: "scratch_sweep",
+          jobs: swept.jobs.length,
+          cacheFiles: swept.cache.length,
+          freedGB: Number((swept.freedBytes / 1024 ** 3).toFixed(2)),
+          cacheGB:
+            swept.cacheBytesAfter == null
+              ? null
+              : Number((swept.cacheBytesAfter / 1024 ** 3).toFixed(2)),
+          errors: swept.errors,
+        }),
+      );
+    }
+  };
+  sweep();
   do {
     const result = await pollOnce({ api, workerId, uploadFile: uploadSigned });
+    if (result?.id) sweep();
     const idle = !result?.id;
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: idle ? "idle" : result.ok ? "done" : "fail", renderId: result?.id ?? null }));
     if (once) break;

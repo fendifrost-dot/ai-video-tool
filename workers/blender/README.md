@@ -38,6 +38,28 @@ test -f "$AVT_MEDITATE_ROOT/STUDIO/terrace/terrace_set2.py" -o -f "$AVT_MEDITATE
 
 If a line says NOT, a job for that method fails with the path it looked for.
 
+### Scratch is cleaned up (built 18 Dec 2026)
+
+Fendi, 17 Dec 2026: the Mac holds applications and plugins; a build does not leave its working files behind. Under
+`AVT_SCRATCH_DIR` the worker keeps two things, and keeps neither for long:
+
+| What | Named | When it goes |
+|---|---|---|
+| One folder per job (passes, frames, `review.mp4`, the song copy) | `avt-blender-XXXXXX` | When the job is complete and its files are uploaded. A **failed crane** job keeps its folder so its frames can be looked at; every other job kind removes its folder even when it fails. A folder a stopped worker left behind goes with the sweep. |
+| Files fetched from AVT Storage (takes, plates, the song) | `avt-input-cache/<sha256>.<ext>` | By the sweep, when unused for `AVT_INPUT_CACHE_DAYS` or when the cache passes `AVT_INPUT_CACHE_MAX_GB` (least recently used first). Each one is hashed again before reuse, so a pruned file costs only a new download. A cache hit marks the file as just used. |
+
+The sweep (`scratchCleanup.mjs`) runs when the worker starts and after every job, never during one. It removes only
+folders named `avt-blender-*` older than `AVT_SCRATCH_KEEP_HOURS` and files in the input cache. It never follows a link
+and never reads or removes anything else under the scratch folder (`meditate_root` and the rest are left alone). A
+sweep that removed something prints one `scratch_sweep` line with the count and the GB freed.
+
+```bash
+# the defaults; set only to change them
+export AVT_SCRATCH_KEEP_HOURS=24   # a failed or abandoned job folder
+export AVT_INPUT_CACHE_DAYS=14     # a cached file no job has used
+export AVT_INPUT_CACHE_MAX_GB=20   # the cache's size cap
+```
+
 Before the first queue, two things that this PR does not do itself:
 
 1. Apply `supabase/migrations/20261209010000_queue_blender_job.sql` in Lovable's SQL editor on project `qoyxgnkvjukovkrvdaiq`, then `supabase/migrations/20261209140000_queue_blender_job_crane_plates.sql` so a crane job's plate and clean plate are checked the same way as the layers path. Not with the Supabase CLI.
