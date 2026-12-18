@@ -279,8 +279,9 @@ export function ApprovedMethodsPanel({
         <div className="text-sm">
           <p className="font-medium">Designated approvers</p>
           <p className="text-muted-foreground">
-            Fendi chooses these. An agent cannot add itself. The AVT Execution Manager approves only
-            after he puts that credential on this list, and only with his exact words.
+            Fendi chooses these. An agent cannot add itself. A designated approver may approve an
+            audited skill (including one they audited) only with his exact words. The author of a
+            draft still cannot approve it.
           </p>
           <ul>
             {data.credentials.map((credential) => (

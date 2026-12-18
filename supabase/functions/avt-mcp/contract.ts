@@ -140,7 +140,7 @@ export const TABLE_NOTES: Record<string, string> = {
   asset_licenses: "license or source record for a stock or element asset. Required when project_assets.origin is element or stock",
   skill_validations: "a pass/fail of a skill or effect version on a named worker, with tool versions and a QC asset",
   skill_method_audits: "a second agent's comparison of a skill draft to the recorded job settings. The author cannot write this. Read only here; avt_skill_audit_record writes it",
-  skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author and the auditor cannot write this",
+  skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author cannot write this. A designated approver may approve a version they audited",
   provider_jobs: "every generation job: status, request/response payloads, cost, result_asset_id",
   generation_model_choices: "the model Fendi confirmed for a project or a shot, with his words and the time, or an in-app confirm by the owner. Read only here; avt_model_choice_record writes it. A paid generation is refused until the call uses one of these.",
   writer_runs: "treatment-writer runs and their evidence",
@@ -1080,7 +1080,7 @@ export const TOOLS = [
   },
   {
     name: "avt_skill_approve",
-    description: "Approve one audited skill version. A designated approver agent does this only with fendi_words (his exact instruction) and instructed_at (when he said it). The agent that logged the draft is refused. The agent that audited it is refused. Fendi can approve in the app without this tool. Does not publish. $0. Audited.",
+    description: "Approve one audited skill version. A designated approver agent does this only with fendi_words (his exact instruction) and instructed_at (when he said it). The agent that logged the draft is refused. A designated approver may approve a version they audited. Fendi can approve in the app without this tool. Does not publish. $0. Audited.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1093,7 +1093,7 @@ export const TOOLS = [
   },
   {
     name: "avt_skill_publish",
-    description: "Make a draft the current published version. Refuses unless this exact version has a passing validation, a passing method audit by someone other than the author, and Fendi's approval. Versions published before audits existed stay published. The body stays immutable. $0. Audited.",
+    description: "Make a draft the current published version. Refuses unless this exact version has a passing validation, a passing method audit by someone other than the author, and Fendi's approval (or a designated approver quoting him; that approver may be the auditor). Versions published before audits existed stay published. The body stays immutable. $0. Audited.",
     inputSchema: { type: "object", properties: { version_id: { type: "string" } }, required: ["version_id"] },
   },
   {

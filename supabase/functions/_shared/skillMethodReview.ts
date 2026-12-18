@@ -1,6 +1,7 @@
 // Second check before a production skill can be published.
 // The author logs the draft against real jobs. A different agent compares that draft
-// to the recorded settings. Fendi, or a designated approver quoting him, approves.
+// to the recorded settings. Fendi, or a designated approver quoting him, approves
+// (that approver may be the auditor). The author cannot approve.
 // Per-shot creative values named in free_settings are not part of the method.
 
 export type ReviewResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -242,7 +243,6 @@ export type ApprovalPlan = {
 
 export function planSkillApprove(input: {
   authorId: string | null;
-  auditorId: string | null;
   approverId: string;
   agent: boolean;
   designated: boolean;
@@ -258,7 +258,6 @@ export function planSkillApprove(input: {
   }
   if (!input.auditPass || !input.sameVersion) return fail("Approval waits for a passing audit of this exact version.");
   if (input.authorId && input.approverId === input.authorId) return fail("The agent that logged this draft cannot approve it.");
-  if (input.auditorId && input.approverId === input.auditorId) return fail("The agent that audited this draft cannot approve it.");
   let fendiWords: string | null = null;
   let instructedAt: string | null = null;
   let display: string;
@@ -337,7 +336,7 @@ export function planPublish(
   const approval = approvals.find((row) => {
     if (row.body_sha !== version.body_sha) return false;
     if (audit.id && row.audit_id && row.audit_id !== audit.id) return false;
-    if (row.approver_id === version.author_id || row.approver_id === audit.auditor_id) return false;
+    if (row.approver_id === version.author_id) return false;
     return true;
   });
   if (!approval) return fail("publish requires Fendi's approval");

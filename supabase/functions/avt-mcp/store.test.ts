@@ -144,6 +144,18 @@ describe("catalog rules", () => {
       [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }],
       [{ approver_id: "fendi", body_sha: "sha", audit_id: "audit" }],
     ).ok).toBe(true);
+    expect(planPublish(
+      draft,
+      [{ result: "pass" }],
+      [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }],
+      [{ approver_id: "auditor", body_sha: "sha", audit_id: "audit" }],
+    ).ok).toBe(true);
+    expect(planPublish(
+      draft,
+      [{ result: "pass" }],
+      [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "sha" }],
+      [{ approver_id: "author", body_sha: "sha", audit_id: "audit" }],
+    )).toMatchObject({ ok: false, error: expect.stringMatching(/Fendi's approval/) });
     expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "pass", auditor_id: "auditor", body_sha: "other" }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing method audit/) });
     expect(planPublish(draft, [{ result: "pass" }], [{ id: "audit", result: "fail", auditor_id: "auditor", body_sha: "sha", created_at: "2" }, { id: "older", result: "pass", auditor_id: "auditor", body_sha: "sha", created_at: "1" }])).toMatchObject({ ok: false, error: expect.stringMatching(/passing method audit/) });
     expect(planPublish({ id: "v", status: "published", is_current: true, published_before_audit: true }, []).ok).toBe(true);
@@ -608,18 +620,19 @@ describe("store handlers", () => {
       fendi_words: "Publish it.",
       instructed_at: "2026-12-10T12:00:00Z",
     }, AUTHOR)).rejects.toThrow(/logged this draft cannot approve/);
-    await expect(run(mem, "avt_skill_approve", {
-      version_id: drafted.id,
-      fendi_words: "Publish it.",
-      instructed_at: "2026-12-10T12:00:00Z",
-    }, AUDITOR)).rejects.toThrow(/audited this draft cannot approve/);
     await expect(run(mem, "avt_skill_approve", { version_id: drafted.id }, APPROVER)).rejects.toThrow(/exact words/);
-    const approved = await run(mem, "avt_skill_approve", {
+    const approvedByAuditor = await run(mem, "avt_skill_approve", {
       version_id: drafted.id,
       fendi_words: "Publish it.",
       instructed_at: "2026-12-10T12:00:00Z",
-    }, APPROVER) as { status: string };
-    expect(approved.status).toBe("approved");
+    }, AUDITOR) as { status: string; already?: boolean };
+    expect(approvedByAuditor.status).toBe("approved");
+    const already = await run(mem, "avt_skill_approve", {
+      version_id: drafted.id,
+      fendi_words: "Publish it again.",
+      instructed_at: "2026-12-10T13:00:00Z",
+    }, APPROVER) as { already: boolean };
+    expect(already.already).toBe(true);
     const listed = await run(mem, "avt_validation_list", { skill_version_id: drafted.id }) as { validations: { id: string }[] };
     expect(listed.validations.map((row) => row.id)).toContain(recorded.id);
     const one = await run(mem, "avt_validation_get", { id: recorded.id }) as { validation: { result: string } };

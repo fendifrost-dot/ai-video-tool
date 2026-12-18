@@ -492,7 +492,6 @@ async function skillApprove(ctx: Ctx, args: Record<string, unknown>) {
   ) ?? []) as { credential_id: string }[];
   const plan = planSkillApprove({
     authorId: typeof version.author_id === "string" ? version.author_id : null,
-    auditorId: latest?.auditor_id ?? null,
     approverId: ctx.credentialId,
     agent: true,
     designated: designated.length > 0,
