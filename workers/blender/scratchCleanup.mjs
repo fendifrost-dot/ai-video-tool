@@ -14,11 +14,21 @@
 //     named in `keep` (a job in progress);
 //   - cache files and their .part downloads not used for cacheDays;
 //   - then the least recently used cache files until the cache is at most cacheMaxBytes.
-// Nothing outside those two places is read or removed. Links are never followed.
-import { lstatSync, readdirSync, rmSync, unlinkSync } from "node:fs";
+// Nothing outside those two places is read or removed, and in the cache only names cacheFileName writes (CACHE_NAME).
+// Links are never followed. The age of a job folder is its own mtime: a failed job marks its folder when it fails
+// (markKept), so "kept for keepHours" counts from the failure.
+import { lstatSync, readdirSync, rmSync, unlinkSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 export const JOB_DIR_PREFIX = "avt-blender-";
+/**
+ * The only names the cache sweep may remove: what cacheFileName (takeSync.mjs) writes, a sha256 or asset-<uuid>, an
+ * optional short extension, and an optional .part. The cache folder is set by the environment and could be pointed at
+ * a folder of media by mistake: a file with any other name there is never listed, so never removed.
+ */
+export const CACHE_NAME =
+  /^(?:[0-9a-f]{64}|asset-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.[a-z0-9]{1,5})?(?:\.part)?$/;
 export const KEEP_HOURS_DEFAULT = 24;
 export const CACHE_DAYS_DEFAULT = 14;
 export const CACHE_MAX_GB_DEFAULT = 20;
@@ -60,7 +70,7 @@ export function planSweep({
     .filter((d) => now - d.mtimeMs > keepHours * HOUR)
     .map((d) => d.name);
 
-  const files = cacheFiles.filter((f) => f.isFile && !f.isLink);
+  const files = cacheFiles.filter((f) => f.isFile && !f.isLink && CACHE_NAME.test(f.name));
   const stale = new Set(
     files.filter((f) => now - f.mtimeMs > cacheDays * 24 * HOUR).map((f) => f.name),
   );
@@ -104,6 +114,7 @@ function listCache(dir, readdir, lstat) {
   }
   const out = [];
   for (const name of names) {
+    if (!CACHE_NAME.test(name)) continue;
     try {
       const s = lstat(join(dir, name));
       out.push({
@@ -125,8 +136,10 @@ function listCache(dir, readdir, lstat) {
  * Returns { jobs: [names removed], cache: [names removed], freedBytes, cacheBytesAfter, errors }.
  */
 export function sweepScratch({
-  root = process.env.AVT_SCRATCH_DIR || "",
-  cacheDir = null,
+  // the same root scratchDir() in worker.mjs makes job folders in
+  root = process.env.AVT_SCRATCH_DIR || tmpdir(),
+  // undefined: <root>/avt-input-cache. null: no cache to sweep (the worker passes inputCacheDir(), null when unset)
+  cacheDir = undefined,
   keep = [],
   now = Date.now(),
   limits = sweepLimits(),
@@ -139,9 +152,10 @@ export function sweepScratch({
   const result = { jobs: [], cache: [], freedBytes: 0, cacheBytesAfter: null, errors: 0 };
   if (!root) return result;
   const rootAbs = resolve(root);
-  const cache = cacheDir ? resolve(cacheDir) : join(rootAbs, "avt-input-cache");
+  const cache =
+    cacheDir === undefined ? join(rootAbs, "avt-input-cache") : cacheDir ? resolve(cacheDir) : null;
   const jobDirs = listJobDirs(rootAbs, readdir, lstat);
-  const cacheFiles = listCache(cache, readdir, lstat);
+  const cacheFiles = cache ? listCache(cache, readdir, lstat) : [];
   const plan = planSweep({ jobDirs, cacheFiles, keep, now, ...limits });
   result.cacheBytesAfter = plan.cacheBytesAfter;
   for (const name of plan.jobs) {
@@ -192,4 +206,36 @@ export function dirBytes(dir, { readdir = readdirSync, lstat = lstatSync } = {})
     }
   }
   return total;
+}
+
+/**
+ * Remove one job's own folder. Never throws: the job's result is already decided, and a folder that cannot be removed
+ * now (a busy disk, a Spotlight read on the T7) is left for the sweep. Returns true when the folder is gone.
+ */
+export function removeJobDir(
+  dir,
+  {
+    remove = (p) => rmSync(p, { recursive: true, force: true, maxRetries: 3 }),
+    log = () => {},
+  } = {},
+) {
+  try {
+    remove(dir);
+    return true;
+  } catch (e) {
+    log(
+      `job folder not removed, left for the sweep: ${dir} (${e instanceof Error ? e.message : String(e)})`,
+    );
+    return false;
+  }
+}
+
+/** A failed job keeps its folder: stamp it now, so the sweep's keep time counts from the failure. Never throws. */
+export function markKept(dir, { touch = (p) => utimesSync(p, new Date(), new Date()) } = {}) {
+  try {
+    touch(dir);
+    return true;
+  } catch {
+    return false;
+  }
 }

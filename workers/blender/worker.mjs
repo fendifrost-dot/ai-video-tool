@@ -24,13 +24,13 @@
 //   node workers/blender/worker.mjs --once
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, inputCacheDir, runTakeSync } from "./takeSync.mjs";
-import { dirBytes, sweepLimits, sweepScratch } from "./scratchCleanup.mjs";
+import { dirBytes, markKept, removeJobDir, sweepLimits, sweepScratch } from "./scratchCleanup.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
 import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
@@ -504,6 +504,22 @@ export async function pollOnce({
     console.log(JSON.stringify(line));
     return api({ action: "progress", workerId, renderId: render.id, progress: extra.progress ?? null, line: `${event}${extra.detail ? ` ${extra.detail}` : ""}` }).catch(() => {});
   };
+  // This job's own folder goes when the job is done with it. Never throws: a folder that cannot be removed now is
+  // left for the scratch sweep, and the job's result stands.
+  const dropWorkDir = () => {
+    if (outDir) return;
+    removeJobDir(workDir, {
+      log: (detail) =>
+        console.log(
+          JSON.stringify({
+            ts: new Date().toISOString(),
+            event: "scratch",
+            renderId: render.id,
+            detail,
+          }),
+        ),
+    });
+  };
   let beat;
   try {
     await say("claim", { detail: methodId ?? "" });
@@ -514,7 +530,7 @@ export async function pollOnce({
     // Lining a take up to the song is a measurement, not a render: no Blender, no review file, no upload.
     if (methodId === TAKE_SYNC_METHOD) {
       // nothing is rendered: the scratch folder made for this claim is not needed
-      if (!outDir) rmSync(workDir, { recursive: true, force: true });
+      dropWorkDir();
       const body = await takeSync(claim, { say, spawnImpl, ffmpeg });
       clearInterval(beat);
       const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
@@ -541,7 +557,7 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // the takes stay in the input cache; everything this build wrote is in its own folder, and goes
-        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+        dropWorkDir();
       }
     }
     // A built set is modelled from the plan AVT hands over with the claim. One Blender run builds it, saves the
@@ -565,7 +581,7 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // the scene, the frames and the clips are in this job's own folder, and go once they are uploaded
-        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+        dropWorkDir();
       }
     }
     // A shot guide is one shot's camera move and blocking, rendered from the plan of a built set that AVT hands over
@@ -607,7 +623,7 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // the frames and the clip are in this job's own folder, and go once they are uploaded
-        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+        dropWorkDir();
       }
     }
     // A mask-in lays his real take, on its flat card, over a plate through a saved guide's camera. Blender renders
@@ -650,7 +666,7 @@ export async function pollOnce({
         return { id: render.id, ok: true };
       } finally {
         // every decoded frame of his take and of the plate is in this job's own folder, and goes once the files are uploaded
-        if (!outDir) rmSync(workDir, { recursive: true, force: true });
+        dropWorkDir();
       }
     }
     let settings = { ...(render.settings?.inputs ?? {}) };
@@ -766,17 +782,20 @@ export async function pollOnce({
     // AVT writes this line on the job itself when the copy was uploaded and could not be filed
     if (typeof done?.songCopyNote === "string") console.log(JSON.stringify({ ts: new Date().toISOString(), event: "song_copy", renderId: render.id, detail: done.songCopyNote.slice(0, 300) }));
     await say("done", { progress: 1, detail: render.id });
-    // the passes, the frames and both review files are uploaded and the job is complete: its folder goes
-    if (!outDir) rmSync(workDir, { recursive: true, force: true });
+    // The passes, the frames and both review files are uploaded and the job is complete: its folder goes. A song copy
+    // that missed its deadline may still be running on this folder; it was already given up, so losing its files is
+    // only that late copy failing, and the job has completed without it.
+    dropWorkDir();
     return { id: render.id, ok: true };
   } catch (error) {
     if (beat) clearInterval(beat);
     const message = error instanceof Error ? error.message : String(error);
     const failed = message.startsWith("Failed") ? message : `Failed. ${message}`;
     console.log(JSON.stringify({ ts: new Date().toISOString(), event: "fail", renderId: render.id, detail: failed }));
-    // A failed crane job keeps its folder so its frames can be looked at; the scratch sweep removes it once it is
-    // older than AVT_SCRATCH_KEEP_HOURS. The other job kinds have already removed theirs in their own finally.
-    if (!outDir && existsSync(workDir))
+    // A failed crane job keeps its folder so its frames can be looked at. It is stamped now, so the scratch sweep
+    // removes it AVT_SCRATCH_KEEP_HOURS after the failure. The other job kinds have already removed theirs in their
+    // own finally.
+    if (!outDir && existsSync(workDir) && markKept(workDir))
       console.log(
         JSON.stringify({
           ts: new Date().toISOString(),

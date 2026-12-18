@@ -4,7 +4,9 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  chmodSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -15,7 +17,9 @@ import {
   CACHE_DAYS_DEFAULT,
   KEEP_HOURS_DEFAULT,
   dirBytes,
+  markKept,
   planSweep,
+  removeJobDir,
   sweepLimits,
   sweepScratch,
 } from "./scratchCleanup.mjs";
@@ -25,6 +29,13 @@ import { pollOnce } from "./worker.mjs";
 const HOUR = 3600 * 1000;
 const GB = 1024 ** 3;
 const NOW = Date.UTC(2026, 11, 18, 12);
+// names cacheFileName writes: a sha256 (or asset-<uuid>) and the file's extension
+const h = (c: string) => c.repeat(64);
+const STALE = `${h("1")}.mp4`;
+const A = `${h("a")}.mp4`;
+const B = `${h("b")}.mp4`;
+const C = `${h("c")}.mov`;
+const FRESH = `${h("f")}.wav`;
 
 const job = (name: string, ageHours: number, extra: Record<string, unknown> = {}) => ({
   name,
@@ -69,21 +80,21 @@ describe("planSweep", () => {
       now: NOW,
       cacheMaxBytes: 10 * GB,
       cacheFiles: [
-        file("stale.mp4", 30, 1 * GB),
-        file("a.mp4", 5, 6 * GB),
-        file("b.mp4", 3, 4 * GB),
-        file("c.mp4", 1, 3 * GB),
+        file(STALE, 30, 1 * GB),
+        file(A, 5, 6 * GB),
+        file(B, 3, 4 * GB),
+        file(C, 1, 3 * GB),
       ],
     });
     // stale goes on age; a (oldest use) goes to bring 13 GB under 10 GB; b and c stay
-    expect(plan.cache).toEqual(["stale.mp4", "a.mp4"]);
+    expect(plan.cache).toEqual([STALE, A]);
     expect(plan.cacheBytesAfter).toBe(7 * GB);
   });
 
   it("keeps a cache under the cap and in use as it is", () => {
     const plan = planSweep({
       now: NOW,
-      cacheFiles: [file("a.mp4", 1, 1 * GB), file("a.mp4.part", 1, 1 * GB)],
+      cacheFiles: [file(A, 1, 1 * GB), file(`${B}.part`, 1, 1 * GB)],
     });
     expect(plan.cache).toEqual([]);
   });
@@ -92,9 +103,23 @@ describe("planSweep", () => {
     const plan = planSweep({
       now: NOW,
       cacheMaxBytes: 1,
-      cacheFiles: [file("link.mp4", 99, 5 * GB, { isLink: true })],
+      cacheFiles: [file(A, 99, 5 * GB, { isLink: true })],
     });
     expect(plan.cache).toEqual([]);
+  });
+
+  it("never counts or removes a file whose name the cache does not write, however old or large", () => {
+    const plan = planSweep({
+      now: NOW,
+      cacheMaxBytes: 1,
+      cacheFiles: [
+        file("IMG_6550.MOV", 400, 5 * GB),
+        file("song.wav", 400, 1 * GB),
+        file(`${h("a").slice(0, 63)}.mp4`, 400, GB),
+        file(`asset-12345678-1234-1234-1234-123456789abc.mov.part`, 400, GB),
+      ],
+    });
+    expect(plan.cache).toEqual(["asset-12345678-1234-1234-1234-123456789abc.mov.part"]);
   });
 });
 
@@ -144,10 +169,10 @@ describe("sweepScratch on disk", () => {
     age(join(root, "meditate_root"), 999 * HOUR);
     const cache = join(root, "avt-input-cache");
     mkdirSync(cache);
-    writeFileSync(join(cache, "stale.mp4"), "s");
-    age(join(cache, "stale.mp4"), 20 * 24 * HOUR);
-    writeFileSync(join(cache, "fresh.mp4"), "f");
-    age(join(cache, "fresh.mp4"), 1 * HOUR);
+    writeFileSync(join(cache, STALE), "s");
+    age(join(cache, STALE), 20 * 24 * HOUR);
+    writeFileSync(join(cache, FRESH), "f");
+    age(join(cache, FRESH), 1 * HOUR);
 
     const swept = sweepScratch({
       root,
@@ -156,7 +181,7 @@ describe("sweepScratch on disk", () => {
       sizeOfDir: dirBytes,
     });
     expect(swept.jobs).toEqual(["avt-blender-old1"]);
-    expect(swept.cache).toEqual(["stale.mp4"]);
+    expect(swept.cache).toEqual([STALE]);
     expect(swept.freedBytes).toBe(101);
     expect(swept.errors).toBe(0);
     expect(readdirSync(root).sort()).toEqual([
@@ -164,10 +189,10 @@ describe("sweepScratch on disk", () => {
       "avt-input-cache",
       "meditate_root",
     ]);
-    expect(readdirSync(cache)).toEqual(["fresh.mp4"]);
+    expect(readdirSync(cache)).toEqual([FRESH]);
   });
 
-  it("removes a job-named link without following it into the folder it points at", () => {
+  it("leaves a job-named link, and the folder it points at, in place", () => {
     writeFileSync(join(outside, "precious.mov"), "keep me");
     const link = join(root, "avt-blender-link");
     symlinkSync(outside, link);
@@ -180,6 +205,56 @@ describe("sweepScratch on disk", () => {
     expect(existsSync(join(outside, "precious.mov"))).toBe(true);
   });
 
+  it("leaves media in a cache folder pointed at the wrong place, through the age and the cap prunes", () => {
+    // AVT_INPUT_CACHE set to a folder of his media by mistake: only names the cache writes may go
+    const media = join(outside, "media");
+    mkdirSync(media);
+    for (const n of ["IMG_6550.MOV", "MEDITATE.wav", "notes.txt"]) {
+      writeFileSync(join(media, n), "x".repeat(1000));
+      age(join(media, n), 400 * 24 * HOUR);
+    }
+    writeFileSync(join(media, A), "y".repeat(10));
+    age(join(media, A), 400 * 24 * HOUR);
+    const swept = sweepScratch({
+      root,
+      cacheDir: media,
+      now: NOW,
+      limits: { keepHours: 1, cacheDays: 1, cacheMaxBytes: 1 },
+    });
+    expect(swept.cache).toEqual([A]);
+    expect(readdirSync(media).sort()).toEqual(["IMG_6550.MOV", "MEDITATE.wav", "notes.txt"]);
+  });
+
+  it("prunes the cache on disk down to the cap, least recently used first, .part included", () => {
+    const cache = join(root, "avt-input-cache");
+    mkdirSync(cache);
+    writeFileSync(join(cache, A), "a".repeat(600));
+    age(join(cache, A), 5 * HOUR);
+    writeFileSync(join(cache, `${B}.part`), "b".repeat(300));
+    age(join(cache, `${B}.part`), 3 * HOUR);
+    writeFileSync(join(cache, C), "c".repeat(300));
+    age(join(cache, C), 1 * HOUR);
+    const swept = sweepScratch({
+      root,
+      now: NOW,
+      limits: { keepHours: 24, cacheDays: 14, cacheMaxBytes: 700 },
+    });
+    expect(swept.cache).toEqual([A]);
+    expect(swept.freedBytes).toBe(600);
+    expect(swept.cacheBytesAfter).toBe(600);
+    expect(readdirSync(cache).sort()).toEqual([`${B}.part`, C].sort());
+  });
+
+  it("skips the cache when the worker has none (cacheDir null)", () => {
+    const cache = join(root, "avt-input-cache");
+    mkdirSync(cache);
+    writeFileSync(join(cache, STALE), "s");
+    age(join(cache, STALE), 400 * 24 * HOUR);
+    const swept = sweepScratch({ root, cacheDir: null, now: NOW });
+    expect(swept.cache).toEqual([]);
+    expect(existsSync(join(cache, STALE))).toBe(true);
+  });
+
   it("does nothing with no scratch root", () => {
     expect(sweepScratch({ root: "" })).toEqual({
       jobs: [],
@@ -188,6 +263,33 @@ describe("sweepScratch on disk", () => {
       cacheBytesAfter: null,
       errors: 0,
     });
+  });
+});
+
+describe("removeJobDir and markKept", () => {
+  it("never throws: a folder that cannot be removed is logged and left for the sweep", () => {
+    const log = vi.fn();
+    const ok = removeJobDir("/scratch/avt-blender-x", {
+      remove: () => {
+        throw new Error("EBUSY: resource busy");
+      },
+      log,
+    });
+    expect(ok).toBe(false);
+    expect(log.mock.calls[0][0]).toMatch(/left for the sweep.*EBUSY/);
+  });
+
+  it("stamps a kept folder now, so its keep time counts from the failure", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kept-"));
+    try {
+      const long = new Date(NOW - 100 * HOUR);
+      utimesSync(dir, long, long);
+      expect(markKept(dir)).toBe(true);
+      expect(Date.now() - statSync(dir).mtimeMs).toBeLessThan(60 * 1000);
+      expect(markKept(join(dir, "gone"))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -229,6 +331,7 @@ describe("a crane job's own folder", () => {
     process.env.AVT_SCRATCH_DIR = scratch;
   });
   afterEach(() => {
+    chmodSync(scratch, 0o700);
     rmSync(scratch, { recursive: true, force: true });
     if (prior === undefined) delete process.env.AVT_SCRATCH_DIR;
     else process.env.AVT_SCRATCH_DIR = prior;
@@ -261,15 +364,16 @@ describe("a crane job's own folder", () => {
       if (ev === "close") cb(0);
     },
   }));
-  const run = (findFrames: () => unknown) => {
-    const api = vi.fn(async (body: { action: string }) =>
-      body.action === "claim"
+  const run = (findFrames: () => unknown, onComplete: () => void = () => {}) => {
+    const api = vi.fn(async (body: { action: string }) => {
+      if (body.action === "complete") onComplete();
+      return body.action === "claim"
         ? {
             render: { id: "job-c", settings: { method_id: "meditate-crane", inputs: craneInputs } },
             upload: { signedUrl: "https://example.test/upload" },
           }
-        : { ok: true },
-    );
+        : { ok: true };
+    });
     return pollOnce({
       api,
       workerId: "mac",
@@ -293,6 +397,16 @@ describe("a crane job's own folder", () => {
     }));
     expect(result).toEqual({ id: "job-c", ok: true });
     expect(jobFolders()).toEqual([]);
+  });
+
+  it("stays a completed job when its folder cannot be removed, and is left for the sweep", async () => {
+    // the scratch folder turns read-only once the job is complete: removing the job folder fails with EACCES
+    const result = await run(
+      () => ({ kind: "png", dir: "/tmp/none", pattern: "f_%04d.png", start: 1 }),
+      () => chmodSync(scratch, 0o500),
+    );
+    expect(result).toEqual({ id: "job-c", ok: true });
+    expect(jobFolders()).toHaveLength(1);
   });
 
   it("is kept when the job fails, for the sweep to remove later", async () => {
