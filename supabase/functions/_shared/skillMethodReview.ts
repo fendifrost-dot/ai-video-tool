@@ -124,15 +124,20 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-/** A method key may sit on the job, or one level down in plan, settings, or inputs. */
+/**
+ * A method key may sit on the job, or one level down in plan, settings, inputs, or mask_in (a mask-in render's own
+ * options), or in mask_in.finish. Same order as public.avt_lookup_setting.
+ */
 export function lookupSetting(settings: unknown, key: string): string | undefined {
   const row = asRecord(settings);
   if (!row) return undefined;
   if (Object.prototype.hasOwnProperty.call(row, key) && row[key] !== undefined && row[key] !== null) {
     return scalar(row[key]);
   }
-  for (const nest of ["plan", "settings", "inputs"]) {
-    const inner = asRecord(row[nest]);
+  const maskIn = asRecord(row.mask_in);
+  const nests = [row.plan, row.settings, row.inputs, row.mask_in, maskIn ? maskIn.finish : undefined];
+  for (const nest of nests) {
+    const inner = asRecord(nest);
     if (inner && Object.prototype.hasOwnProperty.call(inner, key) && inner[key] !== undefined && inner[key] !== null) {
       return scalar(inner[key]);
     }

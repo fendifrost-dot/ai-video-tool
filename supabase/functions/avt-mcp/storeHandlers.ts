@@ -269,11 +269,20 @@ async function recordedEvidence(ctx: Ctx, evidence: SkillEvidence): Promise<{ re
     const outputs = asStringList(row.output_asset_ids);
     if (typeof row.output_asset_id === "string") outputs.push(row.output_asset_id);
     const log = typeof row.log_text === "string" ? row.log_text : "";
+    const settings = { ...((row.settings && typeof row.settings === "object" ? row.settings : {}) as Record<string, unknown>) };
+    // A mask-in keeps its finish on its mask_ins row: carry it in as mask_in, as record_skill_method_audit does.
+    if (isUuid(settings.mask_in_id)) {
+      const maskIn = bang(
+        await ctx.db.from("mask_ins").select("options").eq("id", settings.mask_in_id).eq("user_id", ctx.userId).maybeSingle(),
+        "read failed",
+      ) as Row | null;
+      if (maskIn) settings.mask_in = maskIn.options && typeof maskIn.options === "object" ? maskIn.options : {};
+    }
     records.push({
       kind: "render",
       id,
       status: typeof row.status === "string" ? row.status : null,
-      settings: (row.settings && typeof row.settings === "object" ? row.settings : {}) as Record<string, unknown>,
+      settings,
       log_excerpt: log.slice(0, 2000),
       asset_ids: [...new Set([...inputs, ...outputs])],
     });

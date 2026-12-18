@@ -16,6 +16,11 @@ describe("method audit", () => {
     const wrong = methodDiff({ tool: "blender" }, [{ settings: { tool: "ffmpeg" } }]);
     expect(wrong.differed[0]).toMatchObject({ item: "tool", draft: "blender", recorded: "ffmpeg" });
     expect(methodDiff({ tool: "ffmpeg" }, [{ settings: {} }]).missing[0].item).toBe("tool");
+    const maskIn = { mask_in_id: "x", mask_in: { match: true, finish: { matte_floor: 0.15, wrap: 0 } } };
+    const fromMaskIn = methodDiff({ match: "true", matte_floor: "0.15", wrap: "0" }, [{ settings: maskIn }]);
+    expect(fromMaskIn.matched.map((row) => row.item)).toEqual(["match", "matte_floor", "wrap"]);
+    expect(fromMaskIn.missing).toEqual([]);
+    expect(methodDiff({ wrap: "0.15" }, [{ settings: maskIn }]).differed[0]).toMatchObject({ item: "wrap", recorded: "0" });
   });
 
   it("refuses the author's audit and a pass that contradicts the jobs", () => {
