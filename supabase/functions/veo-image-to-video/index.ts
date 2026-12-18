@@ -139,9 +139,10 @@ Deno.serve(async (req) => {
     const decided = loaded.ok ? decideModelChoice(loaded.rows, choiceCall) : { ok: false as const, detail: loaded.error };
     return json(200, {
       ok: true,
-      dryRun: true,
       billed: false,
       ...plan,
+      // After the plan so the plan's own dryRun flag cannot replace this one.
+      dryRun: true,
       referenceImageUrl: null,
       vertexConfigured: vertex.ok,
       vertexMissing: vertex.ok ? [] : vertex.missing,
