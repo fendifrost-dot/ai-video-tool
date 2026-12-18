@@ -2,6 +2,7 @@
 //
 // Moves submitted provider jobs to their end on the SERVER, so a job finishes whether or not any page is open.
 // A Veo job whose id is a Vertex operation is polled on Vertex, not Control Center.
+// A Gemini Omni job (external_job_id "gemini-omni:<id>") is polled on the Gemini API with GEMINI_API_KEY.
 // ask the provider where it stands → save the finished clip → put it on its shot (a restaged take is filed as a take
 // in sync first; a dressed take is conformed to its source's length, filed in sync and put on its shot unselected)
 // → finished. What one job needs next is decided in _shared/jobProgress.ts; this file only gives that
@@ -26,6 +27,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { callControlCenter, controlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { isVertexOperationName, readVertexEnv } from "../_shared/vertexVeo.ts";
 import { pollVertexOperation } from "../_shared/vertexVeoClient.ts";
+import { isOmniJobId, readOmniEnv } from "../_shared/geminiOmni.ts";
+import { pollOmniJob } from "../_shared/geminiOmniClient.ts";
 import { ingestOne } from "../_shared/ingestClip.ts";
 import { conformDressedClip, dressResultUrl } from "../_shared/dressConform.ts";
 import { checkDressOwnership, dressOwnershipFacts } from "../_shared/dressOwnership.ts";
@@ -91,6 +94,12 @@ Deno.serve(async (req) => {
         const vertex = readVertexEnv((name) => Deno.env.get(name));
         if (!vertex.ok) throw new Error(vertex.detail);
         const polled = await pollVertexOperation(vertex.env, job.external_job_id);
+        return polled.envelope;
+      }
+      if (job.provider === "gemini" && isOmniJobId(job.external_job_id)) {
+        const omni = readOmniEnv((name) => Deno.env.get(name));
+        if (!omni.ok) throw new Error(omni.detail);
+        const polled = await pollOmniJob(omni.key, job.external_job_id);
         return polled.envelope;
       }
       const query: Record<string, string> = { provider: job.provider, id: job.external_job_id! };

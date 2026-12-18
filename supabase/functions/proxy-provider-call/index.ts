@@ -41,6 +41,8 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, generationCallFromProxy } from "../_shared/modelChoice.ts";
 import { isVertexOperationName, planVertexGenerate, readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, pollVertexOperation, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
+import { isOmniJobId, readOmniEnv } from "../_shared/geminiOmni.ts";
+import { pollOmniJob } from "../_shared/geminiOmniClient.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -126,6 +128,14 @@ Deno.serve(async (req) => {
     isVertexOperationName(query.id)
   ) {
     return vertexPoll(query.id);
+  }
+  // A Gemini Omni job (made by omni-video) is read on the Gemini API, never at Control Center.
+  if (
+    (endpoint === "video-providers-job-status" || endpoint === "video-providers-job-result") &&
+    query?.provider === "gemini" &&
+    isOmniJobId(query.id)
+  ) {
+    return omniPoll(query.id);
   }
 
   const blocked = await blockUnconfirmedModel(supabase, generationCallFromProxy(endpoint, inner));
@@ -237,6 +247,20 @@ async function vertexGenerate(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     return jsonResponse(502, { ok: false, error: "provider_refused", errorCode: "PROVIDER_API_ERROR", errorMessage: message.slice(0, 500), billed: false, retryable: true });
+  }
+}
+
+async function omniPoll(jobId: string): Promise<Response> {
+  const omni = readOmniEnv((name) => Deno.env.get(name));
+  if (!omni.ok) {
+    return jsonResponse(503, { ok: false, error: "gemini_key_not_configured", errorCode: "PROVIDER_KEY_NOT_CONFIGURED", errorMessage: omni.detail });
+  }
+  try {
+    const polled = await pollOmniJob(omni.key, jobId);
+    return jsonResponse(200, polled.envelope);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return jsonResponse(502, { ok: false, errorCode: "PROVIDER_API_ERROR", errorMessage: message.slice(0, 500), retryable: true });
   }
 }
 

@@ -15,6 +15,8 @@ import { acceptDownloadHeaders, DOWNLOAD_MAX_BYTES, readBounded } from "./dressC
 import { isGeminiDownloadUrl, veoIngestTarget, veoInlineExceeded, VEO_INLINE_LIMIT } from "./veoDelivery.ts";
 import { isVertexOperationName, readVertexEnv } from "./vertexVeo.ts";
 import { downloadVertexVideo } from "./vertexVeoClient.ts";
+import { isOmniJobId, readOmniEnv } from "./geminiOmni.ts";
+import { downloadOmniVideo } from "./geminiOmniClient.ts";
 
 export type IngestRow = {
   id: string;
@@ -92,6 +94,13 @@ export async function ingestOne(
     const downloaded = await downloadVertexVideo(vertex.env, row.external_job_id);
     bytes = downloaded.bytes;
     contentType = downloaded.contentType || contentType;
+  } else if (row.provider === "gemini" && isOmniJobId(row.external_job_id)) {
+    // Gemini Omni: the clip is read from the interaction on the Gemini API with AVT's own key.
+    const omni = readOmniEnv((name) => Deno.env.get(name));
+    if (!omni.ok) throw new Error(omni.detail);
+    const downloaded = await downloadOmniVideo(omni.key, row.external_job_id);
+    bytes = downloaded.bytes;
+    contentType = downloaded.contentType || contentType;
   }
 
   const urlParams = new URLSearchParams({
@@ -107,7 +116,7 @@ export async function ingestOne(
   let resultUrl = "";
   let veoNeedsKey = false;
   if (bytes) {
-    // Vertex clip is already in hand.
+    // Vertex or Omni clip is already in hand.
   } else if (opts.resultUrl) resultUrl = opts.resultUrl;
   else {
   const ctrlMeta = new AbortController();
@@ -140,7 +149,7 @@ export async function ingestOne(
   const veoNeedsAuth = !bytes && (veoNeedsKey || (row.provider === "veo" && isGeminiDownloadUrl(resultUrl)));
 
   if (bytes) {
-    // downloaded from Vertex above
+    // downloaded from Vertex or the Gemini API above
   } else if (veoNeedsAuth) {
     // Legacy path: ask CC to base64 the bytes for us (key stays server-side
     // on CC). Will fail for clips that exceed Supabase's response limit.

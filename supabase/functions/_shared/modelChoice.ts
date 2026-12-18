@@ -26,6 +26,7 @@ export const OFFERED_GENERATION_MODELS: readonly {
   { id: "kling-2.5-turbo-pro-i2v", label: "Kling 2.5 Turbo Pro", kind: "motion", route: "video-providers-higgsfield-model", sends: "kling-2.5-turbo-pro-i2v" },
   { id: "veo-3.1-generate-001", label: "Veo 3.1", kind: "motion", route: "veo-image-to-video", sends: "veo-3.1-generate-001", also: ["veo-3.1"] },
   { id: "veo-3.1-fast-generate-001", label: "Veo 3.1 Fast", kind: "motion", route: "veo-image-to-video", sends: "veo-3.1-fast-generate-001", also: ["veo-3.1-fast"] },
+  { id: "gemini-omni-1.2-flash", label: "Gemini Omni 1.2 Flash (Google)", kind: "motion", route: "omni-video", sends: "gemini-omni-1.2-flash" },
   { id: "grok-imagine-video", label: "Grok Imagine video", kind: "motion", route: "video-providers-grok-generate", sends: "grok-imagine-video" },
   { id: "grok-imagine-video-1.5", label: "Grok Imagine video 1.5", kind: "motion", route: "grok-video-edit-proxy", sends: "grok-imagine-video-1.5" },
   { id: "genjutsu-object-swap", label: "Genjutsu object swap", kind: "motion", route: "dress-clip", sends: "genjutsu-object-swap" },
@@ -49,6 +50,7 @@ export const PAID_GENERATION_ENDPOINTS = new Set([
   "image-providers-gemini-generate",
   "world-still-proxy",
   "veo-image-to-video",
+  "omni-video",
   "grok-video-edit-proxy",
 ]);
 
