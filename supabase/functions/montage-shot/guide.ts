@@ -18,6 +18,8 @@ type Row = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
 const num = (v: unknown): number | null =>
   typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() && Number.isFinite(Number(v)) ? Number(v) : null;
+const whole = (v: number | null): number | null => (v != null && Number.isInteger(v) && v > 0 ? v : null);
+const sizeOf = (width: number | null, height: number | null) => (width != null && height != null ? { width, height } : {});
 const refuse = (status: number, error: string, detail: string): Refusal => ({ ok: false, status, error, detail });
 
 /** What the caller asked for, as an id — or why it is not one. */
@@ -59,6 +61,8 @@ export function guideFromRow(row: Row | null | undefined, projectId: string): { 
       planRevision: revision != null && Number.isInteger(revision) && revision >= 1 ? revision : null,
       editRenderId: job && UUID_RE.test(job) ? job : null,
       madeBy: str(meta.method_id),
+      // the frame size only when the record carries both (the guide render files them); absent otherwise
+      ...sizeOf(whole(num(row.width) ?? num(meta.width)), whole(num(row.height) ?? num(meta.height))),
     },
   };
 }
@@ -130,6 +134,23 @@ export function guideRefusal(input: { continuous: boolean; withHim: boolean; ref
 }
 
 /** What a guide's record does not carry of the trace to the built set, in words; empty when it carries all of it. */
+/**
+ * A guide whose frame is not the shape the clip is asked in (the project's aspect). Seedance makes the clip in the
+ * project's shape whatever the guide is, and the mask-in later refuses a plate of another shape than its guide, so
+ * this is said before the spend. A remark, never a refusal. Nothing is said when the record has no size.
+ */
+export function guideShapeGaps(guide: GuideFacts, aspect: string): string[] {
+  const w = guide.width ?? null;
+  const h = guide.height ?? null;
+  if (w == null || h == null) return [];
+  const [aw, ah] = aspect.split(":").map(Number);
+  if (!(aw > 0 && ah > 0)) return [];
+  if (Math.abs(w / h - aw / ah) <= 0.02 * (aw / ah)) return [];
+  return [
+    `the guide is ${w} by ${h} and the clip is asked in ${aspect} (the project's frame): Seedance makes the clip in ${aspect}, so its framing will not follow the guide's, and a mask-in over it is refused for its shape. Render the guide in the project's shape`,
+  ];
+}
+
 export function guideTraceGaps(guide: GuideFacts): string[] {
   const missing = [guide.setId == null ? "built set id" : "", guide.planRevision == null ? "plan revision" : "", guide.sha256 == null ? "sha256" : ""].filter(Boolean);
   if (missing.length === 0) return [];
