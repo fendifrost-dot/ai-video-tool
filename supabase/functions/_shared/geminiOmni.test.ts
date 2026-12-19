@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  OMNI_ENV_KEY,
+  OMNI_CC_PROXY_KEY,
+  OMNI_CC_URL_KEY,
   OMNI_MODEL,
   OMNI_RETIRED_MODEL,
   RUNWAY_OMNI_MODEL,
@@ -333,11 +334,19 @@ describe("status envelope", () => {
 });
 
 describe("readOmniEnv", () => {
-  it("names the missing key and never echoes it", () => {
-    expect(readOmniEnv(() => undefined)).toMatchObject({ ok: false, missing: [OMNI_ENV_KEY] });
+  it("names the missing Control Center secrets and never echoes them", () => {
+    expect(readOmniEnv(() => undefined)).toMatchObject({
+      ok: false,
+      missing: [OMNI_CC_URL_KEY, OMNI_CC_PROXY_KEY],
+    });
     expect(readOmniEnv(() => "  ")).toMatchObject({ ok: false });
-    expect(readOmniEnv((n) => (n === OMNI_ENV_KEY ? "k-123" : undefined))).toEqual({
+    expect(
+      readOmniEnv((n) =>
+        n === OMNI_CC_URL_KEY ? "https://cc.example" : n === OMNI_CC_PROXY_KEY ? "k-123" : undefined,
+      ),
+    ).toEqual({
       ok: true,
+      url: "https://cc.example",
       key: "k-123",
     });
   });

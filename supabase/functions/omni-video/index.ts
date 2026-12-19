@@ -1,8 +1,9 @@
 // AVT edge function — omni-video
 //
-// Google Gemini Omni 1.2 Flash video (gemini-omni-1.2-flash) on the Gemini API, with AVT's
-// GEMINI_API_KEY. Not Runway's gemini_omni_flash_1.1 and not Veo: another model id is refused,
-// never rewritten, and a failure here never falls over to Veo (or the other way round).
+// Google Gemini Omni 1.2 Flash video (gemini-omni-1.2-flash) through Control Center
+// (video-providers-omni-generate), which holds Frost_Gemini. Not Runway's gemini_omni_flash_1.1
+// and not Veo: another model id is refused, never rewritten, and a failure here never falls
+// over to Veo (or the other way round).
 //
 // What it makes, by what is sent:
 //   prompt only                         text-to-video
@@ -15,14 +16,14 @@
 // clip in continuesAssetId; the job records it.
 //
 // dryRun: true checks every asset and the earlier job, returns the exact request (images shown
-// by their asset id), the price, whether GEMINI_API_KEY is set (yes or no) and the model
+// by their asset id), the price, whether Control Center and Frost_Gemini are set, and the model
 // confirmation. It signs nothing, writes nothing and calls Google for nothing.
 // A paid call is refused (MODEL_NOT_CONFIRMED) until Fendi has confirmed gemini-omni-1.2-flash
 // for the project or the shot. A Veo confirmation does not count.
 //
 // The job is written before the call (provider "gemini", external_job_id "gemini-omni:<id>").
-// provider-jobs-tick polls Google, files the clip through _shared/ingestClip.ts and puts it on its
-// shot unselected (the shot's chosen clip is not replaced).
+// provider-jobs-tick polls Control Center, files the clip through _shared/ingestClip.ts and puts
+// it on its shot unselected (the shot's chosen clip is not replaced).
 //
 // Request:
 //   { projectId, prompt, model: "gemini-omni-1.2-flash", shotId?, aspectRatio?: "9:16" | "16:9",
@@ -30,7 +31,7 @@
 //     startAssetId?, lookId?, endAssetId?, endLookId?, referenceAssetIds?, continueFromJobId?,
 //     continuesAssetId?, dryRun? }
 //
-// Auth: user JWT. Secrets: SUPABASE_URL, SUPABASE_ANON_KEY, GEMINI_API_KEY.
+// Auth: user JWT. Secrets: SUPABASE_URL, SUPABASE_ANON_KEY, CONTROL_CENTER_URL, AVT_PROXY_KEY.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {
@@ -39,16 +40,18 @@ import {
   loadActiveModelChoices,
 } from "../_shared/modelChoice.ts";
 import {
+  OMNI_CC_PROXY_KEY,
+  OMNI_CC_URL_KEY,
   OMNI_ROUTE,
   buildOmniBody,
   interactionIdOf,
   isOmniJobId,
   planOmniVideo,
-  readOmniEnv,
   type OmniImage,
   type OmniPlan,
 } from "../_shared/geminiOmni.ts";
-import { submitOmniVideo } from "../_shared/geminiOmniClient.ts";
+import { probeOmniKey, submitOmniVideo } from "../_shared/geminiOmniClient.ts";
+import { controlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { fetchStartFrame } from "../_shared/vertexVeoClient.ts";
 import { isStartImage, readOmniRequest, secondsOfOmniJob } from "./plan.ts";
 
@@ -236,7 +239,7 @@ Deno.serve(async (req) => {
     plan = again.plan;
   }
 
-  const env = readOmniEnv((name) => Deno.env.get(name));
+  const cc = controlCenterConfig();
   const choiceCall = {
     endpoint: ENDPOINT,
     model: plan.model,
@@ -269,6 +272,12 @@ Deno.serve(async (req) => {
       },
       previousInteractionId,
     );
+    const probe = cc
+      ? await probeOmniKey(cc)
+      : {
+          keyConfigured: false,
+          keyMissing: [OMNI_CC_URL_KEY, OMNI_CC_PROXY_KEY],
+        };
     return json(200, {
       ok: true,
       dryRun: true,
@@ -281,8 +290,9 @@ Deno.serve(async (req) => {
       totalSeconds:
         previousSeconds != null ? previousSeconds + plan.durationSeconds : plan.durationSeconds,
       request: body,
-      keyConfigured: env.ok,
-      keyMissing: env.ok ? [] : env.missing,
+      keyConfigured: probe.keyConfigured,
+      keyMissing: probe.keyMissing,
+      ...(probe.detail ? { keyProbeDetail: probe.detail } : {}),
       modelChoice: decided.ok
         ? { confirmed: true, model: decided.matched }
         : { confirmed: false, detail: decided.detail },
@@ -296,12 +306,13 @@ Deno.serve(async (req) => {
 
   const blocked = await blockUnconfirmedModel(db, choiceCall);
   if (blocked) return json(blocked.status, blocked.body);
-  if (!env.ok)
+  if (!cc)
     return json(503, {
       ok: false,
-      error: "gemini_key_not_configured",
-      detail: env.detail,
-      missing: env.missing,
+      error: "control_center_not_configured",
+      detail:
+        "Gemini Omni needs CONTROL_CENTER_URL and AVT_PROXY_KEY in AVT's Lovable Cloud secrets so AVT can reach Control Center. The Gemini key stays on Control Center as Frost_Gemini. Nothing was sent.",
+      missing: [OMNI_CC_URL_KEY, OMNI_CC_PROXY_KEY],
       billed: false,
     });
 
@@ -352,7 +363,7 @@ Deno.serve(async (req) => {
         referenceImagePath: startSource?.path ?? null,
         settings: {
           route: OMNI_ROUTE,
-          // provider-jobs-tick moves only jobs that carry a batchRun: it polls Google, files the clip and puts it
+          // provider-jobs-tick moves only jobs that carry a batchRun: it polls Control Center, files the clip and puts it
           // on its shot unselected (alternate), so nothing already chosen for the shot is replaced.
           batchRun: "storyboard",
           alternate: true,
@@ -385,15 +396,21 @@ Deno.serve(async (req) => {
   let submitted: { jobId: string; interactionId: string; status: string };
   try {
     submitted = await submitOmniVideo(
-      env.key,
+      cc,
       plan,
       { start: startImage, end: endImage, references },
       previousInteractionId,
+      {
+        avt_user_id: userId,
+        avt_project_id: request.projectId,
+        avt_shot_id: request.shotId,
+        jobRowId: rowId,
+      },
     );
   } catch (error) {
     const aborted = error instanceof Error && error.name === "AbortError";
     const message = aborted
-      ? "Google did not answer within 120 s. No interaction id came back, so AVT cannot poll it; Google may still have made and billed the clip."
+      ? "Control Center did not answer within 125 s. No interaction id came back, so AVT cannot poll it; Google may still have made and billed the clip."
       : error instanceof Error
         ? error.message
         : String(error);

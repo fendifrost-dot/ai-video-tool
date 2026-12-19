@@ -1,4 +1,5 @@
-// Google Gemini Omni 1.2 Flash video, on the Gemini API Interactions API, with an API key.
+// Google Gemini Omni 1.2 Flash video, on the Gemini API Interactions API.
+// AVT reaches Google through Control Center (Frost_Gemini). The Gemini key stays on Control Center.
 //
 // Not Runway's "gemini_omni_flash_1.1" (runway-video-edit-proxy) and not Veo on Vertex
 // (vertexVeo.ts). The caller names gemini-omni-1.2-flash; nothing else is sent and nothing
@@ -10,8 +11,9 @@
 //   https://aistudio.google.com/docs/background-execution
 //   https://aistudio.google.com/docs/pricing
 //
-// Submit: POST https://generativelanguage.googleapis.com/v1beta/interactions, header x-goog-api-key.
-// Read:   GET  https://generativelanguage.googleapis.com/v1beta/interactions/{id}.
+// Control Center submit: POST video-providers-omni-generate with the Interactions body.
+// Control Center poll/download: POST video-providers-omni-status with { interactionId } or { fileUri }.
+// Google itself: POST /v1beta/interactions and GET /v1beta/interactions/{id}, header x-goog-api-key.
 // Body: model, input (text, or a list of {type:"text",text} / {type:"image",data,mime_type}),
 //   response_format {type:"video", aspect_ratio "9:16"|"16:9", duration "3s".."15s",
 //   resolution 360p|720p|1080p|4k}, generation_config.video_config.task, previous_interaction_id,
@@ -35,7 +37,9 @@ export const OMNI_RETIRED_MODEL = "gemini-omni-1.1-flash";
 /** Runway's edit model with a similar name. A different product on a different route. */
 export const RUNWAY_OMNI_MODEL = "gemini_omni_flash_1.1";
 
-export const OMNI_ENV_KEY = "GEMINI_API_KEY";
+export const OMNI_CC_URL_KEY = "CONTROL_CENTER_URL";
+export const OMNI_CC_PROXY_KEY = "AVT_PROXY_KEY";
+export const OMNI_CC_GEMINI_KEY = "Frost_Gemini";
 export const OMNI_API_BASE = "https://generativelanguage.googleapis.com/v1beta";
 
 /** provider_jobs.external_job_id = this prefix + Google's interaction id. */
@@ -528,19 +532,24 @@ export function omniErrorMessage(payload: unknown, status: number): string {
 
 export function readOmniEnv(
   get: (name: string) => string | undefined,
-): { ok: true; key: string } | { ok: false; missing: string[]; detail: string } {
-  const key = text(get(OMNI_ENV_KEY));
-  if (!key) {
+): { ok: true; url: string; key: string } | { ok: false; missing: string[]; detail: string } {
+  const url = text(get(OMNI_CC_URL_KEY));
+  const key = text(get(OMNI_CC_PROXY_KEY));
+  const missing = [
+    ...(url ? [] : [OMNI_CC_URL_KEY]),
+    ...(key ? [] : [OMNI_CC_PROXY_KEY]),
+  ];
+  if (missing.length) {
     return {
       ok: false,
-      missing: [OMNI_ENV_KEY],
-      detail: `Gemini Omni needs ${OMNI_ENV_KEY} in AVT's Lovable Cloud secrets (the paid Gemini API key). Nothing was sent.`,
+      missing,
+      detail: `Gemini Omni needs ${missing.join(" and ")} in AVT's Lovable Cloud secrets so AVT can reach Control Center. The Gemini key stays on Control Center as ${OMNI_CC_GEMINI_KEY}. Nothing was sent.`,
     };
   }
-  return { ok: true, key };
+  return { ok: true, url: url!, key: key! };
 }
 
-/** A Files API download link Google may return. Only that host gets the key. */
+/** A Files API download link Google may return. AVT asks Control Center to fetch only that host. */
 export function isGeminiFileUri(value: string): boolean {
   try {
     const url = new URL(value);
