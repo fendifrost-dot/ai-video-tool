@@ -7,6 +7,7 @@ import {
   guideIdOf,
   guidePreflight,
   guideRefusal,
+  guideShapeGaps,
   guideTraceGaps,
 } from "./guide.ts";
 import {
@@ -481,5 +482,23 @@ describe("what an outside caller is shown of montage-shot (the avt-mcp catalog)"
     expect(doc?.notes).toContain("`guide: { assetId }` with `continuous`");
     expect(doc?.notes).toContain("Auth: the caller's user JWT");
     expect(doc?.notes.endsWith("…")).toBe(false);
+  });
+});
+
+describe("a guide of another shape than the project", () => {
+  const base = { id: "g", bucket: "b", path: "p.mp4", seconds: 6, sha256: null, setId: null, planRevision: null, editRenderId: null, madeBy: null };
+  it("is said before the spend when its size is on the record", () => {
+    expect(guideShapeGaps({ ...base, width: 1280, height: 720 }, "9:16")[0]).toMatch(/^the guide is 1280 by 720 and the clip is asked in 9:16/);
+    expect(guideShapeGaps({ ...base, width: 720, height: 1280 }, "16:9")).toHaveLength(1);
+  });
+  it("is quiet when the shapes match or the size is not on the record", () => {
+    expect(guideShapeGaps({ ...base, width: 1920, height: 1080 }, "16:9")).toEqual([]);
+    expect(guideShapeGaps({ ...base, width: 720, height: 1280 }, "9:16")).toEqual([]);
+    expect(guideShapeGaps(base, "16:9")).toEqual([]);
+  });
+  it("reads the size off the guide render's record", () => {
+    const got = guideFromRow({ id: "a", project_id: "P", file_url: "x.mp4", duration_seconds: 6, metadata_json: { width: 1280, height: 720 } }, "P");
+    expect(got.ok && got.guide.width).toBe(1280);
+    expect(got.ok && got.guide.height).toBe(720);
   });
 });

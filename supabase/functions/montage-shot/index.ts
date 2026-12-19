@@ -49,6 +49,7 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import {
+  clipAspect,
   planBrollMontage,
   planContinuous,
   planGuided,
@@ -65,7 +66,7 @@ import type { FaceWords } from "../_shared/montagePrompt.ts";
 import { continuousSeconds, continuousSongStart, lyricsInTake, type TakeLyric } from "../_shared/continuousPrompt.ts";
 import { sliceVocals } from "../_shared/vocalSlice.ts";
 import { GUIDE_METHOD_ID } from "../_shared/guidePrompt.ts";
-import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal, guideTraceGaps } from "./guide.ts";
+import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal, guideShapeGaps, guideTraceGaps } from "./guide.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -638,7 +639,7 @@ serve(async (req) => {
   if (body.methodId && !guide) settingsRow.method_id = body.methodId;
   if (body.methodId === "recipe-f-silent-broll" && !guide) settingsRow.method_version = 1;
   const preflight = guide
-    ? guidePreflight(body.methodId, body.preflight, [...(plan.deviations ?? []), ...guideTraceGaps(guide)], plan.estimateUsd)
+    ? guidePreflight(body.methodId, body.preflight, [...(plan.deviations ?? []), ...guideTraceGaps(guide), ...guideShapeGaps(guide, clipAspect(project.aspect_ratio))], plan.estimateUsd)
     : plan.references
     ? { ...(body.preflight ?? {}), references: plan.references }
     : body.preflight ?? null;

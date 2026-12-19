@@ -178,7 +178,9 @@ class Camera(unittest.TestCase):
         self.assertEqual(GG.check_guide(guide()), (25, 0))
         self.assertEqual(GG.size_of(guide()), (720, 1280))
         self.assertEqual(GG.size_of(guide(size="1080x1920")), (1080, 1920))
-        for bad in ({"version": 2}, {"frames": 0}, {"frames": GG.MAX_FRAMES + 1}, {"frames": 2.5}, {"size": "1920x1080"}, {"camera": {"keys": []}}, {"camera": {"keys": [{}] * (GG.MAX_KEYS + 1)}},
+        self.assertEqual(GG.size_of(guide(size="1920x1080")), (1920, 1080))
+        self.assertEqual(GG.size_of(guide(size="1280x720")), (1280, 720))
+        for bad in ({"version": 2}, {"frames": 0}, {"frames": GG.MAX_FRAMES + 1}, {"frames": 2.5}, {"size": "1080x1080"}, {"camera": {"keys": []}}, {"camera": {"keys": [{}] * (GG.MAX_KEYS + 1)}},
                     {"camera": {"keys": [{}], "interpolation": "bezier"}}, {"people": [{"name": "a", "kind": "robot"}]}, {"people": [{"name": "a", "kind": "stand_in"}, {"name": "A", "kind": "stand_in"}]},
                     {"people": [{"name": "p%d" % i, "kind": "stand_in"} for i in range(GG.MAX_PEOPLE + 1)]}):
             with self.assertRaises(ValueError, msg=str(bad)):

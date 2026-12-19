@@ -103,7 +103,9 @@ describe("a guide that passes", () => {
     expect(worker.validateGuide(guide({ size: "1080x1920" })).counts).toMatchObject({ width: 1080, height: 1920 });
     expect(worker.guideSize(guide({ size: "1080x1920" }))).toEqual([1080, 1920]);
     expect(worker.guideSize(guide())).toEqual([720, 1280]);
-    expect(Object.keys(worker.GUIDE_SIZES)).toEqual(["720x1280", "1080x1920"]);
+    expect(Object.keys(worker.GUIDE_SIZES)).toEqual(["720x1280", "1080x1920", "1280x720", "1920x1080"]);
+    expect(worker.guideSize(guide({ size: "1920x1080" }))).toEqual([1920, 1080]);
+    expect(worker.validateGuide(guide({ size: "1280x720" })).counts).toMatchObject({ width: 1280, height: 720 });
   });
 
   it("may have no people, a moving stand-in, a shake, and keys that give a heading", () => {
@@ -152,7 +154,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["half a frame", guide({ frames: 12.5 }), /^frames must be a whole number/],
     ["more frames than the cap", guide({ frames: 481 }), /^frames must be between 1 and 480/],
     ["no frame at all", guide({ frames: 0 }), /^frames must be between 1 and 480/],
-    ["a size that is not one of the two", guide({ size: "1920x1080" }), /^size must be one of 720x1280, 1080x1920$/],
+    ["a size that is not one of the four", guide({ size: "1080x1080" }), /^size must be one of 720x1280, 1080x1920, 1280x720, 1920x1080$/],
     ["a size from the prototype chain", guide({ size: "constructor" }), /^size must be one of/],
     ["no camera", guide({ camera: undefined }), /^camera is missing$/],
     ["no keys", guide({ camera: {} }), /^camera\.keys is missing$/],

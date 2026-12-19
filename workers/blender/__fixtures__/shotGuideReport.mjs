@@ -100,7 +100,7 @@ export const guideLeftOut = (spec = guideSpec()) => {
 export function guideReport(spec = guideSpec(), over = {}) {
   const frames = spec.frames;
   const leftOut = guideLeftOut(spec);
-  const [width, height] = spec.size === "1080x1920" ? [1080, 1920] : [720, 1280];
+  const [width, height] = { "1080x1920": [1080, 1920], "1280x720": [1280, 720], "1920x1080": [1920, 1080] }[spec.size] ?? [720, 1280];
   const keys = spec.camera.keys;
   const numbers = Array.from({ length: frames }, (_, i) => i + 1);
   const at = numbers.map((n) => round(along(keys, n, (k) => k.at)));

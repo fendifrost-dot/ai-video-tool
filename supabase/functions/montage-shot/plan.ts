@@ -734,6 +734,9 @@ export type GuideFacts = {
   /** The AVT job that rendered it, and that job's method, when the record carries them. */
   editRenderId: string | null;
   madeBy: string | null;
+  /** The clip's frame size when its record carries one (the guide render files width and height). */
+  width?: number | null;
+  height?: number | null;
 };
 
 /** Seedance 2.5 list price, piece by piece (montagePrompt seedanceUsd is the rule; this shows its working). */

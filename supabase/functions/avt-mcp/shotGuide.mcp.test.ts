@@ -117,7 +117,7 @@ describe("shot guide mcp tools", () => {
     expect(save.inputSchema.required).toEqual(["project_id", "name", "guide"]);
     expect(save.description).toMatch(/Nothing is rendered by this call/);
     expect(save.description).toMatch(/No framing rule, distance or cap on a move is applied/);
-    expect(save.description).toMatch(/720x1280 or 1080x1920; 720x1280 when left out/);
+    expect(save.description).toMatch(/720x1280 or 1080x1920 or 1280x720 or 1920x1080; 720x1280 when left out/);
     expect(save.description).toMatch(/1 to 480 at 24 fps/);
     expect(save.description).toMatch(/its limbs do not animate/);
     // the card is said for what it is, with its limit, wherever it is offered

@@ -631,10 +631,10 @@ def sky_sample_frames(frames):
 def sky_smooth_top(lab):
     """The smooth part of the top SKY_TOP of a plate frame, as a boolean picture of that band: where the
     lightness, blurred a little, changes by less than SKY_SMOOTH from one pixel to the next (measured as at
-    1080 wide, so the same picture gives the same answer at any size), taken in by a few pixels so that a speck
+    1080 on the short side, so the same picture gives the same answer at any size and either shape), taken in by a few pixels so that a speck
     of flat colour inside a texture does not count."""
     height, width = lab.shape[:2]
-    at = width / 1080.0
+    at = min(width, height) / 1080.0
     top = max(1, int(round(height * SKY_TOP)))
     light = blur(np.ascontiguousarray(lab[..., 0]), SKY_SMOOTH_BLUR * at)
     change = np.hypot(cv2.Sobel(light, cv2.CV_32F, 1, 0, ksize=3, scale=0.125), cv2.Sobel(light, cv2.CV_32F, 0, 1, ksize=3, scale=0.125)) * at
@@ -683,7 +683,7 @@ def measure_sky(plate_dir, shown, width, height):
 def sky_key(lab, measured, reach, width):
     """The soft colour key of one plate frame, 0..1: how near each pixel's colour is to the measured sky colour.
     Distance = sqrt(da^2 + db^2 + SKY_LIGHTNESS x dL^2); 1 within SKY_INNER of the reach, falling smoothly to 0
-    at the reach; then blurred SKY_BLUR px (at 1080 wide). Colour alone, the same rule on every frame."""
+    at the reach; then blurred SKY_BLUR px (at 1080 on the short side: `width` is the frame's short side). Colour alone, the same rule on every frame."""
     far = np.sqrt((lab[..., 1] - measured[1]) ** 2 + (lab[..., 2] - measured[2]) ** 2 + SKY_LIGHTNESS * (lab[..., 0] - measured[0]) ** 2)
     t = np.clip((reach - far) / (reach * (1.0 - SKY_INNER)), 0.0, 1.0)
     return np.clip(blur((t * t * (3.0 - 2.0 * t)).astype(np.float32), SKY_BLUR * width / 1080.0), 0.0, 1.0)
@@ -698,7 +698,7 @@ def sky_shift(plate, sky):
     if sky is None:
         return plate, None
     lab = rgb_to_lab(plate)
-    key = sky_key(lab, sky["measured"], sky["reach"], plate.shape[1])
+    key = sky_key(lab, sky["measured"], sky["reach"], min(plate.shape[0], plate.shape[1]))
     move = (np.asarray(sky["target"], np.float32) - np.asarray(sky["measured"], np.float32)) * np.float32(sky["amount"])
     reached = key > 0
     out = plate.copy()
@@ -1187,7 +1187,7 @@ def sky_record(settings, measure, sky, touched_px, full_px, frames, width, heigh
         "target_lab": sky["target"],
         "shift_lab": [round((t - m) * settings["sky_amount"], 2) for t, m in zip(sky["target"], sky["measured"])],
         "key": {"distance": f"sqrt(da^2 + db^2 + {SKY_LIGHTNESS:g} x dL^2) from the measured sky colour, in CIE Lab", "full_within": round(SKY_INNER * settings["sky_reach"], 3), "none_at": settings["sky_reach"],
-                "blur_px": round(SKY_BLUR * width / 1080.0, 3), "what": "a key on colour alone, the same rule on every frame: not a shape found frame by frame"},
+                "blur_px": round(SKY_BLUR * min(width, height) / 1080.0, 3), "what": "a key on colour alone, the same rule on every frame: not a shape found frame by frame"},
         "touched": {"what": f"the share of the plate's pixels the key touched on every guide frame (a key of {SKY_TOUCHED:g} or more: the pixel moved by a hundredth of the shift or more), and the share it took fully (a key of 1)",
                     "share": share, "share_full": [round(v / pixels, 5) for v in full_px],
                     "share_at": {"first": share[0], "middle": share[middle - 1], "last": share[-1]}, "share_least": min(share), "share_most": max(share)},

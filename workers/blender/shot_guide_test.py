@@ -465,7 +465,7 @@ class RefusesABadGuide(unittest.TestCase):
         card = {"name": "him", "kind": "take_card", "at": [0, 0, 0], "heading": 0, "height": 1.6, "take_asset_id": TAKE_ID, "matte_asset_id": MATTE_ID, "start_frame": 1, "count": 2}
         keys = base_guide()["camera"]["keys"]
         self.refused("version", base_guide(version=2, people=[]), "guide version 1")
-        self.refused("size", base_guide(size="1920x1080", people=[]), "size is not one of")
+        self.refused("size", base_guide(size="1080x1080", people=[]), "size is not one of")
         self.refused("frames", base_guide(frames=481, people=[]), "frames")
         self.refused("key_order", base_guide(people=[], camera={"keys": [keys[1], keys[0]]}), "does not come after")
         self.refused("mixed", base_guide(people=[], camera={"keys": [keys[0], {"frame": 4, "at": [0, -2, 1], "heading": 0, "focal": 50}]}), "mix look_at")
