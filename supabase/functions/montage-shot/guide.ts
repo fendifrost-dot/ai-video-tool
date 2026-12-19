@@ -133,7 +133,6 @@ export function guideRefusal(input: { continuous: boolean; withHim: boolean; ref
   return null;
 }
 
-/** What a guide's record does not carry of the trace to the built set, in words; empty when it carries all of it. */
 /**
  * A guide whose frame is not the shape the clip is asked in (the project's aspect). Seedance makes the clip in the
  * project's shape whatever the guide is, and the mask-in later refuses a plate of another shape than its guide, so
@@ -151,6 +150,7 @@ export function guideShapeGaps(guide: GuideFacts, aspect: string): string[] {
   ];
 }
 
+/** What a guide's record does not carry of the trace to the built set, in words; empty when it carries all of it. */
 export function guideTraceGaps(guide: GuideFacts): string[] {
   const missing = [guide.setId == null ? "built set id" : "", guide.planRevision == null ? "plan revision" : "", guide.sha256 == null ? "sha256" : ""].filter(Boolean);
   if (missing.length === 0) return [];
