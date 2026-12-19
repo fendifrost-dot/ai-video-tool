@@ -15,7 +15,7 @@ import { acceptDownloadHeaders, DOWNLOAD_MAX_BYTES, readBounded } from "./dressC
 import { isGeminiDownloadUrl, veoIngestTarget, veoInlineExceeded, VEO_INLINE_LIMIT } from "./veoDelivery.ts";
 import { isVertexOperationName, readVertexEnv } from "./vertexVeo.ts";
 import { downloadVertexVideo } from "./vertexVeoClient.ts";
-import { isOmniJobId, readOmniEnv } from "./geminiOmni.ts";
+import { isOmniJobId } from "./geminiOmni.ts";
 import { downloadOmniVideo } from "./geminiOmniClient.ts";
 
 export type IngestRow = {
@@ -97,10 +97,9 @@ export async function ingestOne(
     bytes = downloaded.bytes;
     contentType = downloaded.contentType || contentType;
   } else if (row.provider === "gemini" && isOmniJobId(row.external_job_id)) {
-    // Gemini Omni: the clip is read from the interaction on the Gemini API with AVT's own key.
-    const omni = readOmniEnv((name) => Deno.env.get(name));
-    if (!omni.ok) throw new Error(omni.detail);
-    const downloaded = await downloadOmniVideo(omni.key, row.external_job_id);
+    // Gemini Omni: Control Center reads the interaction (Frost_Gemini stays there) and returns the clip.
+    if (!ccUrl || !ccKey) throw new Error("Control Center is not configured");
+    const downloaded = await downloadOmniVideo({ url: ccUrl, key: ccKey }, row.external_job_id);
     bytes = downloaded.bytes;
     contentType = downloaded.contentType || contentType;
   }
