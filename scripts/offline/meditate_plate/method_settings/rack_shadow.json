@@ -1,0 +1,11 @@
+{
+  "density": 0.25,
+  "soft_deg": 1.5,
+  "ao": 0.45,
+  "ao_back_m": 0.3,
+  "ao_front_m": 0.18,
+  "lit_stone": 0.72,
+  "strip_below_px": 14,
+  "strip_feather_px": 6,
+  "jpeg_quality": 97
+}

@@ -1,0 +1,9 @@
+{
+  "method": "verse_v1e",
+  "note": "second_half_root is a COPY of /workspace/partnership/second_half with every LOCK_v1e.json input in place.",
+  "free_settings": {
+    "second_half_root": "partnership_copy/second_half",
+    "output": "out/v1e_lossless.mp4",
+    "stills_dir": "out/v1e_stills"
+  }
+}

@@ -1,0 +1,215 @@
+{
+ "method": "rap_6547",
+ "camera": "6547",
+ "fps": 24,
+ "frame": [
+  2160,
+  3840
+ ],
+ "song_offset_frames": 435,
+ "beeble_crop": [
+  436,
+  1400,
+  1152,
+  2048
+ ],
+ "decorate": {
+  "crop": [
+   450,
+   2650,
+   1550,
+   3350
+  ],
+  "v_lo": 36.0,
+  "v_hi": 56.0,
+  "check_frames": [
+   [
+    840,
+    1
+   ],
+   [
+    851,
+    12
+   ],
+   [
+    863,
+    24
+   ]
+  ]
+ },
+ "upload": {
+  "part_frames": 84,
+  "min_tail_frames": 12,
+  "crf": 13
+ },
+ "matte": {
+  "blur": 1.2,
+  "earring_at": [
+   1173,
+   2160
+  ],
+  "earring_radius": 26,
+  "search_first": 140,
+  "search": 14,
+  "earring_min_score": 0.9,
+  "foot_row": 3060.0,
+  "foot_ramp": 20.0
+ },
+ "place": {
+  "plate": "2160,3840,3128.9,1080,1852",
+  "depth": "2.2461",
+  "x": "1010",
+  "lens_height": "1.0"
+ },
+ "relight": {
+  "light": {
+   "sun": [
+    0.166,
+    0.766,
+    -0.621
+   ],
+   "ratio": 6.7,
+   "bounce": 0.2,
+   "face": 0.85,
+   "rim": 1.0,
+   "rim_dir": [
+    0.5,
+    0.77
+   ],
+   "low_scale": 1.0,
+   "sun_colour": [
+    0.85,
+    1.0,
+    1.14
+   ],
+   "sky_colour": [
+    1.1,
+    1.0,
+    0.95
+   ],
+   "bounce_colour": [
+    0.81,
+    1.0,
+    1.1
+   ]
+  },
+  "geometry": {
+   "crop": [
+    436,
+    1400,
+    1152,
+    2048
+   ],
+   "focal_4k_px": 3128.9,
+   "cx_4k": 1080.0,
+   "cy_4k": 1852.0,
+   "body_depth_m": 2.53,
+   "lap_row": 1455.0,
+   "bulge_top_row": 1230
+  }
+ },
+ "grade": {
+  "cushion_top_row": 2800,
+  "crop": [
+   436,
+   1400,
+   1152,
+   2048
+  ]
+ },
+ "card": {
+  "H": "1.0",
+  "tilt_cam": "0",
+  "prow": "926",
+  "pct": "200",
+  "interp": "Cubic",
+  "fg_s": "2.2461",
+  "fg_fold": "2.53,1572,1455",
+  "fg_scale": "0.9,-0.0402,-1.0,-2.5414",
+  "track": "5.682,1965.31;1098.3,1897.182;966.192,-18.721;-98.046,45.901",
+  "racks_depth_m": "6.03"
+ },
+ "finish": {
+  "scene_gain_bgr": [
+   0.679,
+   0.724,
+   0.701
+  ],
+  "white": "163,161,157",
+  "ppm": "1190",
+  "eye": "0.8",
+  "exposure": "0",
+  "wall_depth": "12",
+  "f_stop": 11,
+  "wrap": 0.15,
+  "softness_px": 0,
+  "grain": 1.7,
+  "vignette": "0.15",
+  "edge_tween_px": 6,
+  "edge_colour_from_inside_px": 3.0,
+  "phone": {
+   "b": "25M",
+   "maxrate": "27M",
+   "bufsize": "50M"
+  }
+ },
+ "perfmatch": {
+  "levers": {
+   "plate_gain_trim": 1.03,
+   "plate_gain_BGR": [
+    1.415,
+    1.359,
+    1.441
+   ],
+   "sky_gain_BGR": [
+    1.081,
+    1.011,
+    0.961
+   ],
+   "robe_chroma": 1.3,
+   "robe_luma_gain": 1.12,
+   "red_chroma": 1.11,
+   "cushion_luma": 1.18,
+   "near_sigma": 0.3,
+   "sky_sigma": 0.7,
+   "skin_da": -0.8,
+   "skin_db": 0.4,
+   "skin_contrast": 1.06,
+   "skin_spec": 0.8,
+   "wrap": 0.03,
+   "contact": 0.3,
+   "cast": 0.16
+  },
+  "fg_gain_rgb": [
+   1.18,
+   1.19,
+   1.03
+  ],
+  "below_gain_rgb": [
+   0.95,
+   0.96,
+   0.94
+  ],
+  "black_point": 8.0,
+  "head_band": 0.22,
+  "face_gain": 0.95,
+  "sky_ramp_rows": [
+   0.2,
+   0.36
+  ],
+  "grain_amp": 0.18,
+  "grain_seed": 1000,
+  "targets_from_Y2": {
+   "face_rgb": [
+    77,
+    56,
+    36
+   ],
+   "darkest5": 4
+  }
+ },
+ "checks": {
+  "crop_comp": "760:800:700:1900",
+  "crop_take": "760:800:780:1760"
+ }
+}

@@ -1,0 +1,124 @@
+{
+  "method": "closeup_split_full_v4",
+  "note": "The full_v4 values. Several inputs are not on the Studio or the T7; see README.",
+  "free_settings": {
+    "slots": [
+      [
+        "S1",
+        "v01.40",
+        1.4,
+        45,
+        116,
+        "v01.40",
+        1.386
+      ],
+      [
+        "S2",
+        "v06.62",
+        6.617,
+        199,
+        225,
+        "v06.62",
+        6.596
+      ],
+      [
+        "S3",
+        "v11.10",
+        11.1,
+        333,
+        446,
+        "v11.10",
+        11.096
+      ],
+      [
+        "S4",
+        "v18.73",
+        18.733,
+        566,
+        616,
+        "v18.73",
+        18.723
+      ],
+      [
+        "S5",
+        "v26.13",
+        26.133,
+        786,
+        840,
+        "v26.14",
+        26.139
+      ],
+      [
+        "S6",
+        "v30.13",
+        30.133,
+        905,
+        958,
+        "v30.13",
+        30.141
+      ],
+      [
+        "S7",
+        "v35.72",
+        35.717,
+        1073,
+        1120,
+        "v35.72",
+        35.725
+      ],
+      [
+        "S8",
+        "v41.53",
+        41.533,
+        1246,
+        1341,
+        "v41.53",
+        41.518
+      ]
+    ],
+    "closeup_frames": {
+      "v01.40": 69,
+      "v06.62": 37,
+      "v11.10": 98,
+      "v18.73": 57,
+      "v26.14": 57,
+      "v30.13": 57,
+      "v35.72": 52,
+      "v41.53": 90
+    },
+    "wide_frames": {
+      "v01.40": 69,
+      "v06.62": 37,
+      "v11.10": 98,
+      "v18.73": 57,
+      "v26.13": 57,
+      "v30.13": 57,
+      "v35.72": 52,
+      "v41.53": 90
+    },
+    "n_frames": 1402,
+    "strip_x0": 839.2,
+    "use_4k_wide": [
+      "v06.62",
+      "v18.73",
+      "v30.13",
+      "v35.72"
+    ],
+    "reference_closeup": "v26.14",
+    "v4lib_dir": "review_v4",
+    "cache_dir": "review_v4/work/cache",
+    "wide_windows": "review_v4/work/windows_v4_v4.json",
+    "face_model": "review_v4/work/yunet.onnx",
+    "base_timeline": "review_v4/hyenas_hype_review_v6c_preview.mp4",
+    "plan": "work/hy_plan.json",
+    "source_select_dir": "full_v1/work",
+    "wide4k_dir": "deliver_v3/test4k",
+    "wide1080_dir": "deliver_v3",
+    "closeup_dir": "closeup_v1/src",
+    "masks_override": {
+      "v35.72": "deliver_v3/test4k/tmp/masks720.npz"
+    },
+    "out_dir": "out/full_v4_rebuild",
+    "video_name": "hyenas_full_split3_video.mov"
+  }
+}

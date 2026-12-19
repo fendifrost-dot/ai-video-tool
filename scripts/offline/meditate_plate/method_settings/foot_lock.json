@@ -1,0 +1,25 @@
+{
+  "matte_threshold_16bit": 32768,
+  "search_px": 120,
+  "columns": 8,
+  "column_margin_left": 15,
+  "column_margin_right": 40,
+  "report_frames": [
+    1,
+    12,
+    24,
+    36,
+    48,
+    60,
+    72,
+    84,
+    96,
+    108,
+    120,
+    144,
+    168,
+    192
+  ],
+  "texture_blur_px": 1.5,
+  "match_min": 0.5
+}

@@ -1,0 +1,15 @@
+{
+  "fps": 24,
+  "half_filter": "scale=1080:1080,crop=1080:960:0:60,setsar=1,fps=24",
+  "line_filter": "drawbox=x=0:y=958:w=1080:h=4:color=white@0.9:t=fill",
+  "full_size": "1080:1920",
+  "top_snap_margin_s": 0.6,
+  "bottom_after_top_s": 0.3,
+  "full_snap_margin_s": 1.0,
+  "pad_clone_s": 2,
+  "reverse_crf": 18,
+  "segment_crf": 18,
+  "final_crf": 20,
+  "final_preset": "veryfast",
+  "audio_bitrate": "256k"
+}

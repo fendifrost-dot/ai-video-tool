@@ -1,0 +1,17 @@
+{
+  "method": "lift_comp",
+  "note": "The c033 lift test of 13 Nov 2026.",
+  "free_settings": {
+    "putback": "putback720r/c033_body_only_swap.mp4",
+    "alpha": "lift_alpha_720.mp4",
+    "plate": "plate_clean.png",
+    "close_from_row": 680,
+    "scale": 1.2255,
+    "offset": [
+      418,
+      348
+    ],
+    "still_frame": 48,
+    "out_dir": "out/lift_comp"
+  }
+}
