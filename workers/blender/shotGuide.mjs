@@ -25,7 +25,7 @@ export const GUIDE_FPS = 24;
 export const TAKE_FPS_TOLERANCE = 0.05;
 
 /** The two frames a guide renders at. A guide cannot name any other size. */
-export const GUIDE_SIZES = { "720x1280": [720, 1280], "1080x1920": [1080, 1920] };
+export const GUIDE_SIZES = { "720x1280": [720, 1280], "1080x1920": [1080, 1920], "1280x720": [1280, 720], "1920x1080": [1920, 1080] };
 export const GUIDE_DEFAULT_SIZE = "720x1280";
 export const GUIDE_INTERPOLATIONS = ["linear", "smooth"];
 export const PERSON_KINDS = ["stand_in", "take_card"];

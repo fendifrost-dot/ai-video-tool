@@ -78,6 +78,11 @@ named no blood; the clip drew a red wound on his chest once he lay face up (fram
 turns him away from the camera as he falls and says "His robe stays clean white: no red, no stain, no blood, no
 wound". Say it in the action text of every shot where someone is struck.
 
+**A guide may be 16:9.** `size` is `720x1280` or `1080x1920` (9:16), or `1280x720` or `1920x1080` (16:9, added
+19 Dec 2026 for Choose My Enemies Wisely, a widescreen video). The focal stays on the frame's height in both, so on a
+16:9 guide a given `focal` shows more width than the same number on a full-frame stills camera: 24 mm here is about
+as wide across as 13.5 mm on full frame.
+
 **The guide camera's focal is on the frame's HEIGHT.** A guide's `focal` is millimetres on a 36 mm sensor fitted
 to the frame's height (`workers/blender/shot_guide.py`, sensor fit vertical), also for a 9:16 frame. A take
 camera's own lens in guide terms is `focal_px / take_height_px x 36`: camera 6547 is 29.3 mm and camera 6550 is
