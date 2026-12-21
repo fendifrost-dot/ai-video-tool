@@ -3,10 +3,12 @@ import { OMNI_MODEL, planOmniVideo } from "./geminiOmni.ts";
 import {
   decodeOmniBase64,
   downloadOmniVideo,
+  fetchOmniVideo,
   pollOmniJob,
   probeOmniKey,
   submitOmniVideo,
 } from "./geminiOmniClient.ts";
+import { OMNI_VIDEO_MAX_BYTES } from "./geminiOmni.ts";
 import type { ControlCenterCall, ControlCenterConfig } from "./controlCenterClient.ts";
 
 const CC: ControlCenterConfig = { url: "https://cc.example", key: "proxy-key-not-real" };
@@ -23,7 +25,9 @@ function plan(extra: Record<string, unknown> = {}) {
   return out.plan;
 }
 
-function ccCall(handler: (call: ControlCenterCall) => { httpStatus: number; payload: Record<string, unknown> }) {
+function ccCall(
+  handler: (call: ControlCenterCall) => { httpStatus: number; payload: Record<string, unknown> },
+) {
   return vi.fn(async (_config: ControlCenterConfig, call: ControlCenterCall) => handler(call));
 }
 
@@ -31,7 +35,13 @@ describe("probeOmniKey", () => {
   it("asks Control Center with dryRun and reflects Frost_Gemini", async () => {
     const call = ccCall(() => ({
       httpStatus: 200,
-      payload: { ok: true, dryRun: true, billed: false, keyConfigured: false, keyMissing: ["Frost_Gemini"] },
+      payload: {
+        ok: true,
+        dryRun: true,
+        billed: false,
+        keyConfigured: false,
+        keyMissing: ["Frost_Gemini"],
+      },
     }));
     await expect(probeOmniKey(CC, call)).resolves.toEqual({
       keyConfigured: false,
@@ -97,7 +107,9 @@ describe("submitOmniVideo", () => {
 
   it("refuses an answer without an interaction id", async () => {
     const call = ccCall(() => ({ httpStatus: 200, payload: { ok: true, status: "in_progress" } }));
-    await expect(submitOmniVideo(CC, plan(), {}, null, META, call)).rejects.toThrow(/no interaction id/);
+    await expect(submitOmniVideo(CC, plan(), {}, null, META, call)).rejects.toThrow(
+      /no interaction id/,
+    );
   });
 
   it("refuses an interaction started on another model", async () => {
@@ -110,7 +122,9 @@ describe("submitOmniVideo", () => {
         interaction: { id: "v1_abc", status: "in_progress", model: "veo-3.1-generate-001" },
       },
     }));
-    await expect(submitOmniVideo(CC, plan(), {}, null, META, call)).rejects.toThrow(/was not recorded/);
+    await expect(submitOmniVideo(CC, plan(), {}, null, META, call)).rejects.toThrow(
+      /was not recorded/,
+    );
   });
 });
 
@@ -188,7 +202,9 @@ describe("downloadOmniVideo", () => {
       httpStatus: 200,
       payload: { ok: true, interaction: done({ uri: "https://evil.example/v1beta/files/x" }) },
     }));
-    await expect(downloadOmniVideo(CC, "gemini-omni:v1_abc", call)).rejects.toThrow(/will not fetch/);
+    await expect(downloadOmniVideo(CC, "gemini-omni:v1_abc", call)).rejects.toThrow(
+      /will not fetch/,
+    );
     expect(call).toHaveBeenCalledTimes(1);
   });
 
@@ -200,7 +216,9 @@ describe("downloadOmniVideo", () => {
         interaction: { id: "v1_abc", status: "failed", error: { message: "blocked by safety" } },
       },
     }));
-    await expect(downloadOmniVideo(CC, "gemini-omni:v1_abc", call)).rejects.toThrow("blocked by safety");
+    await expect(downloadOmniVideo(CC, "gemini-omni:v1_abc", call)).rejects.toThrow(
+      "blocked by safety",
+    );
   });
 
   it("does not download an unfinished clip", async () => {
@@ -215,5 +233,56 @@ describe("downloadOmniVideo", () => {
 describe("decodeOmniBase64", () => {
   it("round-trips bytes", () => {
     expect(new TextDecoder().decode(decodeOmniBase64(btoa("hello")))).toBe("hello");
+  });
+});
+
+describe("fetchOmniVideo", () => {
+  it("downloads an mp4 and encodes it without a stack overflow", async () => {
+    const bytes = new Uint8Array(40_000).fill(7);
+    const http = (async () =>
+      new Response(bytes, {
+        headers: { "content-type": "video/mp4", "content-length": String(bytes.length) },
+      })) as typeof fetch;
+    const out = await fetchOmniVideo("https://cdn.example/clip.mp4", "video/mp4", http);
+    expect(out.ok).toBe(true);
+    if (out.ok) {
+      expect(out.mimeType).toBe("video/mp4");
+      expect(out.base64.length).toBeGreaterThan(1000);
+    }
+  });
+
+  it("refuses a clip over the inline cap", async () => {
+    const http = (async () =>
+      new Response(new Uint8Array([1, 2, 3]), {
+        headers: {
+          "content-type": "video/mp4",
+          "content-length": String(OMNI_VIDEO_MAX_BYTES + 1),
+        },
+      })) as typeof fetch;
+    await expect(
+      fetchOmniVideo("https://cdn.example/clip.mp4", "video/mp4", http),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: "video_too_large",
+    });
+  });
+
+  it("refuses a non-video type and a blocked URL", async () => {
+    const http = (async () =>
+      new Response(new Uint8Array([1]), {
+        headers: { "content-type": "image/png" },
+      })) as typeof fetch;
+    await expect(
+      fetchOmniVideo("https://cdn.example/clip.mp4", "video/mp4", http),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: "not_a_video",
+    });
+    await expect(
+      fetchOmniVideo("http://cdn.example/clip.mp4", "video/mp4", http),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: "video_url_refused",
+    });
   });
 });

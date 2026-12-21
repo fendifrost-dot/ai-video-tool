@@ -13,6 +13,7 @@ import {
   omniJobId,
   omniStatusEnvelope,
   omniUsdPerSecond,
+  omniVideoInputUsd,
   planOmniVideo,
   readOmniEnv,
   redactOmniBody,
@@ -132,6 +133,42 @@ describe("planOmniVideo", () => {
     });
   });
 
+  it("plans a video edit for 3 to 15 s and prices the source clip input", () => {
+    const p = plan({ hasVideo: true, duration: 15, videoInputSeconds: 8 });
+    expect(p.mode).toBe("video_edit");
+    expect(p.video).toBe(true);
+    expect(p.durationSeconds).toBe(15);
+    expect(p.videoInputSeconds).toBe(8);
+    expect(omniVideoInputUsd(8)).toBeCloseTo(0.003156, 6);
+    expect(p.estimatedUsd).toBeCloseTo(0.0695 * 15 + omniVideoInputUsd(8), 3);
+    expect(p.priceNote).toMatch(/source clip input/);
+    expect(plan({ hasVideo: true, duration: 3 }).mode).toBe("video_edit");
+    expect(planOmniVideo({ ...base, hasVideo: true, duration: 16 })).toMatchObject({
+      ok: false,
+      error: "invalid_duration",
+    });
+    expect(planOmniVideo({ ...base, hasVideo: true, videoInputSeconds: 16 })).toMatchObject({
+      ok: false,
+      error: "video_too_long",
+    });
+  });
+
+  it("keeps a video edit exclusive of frames and extension, and allows reference images", () => {
+    expect(plan({ hasVideo: true, referenceCount: 2 }).mode).toBe("video_edit");
+    expect(planOmniVideo({ ...base, hasVideo: true, hasStart: true })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(planOmniVideo({ ...base, hasVideo: true, hasStart: true, hasEnd: true })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(planOmniVideo({ ...base, hasVideo: true, continues: true })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_extend",
+    });
+  });
+
   it("refuses an unknown aspect or resolution", () => {
     expect(planOmniVideo({ ...base, aspectRatio: "1:1" })).toMatchObject({
       ok: false,
@@ -191,6 +228,57 @@ describe("buildOmniBody", () => {
     expect(body.generation_config).toEqual({ video_config: { task: "reference_to_video" } });
   });
 
+  it("sends a source video then the prompt as a video edit", () => {
+    const clip = { base64: "AAAA", mimeType: "video/mp4" as const };
+    const body = buildOmniBody(plan({ hasVideo: true, duration: 6 }), { video: clip }, null);
+    expect(body.input).toEqual([
+      { type: "video", data: "AAAA", mime_type: "video/mp4" },
+      { type: "text", text: base.prompt },
+    ]);
+    expect(body.generation_config).toEqual({ video_config: { task: "edit" } });
+    expect(body.response_format).toMatchObject({ duration: "6s" });
+  });
+
+  it("sends reference images after the source video on a video edit", () => {
+    const clip = { base64: "AAAA", mimeType: "video/quicktime" as const };
+    const body = buildOmniBody(
+      plan({ hasVideo: true, referenceCount: 1 }),
+      { video: clip, references: [img] },
+      null,
+    );
+    expect(body.input).toEqual([
+      { type: "video", data: "AAAA", mime_type: "video/quicktime" },
+      { type: "image", data: "QUJD", mime_type: "image/png" },
+      { type: "text", text: base.prompt },
+    ]);
+    expect(body.generation_config).toEqual({ video_config: { task: "edit" } });
+  });
+
+  it("shows a dry-run video marker and redacts the bytes on a paid body", () => {
+    const dry = buildOmniBody(
+      plan({ hasVideo: true }),
+      {
+        video: {
+          base64: "<video: asset ecb4f589-8607-49a6-8cb3-145f2e286df6>",
+          mimeType: "video/mp4",
+        },
+      },
+      null,
+    );
+    expect((dry.input as { data?: string }[])[0].data).toBe(
+      "<video: asset ecb4f589-8607-49a6-8cb3-145f2e286df6>",
+    );
+    const paid = redactOmniBody(
+      buildOmniBody(
+        plan({ hasVideo: true }),
+        { video: { base64: "A".repeat(400), mimeType: "video/mp4" } },
+        null,
+      ),
+    );
+    expect(JSON.stringify(paid)).not.toContain("AAAA");
+    expect((paid.input as { data?: string }[])[0].data).toBe("<300 bytes>");
+  });
+
   it("extends from the earlier interaction", () => {
     const body = buildOmniBody(plan({ continues: true, duration: 5 }), {}, "v1_abc");
     expect(body.previous_interaction_id).toBe("v1_abc");
@@ -201,6 +289,10 @@ describe("buildOmniBody", () => {
   it("refuses bytes that do not match the plan", () => {
     expect(() => buildOmniBody(plan({ hasStart: true }), {}, null)).toThrow();
     expect(() => buildOmniBody(plan({ referenceCount: 2 }), { references: [img] }, null)).toThrow();
+    expect(() => buildOmniBody(plan({ hasVideo: true }), {}, null)).toThrow();
+    expect(() =>
+      buildOmniBody(plan(), { video: { base64: "AAAA", mimeType: "video/mp4" } }, null),
+    ).toThrow();
   });
 
   it("redacts image bytes for a dry run", () => {
@@ -342,7 +434,11 @@ describe("readOmniEnv", () => {
     expect(readOmniEnv(() => "  ")).toMatchObject({ ok: false });
     expect(
       readOmniEnv((n) =>
-        n === OMNI_CC_URL_KEY ? "https://cc.example" : n === OMNI_CC_PROXY_KEY ? "k-123" : undefined,
+        n === OMNI_CC_URL_KEY
+          ? "https://cc.example"
+          : n === OMNI_CC_PROXY_KEY
+            ? "k-123"
+            : undefined,
       ),
     ).toEqual({
       ok: true,
