@@ -13,6 +13,10 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const DISPATCH = join(REPO_ROOT, "scripts", "jobs", "native_dispatch.py");
 const MAX_BYTES = 1024 * 1024 * 1024;
 const TIMEOUT_MS = 20 * 60 * 1000;
+// a gas simulation bakes and renders every frame in Cycles on the CPU: it is given longer, and it heartbeats so the
+// door's stale reaper (which reads heartbeat_at) does not hand it to another worker while it runs
+const FIRE_SIM_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+const HEARTBEAT_MS = 30 * 1000;
 
 const MIN_ENV = () => ({ PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", LANG: process.env.LANG ?? "C.UTF-8" });
 
@@ -34,7 +38,7 @@ function hashText(text) {
  * One native job. `claim.inputs` is a list of `{ role, assetId, signedUrl }` in the plan's role order.
  * A report job (beat_cut, qc, a shoot guide) returns reportOnly and does not upload a picture.
  */
-export async function runNative(render, dir, { claim, out, fetchImpl = fetch, spawn = nodeSpawn, python = process.env.AVT_NATIVE_PYTHON || process.env.AVT_PUTBACK_PYTHON || "python3", log = () => {}, checkHost = true } = {}) {
+export async function runNative(render, dir, { claim, out, fetchImpl = fetch, spawn = nodeSpawn, python = process.env.AVT_NATIVE_PYTHON || process.env.AVT_PUTBACK_PYTHON || "python3", log = () => {}, heartbeat = null, checkHost = true } = {}) {
   const planned = planNativeJob(render.job_kind, render.settings ?? {}, render.input_asset_ids ?? []);
   if (!planned.ok) throw new Error(planned.error);
   const plan = planned.value;
@@ -55,12 +59,22 @@ export async function runNative(render, dir, { claim, out, fetchImpl = fetch, sp
   const jobPath = join(work, "job.json");
   const job = { kind: plan.kind, project_id: render.project_id ?? null, settings: render.settings ?? {}, inputs, out: outFile };
   writeFileSync(jobPath, JSON.stringify(job));
-  const ran = await run(python, ["-I", DISPATCH, "--job", jobPath, "--work", work], {
-    env: MIN_ENV(),
-    timeoutMs: TIMEOUT_MS,
-    spawn,
-    onLine: (line) => log(tidy(line, dir)),
-  });
+  const fireSim = plan.kind === "vfx" && render.settings?.effect === "fire_sim";
+  const env = MIN_ENV();
+  // the Blender a gas simulation runs in; nothing else from the host's environment is passed
+  if (fireSim && process.env.AVT_BLENDER) env.AVT_BLENDER = process.env.AVT_BLENDER;
+  const beat = fireSim && typeof heartbeat === "function" ? setInterval(() => { Promise.resolve().then(() => heartbeat()).catch(() => {}); }, HEARTBEAT_MS) : null;
+  let ran;
+  try {
+    ran = await run(python, ["-I", DISPATCH, "--job", jobPath, "--work", work], {
+      env,
+      timeoutMs: fireSim ? FIRE_SIM_TIMEOUT_MS : TIMEOUT_MS,
+      spawn,
+      onLine: (line) => log(tidy(line, dir)),
+    });
+  } finally {
+    if (beat) clearInterval(beat);
+  }
   if (ran.code !== 0) throw new Error(tidy(ran.err || ran.out || `stopped with code ${ran.code}`, dir));
   const resultPath = join(work, "result.json");
   const result = JSON.parse(readFileSync(resultPath, "utf8"));

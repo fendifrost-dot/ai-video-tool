@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts", "vfx"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "style"))
 
 import beat_to_cut  # noqa: E402
+import fire_sim_job  # noqa: E402
 import chain  # noqa: E402
 import library  # noqa: E402
 import qc as vfx_qc  # noqa: E402
@@ -54,6 +55,7 @@ REQUIRED = {
     "freeze_shatter": ["pieces"],
     "light_leak": ["strength"],
     "speed_ramp": ["subject"],
+    "fire_sim": ["camera", "emitters"],
 }
 PAIR = {"smoke_ember_burst", "page_turn", "luma_wipe", "split_screen", "fog_haze", "mask_reveal", "match_cut"}
 MATTE = {"fog_haze", "mask_reveal", "match_cut"}
@@ -691,6 +693,14 @@ def run_job(job: dict, work: str, plan_only: bool = False) -> dict:
             return {"kind": kind, "audio": "copied", "grain_passes": 1 if settings.get("effect") == "grain_match" else 0}
         if not inputs.get("clip"):
             _die("a vfx job needs the clip")
+        if settings.get("effect") == "fire_sim":
+            missing(settings.get("params") if isinstance(settings.get("params"), dict) else {}, REQUIRED["fire_sim"])
+            try:
+                record = fire_sim_job.run(settings, inputs, out, work)
+            except (fire_sim_job.FireSimError, subprocess.CalledProcessError) as exc:
+                _die(str(exc))
+            record.update({"kind": kind, "out": out})
+            return record
         record = _stream_effect(inputs["clip"], out, settings, inputs)
         record.update({"kind": kind, "out": out})
         return record

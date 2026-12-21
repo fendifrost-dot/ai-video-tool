@@ -396,6 +396,56 @@
     "params_defaults": {}
   },
   {
+    "slug": "fire_sim",
+    "name": "fire sim",
+    "family": "effect",
+    "code_ref": "scripts/vfx/fire_sim_job.py:run",
+    "params_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "camera",
+        "emitters"
+      ],
+      "properties": {
+        "camera": {
+          "type": "object"
+        },
+        "emitters": {
+          "type": "array"
+        },
+        "floor_z": {
+          "type": "number"
+        },
+        "wind": {
+          "type": "array"
+        },
+        "quality": {
+          "type": "string"
+        },
+        "light": {
+          "type": "object"
+        },
+        "seed": {
+          "type": "integer"
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "frames": {
+          "type": "integer"
+        },
+        "grain": {
+          "type": "string"
+        },
+        "matte": {
+          "type": "boolean"
+        }
+      }
+    },
+    "params_defaults": {}
+  },
+  {
     "slug": "pixel_sort",
     "name": "pixel sort",
     "family": "recipe",

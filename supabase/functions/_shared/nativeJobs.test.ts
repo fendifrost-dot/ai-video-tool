@@ -210,6 +210,22 @@ describe("native job plans", () => {
     expect(nativeOutputPath("user", PROJECT, "job", 2)).toBe(`user/${PROJECT}/renders/job_a2.mp4`);
   });
 
+  it("plans a fire sim on the clip, with a matte only when the shot keeps something in front", () => {
+    const params = {
+      camera: { kind: "static", location: [0, -6, 1.6], rotation_deg: [85, 0, 0], lens_mm: 30 },
+      emitters: [{ kind: "fire_smoke", at_px: [360, 1050] }],
+    };
+    const plain = planNativeJob("vfx", { effect: "fire_sim", params }, [CLIP]);
+    expect(plain.ok).toBe(true);
+    if (plain.ok) expect(plain.value).toMatchObject({ video: true, roles: ["clip"], audio: "copied", grainPasses: 0 });
+    const kept = planNativeJob("vfx", { effect: "fire_sim", params: { ...params, matte: true } }, [CLIP, MATTE]);
+    expect(kept.ok).toBe(true);
+    if (kept.ok) expect(kept.value.roles).toEqual(["clip", "matte"]);
+    expect(planNativeJob("vfx", { effect: "fire_sim", params: { ...params, matte: "yes" } }, [CLIP]).ok).toBe(false);
+    expect(planNativeJob("vfx", { effect: "fire_sim", params: { camera: params.camera } }, [CLIP]).ok).toBe(false);
+    expect(planNativeJob("vfx", { effect: "fire_sim", params: { emitters: params.emitters } }, [CLIP]).ok).toBe(false);
+  });
+
   it("syncs the catalog once", () => {
     expect(catalog.length).toBeGreaterThan(30);
     expect(catalog.every((row) => Object.keys(row.params_defaults).length === 0)).toBe(true);
@@ -236,6 +252,8 @@ describe("native job plans", () => {
       pieces: 4,
       strength: 4,
       subject: "ai_broll",
+      camera: { kind: "static", location: [0, -6, 1.6], rotation_deg: [85, 0, 0], lens_mm: 30 },
+      emitters: [{ kind: "fire", at: [0, 0, 0] }],
     };
     for (const row of catalog.filter((item) => item.family === "effect")) {
       const roles = planNativeJob(
