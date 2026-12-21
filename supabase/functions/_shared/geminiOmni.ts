@@ -23,7 +23,9 @@
 //   video plus the prompt; Google also accepts inline base64 ("You can also pass the data directly
 //   in base64"). Reference images are supported for editing; reference videos are not. Uploaded
 //   clips for editing must be 15 s or less. task "edit" is the fallback when prompting alone
-//   does not select edit mode.
+//   does not select edit mode. Google refuses duration on response_format for task "edit"
+//   ("Duration cannot be set in response format for edit task."); the edited clip keeps the
+//   source length. plan.durationSeconds still prices the job and is stored on it.
 // The finished clip is steps[] {type:"model_output"} -> content[] {type:"video", data (base64) | uri, mime_type}.
 // Status: in_progress, requires_action, completed, failed, cancelled, incomplete, requires_continuation.
 //
@@ -426,15 +428,19 @@ export function buildOmniBody(
   if (plan.mode === "extend" && !previousInteractionId)
     throw new Error("an extension needs the earlier interaction id");
 
+  const responseFormat: Record<string, unknown> = {
+    type: "video",
+    aspect_ratio: plan.aspectRatio,
+    resolution: plan.resolution,
+  };
+  if (plan.mode !== "video_edit") {
+    responseFormat.duration = `${plan.durationSeconds}s`;
+  }
+
   const body: Record<string, unknown> = {
     model: plan.model,
     input: parts.length ? [...parts, { type: "text", text: plan.prompt }] : plan.prompt,
-    response_format: {
-      type: "video",
-      aspect_ratio: plan.aspectRatio,
-      duration: `${plan.durationSeconds}s`,
-      resolution: plan.resolution,
-    },
+    response_format: responseFormat,
     background: true,
     store: true,
   };

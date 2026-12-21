@@ -205,6 +205,7 @@ describe("buildOmniBody", () => {
       { type: "text", text: base.prompt },
     ]);
     expect(body.generation_config).toEqual({ video_config: { task: "image_to_video" } });
+    expect(body.response_format).toMatchObject({ duration: "8s" });
   });
 
   it("sends start then end for a first and last frame", () => {
@@ -220,12 +221,14 @@ describe("buildOmniBody", () => {
       undefined,
     ]);
     expect(body.generation_config).toEqual({ video_config: { task: "image_to_video" } });
+    expect(body.response_format).toMatchObject({ duration: "5s" });
   });
 
   it("sends references as reference_to_video", () => {
     const body = buildOmniBody(plan({ referenceCount: 2 }), { references: [img, img] }, null);
     expect((body.input as unknown[]).length).toBe(3);
     expect(body.generation_config).toEqual({ video_config: { task: "reference_to_video" } });
+    expect(body.response_format).toMatchObject({ duration: "8s" });
   });
 
   it("sends a source video then the prompt as a video edit", () => {
@@ -236,7 +239,12 @@ describe("buildOmniBody", () => {
       { type: "text", text: base.prompt },
     ]);
     expect(body.generation_config).toEqual({ video_config: { task: "edit" } });
-    expect(body.response_format).toMatchObject({ duration: "6s" });
+    expect(body.response_format).toEqual({
+      type: "video",
+      aspect_ratio: "9:16",
+      resolution: "720p",
+    });
+    expect(body.response_format).not.toHaveProperty("duration");
   });
 
   it("sends reference images after the source video on a video edit", () => {
@@ -252,6 +260,7 @@ describe("buildOmniBody", () => {
       { type: "text", text: base.prompt },
     ]);
     expect(body.generation_config).toEqual({ video_config: { task: "edit" } });
+    expect(body.response_format).not.toHaveProperty("duration");
   });
 
   it("shows a dry-run video marker and redacts the bytes on a paid body", () => {
@@ -283,7 +292,50 @@ describe("buildOmniBody", () => {
     const body = buildOmniBody(plan({ continues: true, duration: 5 }), {}, "v1_abc");
     expect(body.previous_interaction_id).toBe("v1_abc");
     expect(body.generation_config).toEqual({ video_config: { task: "extend" } });
+    expect(body.response_format).toMatchObject({ duration: "5s" });
     expect(() => buildOmniBody(plan({ continues: true, duration: 5 }), {}, null)).toThrow();
+  });
+
+  it("keeps duration on response_format for every mode except video_edit", () => {
+    const clip = { base64: "AAAA", mimeType: "video/mp4" as const };
+    const cases: Array<{
+      extra: Record<string, unknown>;
+      media: Parameters<typeof buildOmniBody>[1];
+      previous: string | null;
+      duration: string | null;
+    }> = [
+      { extra: { duration: 6 }, media: {}, previous: null, duration: "6s" },
+      {
+        extra: { hasStart: true, duration: 7 },
+        media: { start: img },
+        previous: null,
+        duration: "7s",
+      },
+      {
+        extra: { hasStart: true, hasEnd: true, duration: 5 },
+        media: { start: img, end: img },
+        previous: null,
+        duration: "5s",
+      },
+      {
+        extra: { referenceCount: 1, duration: 9 },
+        media: { references: [img] },
+        previous: null,
+        duration: "9s",
+      },
+      { extra: { continues: true, duration: 4 }, media: {}, previous: "v1_abc", duration: "4s" },
+      {
+        extra: { hasVideo: true, duration: 6 },
+        media: { video: clip },
+        previous: null,
+        duration: null,
+      },
+    ];
+    for (const c of cases) {
+      const body = buildOmniBody(plan(c.extra), c.media, c.previous);
+      if (c.duration) expect(body.response_format).toMatchObject({ duration: c.duration });
+      else expect(body.response_format).not.toHaveProperty("duration");
+    }
   });
 
   it("refuses bytes that do not match the plan", () => {
