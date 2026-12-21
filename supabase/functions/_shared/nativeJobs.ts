@@ -68,6 +68,9 @@ const EFFECTS = [
   "flash_frame",
   "speed_ramp",
   "match_cut",
+  // a real gas simulation (Blender Mantaflow) rendered through the shot's camera and laid over the clip:
+  // scripts/vfx/fire_sim_job.py, workers/blender/vfx_fire.py, vfx_comp.py
+  "fire_sim",
 ] as const;
 
 const RECIPES = [
@@ -99,6 +102,7 @@ const REQUIRED: Record<string, readonly string[]> = {
   freeze_shatter: ["pieces"],
   light_leak: ["strength"],
   speed_ramp: ["subject"],
+  fire_sim: ["camera", "emitters"],
 };
 
 const PAIR = new Set([
@@ -308,6 +312,10 @@ export function planNativeJob(
       roles = ["clip"];
       if (PAIR.has(effect)) roles.push("clip_b");
       if (MATTE.has(effect)) roles.push("matte");
+      // fire_sim takes a matte only when the shot asks for something on the clip to stay in front of the fire
+      if (effect === "fire_sim" && params.matte === true) roles.push("matte");
+      if (effect === "fire_sim" && params.matte !== undefined && typeof params.matte !== "boolean")
+        return fail("fire_sim matte must be true or false");
       grainPasses = effect === "grain_match" ? 1 : 0;
       audio = effect === "speed_ramp" ? "not_muxed" : "copied";
     } else if (recipe) {

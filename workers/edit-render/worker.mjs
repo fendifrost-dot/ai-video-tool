@@ -227,7 +227,11 @@ async function main() {
     if (render.job_kind === "putback")
       return runPutback(render, dir, { ...ctx, versions: putback.versions, log: (line) => log("putback", { renderId: render.id, line }) });
     if (render.job_kind === "vfx" || render.job_kind === "beat_cut" || render.job_kind === "lens_look" || render.job_kind === "qc")
-      return runNative(render, dir, { ...ctx, log: (line) => log(render.job_kind, { renderId: render.id, line }) });
+      return runNative(render, dir, {
+        ...ctx,
+        log: (line) => log(render.job_kind, { renderId: render.id, line }),
+        heartbeat: () => api({ action: "progress", workerId, renderId: render.id, line: "" }),
+      });
     throw new Error(`no runner for ${render.job_kind}`);
   };
   log("start", {
