@@ -155,7 +155,7 @@ export const TABLE_NOTES: Record<string, string> = {
   edit_clips: "clips on a sequence: shot id, asset id and asset_version, source in/out plus song_zero_offset_seconds (never a time remap when time_remap_allowed is false), timeline in/out in seconds and song frames, layer_stack, grade, transition, locked",
   edit_markers: "beat, lyric, lipsync and comment markers on a sequence",
   edit_sequence_versions: "a committed snapshot of a sequence",
-  edit_renders: "a queued render job (edit, vfx, qc, blender, beat_cut, putback, lens_look). cost_usd is constrained to 0. Pins skill_version_id and effect_preset_id. Inputs and outputs are asset ids",
+  edit_renders: "a queued render job (edit, vfx, qc, blender, beat_cut, putback, lens_look, cinetic). cost_usd is constrained to 0. Pins skill_version_id and effect_preset_id. Inputs and outputs are asset ids",
   style_learn_profiles: "a learned editing style (avt.style_profile). Not the timeline style_profiles color/vfx rows. Versioned. cost stays 0",
   style_learn_effects: "one learned effect from a style: plain words, aliases, recipe tier (code, local model, or an existing AVT function). Variants point at the canonical row",
   timeline_items: "edit timeline",

@@ -141,6 +141,45 @@ describe("native job plans", () => {
     expect(planNativeJob("lens_look", { focal_mm: 50, start: 1.2 }, [CLIP]).ok).toBe(false);
   });
 
+  it("plans a cinetic titles film and a pace review without filling in copy", () => {
+    const titles = planNativeJob(
+      "cinetic",
+      {
+        mode: "titles",
+        seconds: 20,
+        width: 1080,
+        height: 1920,
+        fps: 30,
+        bpm: 100,
+        lines: [{ t: 0, text: "HOLD THE LINE" }],
+      },
+      [],
+    );
+    expect(titles.ok).toBe(true);
+    if (titles.ok) expect(titles.value).toMatchObject({ video: true, reportOnly: false, roles: [] });
+    expect(planNativeJob("cinetic", { mode: "titles", seconds: 20 }, []).ok).toBe(false);
+    const withSong = planNativeJob(
+      "cinetic",
+      {
+        mode: "titles",
+        seconds: 20,
+        width: 1080,
+        height: 1920,
+        fps: 30,
+        bpm: 100,
+        lines: [{ t: 0, text: "HOLD THE LINE" }],
+      },
+      [CLIP],
+    );
+    expect(withSong.ok).toBe(true);
+    if (withSong.ok) expect(withSong.value.roles).toEqual(["song"]);
+    const pace = planNativeJob("cinetic", { mode: "pace" }, [CLIP]);
+    expect(pace.ok).toBe(true);
+    if (pace.ok) expect(pace.value).toMatchObject({ reportOnly: true, roles: ["clip"], audio: "untouched" });
+    expect(planNativeJob("cinetic", { mode: "pace" }, []).ok).toBe(false);
+    expect(planNativeJob("cinetic", { mode: "titles", seconds: 20, width: 1080, height: 1920, fps: 30, bpm: 100, lines: [{ t: 0, text: "HOLD" }], song: "/tmp/x.wav" }, []).ok).toBe(false);
+  });
+
   it("records framing drift and a soft close-up without failing the report", () => {
     const settled = settleQcReport([
       { name: "drift_1s", pass: false, detail: "scene redraw" },

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one native AVT job: vfx, beat_cut, lens_look, or qc. $0. No provider.
+"""Run one native AVT job: vfx, beat_cut, lens_look, qc, or cinetic. $0. No provider.
 
 The worker hands asset files it downloaded. Settings never carry a filesystem
 path. Creative numbers are used only when the shot set them. Cuts and the song
@@ -19,6 +19,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "vfx"))
 sys.path.insert(0, os.path.join(ROOT, "scripts", "style"))
+sys.path.insert(0, os.path.join(ROOT, "scripts", "cinetic"))
 
 import beat_to_cut  # noqa: E402
 import chain  # noqa: E402
@@ -726,11 +727,40 @@ def run_job(job: dict, work: str, plan_only: bool = False) -> dict:
     if kind == "qc":
         report = run_qc(settings, inputs, work)
         return {"kind": kind, "qc": report, "audio": "untouched", "grain_passes": 0, "reportOnly": True}
+    if kind == "cinetic":
+        return run_cinetic(settings, inputs, out, work, plan_only)
     _die(f"no runner for {kind}")
 
 
+def run_cinetic(settings: dict, inputs: dict, out: str, work: str, plan_only: bool) -> dict:
+    mode = settings.get("mode")
+    if mode not in ("titles", "pace"):
+        _die("a cinetic job names mode titles or pace")
+    if mode == "pace":
+        if plan_only:
+            return {"kind": "cinetic", "mode": "pace", "audio": "untouched", "grain_passes": 0, "reportOnly": True}
+        if not inputs.get("clip"):
+            _die("a pace job needs the clip")
+        import pace as cinetic_pace
+
+        report = cinetic_pace.review(inputs["clip"], tail=float(settings.get("tail", 1.2)))
+        path = os.path.join(work, "pace.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(report, handle)
+        return {"kind": "cinetic", "mode": "pace", "pace": report, "audio": "untouched", "grain_passes": 0, "reportOnly": True}
+    brief = {key: settings[key] for key in ("seconds", "width", "height", "fps", "bpm", "lines", "font", "handoff_at") if key in settings}
+    if plan_only:
+        return {"kind": "cinetic", "mode": "titles", "audio": "copied", "grain_passes": 0, "reportOnly": False}
+    import lyric_film
+
+    song = inputs.get("song")
+    report = lyric_film.render_film(brief, out, song=song, work=work)
+    report.update({"kind": "cinetic", "mode": "titles", "grain_passes": 0, "reportOnly": False, "out": out})
+    return report
+
+
 def finish(result: dict) -> dict:
-    body = result.get("qc") if result.get("kind") == "qc" else result.get("document") if result.get("kind") == "beat_cut" else {key: result.get(key) for key in ("kind", "effect", "recipe", "chain", "steps", "audio", "grain_passes", "frames")}
+    body = result.get("qc") if result.get("kind") == "qc" else result.get("document") if result.get("kind") == "beat_cut" else result.get("pace") if result.get("kind") == "cinetic" and result.get("mode") == "pace" else {key: result.get(key) for key in ("kind", "effect", "recipe", "chain", "steps", "audio", "grain_passes", "frames", "mode", "seconds", "lines")}
     result["sha256"] = sha256_bytes(canonical_bytes(body))
     result["bytes"] = len(canonical_bytes(body))
     return result

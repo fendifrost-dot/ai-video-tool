@@ -1,10 +1,10 @@
-// Plans for vfx, beat_cut, lens_look, and qc jobs.
+// Plans for vfx, beat_cut, lens_look, qc, and cinetic jobs.
 // Creative numbers are whatever the shot set. Nothing here fills in a look.
 // Cuts and the song audio are not moved. Film grain is one last pass.
 // A red or blood look is refused on the performer.
 // QC keeps framing drift and a soft close-up as notes, not failures.
 
-export const NATIVE_KINDS = ["vfx", "beat_cut", "lens_look", "qc"] as const;
+export const NATIVE_KINDS = ["vfx", "beat_cut", "lens_look", "qc", "cinetic"] as const;
 export type NativeKind = (typeof NATIVE_KINDS)[number];
 
 export const QC_GATES = [
@@ -364,6 +364,26 @@ export function planNativeJob(
     video = lens.value.video;
     reportOnly = !video;
     audio = video ? "copied" : "untouched";
+  } else if (kind === "cinetic") {
+    const mode = settings.mode;
+    if (mode !== "titles" && mode !== "pace") return fail("a cinetic job names mode titles or pace");
+    if (mode === "pace") {
+      roles = ["clip"];
+      reportOnly = true;
+      video = false;
+      audio = "untouched";
+    } else {
+      if (!Array.isArray(settings.lines) || settings.lines.length === 0)
+        return fail("a titles film names its lines");
+      for (const key of ["seconds", "width", "height", "fps", "bpm"] as const) {
+        if (!(key in settings)) return fail(`this film did not set ${key}`);
+      }
+      roles = inputAssetIds.length === 1 ? ["song"] : [];
+      if (inputAssetIds.length > 1) return fail("a titles film takes at most one song asset");
+      reportOnly = false;
+      video = true;
+      audio = "copied";
+    }
   } else {
     const gates = qcRoles(settings);
     if (!gates.ok) return gates;
