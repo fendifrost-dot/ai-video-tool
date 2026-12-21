@@ -60,7 +60,7 @@ jobs:
 
       - name: Cinetic finishing tests
         run: |
-          python3 -m pip install --quiet --only-binary=:all: -r scripts/cinetic/requirements.txt
+          python3 -m pip install --quiet -r scripts/cinetic/requirements.txt
           python3 scripts/cinetic/test_cinetic.py
           python3 scripts/jobs/test_native_dispatch.py
 

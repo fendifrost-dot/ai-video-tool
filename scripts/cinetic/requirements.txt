@@ -1,6 +1,8 @@
 # Cinetic Studio finishing module. $0. Local only.
-numpy==2.2.6
-scipy==1.15.3
-skia-python==144.1
-uharfbuzz==0.57.0
-opencv-python-headless==4.12.0.88
+# Ranges, not exact pins: GitHub ubuntu-latest now ships a Python that has no
+# numpy 2.2.6 wheel. Cinetic's own CI pinned those versions on Python 3.12.
+numpy>=2.2
+scipy>=1.15
+skia-python>=144
+uharfbuzz>=0.50
+opencv-python-headless>=4.10
