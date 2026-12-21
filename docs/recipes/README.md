@@ -53,6 +53,7 @@ The pages below are the evidence and the detail behind them.
 | [`IN_APP_EDITOR.md`](IN_APP_EDITOR.md) | the in-app editor |
 | [`EFFECTS_PREVIEW.md`](EFFECTS_PREVIEW.md) | post files a small copy of each built effect; AVT plays it in place over the song |
 | [`LENS_LOOK.md`](LENS_LOOK.md) | shoot card for a target lens (distance, height, phone lens) and the lens look on a finished clip (real-unit background blur from one plane or a depth map, lens character); both 85 mm looks judged right by Fendi, 25 Nov 2026 |
+| [`CINETIC_FINISHING.md`](CINETIC_FINISHING.md) | $0 kinetic titles, lyric layer, and pace review from vendored Cinetic Studio. Not a verified method. Not a garment swap. |
 | [`../style/STYLE_LEARN.md`](../style/STYLE_LEARN.md) | learn a reference video's cut and grade, then draft that rhythm on his footage ($0, local) |
 
 ## Reference only (not an approved paid recipe)

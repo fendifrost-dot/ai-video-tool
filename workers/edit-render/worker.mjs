@@ -211,7 +211,7 @@ async function main() {
   const tools = await capabilityManifest();
   // a put-back needs Python with numpy, OpenCV and MediaPipe, and the two model files with the right hashes
   const putback = await putbackCapability();
-  // vfx, beat_cut, lens_look, and qc need python with numpy. A host that cannot import it still runs edits.
+  // vfx, beat_cut, lens_look, and qc need python with numpy. cinetic also needs Skia, HarfBuzz, and OpenCV. A host that cannot import numpy still runs edits.
   const native = await nativeCapability();
   // What this host asks for is SAID, never assumed (AVT_WORKER_KINDS, default "edit"). An edit job's plan can carry
   // a command line from its row, so a host takes edit jobs only on purpose; Fendi's Mac asks for put-backs alone
@@ -226,7 +226,7 @@ async function main() {
   const runJob = (render, dir, ctx) => {
     if (render.job_kind === "putback")
       return runPutback(render, dir, { ...ctx, versions: putback.versions, log: (line) => log("putback", { renderId: render.id, line }) });
-    if (render.job_kind === "vfx" || render.job_kind === "beat_cut" || render.job_kind === "lens_look" || render.job_kind === "qc")
+    if (render.job_kind === "vfx" || render.job_kind === "beat_cut" || render.job_kind === "lens_look" || render.job_kind === "qc" || render.job_kind === "cinetic")
       return runNative(render, dir, { ...ctx, log: (line) => log(render.job_kind, { renderId: render.id, line }) });
     throw new Error(`no runner for ${render.job_kind}`);
   };

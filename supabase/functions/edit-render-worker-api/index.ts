@@ -355,7 +355,7 @@ serve(async (req) => {
       });
     }
 
-    // vfx, beat_cut, lens_look, and qc. Inputs are this project's files, signed here.
+    // vfx, beat_cut, lens_look, qc, and cinetic. Inputs are this project's files, signed here.
     // A picture goes to a new object (upsert false). A report has no upload.
     if (isNativeKind(row.job_kind)) {
       const jobProject = typeof row.project_id === "string" ? row.project_id : "";
@@ -1862,7 +1862,7 @@ serve(async (req) => {
     });
   }
 
-  if (body.action === "complete" && (row.job_kind === "qc" || row.job_kind === "beat_cut" || row.job_kind === "lens_look")) {
+  if (body.action === "complete" && (row.job_kind === "qc" || row.job_kind === "beat_cut" || row.job_kind === "lens_look" || row.job_kind === "cinetic")) {
     const planned = planNativeJob(String(row.job_kind), (row.settings ?? {}) as Record<string, unknown>, Array.isArray(row.input_asset_ids) ? (row.input_asset_ids as string[]) : []);
     if (planned.ok && planned.value.reportOnly) {
       const jobProject = (row.project_id as string) || "";
@@ -1876,7 +1876,7 @@ serve(async (req) => {
           ? acceptNativeReport("qc", body as Record<string, unknown>)
           : body.report && typeof body.report === "object" && !Array.isArray(body.report) && typeof body.sha256 === "string"
             ? { ok: true as const, value: { sha256: body.sha256, result: body.report as Record<string, unknown> } }
-            : { ok: false as const, error: "a lens look with no picture finishes with its report" };
+            : { ok: false as const, error: row.job_kind === "cinetic" ? "a cinetic pace job finishes with its report" : "a lens look with no picture finishes with its report" };
       if (!accepted.ok) {
         await failRow(renderId, accepted.error);
         return json(400, { ok: false, error: "report_refused", message: accepted.error });
@@ -1886,7 +1886,9 @@ serve(async (req) => {
         ? `qc ${accepted.value.result.pass === true ? "pass" : "fail"}`
         : row.job_kind === "beat_cut"
           ? "beat_cut; song audio untouched"
-          : "lens_look report";
+          : row.job_kind === "cinetic"
+            ? "cinetic pace; picture untouched"
+            : "lens_look report";
       const settings = { ...((row.settings as Record<string, unknown> | null) ?? {}), result: accepted.value.result };
       const { error } = await db.from("edit_renders").update({
         status: "complete",
@@ -1904,7 +1906,7 @@ serve(async (req) => {
     const sha256 = typeof body.sha256 === "string" ? body.sha256 : "";
     if (!/^[0-9a-f]{64}$/.test(sha256)) return json(400, { ok: false, error: "sha256_required" });
     const isPutback = row.job_kind === "putback";
-    const nativeVideo = row.job_kind === "vfx" || row.job_kind === "lens_look";
+    const nativeVideo = row.job_kind === "vfx" || row.job_kind === "lens_look" || row.job_kind === "cinetic";
     // a put-back's project is the row's own column, the same one the claim signed for; an edit's is its sequence's
     const projectId = isPutback || nativeVideo
       ? ((row.project_id as string) || "")

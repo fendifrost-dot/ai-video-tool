@@ -1,4 +1,4 @@
-// Runners for vfx, beat_cut, lens_look, and qc on the edit-render worker.
+// Runners for vfx, beat_cut, lens_look, qc, and cinetic on the edit-render worker.
 // Each one shells out to scripts/jobs/native_dispatch.py. The script path is fixed.
 // Settings are the shot's. A path in the job is refused before anything is downloaded.
 import { createHash } from "node:crypto";
@@ -20,7 +20,10 @@ export async function nativeCapability({ python = process.env.AVT_NATIVE_PYTHON 
   try {
     const probe = await run(python, ["-I", "-c", "import numpy; print('ok')"], { env: MIN_ENV(), timeoutMs: 60_000, spawn });
     if (probe.code !== 0) return { ok: false, kinds: [], problems: ["python cannot import numpy"] };
-    return { ok: true, kinds: ["vfx", "beat_cut", "lens_look", "qc"], problems: [] };
+    const kinds = ["vfx", "beat_cut", "lens_look", "qc"];
+    const cinetic = await run(python, ["-I", "-c", "import numpy, skia, uharfbuzz, cv2; print('ok')"], { env: MIN_ENV(), timeoutMs: 60_000, spawn });
+    if (cinetic.code === 0) kinds.push("cinetic");
+    return { ok: true, kinds, problems: cinetic.code === 0 ? [] : ["python cannot import skia, uharfbuzz, and cv2 for cinetic"] };
   } catch (error) {
     return { ok: false, kinds: [], problems: [error instanceof Error ? error.message : String(error)] };
   }
@@ -45,7 +48,7 @@ export async function runNative(render, dir, { claim, out, fetchImpl = fetch, sp
     const role = plan.roles[index];
     const item = handed[index];
     if (!item?.signedUrl || item.role !== role) throw new Error(`the worker was not handed the ${role}`);
-    const file = join(dir, `${role}${role === "bank" || role === "shotspecs" ? ".json" : role === "run" ? "" : ".mp4"}`);
+    const file = join(dir, `${role}${role === "bank" || role === "shotspecs" ? ".json" : role === "run" || role === "song" ? "" : ".mp4"}`);
     if (role !== "run") await download(item.signedUrl, file, fetchImpl, MAX_BYTES, { checkHost });
     inputs[role] = file;
   }
@@ -65,7 +68,7 @@ export async function runNative(render, dir, { claim, out, fetchImpl = fetch, sp
   const resultPath = join(work, "result.json");
   const result = JSON.parse(readFileSync(resultPath, "utf8"));
   if (plan.reportOnly || result.reportOnly) {
-    const body = plan.kind === "qc" ? result.qc : plan.kind === "beat_cut" ? result.document : { kind: plan.kind, steps: result.steps ?? [], shoot_guide: result.shoot_guide ?? null, audio: result.audio ?? "untouched", grain_passes: result.grain_passes ?? 0 };
+    const body = plan.kind === "qc" ? result.qc : plan.kind === "beat_cut" ? result.document : plan.kind === "cinetic" ? result.pace : { kind: plan.kind, steps: result.steps ?? [], shoot_guide: result.shoot_guide ?? null, audio: result.audio ?? "untouched", grain_passes: result.grain_passes ?? 0 };
     const sha256 = hashText(canonicalJson(body));
     return {
       reportOnly: true,
@@ -76,6 +79,7 @@ export async function runNative(render, dir, { claim, out, fetchImpl = fetch, sp
       ...(plan.kind === "qc" ? { qc: body } : {}),
       ...(plan.kind === "beat_cut" ? { document: body } : {}),
       ...(plan.kind === "lens_look" ? { report: body } : {}),
+      ...(plan.kind === "cinetic" && plan.reportOnly ? { report: body, pace: body } : {}),
     };
   }
   if (!existsSync(outFile)) throw new Error("the job wrote no picture");
