@@ -172,7 +172,11 @@ describe("mask-in mcp tools", () => {
     // the chain's own six numbers are listed without the plate's, the matte's or the sky's
     expect(queue.description).not.toMatch(/vignette 0 \(0 to 0\.6\), (matte_floor|scene_gain_r|sky_r)/);
     expect(queue.description).not.toMatch(/Reinhard|histogram|segmentation/i);
-    expect((queue.inputSchema.properties.options as { description: string }).description).toMatch(/shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount, sky_reach, contact, shadow_base \}, matte_shapes: .* relight: \{ normal_asset_id, base_colour_asset_id, crop_x, crop_y, take_focal_px, and optionally camera_frame, self_shade, head_box, ratio, face_level, saturation, bounce, rim, rim_px, sky_colour, sun_colour, bounce_colour \}, match: true \| false \(take what is not given from the set's light record\), note: /);
+    expect((queue.inputSchema.properties.options as { description: string }).description).toMatch(/shadow, shadow_soft, sky_r, sky_g, sky_b, sky_amount, sky_reach, contact, shadow_base \}, matte_shapes: .* relight: \{ normal_asset_id, base_colour_asset_id, crop_x, crop_y, take_focal_px, and optionally camera_frame, self_shade, head_box, ratio, face_level, saturation, bounce, rim, rim_px, sky_colour, sun_colour, bounce_colour \}, match: true \| false \(take what is not given from the set's light record\), occluder: \{ matte_asset_id, feather, dilate \} \(a grey matte video of the PLATE made by the take-matte job.*\), note: /);
+    // the occluder: what it is, that it is a model's matte of the plate, and that it is a test
+    expect(queue.description).toMatch(/options\.occluder: \{ matte_asset_id, feather \(0 to 8 px, default 1\), dilate \(0 to 6 whole px, default 0\) \}/);
+    expect(queue.description).toMatch(/the proof is taken there\. A test until the owner judges it\./);
+    expect(queue.description).toMatch(/Nothing of the set is drawn in front of him, unless options\.occluder names a matte of the plate/);
     expect(queue.description).not.toMatch(/approved|verified/i);
     expect(queue.description).toMatch(/THE PROOF, and exactly what it is: the pre-grain frames as written, read back from disk, must equal the card pass's frames to the level \(0 of 255 apart\) on the deep core of his matte \(alpha 1, eroded past the reach of the outline finish; the erosion used is in the report\); a render that does not hold that is not filed\. It does not cover the card pass itself \(which resamples his take once\), the band at his outline the finish changes/);
     expect(queue.description).toMatch(/five stills/);

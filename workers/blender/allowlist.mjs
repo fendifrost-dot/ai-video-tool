@@ -426,6 +426,10 @@ export function maskInCardCommand({ blender, guideFile, cardsFile, outDir } = {}
   ];
 }
 
+/** An occluder's bounds (maskIn.mjs MASK_IN_OCCLUDER_BOUNDS). */
+const MASK_IN_OCCLUDER_FEATHER_MAX = 8;
+const MASK_IN_OCCLUDER_DILATE_MAX = 6;
+
 /** The outline finish's numbers, in the order mask_in_comp.py reads them (maskIn.mjs MASK_IN_BOUNDS holds their bounds). */
 const MASK_IN_FINISH_KEYS = ["edge_colour", "edge_tween", "wrap", "grain", "grain_size", "vignette", "matte_floor", "matte_ceiling", "scene_gain_r", "scene_gain_g", "scene_gain_b", "shadow", "shadow_soft", "sky_r", "sky_g", "sky_b", "sky_amount", "sky_reach", "contact", "shadow_base"];
 /** The samples of the shadow pass (mask_in_shadow.py SAMPLES): measured, at 8 its soft edge was stippled and would shimmer as the camera moves; at 32 with 4 shadow rays it is smooth. Fixed here, never taken from a job. */
@@ -478,7 +482,7 @@ export function maskInShadowCommand({ blender, guideFile, cardsFile, outDir, sof
  * this job, given only when the finish asks for a shadow. `relightFile` is the relight step's own record and
  * `matchFile` the match record AVT handed over, each a file in this job and given only when the job asked.
  */
-export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null, shapesFile = null, relightFile = null, matchFile = null } = {}) {
+export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir, ffmpeg, finish, shadowDir = null, shapesFile = null, relightFile = null, matchFile = null, occluderDir = null, occluder = null } = {}) {
   if (typeof python !== "string" || python === "") throw new Error("the mask-in needs the worker's Python");
   if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the mask-in needs ffmpeg");
   for (const [what, value] of [["cardDir", cardDir], ["plateDir", plateDir], ["conformFile", conformFile], ["inputsFile", inputsFile], ["outDir", outDir]]) {
@@ -496,6 +500,17 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
   if (shapesFile !== null && !absolute(shapesFile)) throw new Error("the mask-in needs an absolute shapesFile path");
   if (relightFile !== null && !absolute(relightFile)) throw new Error("the mask-in needs an absolute relightFile path");
   if (matchFile !== null && !absolute(matchFile)) throw new Error("the mask-in needs an absolute matchFile path");
+  // only when the job names an occluder: its decoded frames' own folder in this job and its two plain numbers
+  if ((occluderDir === null) !== (occluder === null)) throw new Error("the mask-in's occluder needs both its decoded frames and its numbers");
+  let occluderNumbers = null;
+  if (occluderDir !== null) {
+    if (!absolute(occluderDir)) throw new Error("the mask-in needs an absolute occluderDir path");
+    const feather = occluder?.feather;
+    const dilate = occluder?.dilate;
+    if (typeof feather !== "number" || !Number.isFinite(feather) || feather < 0 || feather > MASK_IN_OCCLUDER_FEATHER_MAX) throw new Error(`the mask-in's occluder needs its feather as a number from 0 to ${MASK_IN_OCCLUDER_FEATHER_MAX}`);
+    if (!Number.isInteger(dilate) || dilate < 0 || dilate > MASK_IN_OCCLUDER_DILATE_MAX) throw new Error(`the mask-in's occluder needs its dilate as a whole number from 0 to ${MASK_IN_OCCLUDER_DILATE_MAX}`);
+    occluderNumbers = { feather, dilate };
+  }
   return [
     python, "-I", maskInCompScriptPath(),
     "--card", cardDir,
@@ -509,6 +524,7 @@ export function maskInCompCommand({ python, cardDir, plateDir, conformFile, inpu
     ...(shapesFile !== null ? ["--shapes", shapesFile] : []),
     ...(relightFile !== null ? ["--relight", relightFile] : []),
     ...(matchFile !== null ? ["--match", matchFile] : []),
+    ...(occluderDir !== null ? ["--occluder", occluderDir, "--occluder-settings", JSON.stringify(occluderNumbers)] : []),
   ];
 }
 

@@ -124,6 +124,7 @@ import {
   MASK_IN_METHOD,
   acceptMaskIn,
   maskInNeedsSet,
+  maskInOccluderFile,
   maskInRelightFiles,
   maskInSceneSet,
   guideForMaskIn,
@@ -962,7 +963,8 @@ serve(async (req) => {
       const scene = maskInSceneSet(builtSet as Parameters<typeof maskInSceneSet>[0], from.spec, bound);
       if (!scene.ok) return await stop(scene.error);
       const relightAsked = scene.options.relight ?? null;
-      const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId, ...(relightAsked ? [relightAsked.normal_asset_id, relightAsked.base_colour_asset_id] : [])].map((id) => id.toLowerCase()))];
+      const occluderAsked = scene.options.occluder ?? null;
+      const fileIds = [...new Set([from.person.take_asset_id as string, from.person.matte_asset_id as string, bound.plateAssetId, ...(relightAsked ? [relightAsked.normal_asset_id, relightAsked.base_colour_asset_id] : []), ...(occluderAsked ? [occluderAsked.matte_asset_id] : [])].map((id) => id.toLowerCase()))];
       const { data: fileAssets, error: fileAssetsErr } = await db
         .from("project_assets")
         .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json,parent_asset_id")
@@ -985,6 +987,14 @@ serve(async (req) => {
         const baseColour = await signedFor(passes.base_colour);
         if (!normal || !baseColour) return await stop(`the relight's ${!normal ? "normal" : "base colour"} pass (asset ${!normal ? passes.normal.assetId : passes.base_colour.assetId}) could not be signed: the file may not be in Storage`);
         relightPasses = { normal, baseColour };
+      }
+      // only when the mask-in names an occluder: its matte of the plate, located with the same checks as the take, then signed
+      let occluderFile: unknown = null;
+      if (occluderAsked) {
+        const found = maskInOccluderFile(occluderAsked, bound.plateAssetId, fileAssets, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!found.ok) return await stop(found.error);
+        occluderFile = await signedFor(found.occluder);
+        if (!occluderFile) return await stop(`the occluder matte (asset ${found.occluder.assetId}) could not be signed: the file may not be in Storage`);
       }
       const take = await signedFor(located.take);
       const matte = await signedFor(located.matte);
@@ -1045,6 +1055,7 @@ serve(async (req) => {
         maskIn: { id: named.maskInId, plateAssetId: bound.plateAssetId, options: bound.options, ...(scene.match ? { given: bound.given } : {}) },
         ...(scene.set ? { set: scene.set } : {}),
         ...(relightPasses ? { relight: relightPasses } : {}),
+        ...(occluderFile ? { occluder: occluderFile } : {}),
         plate,
         takes: [{ card: from.person.name as string, take: takeDerived ? { ...take, derived: takeDerived } : take, matte }],
         uploads: { clip: clipUp, report: reportUp, stills: stillUps },

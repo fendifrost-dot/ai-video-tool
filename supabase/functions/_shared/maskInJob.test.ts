@@ -16,11 +16,12 @@ import {
   maskInJob,
   maskInMatchesJob,
   maskInNote,
+  maskInOccluderFile,
   maskInPaths,
   maskInSummary,
   takeDerivedOf,
 } from "./maskInJob.ts";
-import { MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIGHT_KEYS, MASK_IN_LIMITS, MASK_IN_PLATE_EDGE, MASK_IN_RELIGHT_BOUNDS, MASK_IN_RELIGHT_KEYS, MASK_IN_SHAPES, MASK_IN_SKY_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInLightOf, maskInMatched, maskInProofErode, maskInSkyCautions, maskInVerdict, validateMaskInOptions } from "./maskIn.ts";
+import { MASK_IN_OCCLUDER_BOUNDS, MASK_IN_BOUNDS, MASK_IN_CARD, MASK_IN_FINISH, MASK_IN_LIGHT_KEYS, MASK_IN_LIMITS, MASK_IN_PLATE_EDGE, MASK_IN_RELIGHT_BOUNDS, MASK_IN_RELIGHT_KEYS, MASK_IN_SHAPES, MASK_IN_SKY_LIMITS, PLATE_FRAME_MAPS, TAKE_FRAME_MAPS, maskInHisPixels, maskInLightOf, maskInMatched, maskInProofErode, maskInSkyCautions, maskInVerdict, validateMaskInOptions } from "./maskIn.ts";
 import { MASK_IN_SONG_COPY_NOTE, MASK_IN_SONG_METHOD, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 import { acceptShotGuide } from "./shotGuideJob.ts";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
@@ -1357,5 +1358,110 @@ describe("a mask-in with the plate's sky brought to a colour (a real run kept as
     expect(maskInMatchesJob(row, JOB)).toMatchObject({ ok: true, options: { finish: { ...MASK_IN_FINISH, sky_r: 0.748, sky_g: 0.782, sky_b: 0.821, sky_amount: 1, sky_reach: 26 } } });
     expect(errorOf(maskInMatchesJob({ ...row, options: { finish: { sky_r: 0.7 } } }, JOB))).toMatch(/options do not pass/);
     expect(errorOf(maskInMatchesJob({ ...row, options: { finish: { sky_amount: 0.5 } } }, JOB))).toMatch(/options do not pass/);
+  });
+});
+
+describe("an object of the plate drawn in front of him (options.occluder)", () => {
+  const OCC = "00000000-0000-4000-8000-0000000000e1";
+  const OCC_SHA = "e1".repeat(32);
+  const asked = { ...kept.options, occluder: { matte_asset_id: OCC, feather: 1, dilate: 0 } } as MaskInOptions;
+  const said = (b: { report: Rec }, over: Rec = {}) => {
+    const core = ((b.report.matte as Rec).core_px as number[]).map((v) => Math.floor(v / 10));
+    b.report.occluder = { asked: true, applied: true, asset_id: OCC, frames: 20, feather: 1, dilate: 0, core_px_covered: core, ...over };
+    (b as Rec).occluder = { asset_id: OCC, sha256: OCC_SHA, verified: true, frames: 20, width: 540, height: 960, feather: 1, dilate: 0 };
+  };
+
+  it("keeps the asset, the plate's frame count, the dilate and feather asked, the core it covered and the warning", () => {
+    const got = changed((b) => said(b), { options: asked });
+    expect(got).toMatchObject({ ok: true });
+    const report = (got as { value: MaskInResult }).value.report;
+    const occ = report.occluder as Rec;
+    const core = ((kept.maskIn.report as Rec).matte as Rec).core_px as number[];
+    expect(occ).toMatchObject({ asked: true, applied: true, asset_id: OCC, sha256: OCC_SHA, frames: 20, feather: 1, dilate: 0 });
+    expect(occ.covered).toEqual({ first: { frame: 1, pixels: Math.floor(core[0] / 10) }, middle: { frame: 3, pixels: Math.floor(core[2] / 10) }, last: { frame: 6, pixels: Math.floor(core[5] / 10) }, most: { frame: 6, pixels: Math.floor(core[5] / 10) } });
+    expect(String(occ.warning)).toMatch(/made by a model \(the take-matte job\) from the plate.*a test until the owner judges it/s);
+    const warnings = (got as { value: MaskInResult }).value.warnings.join(" ");
+    expect(warnings).toMatch(new RegExp(`An object of the plate was drawn in front of him \\(occluder matte asset ${OCC}, dilate 0 px, feather 1 px\\)`));
+    expect(warnings).toMatch(/It is a test until the owner judges it\./);
+    expect((report.finish as Rec).order).toContain("the finished plate laid back over him through the occluder matte (dilate 0 px, feather 1 px)");
+    expect(String((report.limits as string[])[1])).toMatch(/only the plate object the occluder matte names is drawn in front of him/);
+  });
+
+  it("is refused when the report and the job disagree: asked and not said, said and not asked, another matte, another frame count, another feather, a core count past the core", () => {
+    expect(errorOf(changed(() => {}, { options: asked }))).toMatch(/the report does not say whether an object of the plate was drawn in front of him/);
+    expect(errorOf(changed((b) => void (b.report.occluder = { asked: false, applied: false }), { options: asked }))).toMatch(/asked for an object of the plate to be drawn in front of him, and the report does not say it was/);
+    expect(errorOf(changed((b) => said(b)))).toMatch(/asked for no occluder, and the report says one was used/);
+    expect(errorOf(changed((b) => said(b, { asset_id: PLATE }), { options: asked }))).toMatch(/another occluder matte/);
+    expect(errorOf(changed((b) => { said(b); ((b as Rec).occluder as Rec).frames = 19; }, { options: asked }))).toMatch(/the occluder matte has 19 frames and the plate has 20/);
+    expect(errorOf(changed((b) => said(b, { feather: 2 }), { options: asked }))).toMatch(/not dilated and feathered as this mask-in asked/);
+    expect(errorOf(changed((b) => said(b, { core_px_covered: [999999, 0, 0, 0, 0, 0] }), { options: asked }))).toMatch(/how many pixels of the core of his matte the occluder covered/);
+    expect(errorOf(changed((b) => { said(b); delete (b as Rec).occluder; }, { options: asked }))).toMatch(/did not say it decoded the occluder matte/);
+    // a report from before the occluder, with none asked, is a report with none
+    expect(changed(() => {})).toMatchObject({ ok: true });
+  });
+
+  it("is located as this account's video asset in this project, and never the plate itself", () => {
+    const owner = { userId: U, projectId: P };
+    const row = (over: Rec = {}) => ({ id: OCC, user_id: U, project_id: P, asset_type: "generated_clip", file_url: `${U}/${P}/generated/table_matte.mp4`, sha256: OCC_SHA, size_bytes: 900_000, metadata_json: null, ...over });
+    const find = (rows: unknown, occ = { matte_asset_id: OCC, feather: 1, dilate: 0 }) => maskInOccluderFile(occ, PLATE, rows as never, owner, (r) => bucketOfStoredAsset(r as never), EDIT_MEDIA_BUCKETS);
+    expect(find([row()])).toMatchObject({ ok: true, occluder: { role: "occluder", assetId: OCC } });
+    expect(find([row({ asset_type: "edited_clip" })])).toMatchObject({ ok: true });
+    expect(errorOf(find([]))).toMatch(/the occluder matte \(asset .*\) cannot be used: the asset was not found/);
+    expect(errorOf(find([row({ user_id: OTHER })]))).toMatch(/not in this account's project/);
+    expect(errorOf(find([row({ asset_type: "image" })]))).toMatch(/is not a video asset/);
+    expect(errorOf(find([row({ id: PLATE })], { matte_asset_id: PLATE, feather: 1, dilate: 0 }))).toMatch(/is the plate itself/);
+  });
+});
+
+describe("the SQL door with an occluder (supabase/migrations/20261222030000_mask_in_occluder.sql), read as text", () => {
+  const baseSql = readFileSync("supabase/migrations/20261212120000_mask_in_shadow_base.sql", "utf8");
+  const occSql = readFileSync("supabase/migrations/20261222030000_mask_in_occluder.sql", "utf8");
+  const doorOf = (text: string) => text.slice(text.indexOf("create or replace function public.queue_mask_in"));
+  const base = doorOf(baseSql);
+  const door = doorOf(occSql);
+  const lessOccluder = (text: string) => {
+    const out: string[] = [];
+    let inBlock = false;
+    let after = false;
+    for (const line of text.split("\n")) {
+      if (/^\s*-- ---- occluder/.test(line)) inBlock = true;
+      if (!inBlock && !(after && line === "")) out.push(line);
+      after = false;
+      if (/^\s*-- ---- end of occluder/.test(line)) {
+        inBlock = false;
+        after = true;
+      }
+    }
+    return out
+      .filter((line) => !/^\s+v_occluder jsonb;$/.test(line))
+      .join("\n")
+      .replace("'relight', 'match', 'occluder', 'note')", "'relight', 'match', 'note')")
+      .replace("relight, match, occluder and note'", "relight, match and note'");
+  };
+
+  it("is the shadow_base door with the occluder's two marked blocks, its one variable and the key lists, and nothing else changed", () => {
+    const comment = (t: string) => t.slice(t.indexOf("comment on function"));
+    const fn = (t: string) => t.slice(0, t.indexOf("comment on function"));
+    expect(lessOccluder(fn(door))).toBe(fn(base));
+    expect(comment(door).startsWith(comment(base).slice(0, comment(base).indexOf("A test until the owner judges it.';")))).toBe(true);
+    expect(comment(door)).toMatch(/options\.occluder \(matte_asset_id, a grey matte video asset of the project made from the plate by the take-matte job/);
+    expect(door).toMatch(/revoke all on function public\.queue_mask_in\(uuid, uuid, jsonb\) from public, anon;/);
+    expect(door).toMatch(/grant execute on function public\.queue_mask_in\(uuid, uuid, jsonb\) to authenticated;/);
+    expect(door).toMatch(/notify pgrst, 'reload schema';/);
+    expect(door).toMatch(/security definer\nset search_path = public, pg_temp/);
+  });
+
+  it("holds the occluder to the worker's own keys and bounds, and its matte to a video asset of the project that is not the plate", () => {
+    expect(door).toMatch(/if v_key not in \('matte_asset_id', 'feather', 'dilate'\) then/);
+    expect(door).toMatch(/\(v_occluder ->> 'feather'\)::numeric < 0 or \(v_occluder ->> 'feather'\)::numeric > 8/);
+    expect(door).toMatch(/\(v_occluder ->> 'dilate'\)::numeric <> trunc\(\(v_occluder ->> 'dilate'\)::numeric\) or \(v_occluder ->> 'dilate'\)::numeric < 0 or \(v_occluder ->> 'dilate'\)::numeric > 6/);
+    expect(MASK_IN_OCCLUDER_BOUNDS).toEqual({ feather: [0, 8], dilate: [0, 6] });
+    expect(door).toMatch(/lower\(v_occluder ->> 'matte_asset_id'\) = lower\(p_plate_asset_id::text\)/);
+    expect(door).toMatch(/where a\.id = \(v_occluder ->> 'matte_asset_id'\)::uuid and a\.user_id = v_uid and a\.project_id = v_project;/);
+    expect(door).toMatch(/v_plate_type not in \('reference_video', 'edited_clip', 'generated_clip'\)[\s\S]*occluder\.matte_asset_id has to be a video asset/);
+    // the CASE-in-IF lesson (3b8042ee): the occluder's blocks put no CASE inside an IF
+    const blocks = door.split("-- ---- occluder").slice(1).map((b) => b.slice(0, b.indexOf("-- ---- end of occluder")));
+    expect(blocks).toHaveLength(2);
+    for (const b of blocks) expect(b).not.toMatch(/\bcase\b/i);
   });
 });
