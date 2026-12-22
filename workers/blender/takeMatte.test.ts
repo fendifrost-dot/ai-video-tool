@@ -58,6 +58,12 @@ describe("a take matte's options", () => {
     { max_size: 1024.5 },
     { erode: 0, dilate: 50 },
     { erode: 51 },
+    { also: ["stool"] },
+    { also: ["  Black   Stool ", "chair"] },
+    { also: [] },
+    { also: ["a", "b", "c", "d"] },
+    { also: ["x; rm"] },
+    { also: "stool" },
     { command: "x" },
     [1, 2],
   ];
@@ -67,6 +73,8 @@ describe("a take matte's options", () => {
   it("default to MatAnyone2's and SAM 3's own, and refuse what would be dropped", () => {
     expect(validateMatteOptions({})).toEqual({ ok: true, options: { prompt: "person", point: null, box: null, max_size: null, erode: 10, dilate: 10 } });
     expect(validateMatteOptions({ prompt: " Man in a   Robe " })).toMatchObject({ ok: true, options: { prompt: "man in a robe" } });
+    expect(validateMatteOptions({ also: [" Black  Stool "] })).toMatchObject({ ok: true, options: { also: ["black stool"] } });
+    expect(validateMatteOptions({ also: [] })).toEqual({ ok: true, options: { prompt: "person", point: null, box: null, max_size: null, erode: 10, dilate: 10 } });
     expect(validateMatteOptions({ command: "x" })).toMatchObject({ ok: false, error: expect.stringMatching(/no option "command"/) });
     expect(validateMatteOptions({ point: [0.5, 0.5], box: [0.1, 0.1, 0.6, 0.9] })).toMatchObject({ ok: false, error: "give a point or a box, not both" });
   });

@@ -12,6 +12,8 @@ never by a job row: every argument is built by the worker. What it does, in orde
   3. finds him on the take's FIRST frame with SAM 3 (transformers Sam3Model / Sam3Processor, the text prompt,
      "person" unless the job says otherwise). Among the instances it returns, the one picked is the one that holds
      the job's point, or that best covers the job's box, or else the largest. No instance stops the run in words.
+     For each prompt in the job's "also" (his stool, a chair he sits on), the instance that touches him most is joined
+     to his mask, so MatAnyone2 tracks him and it as one; one that touches nothing of him stops the run in words.
      That mask is the first-frame mask MatAnyone2 needs; SAM 3 is then let go before MatAnyone2 is loaded.
   4. runs MatAnyone2 over every frame exactly the way its own inference_matanyone2.py does (the same dilate then
      erode of the first mask with the job's two kernels, the same 10 warm-up passes on the first frame, the same
@@ -145,7 +147,36 @@ def pick_instance(masks, scores, width: int, height: int, point, box):
     return best, "the largest instance"
 
 
-def first_frame_mask(sam3_dir: str, frame, prompt: str, point, box, device):
+def sam3_instances(model, processor, image, prompt: str, device):
+    """SAM 3's instances for one text prompt on one picture: (boolean masks, scores)."""
+    import torch
+
+    with torch.inference_mode():
+        inputs = processor(images=image, text=prompt, return_tensors="pt").to(device)
+        outputs = model(**inputs)
+        result = processor.post_process_instance_segmentation(outputs, threshold=0.5, mask_threshold=0.5, target_sizes=inputs.get("original_sizes").tolist())[0]
+    masks = [m.detach().to("cpu").numpy().astype(bool) for m in result["masks"]]
+    scores = [float(s) for s in result["scores"].detach().to("cpu").tolist()] if "scores" in result else [1.0] * len(masks)
+    del inputs, outputs, result
+    return masks, scores
+
+
+def pick_touching(masks, person, reach: int):
+    """Of an extra prompt's instances, the one that touches his mask most (his mask grown by `reach` pixels).
+    Returns (index, overlap pixels) or (None, 0) when none touches him."""
+    import cv2
+    import numpy as np
+
+    grown = cv2.dilate(person.astype(np.uint8), np.ones((2 * reach + 1, 2 * reach + 1), np.uint8)) > 0
+    best, best_n = None, 0
+    for i, m in enumerate(masks):
+        n = int((m & grown).sum())
+        if n > best_n:
+            best, best_n = i, n
+    return best, best_n
+
+
+def first_frame_mask(sam3_dir: str, frame, prompt: str, point, box, device, also=()):
     import numpy as np
     import torch
     from PIL import Image
@@ -155,15 +186,26 @@ def first_frame_mask(sam3_dir: str, frame, prompt: str, point, box, device):
     model.eval()
     processor = Sam3Processor.from_pretrained(sam3_dir)
     image = Image.fromarray(frame)
-    with torch.inference_mode():
-        inputs = processor(images=image, text=prompt, return_tensors="pt").to(device)
-        outputs = model(**inputs)
-        result = processor.post_process_instance_segmentation(outputs, threshold=0.5, mask_threshold=0.5, target_sizes=inputs.get("original_sizes").tolist())[0]
-    masks = [m.detach().to("cpu").numpy().astype(bool) for m in result["masks"]]
-    scores = [float(s) for s in result["scores"].detach().to("cpu").tolist()] if "scores" in result else [1.0] * len(masks)
+    masks, scores = sam3_instances(model, processor, image, prompt, device)
     height, width = frame.shape[:2]
     index, why = pick_instance(masks, scores, width, height, point, box)
-    del model, processor, inputs, outputs, result
+    joined = []
+    if index is not None and also:
+        person = masks[index]
+        reach = max(4, int(round(min(width, height) * 0.01)))
+        union = person.copy()
+        for extra in also:
+            emasks, _ = sam3_instances(model, processor, image, extra, device)
+            ei, touch = pick_touching(emasks, person, reach)
+            if ei is None:
+                del model, processor
+                raise Refusal(f'SAM 3 found {len(emasks)} instance(s) of "{extra}" on the first frame and none touches him (within {reach} px). Queue it again without "{extra}" or with another word for it.')
+            union |= emasks[ei]
+            joined.append({"prompt": extra, "instances": len(emasks), "pixels": int(emasks[ei].sum()), "touching_px": touch})
+        masks = list(masks)
+        masks[index] = union
+        why = why + ", joined with " + ", ".join(f'the touching "{j["prompt"]}"' for j in joined)
+    del model, processor
     if device.type == "mps":
         torch.mps.empty_cache()
     if index is None:
@@ -176,6 +218,8 @@ def first_frame_mask(sam3_dir: str, frame, prompt: str, point, box, device):
         "area_share": round(float(chosen.sum()) / float(width * height), 5),
         "scores": [round(s, 4) for s in scores[:20]],
     }
+    if joined:
+        record["also"] = joined
     return (chosen.astype(np.uint8) * 255), record
 
 
@@ -207,6 +251,7 @@ def run(args) -> dict:
     prompt = str(settings.get("prompt") or "person")
     point = settings.get("point")
     box = settings.get("box")
+    also = [str(a) for a in (settings.get("also") or [])][:3]
     max_size = settings.get("max_size")
     erode = int(settings.get("erode", 10))
     dilate = int(settings.get("dilate", 10))
@@ -239,7 +284,7 @@ def run(args) -> dict:
         first = frames.next()
         if first is None:
             raise Refusal(f"the take decoded no frame: {frames.close() or 'ffmpeg said nothing'}")
-        mask, sam_record = first_frame_mask(args.sam3_dir, first, prompt, point, box, device)
+        mask, sam_record = first_frame_mask(args.sam3_dir, first, prompt, point, box, device, also)
         cv2.imwrite(os.path.join(args.out_dir, "first_mask.png"), mask)
         sam_done = time.time()
 
@@ -308,6 +353,7 @@ def run(args) -> dict:
         "prompt": prompt,
         "point": point,
         "box": box,
+        "also": also,
         "erode": erode,
         "dilate": dilate,
         "warmup": WARMUP,

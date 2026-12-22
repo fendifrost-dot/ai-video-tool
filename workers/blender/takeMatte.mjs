@@ -47,14 +47,15 @@ const AGAIN = "Queue the matte again when that is put right.";
 // ------------------------------------------------------------------------------------------------- the options
 // The same check as _shared/takeMatte.ts normalizeMatteOptions (takeMatte.test.ts holds the two to one table).
 export const MATTE_DEFAULTS = Object.freeze({ prompt: "person", point: null, box: null, max_size: null, erode: 10, dilate: 10 });
-const OPTION_KEYS = new Set(["prompt", "point", "box", "max_size", "erode", "dilate"]);
+const OPTION_KEYS = new Set(["prompt", "point", "box", "max_size", "erode", "dilate", "also"]);
+const ALSO_MAX = 3;
 const share = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
 
 /** The options as AVT handed them, checked again. Returns { ok, options } or { ok: false, error }. Pure. */
 export function validateMatteOptions(raw) {
   if (raw === undefined || raw === null) return { ok: true, options: { ...MATTE_DEFAULTS } };
   if (!isRecord(raw)) return { ok: false, error: "the matte's options are not an object" };
-  for (const key of Object.keys(raw)) if (!OPTION_KEYS.has(key)) return { ok: false, error: `the matte has no option "${String(key).slice(0, 40)}": it takes prompt, point, box, max_size, erode and dilate` };
+  for (const key of Object.keys(raw)) if (!OPTION_KEYS.has(key)) return { ok: false, error: `the matte has no option "${String(key).slice(0, 40)}": it takes prompt, point, box, max_size, erode, dilate and also` };
   const out = { ...MATTE_DEFAULTS };
   if (raw.prompt !== undefined && raw.prompt !== null) {
     if (typeof raw.prompt !== "string") return { ok: false, error: "prompt is not text" };
@@ -84,6 +85,17 @@ export function validateMatteOptions(raw) {
     if (v === undefined || v === null) continue;
     if (!Number.isInteger(v) || v < 0 || v > 50) return { ok: false, error: `${key} has to be a whole number of pixels from 0 to 50` };
     out[key] = v;
+  }
+  if (raw.also !== undefined && raw.also !== null) {
+    if (!Array.isArray(raw.also) || raw.also.length > ALSO_MAX) return { ok: false, error: `also has to be a list of up to ${ALSO_MAX} prompts, such as ["stool"]` };
+    const also = [];
+    for (const item of raw.also) {
+      if (typeof item !== "string") return { ok: false, error: "each prompt in also has to be text" };
+      const p = item.trim().replace(/\s+/g, " ");
+      if (!/^[A-Za-z][A-Za-z '-]{0,59}$/.test(p)) return { ok: false, error: "each prompt in also has to be 1 to 60 letters, spaces, hyphens or apostrophes, such as \"stool\"" };
+      also.push(p.toLowerCase());
+    }
+    if (also.length) out.also = also;
   }
   return { ok: true, options: out };
 }
@@ -302,7 +314,7 @@ async function runInner(claim, { say, spawnImpl, ffmpeg, ffprobe, workDir, uploa
   const reportFile = join(workDir, "matte_report.json");
   writeFileSync(settingsFile, JSON.stringify(handed.options));
   const argv = takeMatteCommand({ python: tools.python, script: tools.script, take: take.path, ffmpeg, width: tp.width, height: tp.height, frames: tp.frames, settingsFile, outDir: alphaDir, reportFile, matanyoneDir: tools.matanyoneDir, matanyoneSha256: tools.matanyoneSha256, sam3Dir: tools.sam3Dir });
-  await say("matting", { detail: `SAM 3 on the first frame ("${handed.options.prompt}"), then MatAnyone2 on ${tp.frames} frames${handed.options.max_size ? `, shorter side brought to ${handed.options.max_size}` : ", full size"}`, progress: 0.1 });
+  await say("matting", { detail: `SAM 3 on the first frame ("${handed.options.prompt}"${handed.options.also ? ` with ${handed.options.also.map((a) => `"${a}"`).join(", ")}` : ""}), then MatAnyone2 on ${tp.frames} frames${handed.options.max_size ? `, shorter side brought to ${handed.options.max_size}` : ", full size"}`, progress: 0.1 });
   let lastSaid = 0;
   const ran = await run(argv, {
     spawnImpl,
