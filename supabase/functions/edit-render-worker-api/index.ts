@@ -46,6 +46,11 @@
 // deep core of his matte the written pre-grain frames differ from the card pass's frames by 0), writes to the
 // mask_ins row first (a row that is gone stops it with nothing filed), files the clip and five stills on the
 // guide's shot as reference, and fills in the mask_ins row. A failed job marks that row failed too.
+// A TAKE MATTE (method "take-matte", SQL queue_take_matte, _shared/takeMatte.ts): the claim reads the take's row again,
+// signs its file and one upload URL each for the matte and its three stills; `complete` takes { matte } (the worker's
+// record, held to the row: the take, its sha256, the options, and the matte's frames equal to the take's), reads each
+// file back from Storage for its size, and files the matte as a new video asset (source_take_asset_id = the take,
+// unselected and unapproved) and the three stills as reference pictures.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -60,6 +65,20 @@ import { acceptNativeReport, isNativeKind, locateNativeInput, nativeOutputPath, 
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
+import {
+  TAKE_MATTE_CAN,
+  TAKE_MATTE_VIDEO_TYPES,
+  acceptTakeMatte,
+  isTakeMatte,
+  matteMetadata,
+  stillFrames,
+  takeMatteJob,
+  takeMatteNote,
+  takeMattePaths,
+  takeMatteSeconds,
+  takeMatteSummary,
+  takeRowSha256,
+} from "../_shared/takeMatte.ts";
 import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
@@ -441,6 +460,58 @@ serve(async (req) => {
         inputs.push({ ...located.input, signedUrl: signedOne.signedUrl });
       }
       return json(200, { ok: true, render: row, inputs, upload: null });
+    }
+
+    // A take matte (SQL queue_take_matte) names one take and the matte's options, and nothing else. The take is read
+    // again from its row here, must be this account's video in this project's folder, and is signed for this one
+    // claim. The uploads are one folder of this job's own: the matte and three stills.
+    if (isTakeMatte(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(Array.isArray(body.can) && body.can.includes(TAKE_MATTE_CAN))) {
+        return await stop("This job makes a take's matte and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then queue the matte again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = takeMatteJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: takeRow, error: takeErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .eq("id", named.takeAssetId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      // a read that failed is not "the take was not found"
+      if (takeErr) return await stop(`the take could not be read (${takeErr.message}). Queue the matte again.`);
+      if (takeRow && !(TAKE_MATTE_VIDEO_TYPES as readonly string[]).includes(String(takeRow.asset_type))) return await stop(`the take has to be a video asset, not ${String(takeRow.asset_type)}`);
+      const located = syncInputOf("take", takeRow as Record<string, unknown> | null, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+      if (!located.ok) return await stop(located.error);
+      const { data: signedOne } = await db.storage.from(located.input.bucket).createSignedUrl(located.input.path, SIGN_TTL_SECONDS);
+      if (!signedOne?.signedUrl) return await stop("the take file could not be signed: it may not be in Storage");
+      const paths = takeMattePaths(row.user_id, jobProject, row.id);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const matteUp = await sign(paths.matte);
+      if (!matteUp) return await stop("the matte's upload could not be signed. Queue the matte again.");
+      const stillUps = [];
+      for (const still of paths.stills) {
+        const up = await sign(still.path);
+        if (!up) return await stop(`the upload for the ${still.label} still could not be signed. Queue the matte again.`);
+        stillUps.push({ label: still.label, ...up });
+      }
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        inputs: [{ ...located.input, signedUrl: signedOne.signedUrl }],
+        options: named.options,
+        uploads: { matte: matteUp, stills: stillUps },
+      });
     }
 
     // A front-view relief build (SQL queue_subject_3d_build) names a subject, one front take and 1 to 6 other views, and
@@ -1099,6 +1170,128 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, syncId, stored: decision.write, note: decision.write ? null : decision.why });
+  }
+
+  // A take matte finishes with four files under the job's own folder: the matte and three stills. The take and the
+  // options are the row's own; the worker's record is held to them (acceptTakeMatte: the take it names, the take's
+  // sha256 on its row, the matte's frames equal to the take's, the options as queued). Each file is read back from
+  // Storage for its size, then the matte is filed as a new video asset, unselected and unapproved, and the stills
+  // as reference pictures under it. `complete` sent twice files nothing twice: an asset is found by its path first.
+  if (body.action === "complete" && isTakeMatte(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      return json(400, { ok: false, error: "matte_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = takeMatteJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    // the take could have been deleted, or replaced, since the claim: read again before anything is filed
+    const { data: takeRow, error: takeErr } = await db
+      .from("project_assets")
+      .select("id,file_url,sha256,metadata_json")
+      .eq("id", named.takeAssetId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (takeErr) return json(500, { ok: false, error: "asset_read_failed", message: takeErr.message });
+    if (!takeRow) return await refuse("the take is no longer an asset of this project. Nothing was filed.");
+    if (body.matte === undefined || body.matte === null) return await refuse("the worker sent no matte");
+    const accepted = acceptTakeMatte(body.matte, { takeAssetId: named.takeAssetId, takeSha256: takeRowSha256(takeRow), options: named.options });
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = takeMattePaths(row.user_id, jobProject, row.id);
+
+    const storedBytes = async (path: string): Promise<number | null> => {
+      try {
+        const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+        if (checkErr || !check) return null;
+        const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+        const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+        await head.body?.cancel().catch(() => {});
+        return total;
+      } catch {
+        return null;
+      }
+    };
+    const uploaded = [
+      { what: "the matte", path: paths.matte, bytes: result.matte.bytes },
+      ...paths.stills.map((s, i) => ({ what: `the ${s.label} still`, path: s.path, bytes: result.stills[i].bytes })),
+    ];
+    for (const file of uploaded) {
+      const stored = await storedBytes(file.path);
+      if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
+    }
+
+    const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
+      // `complete` can be sent twice (an answer lost on the way back): the asset filed the first time is used again
+      const { data: filed, error: filedErr } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+      if (filedErr) return { error: filedErr.message };
+      if (Array.isArray(filed) && typeof filed[0]?.id === "string") return { id: filed[0].id };
+      // not on a shot, not selected, not approved: a matte is named by a take card by its id
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({ project_id: jobProject, user_id: row.user_id, footage_role: "reference", origin: "edit", file_url: path, source_take_asset_id: named.takeAssetId, ...insert }).select("id").single();
+      if (assetErr || !asset) return { error: assetErr?.message ?? "no asset row came back" };
+      return { id: asset.id as string };
+    };
+    const takeName = String(takeRow.file_url ?? "").split("/").pop()?.slice(0, 80) ?? "";
+    const meta = matteMetadata(result, { id: row.id, bucket: OUTPUT_BUCKET });
+    const seconds = takeMatteSeconds(result);
+    const matteAsset = await fileAsset(paths.matte, {
+      asset_type: "edited_clip",
+      parent_asset_id: named.takeAssetId,
+      sha256: result.matte.sha256,
+      size_bytes: result.matte.bytes,
+      width: result.matte.width,
+      height: result.matte.height,
+      frame_count: result.matte.frames,
+      fps: result.take.fps,
+      duration_seconds: seconds,
+      codec: result.matte.codec,
+      notes: takeMatteNote(takeName, result),
+      metadata_json: meta,
+    });
+    if ("error" in matteAsset) return json(500, { ok: false, error: "asset_failed", message: matteAsset.error });
+    const frames = stillFrames(result.matte.frames);
+    const stillOutputs: { label: string; frame: number; path: string; asset_id: string }[] = [];
+    for (let i = 0; i < paths.stills.length; i++) {
+      const still = result.stills[i];
+      const made = await fileAsset(paths.stills[i].path, {
+        asset_type: "reference_image",
+        parent_asset_id: matteAsset.id,
+        sha256: still.sha256,
+        size_bytes: still.bytes,
+        notes: `Matte check of ${takeName || "the take"}: frame ${frames[still.label]} of ${result.matte.frames}, the take on the left and its matte on the right ($0, on the Studio).`,
+        metadata_json: { bucket: OUTPUT_BUCKET, sha256: still.sha256, bytes: still.bytes, still: still.label, frame: still.frame, matte_asset_id: matteAsset.id, source_take_asset_id: named.takeAssetId, method_id: meta.method_id, edit_render_id: row.id, side_by_side: "take | matte", cost_usd: 0 },
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      stillOutputs.push({ label: still.label, frame: still.frame, path: paths.stills[i].path, asset_id: made.id });
+    }
+    // the matte names its stills too, so a reader of the matte finds them
+    const { error: metaErr } = await db.from("project_assets").update({ metadata_json: { ...meta, stills: stillOutputs } }).eq("id", matteAsset.id).eq("user_id", row.user_id);
+    if (metaErr) return json(500, { ok: false, error: "asset_failed", message: metaErr.message });
+    const assetIds = [matteAsset.id, ...stillOutputs.map((s) => s.asset_id)];
+    const summary = takeMatteSummary(result);
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: paths.matte,
+        output_asset_id: matteAsset.id,
+        output_asset_ids: assetIds,
+        duration_seconds: seconds,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { matte_asset_id: matteAsset.id, still_asset_ids: stillOutputs.map((s) => s.asset_id), frames: result.matte.frames, take_frames: result.take.frames, width: result.matte.width, height: result.matte.height, take_sha256: result.take.sha256, take_verified: result.take.verified, matte_sha256: result.matte.sha256, max_size_used: result.settings.max_size_used, processing: result.settings.processing, seconds: result.seconds } },
+        finished_at: new Date().toISOString(),
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, matteAssetId: matteAsset.id, assetIds, words: summary });
   }
 
   // A front-view relief build finishes with a profile and one file, the report sheet. The subject and its takes are the

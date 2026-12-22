@@ -1102,3 +1102,164 @@ export function planCommands(methodId, { root, blender, python, outDir, exists =
   ];
   return { ok: true, commands: [relightArgv, gradeArgv], cwd: outDir, reviewDir: outGrade };
 }
+
+// ---------------------------------------------------------------------------------------------- a take's matte
+// Method "take-matte" (takeMatte.mjs). Four fixed commands: a probe of the take (and of the matte made from it), the
+// matting itself (take_matte.py, run by the matting venv's Python, SAM 3 then MatAnyone2), one encode of the alpha
+// PNGs into the matte, and one side-by-side still. Every argument is built here; the files are the worker's own,
+// fetched from AVT or written in the job's own folder. A job row supplies nothing but the options, and those reach
+// the matting only as a JSON file the worker writes after checking them (takeMatte.mjs validateMatteOptions).
+
+/** A take for a matte, at most this many pixels on its longer side, and at most this many frames. */
+export const MATTE_SIDE_MAX = 4096;
+export const MATTE_FRAMES_MAX = 20_000;
+/** The matte's encode: H.264 grey, full range, near lossless. Read back by the mask-in exactly (tested). */
+export const MATTE_CRF = 4;
+/** The stills' height at most: take and matte side by side. */
+export const MATTE_STILL_HEIGHT = 1280;
+const RATE_RE = /^(\d{1,9})\/(\d{1,9})$/;
+
+/**
+ * The one command that reads what a take for a matte is (and, after, what the matte is): ffprobe over its picture
+ * streams, counting each one's frames twice, as packets and as decoded frames. A file cut with an edit list counts
+ * packets it never plays, and a matte must have the frames the take plays. It decodes the file once.
+ */
+export function matteTakeProbeCommand({ ffprobe, file } = {}) {
+  if (typeof ffprobe !== "string" || ffprobe === "") throw new Error("the matte probe needs ffprobe");
+  if (!absolute(file)) throw new Error("the matte probe needs an absolute file path");
+  return [
+    ffprobe, "-v", "error", "-select_streams", "v", "-count_frames", "-count_packets",
+    "-show_entries", "stream=index,codec_type,width,height,avg_frame_rate,r_frame_rate,nb_read_frames,nb_read_packets:stream_disposition=attached_pic:stream_side_data=rotation",
+    "-of", "json", file,
+  ];
+}
+
+/**
+ * What matteTakeProbeCommand printed, read: { ok, frames, packets, width, height, rate, fps } with the size as a
+ * player shows it, or { ok: false, error } in words: not one picture stream, counts that cannot be read, a rate
+ * that is not a rate. Cover art (an attached picture) is not a picture stream. Pure.
+ */
+export function readMatteTakeProbe(stdout, what = "the take") {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(stdout ?? ""));
+  } catch {
+    return { ok: false, error: `${what} could not be read as a video` };
+  }
+  const streams = (Array.isArray(parsed?.streams) ? parsed.streams : []).filter((s) => s?.codec_type === "video" && Number(s?.disposition?.attached_pic ?? 0) !== 1);
+  if (streams.length !== 1) return { ok: false, error: `${what} has ${streams.length} picture streams; a matte is made of a file with exactly one` };
+  const stream = streams[0];
+  const frames = Number(stream.nb_read_frames);
+  const packets = Number(stream.nb_read_packets);
+  if (!wholeIn(frames, 1, 10_000_000) || !wholeIn(packets, 1, 10_000_000)) return { ok: false, error: `${what}'s count of frames could not be read` };
+  if (!wholeIn(stream.width, 2, 65_535) || !wholeIn(stream.height, 2, 65_535)) return { ok: false, error: `${what}'s picture size could not be read` };
+  const turns = (Array.isArray(stream.side_data_list) ? stream.side_data_list : []).map((d) => Number(d?.rotation)).filter((r) => Number.isFinite(r));
+  const quarter = turns.some((r) => Math.abs(Math.round(r)) % 180 === 90);
+  const rateOf = (raw) => {
+    const m = RATE_RE.exec(String(raw ?? ""));
+    if (!m || Number(m[2]) === 0) return null;
+    const perSecond = Number(m[1]) / Number(m[2]);
+    return perSecond >= 1 && perSecond <= 1000 ? { rate: `${Number(m[1])}/${Number(m[2])}`, fps: Math.round(perSecond * 1000) / 1000 } : null;
+  };
+  const rate = rateOf(stream.avg_frame_rate) ?? rateOf(stream.r_frame_rate);
+  if (!rate) return { ok: false, error: `${what} gives no frame rate that reads` };
+  const width = quarter ? stream.height : stream.width;
+  const height = quarter ? stream.width : stream.height;
+  return { ok: true, frames, packets, width, height, rate: rate.rate, fps: rate.fps };
+}
+
+/** The matting script, which ships with AVT beside this file. */
+export function takeMatteScriptPath() {
+  try {
+    return fileURLToPath(new URL("./take_matte.py", import.meta.url));
+  } catch {
+    return join(process.cwd(), "workers/blender/take_matte.py");
+  }
+}
+
+/**
+ * The matting: the matting venv's Python, isolated (-I: no script folder, no user site, no PYTHON* variable), on
+ * take_matte.py. It writes a_000001.png … into `outDir`, one per take frame, and its result to `reportFile`.
+ */
+export function takeMatteCommand({ python, script = takeMatteScriptPath(), take, ffmpeg, width, height, frames, settingsFile, outDir, reportFile, matanyoneDir, matanyoneSha256 = "", sam3Dir } = {}) {
+  if (!absolute(python)) throw new Error("the matting needs the absolute path of the matting venv's Python (AVT_MATTING_PYTHON)");
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the matting needs ffmpeg");
+  for (const [what, value] of [["script", script], ["take file", take], ["settings file", settingsFile], ["output folder", outDir], ["report file", reportFile], ["MatAnyone2 folder (AVT_MATANYONE2_DIR)", matanyoneDir], ["SAM 3 folder (AVT_SAM3_DIR)", sam3Dir]]) {
+    if (!absolute(value)) throw new Error(`the matting needs an absolute ${what} path`);
+  }
+  if (!wholeIn(width, 2, MATTE_SIDE_MAX) || !wholeIn(height, 2, MATTE_SIDE_MAX)) throw new Error(`the matting needs the take's size, each side from 2 to ${MATTE_SIDE_MAX}`);
+  if (!wholeIn(frames, 1, MATTE_FRAMES_MAX)) throw new Error(`the matting needs the take's count of frames, 1 to ${MATTE_FRAMES_MAX}`);
+  if (matanyoneSha256 !== "" && !/^[0-9a-f]{64}$/.test(matanyoneSha256)) throw new Error("the MatAnyone2 weights' expected sha256 is not a sha256 (AVT_MATANYONE2_SHA256)");
+  return [
+    python, "-I", script,
+    "--take", take,
+    "--ffmpeg", ffmpeg,
+    "--width", String(width),
+    "--height", String(height),
+    "--frames", String(frames),
+    "--settings", settingsFile,
+    "--out-dir", outDir,
+    "--report", reportFile,
+    "--matanyone-dir", matanyoneDir,
+    ...(matanyoneSha256 ? ["--matanyone-sha256", matanyoneSha256] : []),
+    "--sam3-dir", sam3Dir,
+  ];
+}
+
+/**
+ * The one encode of the matte: the alpha PNGs (a_000001.png …), at the matting's size, brought to the take's size
+ * and written once as H.264 grey, full range, at the take's own frame rate, exactly `frames` pictures. One matte
+ * frame for each take frame: the mask-in pairs them by index (allowlist takeDecodeCommand).
+ */
+export function matteEncodeCommand({ ffmpeg, alphaDir, rate, frames, width, height, outFile, crf = MATTE_CRF } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the matte encode needs ffmpeg");
+  for (const [what, value] of [["alpha folder", alphaDir], ["output file", outFile]]) if (!absolute(value)) throw new Error(`the matte encode needs an absolute ${what} path`);
+  if (alphaDir.includes("%")) throw new Error("the matte encode's alpha folder has a % in its path");
+  if (!RATE_RE.test(String(rate ?? "")) || Number(RATE_RE.exec(rate)[2]) === 0) throw new Error("the matte encode needs the take's frame rate as n/d");
+  if (!wholeIn(frames, 1, MATTE_FRAMES_MAX)) throw new Error("the matte encode needs a count of frames");
+  if (!wholeIn(width, 2, MATTE_SIDE_MAX) || !wholeIn(height, 2, MATTE_SIDE_MAX)) throw new Error("the matte encode needs the take's size");
+  if (!wholeIn(crf, 0, 51)) throw new Error("the matte encode needs a crf from 0 to 51");
+  return [
+    ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-framerate", rate,
+    "-start_number", "1",
+    "-i", join(alphaDir, "a_%06d.png"),
+    "-vf", `scale=${width}:${height}:flags=bicubic,format=gray`,
+    "-frames:v", String(frames),
+    "-c:v", "libx264", "-preset", "medium", "-crf", String(crf),
+    "-pix_fmt", "gray", "-color_range", "pc",
+    "-an", "-sn", "-dn",
+    "-movflags", "+faststart",
+    outFile,
+  ];
+}
+
+/**
+ * One still of a matte: take frame `frame` (counted from 1) and the matte's same frame, side by side, take on the
+ * left, both at the same height (the take's, at most MATTE_STILL_HEIGHT). The matte is read the way the mask-in
+ * reads it (in_range=auto, out to full).
+ */
+export function matteStillCommand({ ffmpeg, takeFile, matteFile, frame, height, outFile } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the matte still needs ffmpeg");
+  for (const [what, value] of [["take file", takeFile], ["matte file", matteFile], ["output file", outFile]]) if (!absolute(value)) throw new Error(`the matte still needs an absolute ${what} path`);
+  if (!wholeIn(frame, 1, MATTE_FRAMES_MAX)) throw new Error("the matte still needs a frame of the take");
+  if (!wholeIn(height, 2, MATTE_SIDE_MAX)) throw new Error("the matte still needs the take's height");
+  const h = Math.min(MATTE_STILL_HEIGHT, height) - (Math.min(MATTE_STILL_HEIGHT, height) % 2);
+  const pick = `select='eq(n,${frame - 1})'`;
+  const graph = [
+    "sws_flags=accurate_rnd+full_chroma_int+bicubic",
+    `[0:v:0]${pick},scale=-2:${h},format=rgb24[take]`,
+    `[1:v:0]${pick},scale=-2:${h}:in_range=auto:out_range=full,format=gray,format=rgb24[matte]`,
+    "[take][matte]hstack=inputs=2[still]",
+  ].join(";");
+  return [
+    ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", takeFile,
+    "-i", matteFile,
+    "-filter_complex", graph,
+    "-map", "[still]",
+    "-an", "-sn", "-dn",
+    "-frames:v", "1", "-update", "1", "-q:v", "3",
+    outFile,
+  ];
+}
