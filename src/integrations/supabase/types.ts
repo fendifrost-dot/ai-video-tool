@@ -5373,6 +5373,14 @@ export type Database = {
         }
         Returns: string
       }
+      queue_take_matte: {
+        Args: {
+          p_options?: Json
+          p_project_id: string
+          p_take_asset_id: string
+        }
+        Returns: string
+      }
       queue_take_sync: {
         Args: {
           p_project_id: string
