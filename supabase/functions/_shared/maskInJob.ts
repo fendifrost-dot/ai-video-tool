@@ -73,6 +73,7 @@ import {
   MASK_IN_SHADOW_BASE_LIMITS,
   MASK_IN_SHADOW_BASE_RULE,
   MASK_IN_SHADOW_BASE_WIDTH,
+  MASK_IN_OCCLUDER_WARNING,
   MASK_IN_FROM,
   MASK_IN_MATCH,
   MASK_IN_NOT_RELIT_LINE,
@@ -250,7 +251,9 @@ export function maskInSceneSet(
 export type MaskInShape = { op: "cut" | "add"; polygon: number[][]; feather: number; frames: [number, number] | null };
 /** A relight as the options give it, checked (maskIn.ts maskInRelightOf): a look number is there only when it was given. */
 export type MaskInRelight = { normal_asset_id: string; base_colour_asset_id: string; crop_x: number; crop_y: number; take_focal_px: number; camera_frame: number; self_shade: number; head_box?: number[] } & Record<string, unknown>;
-export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; matte_shapes?: MaskInShape[]; relight?: MaskInRelight; match?: true; note?: string };
+export type MaskInOptions = { frame_map: "index" | "nearest" | null; take_frame_map?: "index"; finish: Record<string, number>; matte_shapes?: MaskInShape[]; relight?: MaskInRelight; match?: true; occluder?: MaskInOccluder; note?: string };
+/** A plate object drawn in front of him (maskIn.mjs maskInOccluderOf): a grey matte of the plate, its dilate and feather. */
+export type MaskInOccluder = { matte_asset_id: string; feather: number; dilate: number };
 export type TakeDerived = { method: string | null; asset_id: string | null; parent: boolean };
 
 /**
@@ -364,7 +367,7 @@ export function maskInFiles(
   return { ok: true, take: out.take as MaskInFile, matte: out.matte as MaskInFile, plate: out.plate as MaskInFile };
 }
 
-export type MaskInPassFile = Omit<SyncInput, "role"> & { role: "normal" | "base_colour" };
+export type MaskInPassFile = Omit<SyncInput, "role"> & { role: "normal" | "base_colour" | "occluder" };
 
 /**
  * The two passes of a relight, located in Storage: the normal pass and the base colour pass the options name by
@@ -394,6 +397,29 @@ export function maskInRelightFiles(
     out[role] = { ...found.input, role };
   }
   return { ok: true, normal: out.normal as MaskInPassFile, base_colour: out.base_colour as MaskInPassFile };
+}
+
+/**
+ * The occluder matte a mask-in names (options.occluder), located in Storage: a video asset of this project, of this
+ * account, and not the plate itself. It is a matte OF THE PLATE (the take-matte job run on the plate asset); the
+ * worker holds its frame count and size to the plate's. Pure.
+ */
+export function maskInOccluderFile(
+  occluder: MaskInOccluder,
+  plateAssetId: string,
+  rows: SyncInputRow[] | null | undefined,
+  owner: { userId: string; projectId: string },
+  bucketOf: (row: { asset_type: string | null; metadata_json: unknown }) => string,
+  allowedBuckets: readonly string[],
+): { ok: true; occluder: MaskInPassFile } | Fail {
+  const id = occluder.matte_asset_id;
+  const rule = "An occluder is a grey matte video asset of this project, made from the plate (the take-matte job run on the plate asset), white where the plate's object stands in front of him.";
+  if (lower(id) === lower(plateAssetId)) return no(`the occluder matte (asset ${id}) is the plate itself. ${rule}`);
+  const row = (rows ?? []).find((r) => typeof r?.id === "string" && lower(r.id) === lower(id)) ?? null;
+  const found = syncInputOf("take", row, owner, bucketOf, allowedBuckets);
+  if (!found.ok) return no(`the occluder matte (asset ${id}) cannot be used: ${found.error.replace(/^the take (asset|file)/, "the $1")}. ${rule}`);
+  if (!PLATE_TYPES.includes(String(row?.asset_type ?? ""))) return no(`the occluder matte (asset ${id}) is not a video asset. ${rule}`);
+  return { ok: true, occluder: { ...found.input, role: "occluder" } };
 }
 
 export type MaskInPaths = { folder: string; clip: string; report: string; stills: { label: string; frame: number | null; path: string }[] };
@@ -1322,6 +1348,47 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     };
   }
 
+  // ---- a plate object drawn in front of him (occluder): said when this job named its matte, held to the asset, to
+  // the plate's frame count, to the dilate and feather asked, and to the plain core it covered; not said otherwise.
+  const occluderAsked = bound.options.occluder ?? null;
+  // a report from a worker that knows no occluder says nothing of one: that is "none" when none was asked
+  const occluderSaid = report.occluder === undefined && !occluderAsked ? { asked: false, applied: false } : recordOf(report.occluder);
+  if (!occluderSaid || typeof occluderSaid.asked !== "boolean" || typeof occluderSaid.applied !== "boolean") return no("the report does not say whether an object of the plate was drawn in front of him (occluder). Nothing was filed.");
+  if (!occluderAsked && (occluderSaid.asked !== false || occluderSaid.applied !== false)) return no("this mask-in asked for no occluder, and the report says one was used. Nothing was filed.");
+  let occluderKept: Rec = { asked: false, applied: false };
+  if (occluderAsked) {
+    if (occluderSaid.asked !== true || occluderSaid.applied !== true) return no("this mask-in asked for an object of the plate to be drawn in front of him, and the report does not say it was. Nothing was filed.");
+    const occRec = recordOf(rec.occluder);
+    const occFile = fileSaid(occRec, occluderAsked.matte_asset_id);
+    if (!occRec || !occFile) return no("the worker did not say it decoded the occluder matte this mask-in names");
+    if (occRec.frames !== plateRec.frames || occluderSaid.frames !== plateRec.frames) return no(`the occluder matte has ${String(occRec.frames)} frames and the plate has ${String(plateRec.frames)}: it is paired with the plate by frame number. Nothing was filed.`);
+    if (lower(String(occluderSaid.asset_id ?? "")) !== lower(occluderAsked.matte_asset_id)) return no("the report names another occluder matte than this mask-in asked for. Nothing was filed.");
+    if (occluderSaid.dilate !== occluderAsked.dilate || !finite(occluderSaid.feather) || Math.abs((occluderSaid.feather as number) - occluderAsked.feather) > 1e-9) return no("the report's occluder was not dilated and feathered as this mask-in asked. Nothing was filed.");
+    const covered = Array.isArray(occluderSaid.core_px_covered) && occluderSaid.core_px_covered.length === frames && occluderSaid.core_px_covered.every((v, n) => whole(v, 0, corePx[n] as number)) ? (occluderSaid.core_px_covered as number[]) : null;
+    if (!covered) return no("the report does not say, on every frame, how many pixels of the core of his matte the occluder covered (never more than the core). Nothing was filed.");
+    const at = (n: number) => ({ frame: n, pixels: covered[n - 1] });
+    let mostN = 1;
+    covered.forEach((v, i) => {
+      if (v > (covered[mostN - 1] as number)) mostN = i + 1;
+    });
+    occluderKept = {
+      asked: true,
+      applied: true,
+      asset_id: occFile.asset_id,
+      sha256: occFile.sha256,
+      verified: occFile.verified,
+      frames: plateRec.frames,
+      feather: occluderAsked.feather,
+      dilate: occluderAsked.dilate,
+      what: "the finished plate laid back over the finished frame through the occluder matte (dilated, then feathered), after the edge colour and the wrap, before the frame was written and the proof taken. Paired with the plate by frame number and resized with it.",
+      core_px_covered: covered,
+      covered: { first: at(1), middle: at(Math.floor((frames + 1) / 2)), last: at(frames), most: at(mostN) },
+      covered_what: "pixels of the plain core of his matte (alpha exactly 1, eroded 3 px) where the occluder's alpha is over 0, a frame",
+      proof: "the proof's core leaves out every pixel where the occluder's alpha is over 0: there the picture is the plate's object on purpose",
+      warning: MASK_IN_OCCLUDER_WARNING,
+    };
+  }
+
   const pass = recordOf(report.card_pass);
   const timings = recordOf(report.timings);
   const names = (v: unknown) => (Array.isArray(v) ? v : []).slice(0, 80).map((n) => plain(n, 40).replace(/[^A-Za-z0-9 _.-]/g, "")).filter(Boolean);
@@ -1334,7 +1401,9 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       : "his real take on one flat card, laid over a plate through the guide's camera. No model touches him and nothing of him is generated.",
     limits: [
       `${MASK_IN_LIMIT}. It is not a 3D figure.`,
-      "nothing of the set is drawn in front of him: where the plate has something in front of where his card stands, he is laid over it.",
+      occluderAsked
+        ? "only the plate object the occluder matte names is drawn in front of him, through a model's matte of the plate; anything else the plate has in front of where his card stands, he is laid over."
+        : "nothing of the set is drawn in front of him: where the plate has something in front of where his card stands, he is laid over it.",
       relit
         ? "his take's light was brought to the scene's by a smooth ratio on his own pixels (relight), from a model of the scene's light and not from the plate: it is not graded to the plate, and which side the plate is lit from is still checked by eye."
         : "his take is laid as its asset holds it: this job does not relight or grade him to the plate.",
@@ -1447,7 +1516,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
     },
     finish: {
       settings: { ...asked },
-      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...(relit ? ["his take's light brought to the scene's: his own pixels multiplied by a smooth ratio, on his take's frames before the card pass"] : []), ...skyOrder, ...gainOrder, ...shadowOrder, ...contactOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+      order: [...(shapesAsked.length ? [`his matte changed by ${shapesAsked.length} hand-given shape${shapesAsked.length === 1 ? "" : "s"} (${(maskInShapesWords as (shapes: unknown) => Rec)(shapesAsked).counted}), on his take's frames before the card pass`] : []), ...(relit ? ["his take's light brought to the scene's: his own pixels multiplied by a smooth ratio, on his take's frames before the card pass"] : []), ...skyOrder, ...gainOrder, ...shadowOrder, ...contactOrder, ...(firmAsked ? [`the soft edge of his matte firmed (${matteWords.numbers}), on every frame by itself`] : []), "card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", ...(occluderAsked ? [`the finished plate laid back over him through the occluder matte (dilate ${occluderAsked.dilate} px, feather ${occluderAsked.feather} px)`] : []), "the frame written", "the proof, on the written frames", "film grain, once, last"],
       edge_colour: { px_of_take: asked.edge_colour, px_here: edgePx, applied: asked.edge_colour > 0 },
       edge_tween: { px_at_3840: asked.edge_tween, applied: false, why: "the chain's outline blend works across a held picture toward the next one; a card shows a new take frame on every guide frame. Nothing temporal is done to the matte." },
       wrap: { share: asked.wrap, applied: asked.wrap > 0 },
@@ -1465,6 +1534,7 @@ export function acceptMaskIn(raw: unknown, spec: Rec, bound: { plateAssetId: str
       grain: grainOn ? { applied: true, strength: asked.grain, size_px_at_3840: asked.grain_size, size_px_here: finite(grain?.size_px_here) ? grain.size_px_here : null, vignette: asked.vignette, once: true, last: true } : { applied: false },
       not_done: [...(firmAsked ? ["an erosion, a median, a hold, a freeze or a re-key of the matte (its soft edge WAS firmed by a remap of its alpha: matte.firmed says which way his outline moved)"] : ["a choke of the matte", "a firming of the soft edge of his matte"]), ...(relit ? ((maskInRelitSaturated as (relight: Rec) => boolean)(relightKept) ? [] : ["a grade of him to the plate (his take's light WAS brought to the scene's by a ratio on his own pixels: relight)"]) : ["a relight or a grade of him"]), "the scene's lens blur", "any step across time"],
     },
+    occluder: occluderKept,
     left_out: names(others),
     stills: stills.map((s) => ({ label: s.label, frame: s.frame })),
     head_still: {

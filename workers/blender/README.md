@@ -1689,7 +1689,7 @@ with the same camera move.
 **What it is, and its limit.** One flat view of his take. It reads only while the camera stays near the card's
 front. It is not a 3D figure and is never called one. The report lists the frames seen from more than 20 degrees off
 the card's front. Nothing of the set is drawn in front of him: where the plate has something in front of where his
-card stands, he is laid over it. Unless a render asks for a relight (`options.relight`, off by default: "Contact
+card stands, he is laid over it, unless a render names an occluder ("An object of the plate in front of him" below). Unless a render asks for a relight (`options.relight`, off by default: "Contact
 shadow, relight and match to the scene" below), his take is laid as its asset holds it. With a relight on, his own
 pixels are multiplied by a light ratio before the card pass and the report says so. The job never grades him to the
 plate (the grade step of `docs/videos/meditate/build/01_THE_CHAIN.md` is not in it).
@@ -2393,6 +2393,32 @@ window with no mask-in queued or running: `edit-render-worker-api` and `avt-mcp`
 (pulled and restarted). In between every mask-in is refused: the finish now has twenty numbers. Then the front end
 is published for the panel's input and its words. Merging does none of these. It is NOT live as of this writing,
 and it has not run on his footage.
+
+### An object of the plate in front of him (`options.occluder`; built 22 Dec 2026; a test, not judged by him)
+
+Run on synthetic plates only. Asked for on Choose My Enemies Wisely, where his seated take is cut at the thighs by
+his own camera's frame: a coffee table in the plate, in front of him, hides that line ("We can also add a coffee
+table to obstruct my legs as well", 21 Dec 2026).
+
+`options.occluder: { matte_asset_id, feather?, dilate? }`.
+
+- `matte_asset_id`: a grey matte video asset of the guide's project, white where the plate's object stands in front of
+  him. Make it with the take-matte job run on the **plate** asset (`queue_take_matte` already takes any video asset of
+  the project: `reference_video`, `edited_clip` or `generated_clip`; its prompt names the object, e.g. "coffee table").
+- `feather`: 0 to 8 pixels of the guide's frame (a Gaussian sigma), 1 when left out.
+- `dilate`: 0 to 6 whole pixels, 0 when left out; the matte grows by it before the feather.
+
+The worker fetches the matte (held to its sha256 as the plate is), counts it, and stops the job **before his take
+is fetched** when its frame count or picture size is not the plate's, in words with both numbers. It is decoded with
+the plate's own command: the same plate frames, the same resize to the guide's size. In `mask_in_comp.py`, after his
+card is laid over the finished plate and the edge colour and the wrap are done, and before the frame is written, the
+finished plate is laid back over the frame with alpha = the matte (dilated, then feathered); where that alpha is 0
+the frame is untouched. The proof's deep core leaves out every pixel where the alpha is over 0, so it still reads 0
+on the rest of him. The report's `occluder` says the asset, its frames, the two numbers, and how many pixels of the
+plain core of his matte it covered on every frame (first, middle, last and the most), and carries the warning that
+the matte is a model's matte of the plate. Where that matte is wrong, the plate covers a part of him that should
+show, or he shows through the object: judge it in motion. SQL `20261222030000_mask_in_occluder.sql`. Tests:
+`mask_in_comp_test.py` (`TheOccluder`), `maskIn.test.ts`, `maskInJob.test.ts`, `_shared/maskInJob.test.ts`.
 
 ### Tests, and what they do not cover
 

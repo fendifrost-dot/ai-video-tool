@@ -1173,3 +1173,44 @@ describe("what a mask-in writes as words", () => {
     expect(worker.maskInRangeWords([[1, 1], [3, 3], [5, 5], [7, 7], [9, 9]])).toBe("1, 3, 5, 7, and 1 more");
   });
 });
+
+describe("an object of the plate drawn in front of him (options.occluder)", () => {
+  const OCC = "00000000-0000-4000-8000-0000000000e1";
+  it("is checked the same way in the worker and the edge function, with its feather and dilate filled in", () => {
+    for (const m of [worker, edge]) {
+      const got = m.validateMaskInOptions({ occluder: { matte_asset_id: OCC.toUpperCase() } });
+      expect(got.ok).toBe(true);
+      expect(got.options.occluder).toEqual({ matte_asset_id: OCC, feather: 1, dilate: 0 });
+      expect(m.validateMaskInOptions({ occluder: { matte_asset_id: OCC, feather: 2.5, dilate: 3 } }).options.occluder).toEqual({ matte_asset_id: OCC, feather: 2.5, dilate: 3 });
+      // left out, the options carry no occluder at all
+      expect(m.validateMaskInOptions({}).options).not.toHaveProperty("occluder");
+    }
+    expect(worker.MASK_IN_OCCLUDER_BOUNDS).toEqual({ feather: [0, 8], dilate: [0, 6] });
+  });
+
+  it("is refused in words: no id, an unknown field, a feather or dilate out of bounds, a dilate that is not whole, not a record", () => {
+    const errors = (raw: unknown) => (worker.validateMaskInOptions({ occluder: raw }) as { ok: boolean; errors: string[] }).errors.join(" ");
+    expect(errors({})).toMatch(/options\.occluder\.matte_asset_id must be the id of a project asset/);
+    expect(errors({ matte_asset_id: "table" })).toMatch(/matte_asset_id/);
+    expect(errors({ matte_asset_id: OCC, blur: 2 })).toMatch(/options\.occluder\.blur is not a field of an occluder\. They are: matte_asset_id, feather, dilate/);
+    expect(errors({ matte_asset_id: OCC, feather: 9 })).toMatch(/feather must be a number from 0 to 8/);
+    expect(errors({ matte_asset_id: OCC, feather: -1 })).toMatch(/feather/);
+    expect(errors({ matte_asset_id: OCC, dilate: 7 })).toMatch(/dilate must be a whole number of pixels from 0 to 6/);
+    expect(errors({ matte_asset_id: OCC, dilate: 1.5 })).toMatch(/dilate/);
+    expect(errors("table")).toMatch(/options\.occluder must be a record/);
+    expect(worker.validateMaskInOptions({ occluders: {} }).errors.join(" ")).toMatch(/The options are: frame_map, take_frame_map, finish, matte_shapes, relight, match, occluder, note/);
+  });
+
+  it("stands over its plate only with the plate's frame count and size, said with both numbers", () => {
+    const p = { frames: 144, fps: 24, width: 720, height: 1280 };
+    expect(worker.maskInOccluderFits({ occluder: { ...p }, plate: p })).toEqual({ ok: true });
+    expect(worker.maskInOccluderFits({ occluder: { ...p, frames: 143 }, plate: p })).toMatchObject({ ok: false, error: expect.stringMatching(/^the occluder matte has 143 frames and the plate has 144\./) });
+    expect(worker.maskInOccluderFits({ occluder: { ...p, width: 360, height: 640 }, plate: p })).toMatchObject({ ok: false, error: expect.stringMatching(/the occluder matte is 360 by 640 and the plate is 720 by 1280/) });
+  });
+
+  it("says it is a model's matte of the plate and a test, in the warning every report with one carries", () => {
+    expect(worker.MASK_IN_OCCLUDER_WARNING).toMatch(/made by a model \(the take-matte job\) from the plate/);
+    expect(worker.MASK_IN_OCCLUDER_WARNING).toMatch(/It is a test until the owner judges it\.$/);
+    expect(worker.MASK_IN_OCCLUDER_LINE).toMatch(/A test until the owner judges it\.$/);
+  });
+});

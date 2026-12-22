@@ -40,7 +40,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MASK_IN_SUN_AZIMUTH, MASK_IN_SUN_ELEVATION, maskInCardCommand, maskInCompCommand, maskInRelightCommand, maskInShadowCommand, maskInShapesCommand, plateDecodeCommand, plateProbeCommand, readPlateProbe, relightPassDecodeCommand } from "./allowlist.mjs";
-import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInMatched, maskInPassHeld, maskInRelightLook, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
+import { MASK_IN_FPS, maskInCardOf, maskInColourRule, maskInMatched, maskInOccluderFits, maskInPassHeld, maskInRelightLook, maskInShadowOn, maskInShapesFit, maskInStills, maskInTakeRate, maskInVerdict, plateAssetIdOk, plateConform, validateMaskInOptions } from "./maskIn.mjs";
 import { runBlender, written } from "./setBuild.mjs";
 import { guideSize, takeNeedOf, validateGuide } from "./shotGuide.mjs";
 import { decodeTakeCard, takeCardInputs } from "./shotGuideJob.mjs";
@@ -166,6 +166,16 @@ export function maskInInputs(claim, storageHost = null) {
     if (!normal || !baseColour) return { ok: false, error: "this mask-in asks for a relight and the claim did not hand the two passes it names (the normal pass and the base colour pass), signed from this project's Storage. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
     passes = { normal, baseColour };
   }
+  // only when the options name an occluder: its matte of the plate, signed from this project's Storage, under the id the options give
+  let occluder = null;
+  const occluderAsked = options.options.occluder ?? null;
+  if (occluderAsked) {
+    const file = claim?.occluder;
+    if (!isRecord(file) || typeof file.assetId !== "string" || file.assetId.toLowerCase() !== occluderAsked.matte_asset_id || !signedUrlOk(file.signedUrl, storageHost)) {
+      return { ok: false, error: "this mask-in asks for an occluder and the claim did not hand the occluder matte it names, signed from this project's Storage. Update the Studio worker and AVT to the same version, then queue the mask-in again." };
+    }
+    occluder = { ...file, role: "occluder matte" };
+  }
   const ups = claim?.uploads;
   const link = (up) => (isRecord(up) && uploadUrlOk(up.signedUrl, storageHost) ? up.signedUrl : null);
   const clip = link(ups?.clip);
@@ -190,6 +200,7 @@ export function maskInInputs(claim, storageHost = null) {
     sun,
     match,
     passes,
+    occluder,
     plate: { ...plate, role: "plate" },
     takes: cards.takes,
     uploads: { clip, report, stills },
@@ -293,7 +304,7 @@ async function layHim(
   if (!reviewArgv || !runCommand) throw new Error("this worker has no step that makes a mask-in's clip. Update the Studio worker, then queue the mask-in again.");
   const handed = maskInInputs(claim, storageHost);
   if (!handed.ok) throw new Error(handed.error);
-  const { guide, person, options, sun, match, passes } = handed;
+  const { guide, person, options, sun, match, passes, occluder } = handed;
   const shadowAsked = maskInShadowOn(options.finish);
   const [width, height] = guideSize(guide);
 
@@ -330,6 +341,43 @@ async function layHim(
     } If its colour is off beside the asset as it plays, export it tagged.`;
   const plateColour = maskInColourRule({ space: is.colour?.space, range: is.colour?.range, height: is.height });
   if (!plateColour.tagged) await say("plate", { detail: untaggedLine("The plate", plateColour) });
+
+  // only when the job names an occluder: its matte of the plate, fetched and held to its sha256 as the plate is,
+  // counted against the plate (it is paired by the plate's own frame numbers, so the two counts must be one), and
+  // decoded with the plate's own command. Before his take is fetched: a matte that does not fit the plate stops the job first.: the same frames, the same resize to the guide's size
+  let occluderDir = null;
+  let occluderSource = null;
+  if (occluder) {
+    await say("progress", { detail: "fetching the occluder matte of the plate from AVT and counting its frames against the plate's", progress: 0.065 });
+    let file;
+    try {
+      file = await fetchOne(occluder, { dir: inputsDir, storageHost });
+    } catch (e) {
+      throw new Error(`the occluder matte: ${plain(noLinks(e instanceof Error ? e.message : String(e)), 300)}`);
+    }
+    let read = null;
+    try {
+      const ran = await runCommand(plateProbeCommand({ ffprobe, file: file.path }), { spawnImpl });
+      read = readPlateProbe(ran?.stdout);
+    } catch {
+      read = null;
+    }
+    if (!read) throw new Error(`the occluder matte is not a video whose frames could be counted. It is a grey matte video of the plate (the take-matte job run on the plate). ${AGAIN}`);
+    const check = maskInOccluderFits({ occluder: read, plate: is });
+    if (!check.ok) throw new Error(`${check.error} ${AGAIN}`);
+    occluderDir = join(job, "occluder");
+    mkdirSync(occluderDir, { recursive: true });
+    const occluderColour = maskInColourRule({ space: read.colour?.space, range: read.colour?.range, height: read.height });
+    try {
+      await runCommand(plateDecodeCommand({ ffmpeg, plateFile: file.path, outDir: occluderDir, count: conform.last, width, height, ...(occluderColour.assumed ? { matrix: occluderColour.assumed } : {}) }), { spawnImpl });
+    } catch (e) {
+      throw new Error(`the occluder matte's frames could not be decoded (${plain(noLinks(e instanceof Error ? e.message : String(e)), 200)}). ${AGAIN}`);
+    }
+    let gotOcc = 0;
+    while (gotOcc < conform.last && exists(join(occluderDir, PLATE_PATTERN(gotOcc + 1)))) gotOcc++;
+    if (gotOcc < conform.last) throw new Error(`the guide needs occluder matte frames 1 to ${conform.last} (the plate's own frames) and only ${gotOcc} of them decoded. Make the occluder matte again from the whole plate, as a plain file with every frame shown. ${AGAIN}`);
+    occluderSource = { asset_id: occluder.assetId.toLowerCase(), sha256: file.sha256, verified: file.verified === true, frames: read.frames, width: read.width, height: read.height, feather: options.occluder.feather, dilate: options.occluder.dilate };
+  }
 
   // his take and its matte, fetched and decoded as a shot guide fetches and decodes them, with two checks first
   await say("progress", { detail: `${person.name}: fetching the take and its matte from AVT, and decoding ${takeNeedOf(person, guide.frames).count} frames`, progress: 0.03 });
@@ -412,6 +460,7 @@ async function layHim(
     take: { ...made.source.take, frames: made.source.frames, fps: made.source.fps, width: made.source.width, height: made.source.height, colour: takeColour, ...(derived ? { derived_from: derived } : {}) },
     matte: { ...made.source.matte, frames: made.source.frames, width: made.source.matte_width, height: made.source.matte_height },
     plate: plateSource,
+    ...(occluderSource ? { occluder: occluderSource } : {}),
     options,
   };
   writeFileSync(inputsFile, `${JSON.stringify(inputs)}\n`);
@@ -557,7 +606,7 @@ async function layHim(
   }
 
   await say("progress", { detail: "laying him over the plate, frame by frame", progress: 0.55 });
-  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir, shapesFile, relightFile, matchFile }), {
+  const comp = await runBlender(maskInCompCommand({ python, cardDir, plateDir, conformFile, inputsFile, outDir: job, ffmpeg, finish: options.finish, shadowDir, shapesFile, relightFile, matchFile, ...(occluderDir ? { occluderDir, occluder: { feather: options.occluder.feather, dilate: options.occluder.dilate } } : {}) }), {
     ...runs,
     onProgress: progressIn(0.55, 0.29),
     noStart: "Check AVT_BLENDER_PYTHON on the Studio worker (it needs numpy and OpenCV), then queue the mask-in again.",
@@ -616,5 +665,5 @@ async function layHim(
   const copy = songCopy ? await songCopy({ review: clip, frames: guide.frames, fps: MASK_IN_FPS }) : null;
   const verdict = maskInVerdict(report);
   for (const line of verdict.lines.slice(0, 6)) await say("mask_in", { detail: plain(line, 300) });
-  return { maskIn: { report, files, take: { ...made.source, ...(derived ? { derived_from: derived } : {}) }, plate: plateSource }, ...(copy ? { songCopy: copy } : {}) };
+  return { maskIn: { report, files, take: { ...made.source, ...(derived ? { derived_from: derived } : {}) }, plate: plateSource, ...(occluderSource ? { occluder: occluderSource } : {}) }, ...(copy ? { songCopy: copy } : {}) };
 }

@@ -1133,16 +1133,77 @@ export function plateAssetIdOk(id) {
  * passes (maskInRelightOf) and match only when it is true. An unknown field is refused. The note is counted in characters as the SQL door counts them
  * (char_length: code points), so a note the door stored is never refused here. Pure.
  */
+/**
+ * A plate object in front of him (options.occluder), only when a render asks: a grey matte video of the plate, white
+ * where the plate's foreground object is (a coffee table in front of his chair), made by the take-matte job run on
+ * the PLATE. After he is laid over the plate and his outline is finished, the finished plate is laid back over the
+ * frame through that matte (dilated, then feathered), so the object is drawn in front of him. The matte is paired
+ * with the plate by frame number and resized with it, exactly as the plate is. The proof is taken where the occluder
+ * matte is 0: where the object covers him, the picture is the plate's.
+ */
+export const MASK_IN_OCCLUDER_KEYS = Object.freeze(["matte_asset_id", "feather", "dilate"]);
+/** feather: the blur of the occluder's edge, a Gaussian sigma in pixels of the guide's frame; dilate: whole pixels it grows by first. */
+export const MASK_IN_OCCLUDER_BOUNDS = Object.freeze({ feather: [0, 8], dilate: [0, 6] });
+export const MASK_IN_OCCLUDER_DEFAULTS = Object.freeze({ feather: 1, dilate: 0 });
+/** What the occluder is, in one line: every description says this. */
+export const MASK_IN_OCCLUDER_LINE =
+  "Only when a render asks (options.occluder): a grey matte of the PLATE, white where an object of the plate stands in front of him (made by the take-matte job run on the plate), paired with the plate by frame number and resized with it; after he is laid over the plate and his outline is finished, the finished plate is laid back over the frame through that matte (dilated, then feathered), so the object is drawn in front of him. Nothing of him is changed where the matte is 0, and the proof is taken there. A test until the owner judges it.";
+/** The warning every report with an occluder carries. */
+export const MASK_IN_OCCLUDER_WARNING =
+  "An object of the plate was drawn in front of him through an occluder matte (options.occluder). That matte was made by a model (the take-matte job) from the plate, not from him: where it is wrong, the plate covers a part of him that should show, or he shows through the object. Its edge is a dilate and a feather, the same on every frame. It is a test until the owner judges it.";
+
+/**
+ * A mask-in's occluder (options.occluder), checked. Returns { errors, occluder }: null when none was given.
+ * matte_asset_id is required; feather (1) and dilate (0) are filled in. Pure.
+ */
+export function maskInOccluderOf(raw) {
+  const errors = [];
+  if (raw === undefined || raw === null) return { errors, occluder: null };
+  if (!isRecord(raw)) return { errors: ["options.occluder must be a record: matte_asset_id, and optionally feather and dilate"], occluder: null };
+  for (const key of Object.keys(raw)) if (!MASK_IN_OCCLUDER_KEYS.includes(key)) errors.push(`options.occluder.${key} is not a field of an occluder. They are: ${MASK_IN_OCCLUDER_KEYS.join(", ")}`);
+  const out = { ...MASK_IN_OCCLUDER_DEFAULTS };
+  if (typeof raw.matte_asset_id !== "string" || !UUID.test(raw.matte_asset_id)) errors.push("options.occluder.matte_asset_id must be the id of a project asset: a grey matte video of the plate, white where the object in front of him is");
+  else out.matte_asset_id = raw.matte_asset_id.toLowerCase();
+  const [fLow, fHigh] = MASK_IN_OCCLUDER_BOUNDS.feather;
+  if (raw.feather !== undefined && raw.feather !== null) {
+    const n = strict(raw.feather);
+    if (n === null || n < fLow || n > fHigh) errors.push(`options.occluder.feather must be a number from ${fLow} to ${fHigh}: the blur of the occluder's edge in pixels of the guide's frame`);
+    else out.feather = n;
+  }
+  const [dLow, dHigh] = MASK_IN_OCCLUDER_BOUNDS.dilate;
+  if (raw.dilate !== undefined && raw.dilate !== null) {
+    if (!whole(raw.dilate, dLow, dHigh)) errors.push(`options.occluder.dilate must be a whole number of pixels from ${dLow} to ${dHigh}: how far the occluder's matte grows before it is feathered`);
+    else out.dilate = raw.dilate;
+  }
+  return { errors, occluder: errors.length ? null : { matte_asset_id: out.matte_asset_id, feather: out.feather, dilate: out.dilate } };
+}
+
+/**
+ * Whether an occluder matte can stand over its plate: it is paired with the plate by the plate's own frame numbers
+ * and resized with the plate's own resize, so it has the plate's frame count and the plate's picture size. Takes
+ * the two probes (readPlateProbe). Returns { ok } or { ok: false, error } with both numbers in words. Pure.
+ */
+export function maskInOccluderFits({ occluder, plate } = {}) {
+  if (!isRecord(occluder) || !isRecord(plate)) return { ok: false, error: "the occluder matte or the plate could not be read." };
+  if (occluder.frames !== plate.frames) {
+    return { ok: false, error: `the occluder matte has ${occluder.frames} frames and the plate has ${plate.frames}. It is paired with the plate by frame number, so it must be made from this very plate: run the take-matte job on the plate asset and name that matte.` };
+  }
+  if (occluder.width !== plate.width || occluder.height !== plate.height) {
+    return { ok: false, error: `the occluder matte is ${occluder.width} by ${occluder.height} and the plate is ${plate.width} by ${plate.height}. It is resized with the plate, so it must be the plate's own size: run the take-matte job on the plate asset and name that matte.` };
+  }
+  return { ok: true };
+}
+
 export function validateMaskInOptions(raw) {
   const errors = [];
   const fail = (words) => {
     if (errors.length < 30) errors.push(words);
   };
   const finish = { ...MASK_IN_FINISH };
-  const done = (frameMap = null, note = null, takeMap = null, shapes = null, relight = null, match = false) => ({
+  const done = (frameMap = null, note = null, takeMap = null, shapes = null, relight = null, match = false, occluder = null) => ({
     ok: errors.length === 0,
     errors,
-    options: { frame_map: frameMap, ...(takeMap ? { take_frame_map: takeMap } : {}), finish, ...(shapes ? { matte_shapes: shapes } : {}), ...(relight ? { relight } : {}), ...(match ? { match: true } : {}), ...(note ? { note } : {}) },
+    options: { frame_map: frameMap, ...(takeMap ? { take_frame_map: takeMap } : {}), finish, ...(shapes ? { matte_shapes: shapes } : {}), ...(relight ? { relight } : {}), ...(match ? { match: true } : {}), ...(occluder ? { occluder } : {}), ...(note ? { note } : {}) },
   });
   if (raw === undefined || raw === null) return done();
   if (!isRecord(raw)) {
@@ -1160,7 +1221,9 @@ export function validateMaskInOptions(raw) {
     fail(`The options are ${size} characters of JSON; ${MASK_IN_LIMITS.optionsChars} is the most.`);
     return done();
   }
-  for (const key of Object.keys(raw)) if (!["frame_map", "take_frame_map", "finish", "matte_shapes", "relight", "match", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, take_frame_map, finish, matte_shapes, relight, match, note`);
+  for (const key of Object.keys(raw)) if (!["frame_map", "take_frame_map", "finish", "matte_shapes", "relight", "match", "occluder", "note"].includes(key)) fail(`options.${key} is not an option of a mask-in. The options are: frame_map, take_frame_map, finish, matte_shapes, relight, match, occluder, note`);
+  const occluded = maskInOccluderOf(raw.occluder);
+  for (const words of occluded.errors) fail(words);
   const shaped = maskInShapesOf(raw.matte_shapes);
   for (const words of shaped.errors) fail(words);
   const lit = maskInRelightOf(raw.relight);
@@ -1209,7 +1272,7 @@ export function validateMaskInOptions(raw) {
       else if (colour === 3 && !Object.hasOwn(raw.finish, "sky_amount")) finish.sky_amount = 1;
     }
   }
-  return done(frameMap, note, takeMap, shaped.shapes, lit.relight, match);
+  return done(frameMap, note, takeMap, shaped.shapes, lit.relight, match, occluded.occluder);
 }
 
 /**
@@ -1648,6 +1711,12 @@ export function maskInVerdict(report) {
     shapesSaid.forEach((shape, i) => {
       if (shape.none_changed === true) lines.push(`Shape ${i + 1} changed no pixel of his matte on any frame it names. Check that its points lie on his take's picture, in its own pixels (x right, y down).`);
     });
+  }
+  const occluderSaid = isRecord(report.occluder) && report.occluder.applied === true ? report.occluder : null;
+  if (occluderSaid) {
+    const covered = isRecord(occluderSaid.covered) ? occluderSaid.covered : {};
+    const at = (k) => (isRecord(covered[k]) ? `${Number(covered[k].pixels) || 0} on guide frame ${covered[k].frame ?? "?"}` : "?");
+    lines.push(`An object of the plate was drawn in front of him (occluder matte asset ${occluderSaid.asset_id}, dilate ${Number(occluderSaid.dilate) || 0} px, feather ${trim(Number(occluderSaid.feather) || 0, 2)} px). Pixels of the solid core of his matte it covered: ${at("first")}, ${at("middle")}, ${at("last")}; at the most ${at("most")}. The proof is taken where it covers nothing. ${MASK_IN_OCCLUDER_WARNING}`);
   }
   const skySaid = isRecord(report.sky) && report.sky.asked === true ? report.sky : null;
   if (skySaid) {
