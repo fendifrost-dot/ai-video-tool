@@ -18,17 +18,31 @@ fire. Maybe this might take 10-15 seconds total. And that's when I catch on fire
 | Project | `8e30f156-1a5e-40a1-9600-43f0ba07e3a2`, variation `2c0bb9b6` |
 | Shots | V1-01 `e5420c04` (song 51.42-61.42), V1-02 `954bae30` (song 61.42-72.96). Both were restaged on 22 Dec; read `spec_json.purpose` and `notes`. |
 | Place | continuity `WARZONE_FLAT` `9b1b27fc`. The look picture is asset `70ba74a8`, approved: "Add more head stones and this is a winner". |
-| Cast | KID1-KID5 (continuity entities). All five stream from the street, and KID1 throws the Molotov. THE INTERVIEWER (the "Vlad depiction") pours the gas. His likeness is still open with Fendi, so do not stage a real person's face. |
+| Cast | KID1-KID5 (continuity entities). All five stream from the street, and KID1 throws the Molotov. THE INTERVIEWER pours the gas and THE STREAM HOST brings the blow torch. Neither face is ever shown. |
 | His take | C021 frames 1163-1642 (20 s), seated on his stool. The take card is `d45c484c`; the stool matte is `3ecb0777`. |
 
-## The sequence, 10-15 s
+## The sequence, 10-15 s (corrected by Fendi, 22 Dec 2026)
 
-1. On his C021 framing, he raps, seated. Through the break on the left of the back wall, the street is below: the kids
-   are streaming on their phones, with the burned police car, the cemetery and the smoking skyline behind them.
-2. At the same time, THE INTERVIEWER comes in by the doorway at right, pours a ring of gas around the stool, and leaves.
-3. Down in the street, KID1 lights a Molotov and throws it up through the break.
-4. The bottle smashes on the floor, the ring catches, and he catches on fire a little (a shoe, a hem) while he keeps
-   rapping. This lands at the head of V1-02, around song 61.4-65.
+His words: "The order is, we have a Vlad TV-like figure pouring the gasoline, and it's not around the chair, it's
+around the room. So that's a big distinction, because if you do it around the chair, it's going to look crazy. It needs
+to be around the room. And he leaves. He's not in the room still. As he leaves, like the moment he leaves, is when the
+Molotov cocktail gets thrown into the room. And that starts the fire. The fire goes on, and then the academics-like
+figure comes in with the blowtorch and accelerates the fire and leaves."
+
+Two real people are depicted, and **neither face is ever shown**. Each figure is built only from the person's build and
+style of dress. A face that shows is blurred in post. There is no logo, and no real name goes in any prompt. In AVT they
+are the continuity entities `INTERVIEWER` and `STREAMER_HOST`.
+
+1. **The whole time:** he raps, seated, on his C021 framing. Through the break, the kids stream on their phones down in
+   the street.
+2. **V1-01:** THE INTERVIEWER comes in by the doorway at right and pours gas around the **room**, along the walls and the
+   edges of the floor. He never pours around the stool. Then he leaves.
+3. **The moment he is out:** KID1 throws a lit Molotov up through the break. It smashes and the fire starts. This is the
+   end of V1-01, around song 60-61.4.
+4. **The head of V1-02:** the fire spreads around the room and catches him a little (a shoe, a hem). This is a VFX layer
+   over his real take, never a redraw.
+5. **Next:** THE STREAM HOST comes in with a blow torch, sprays it to make the fire grow, and leaves. After that the
+   room burns around him.
 
 ## Fixed limits (his standing rules)
 
@@ -41,7 +55,7 @@ fire. Maybe this might take 10-15 seconds total. And that's when I catch on fire
 
 ## What we ask you for
 
-1. **One move, or a move per beat**, that shows the street below and the gas ring around his stool without breaking
+1. **One move, or a move per beat**, that shows the street below, the pour around the room, the throw, and the torch entrance without breaking
    the limits above. Suggested options for you to weigh: a rack focus from the break to him; a slight rise and tilt
    down to reveal the ring, then a push-in; or keeping him locked and letting the street play through the break.
 2. Whether the 2x slow motion on the plate (his take at real speed) still fits now that the action is 10-15 s.
