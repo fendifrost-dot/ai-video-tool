@@ -127,6 +127,73 @@ on the Setup page). $0.
 The cache holds originals (hundreds of MB each). It is on the scratch volume, never in the repo. Removing a file
 from it is safe: the next job fetches it again.
 
+## A take's matte (method `take-matte`)
+
+Not a render. Built 21 Dec 2026; tests on synthetic clips only, not run on his footage, nothing judged by him. The
+worker makes the grey matte a take card needs (`matte_asset_id`: white where he is, made from that very take file,
+the take's count of frames) from one video asset of the project. $0: SAM 3 and MatAnyone2, both open source, run on
+the Studio. No provider and no download: the run is offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`).
+
+Queue it with `queue_take_matte` (MCP; SQL `queue_take_matte`): one take asset id and the matte's options. Read it
+with `get_take_matte`.
+
+| Option | Default | Range | What it is |
+|---|---|---|---|
+| `prompt` | `person` | 1 to 60 letters, spaces, `-`, `'` | SAM 3's text prompt on the take's first frame |
+| `point` | none | `[x, y]`, shares 0 to 1 | a point on him in the first frame (x right, y down, as a player shows it): the instance that holds it is him |
+| `box` | none | `[x0, y0, x1, y1]`, shares 0 to 1 | a box round him: the instance that best covers it (IoU) is him. Not with `point` |
+| `max_size` | none (full size) | 256 to 4096 | MatAnyone2's own `max_size`: a shorter side over it is brought down to it for the matting ("area"), and the matte is brought back to the take's size (bicubic) at the encode. The result says the size used |
+| `erode`, `dilate` | 10, 10 | 0 to 50 | MatAnyone2's kernels on the first-frame mask (its own defaults) |
+
+With neither a point nor a box the largest instance is him. No instance stops the job in words.
+
+1. The claim (`edit-render-worker-api`) reads the take's row again as the job's own user's in the job's own project,
+   holds it to a video type and its file to that user's and project's folder (`syncInputOf`), signs it for this
+   claim, and signs four uploads under `project-exports/<user>/<project>/mattes/<job>/`: `matte.mp4`,
+   `still_first.jpg`, `still_middle.jpg`, `still_last.jpg`. A worker that does not say `take_matte` in `can` is
+   handed nothing: the job fails asking for the worker to be updated.
+2. The worker (`takeMatte.mjs`) fetches the take into the input cache (`fetchInput`, held to the sha256 and size on
+   its row), then counts its frames twice with one command (`allowlist.mjs matteTakeProbeCommand`: packets and
+   decoded frames). Not one picture stream (cover art aside), counts that cannot be read, or two counts that differ
+   (an edit list) stop the job in words before a model is loaded: "Export the take again as a plain file".
+3. `take_matte.py` runs in the matting venv, isolated (`python -I`). It hashes the weights (MatAnyone2's must be the
+   file the worker expects, `AVT_MATANYONE2_SHA256`), decodes the take one frame at a time (never whole in memory),
+   finds him on frame 1 with SAM 3, lets SAM 3 go, and runs MatAnyone2 over every frame exactly as its own
+   `inference_matanyone2.py` does (dilate then erode the mask, 10 warm-up passes on frame 1). It writes one 8-bit
+   alpha PNG a frame, not MatAnyone2's own lossy mp4.
+4. The worker counts the PNGs (one per take frame), encodes them once (`matteEncodeCommand`: H.264 grey, full range,
+   crf 4, the take's size and frame rate), and counts the matte's frames the same two ways. All four counts equal, or
+   the job stops with the numbers. The mask-in's own decode (`takeDecodeCommand`) reads it exactly (measured 21 Dec 2026: a 0 to
+   255 ramp comes back with 0 levels of error; a real soft-edged matte of 96 frames, at most 8 levels on 4 pixels in a
+   million, mean 0.02).
+5. Three stills: the take's first, middle and last frame with the matte's same frame beside it (`matteStillCommand`).
+6. `complete` sends the record. The API holds it to the row (`_shared/takeMatte.ts acceptTakeMatte`: the take it
+   names, the take's sha256 on its row, the options as queued, the four counts equal, the matte at the take's size),
+   reads each file back from Storage for its size, and files the matte as a new `edited_clip` asset
+   (`footage_role` reference, `source_take_asset_id` and `parent_asset_id` = the take, no shot, unselected,
+   `approval_status` pending) and the stills as `reference_image` under it. The matte's `metadata_json` carries
+   `matte_of`, the take's sha256, `frame_count` of both, the two models and their weights' sha256, the settings,
+   the size the matting ran at and the seconds.
+
+On the Studio (the defaults; set a variable only to point elsewhere):
+
+```bash
+export AVT_MATTING_PYTHON="$HOME/avt-tools/matting-venv/bin/python"   # torch with MPS, transformers with Sam3Model, matanyone2 installed editable
+export AVT_MATANYONE2_DIR="$HOME/avt-tools/MatAnyone2"                # pretrained_models/matanyone2.pth
+export AVT_SAM3_DIR="$HOME/avt-tools/models/sam3"                     # config.json, model.safetensors
+# export AVT_MATANYONE2_SHA256=5e9821e4087231427376b437c85bb6e072b41e582314f06fd524f75bc4af5914   # the v1.0.0 weights (the default)
+```
+
+Speed: about 15 s a frame at 1536x2048 on MPS (measured by the owner's session); loading SAM 3 takes about a minute
+the first time. A take of 96 frames at full 4K is about half an hour; `max_size` 1024 is much faster. The job has
+30 minutes plus a minute a frame before it is stopped; the heartbeat keeps the row alive. At most 20,000 frames and
+4096 px a side.
+
+What it does not do: it is not an approved method. No problem-index row names MatAnyone2; a matte made here is a
+draft until it is seen on a mask-in. Nothing is done to the matte across time (no hold, freeze or flow carry,
+`docs/PROBLEM_INDEX.md`). One person: the matte is the one instance picked on frame 1, carried by MatAnyone2. The
+browser may not play a grey (4:0:0) H.264 file; the stills show it.
+
 ## A soft edge on the set's outline (per shot, on the crane)
 
 Off unless the shot names an amount. $0. It does not move the camera and does not touch him.
@@ -1211,7 +1278,7 @@ field.
 | Field | What it is |
 |---|---|
 | `take_asset_id` | the take: the id of a video asset of this project (`reference_video`, `edited_clip` or `generated_clip`), put there with `avt_upload_asset`, `avt_file_asset` or the app's upload |
-| `matte_asset_id` | the take's matte: a second video asset of this project, a grey picture, white where he is. The convention `matte-video-proxy` writes and `composite_over_plate.py` reads. It is made from this very take file, so it has the take's count of frames; it may be smaller than the take and stored at another frame rate |
+| `matte_asset_id` | the take's matte: a second video asset of this project, a grey picture, white where he is. The convention `matte-video-proxy` and `queue_take_matte` write and `composite_over_plate.py` reads. It is made from this very take file, so it has the take's count of frames; it may be smaller than the take and stored at another frame rate |
 | `start_frame` | the take frame that guide frame 1 shows, counted from 1 (1 to 99,999) |
 | `count` | how many take frames the card runs through (1 to 99,999). Each guide frame shows the next take frame; the last is held when the guide is longer than `count` |
 | `at [x, y, z]`, `anchor` | where the picture's `anchor` stands (`[0.5, 1]` when left out: the middle of its bottom edge) |
@@ -1558,7 +1625,7 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
 - A take card is one flat view. The performer as a 3D character is gap G8.
 - The card casts no shadow and takes no light from the set.
 - Nothing ties a card's take to the shot's own selected take: the guide names any two video assets of the project.
-  The matte is not made by this job: it is made first (`matte-video-proxy`) and filed in the project.
+  The matte is not made by this job: it is made first (`queue_take_matte` on the Studio, or `matte-video-proxy`) and filed in the project.
 - A take that is not 24 frames a second is not retimed: it plays at another speed and the report says so. A take
   with an edit list is stopped, not read through its edit list: frames are counted as packets, so such a take whose
   matte counts only the frames that play is stopped as a mismatch of the two counts before anything is decoded.

@@ -7,13 +7,14 @@ import { ALTER_TOOLS } from "../_shared/alter/toolDefs.ts";
 import { JOB_TOOL_DEFS } from "./jobContract.ts";
 import { CRANE_TOOLS } from "./craneHandlers.ts";
 import { TAKE_SYNC_TOOLS } from "./takeSyncHandlers.ts";
+import { TAKE_MATTE_TOOLS } from "./takeMatteHandlers.ts";
 import { SUBJECT_3D_TOOLS } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOLS } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOLS } from "./shotGuideHandlers.ts";
 import { MASK_IN_TOOLS } from "./maskInHandlers.ts";
 
 export const SERVER_NAME = "avt";
-export const SERVER_VERSION = "1.14.0";
+export const SERVER_VERSION = "1.15.0";
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"] as const;
 
 export const INSTRUCTIONS = [
@@ -1361,6 +1362,7 @@ export const TOOLS = [
   },
   ...CRANE_TOOLS,
   ...TAKE_SYNC_TOOLS,
+  ...TAKE_MATTE_TOOLS,
   ...SUBJECT_3D_TOOLS,
   ...BUILT_SET_TOOLS,
   ...SHOT_GUIDE_TOOLS,
