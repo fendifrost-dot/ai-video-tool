@@ -37,12 +37,18 @@ export type MatteOptions = {
   /** MatAnyone2's kernels on the first-frame mask, in pixels of the take (its own defaults are 10 and 10). */
   erode: number;
   dilate: number;
+  /**
+   * More SAM 3 prompts for the first frame, each joined to him: for each, the instance that touches his mask most is
+   * added to it, so MatAnyone2 tracks him and that thing as one (his stool, a chair he sits on). Only present when given.
+   */
+  also?: string[];
 };
 
 export const MATTE_DEFAULTS: MatteOptions = { prompt: "person", point: null, box: null, max_size: null, erode: 10, dilate: 10 };
 export const MATTE_MAX_SIZE_RANGE = [256, 4096] as const;
 export const MATTE_KERNEL_MAX = 50;
-const OPTION_KEYS = new Set(["prompt", "point", "box", "max_size", "erode", "dilate"]);
+const OPTION_KEYS = new Set(["prompt", "point", "box", "max_size", "erode", "dilate", "also"]);
+export const MATTE_ALSO_MAX = 3;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -56,7 +62,7 @@ const share = (v: unknown): v is number => finite(v) && v >= 0 && v <= 1;
 export function normalizeMatteOptions(raw: unknown): { ok: true; options: MatteOptions } | Fail {
   if (raw === undefined || raw === null) return { ok: true, options: { ...MATTE_DEFAULTS } };
   if (!isRecord(raw)) return { ok: false, error: "the matte's options are not an object" };
-  for (const key of Object.keys(raw)) if (!OPTION_KEYS.has(key)) return { ok: false, error: `the matte has no option "${key.slice(0, 40)}": it takes prompt, point, box, max_size, erode and dilate` };
+  for (const key of Object.keys(raw)) if (!OPTION_KEYS.has(key)) return { ok: false, error: `the matte has no option "${key.slice(0, 40)}": it takes prompt, point, box, max_size, erode, dilate and also` };
   const out: MatteOptions = { ...MATTE_DEFAULTS };
   if (raw.prompt !== undefined && raw.prompt !== null) {
     if (typeof raw.prompt !== "string") return { ok: false, error: "prompt is not text" };
@@ -88,6 +94,17 @@ export function normalizeMatteOptions(raw: unknown): { ok: true; options: MatteO
     if (v === undefined || v === null) continue;
     if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > MATTE_KERNEL_MAX) return { ok: false, error: `${key} has to be a whole number of pixels from 0 to ${MATTE_KERNEL_MAX}` };
     out[key] = v as number;
+  }
+  if (raw.also !== undefined && raw.also !== null) {
+    if (!Array.isArray(raw.also) || raw.also.length > MATTE_ALSO_MAX) return { ok: false, error: `also has to be a list of up to ${MATTE_ALSO_MAX} prompts, such as ["stool"]` };
+    const also: string[] = [];
+    for (const item of raw.also) {
+      if (typeof item !== "string") return { ok: false, error: "each prompt in also has to be text" };
+      const p = item.trim().replace(/\s+/g, " ");
+      if (!/^[A-Za-z][A-Za-z '-]{0,59}$/.test(p)) return { ok: false, error: "each prompt in also has to be 1 to 60 letters, spaces, hyphens or apostrophes, such as \"stool\"" };
+      also.push(p.toLowerCase());
+    }
+    if (also.length) out.also = also;
   }
   return { ok: true, options: out };
 }
