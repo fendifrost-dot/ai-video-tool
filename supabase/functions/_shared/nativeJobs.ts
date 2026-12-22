@@ -262,7 +262,7 @@ function lensRoles(
     !!grade && !grain && "grain" in grade && grade.grain !== "0" && grade.grain !== 0;
   return {
     ok: true,
-    value: { roles, grainPasses: grain || gradeGrain ? 1 : 0, video: optical || grain || !!grade },
+    value: { roles, grainPasses: grain || gradeGrain ? 1 : 0, video: !!(optical || grain || grade) },
   };
 }
 

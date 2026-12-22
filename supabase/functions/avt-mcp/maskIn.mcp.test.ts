@@ -374,8 +374,8 @@ describe("mask-in mcp tools", () => {
     expect(full.mask_in.render.shadow_base).toMatchObject({ rows: [7, 7, 9, 11, 13, 15], beyond: { columns: [0, 0, 0, 0, 0, 0] }, higher: { columns: [0, 0, 0, 0, 0, 0] } });
     expect(full.mask_in.render.shadow_base.limits).toEqual(MASK_IN_SHADOW_BASE_LIMITS);
     // the stored report is not changed by the short read
-    expect((stored.report.shadow as Row).base).toHaveProperty("rows");
-    expect(((stored.report.shadow as Row).base as Row).beyond).toHaveProperty("columns");
+    expect(((stored.report as Row).shadow as Row).base).toHaveProperty("rows");
+    expect((((stored.report as Row).shadow as Row).base as Row).beyond).toHaveProperty("columns");
   });
 
   it("reads the project's mask-ins newest first, with the proof and the warnings and without the per-frame rows", async () => {
