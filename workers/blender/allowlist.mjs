@@ -1263,3 +1263,70 @@ export function matteStillCommand({ ffmpeg, takeFile, matteFile, frame, height, 
     outFile,
   ];
 }
+
+// ---------------------------------------------------------------------------------------------- a clip slowed down
+// Method "clip-retime" (clipRetime.mjs). Three fixed commands: the probe (matteTakeProbeCommand, the same count of
+// frames twice), the one retime encode below, and one still per output frame asked. The job row supplies only the
+// speed, the method and the output rate, each checked before it reaches a filter.
+
+export const RETIME_FRAMES_MAX = 50_000;
+export const RETIME_SIDE_MAX = 8192;
+/** The slowed clip's encode: H.264 yuv420p, near lossless, so the mask-in reads a plate close to what was made. */
+export const RETIME_CRF = 12;
+const RETIME_METHOD_FILTERS = {
+  // motion-compensated in-betweens: overlapped blocks, bidirectional motion search, variable-size blocks
+  mci: (fps) => `minterpolate=fps=${fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`,
+  blend: (fps) => `framerate=fps=${fps}`,
+  repeat: (fps) => `fps=${fps}`,
+};
+
+/** The filter graph of a retime, as one string. Exported so the job can record exactly what ran. Pure. */
+export function clipRetimeFilter({ speed, method, outFps } = {}) {
+  if (typeof speed !== "number" || !Number.isFinite(speed) || speed < 0.1 || speed > 1) throw new Error("the retime needs a speed from 0.1 to 1");
+  if (!Object.hasOwn(RETIME_METHOD_FILTERS, method)) throw new Error("the retime's method has to be mci, blend or repeat");
+  if (!wholeIn(outFps, 1, 120)) throw new Error("the retime needs a whole output rate from 1 to 120");
+  // the pictures' times stretched by 1/speed, new frames made at the output rate, the last frame held so the count
+  // is always reached (-frames:v cuts it to exactly the expected count), then 8-bit 4:2:0
+  const stretch = Number((1 / speed).toFixed(6));
+  return `setpts=(PTS-STARTPTS)*${stretch},${RETIME_METHOD_FILTERS[method](outFps)},tpad=stop_mode=clone:stop=-1,format=yuv420p`;
+}
+
+/** The one retime encode: exactly `frames` pictures at `outFps`, H.264, BT.709 tagged, no audio. */
+export function clipRetimeCommand({ ffmpeg, source, outFile, speed, method, outFps, frames, crf = RETIME_CRF } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the retime needs ffmpeg");
+  for (const [what, value] of [["source file", source], ["output file", outFile]]) if (!absolute(value)) throw new Error(`the retime needs an absolute ${what} path`);
+  if (!wholeIn(frames, 1, RETIME_FRAMES_MAX)) throw new Error(`the retime needs a count of frames from 1 to ${RETIME_FRAMES_MAX}`);
+  if (!wholeIn(crf, 0, 51)) throw new Error("the retime needs a crf from 0 to 51");
+  const filter = clipRetimeFilter({ speed, method, outFps });
+  return [
+    ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", source,
+    "-map", "0:v:0",
+    "-vf", filter,
+    "-r", String(outFps),
+    "-frames:v", String(frames),
+    "-c:v", "libx264", "-preset", "medium", "-crf", String(crf),
+    "-pix_fmt", "yuv420p",
+    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
+    "-an", "-sn", "-dn",
+    "-movflags", "+faststart",
+    outFile,
+  ];
+}
+
+/** One still of a slowed clip: output frame `frame` (counted from 1), at most 1280 high, as a JPEG. */
+export function clipStillCommand({ ffmpeg, file, frame, height, outFile } = {}) {
+  if (typeof ffmpeg !== "string" || ffmpeg === "") throw new Error("the still needs ffmpeg");
+  for (const [what, value] of [["clip file", file], ["output file", outFile]]) if (!absolute(value)) throw new Error(`the still needs an absolute ${what} path`);
+  if (!wholeIn(frame, 1, RETIME_FRAMES_MAX)) throw new Error("the still needs a frame of the clip");
+  if (!wholeIn(height, 2, RETIME_SIDE_MAX)) throw new Error("the still needs the clip's height");
+  const h = Math.min(1280, height) - (Math.min(1280, height) % 2);
+  return [
+    ffmpeg, "-hide_banner", "-nostdin", "-v", "error", "-y",
+    "-i", file,
+    "-vf", `select='eq(n,${frame - 1})',scale=-2:${h}`,
+    "-an", "-sn", "-dn",
+    "-frames:v", "1", "-update", "1", "-q:v", "3",
+    outFile,
+  ];
+}

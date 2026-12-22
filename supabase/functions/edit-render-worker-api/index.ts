@@ -51,6 +51,10 @@
 // record, held to the row: the take, its sha256, the options, and the matte's frames equal to the take's), reads each
 // file back from Storage for its size, and files the matte as a new video asset (source_take_asset_id = the take,
 // unselected and unapproved) and the three stills as reference pictures.
+// A CLIP RETIME (method "clip-retime", SQL queue_clip_retime, _shared/clipRetime.ts): the claim reads the source's row
+// again, signs its file and one upload URL each for the slowed clip and its three stills; `complete` takes { retime }
+// (held to the row: the source, its sha256, the options, the expected count of frames), reads each file back from
+// Storage for its size, and files the slowed clip as a new video asset (unselected and unapproved) with three stills.
 // No provider is ever called; cost stays 0. Auth: x-worker-secret (SHA-256 matched against edit_render_workers).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
@@ -79,6 +83,20 @@ import {
   takeMatteSummary,
   takeRowSha256,
 } from "../_shared/takeMatte.ts";
+import {
+  CLIP_RETIME_CAN,
+  CLIP_RETIME_VIDEO_TYPES,
+  acceptClipRetime,
+  clipRetimeJob,
+  clipRetimeNote,
+  clipRetimePaths,
+  clipRetimeSeconds,
+  clipRetimeSummary,
+  isClipRetime,
+  retimeMetadata,
+  retimeStillFrames,
+  sourceRowSha256,
+} from "../_shared/clipRetime.ts";
 import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
@@ -511,6 +529,57 @@ serve(async (req) => {
         inputs: [{ ...located.input, signedUrl: signedOne.signedUrl }],
         options: named.options,
         uploads: { matte: matteUp, stills: stillUps },
+      });
+    }
+
+    // A clip retime (SQL queue_clip_retime) names one source clip and the retime's options, and nothing else. The
+    // source is read again from its row here, must be this account's video in this project's folder, and is signed
+    // for this one claim. The uploads are one folder of this job's own: the slowed clip and three stills.
+    if (isClipRetime(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(Array.isArray(body.can) && body.can.includes(CLIP_RETIME_CAN))) {
+        return await stop("This job slows a clip down and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then queue the retime again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = clipRetimeJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const { data: srcRow, error: srcErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .eq("id", named.sourceAssetId)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject)
+        .maybeSingle();
+      if (srcErr) return await stop(`the source clip could not be read (${srcErr.message}). Queue the retime again.`);
+      if (srcRow && !(CLIP_RETIME_VIDEO_TYPES as readonly string[]).includes(String(srcRow.asset_type))) return await stop(`the source has to be a video asset, not ${String(srcRow.asset_type)}`);
+      const located = syncInputOf("take", srcRow as Record<string, unknown> | null, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+      if (!located.ok) return await stop(located.error.replace(/\bthe take\b/g, "the source clip"));
+      const { data: signedOne } = await db.storage.from(located.input.bucket).createSignedUrl(located.input.path, SIGN_TTL_SECONDS);
+      if (!signedOne?.signedUrl) return await stop("the source file could not be signed: it may not be in Storage");
+      const paths = clipRetimePaths(row.user_id, jobProject, row.id);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const clipUp = await sign(paths.clip);
+      if (!clipUp) return await stop("the slowed clip's upload could not be signed. Queue the retime again.");
+      const stillUps = [];
+      for (const still of paths.stills) {
+        const up = await sign(still.path);
+        if (!up) return await stop(`the upload for the ${still.label} still could not be signed. Queue the retime again.`);
+        stillUps.push({ label: still.label, ...up });
+      }
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        inputs: [{ ...located.input, role: "source", signedUrl: signedOne.signedUrl }],
+        options: named.options,
+        uploads: { clip: clipUp, stills: stillUps },
       });
     }
 
@@ -1292,6 +1361,124 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, matteAssetId: matteAsset.id, assetIds, words: summary });
+  }
+
+  // A clip retime finishes with four files under the job's own folder: the slowed clip and three stills. The source and
+  // the options are the row's own; the worker's record is held to them (acceptClipRetime). Each file is read back from
+  // Storage for its size, then the clip is filed as a new video asset, unselected and unapproved, and the stills as
+  // reference pictures under it. `complete` sent twice files nothing twice: an asset is found by its path first.
+  if (body.action === "complete" && isClipRetime(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      return json(400, { ok: false, error: "retime_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = clipRetimeJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    const { data: srcRow, error: srcErr } = await db
+      .from("project_assets")
+      .select("id,file_url,sha256,metadata_json")
+      .eq("id", named.sourceAssetId)
+      .eq("user_id", row.user_id)
+      .eq("project_id", jobProject)
+      .maybeSingle();
+    if (srcErr) return json(500, { ok: false, error: "asset_read_failed", message: srcErr.message });
+    if (!srcRow) return await refuse("the source clip is no longer an asset of this project. Nothing was filed.");
+    if (body.retime === undefined || body.retime === null) return await refuse("the worker sent no retime");
+    const accepted = acceptClipRetime(body.retime, { sourceAssetId: named.sourceAssetId, sourceSha256: sourceRowSha256(srcRow), options: named.options });
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = clipRetimePaths(row.user_id, jobProject, row.id);
+
+    const storedBytes = async (path: string): Promise<number | null> => {
+      try {
+        const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+        if (checkErr || !check) return null;
+        const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+        const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+        await head.body?.cancel().catch(() => {});
+        return total;
+      } catch {
+        return null;
+      }
+    };
+    const uploaded = [
+      { what: "the slowed clip", path: paths.clip, bytes: result.clip.bytes },
+      ...paths.stills.map((s, i) => ({ what: `the ${s.label} still`, path: s.path, bytes: result.stills[i].bytes })),
+    ];
+    for (const file of uploaded) {
+      const stored = await storedBytes(file.path);
+      if (stored !== file.bytes) return await refuse(`${file.what} in Storage is ${stored === null ? "missing or of unknown size" : `${stored} bytes`}; the worker said ${file.bytes}`);
+    }
+
+    const fileAsset = async (path: string, insert: Record<string, unknown>): Promise<{ id: string } | { error: string }> => {
+      const { data: filed, error: filedErr } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", path).order("created_at", { ascending: true }).limit(1);
+      if (filedErr) return { error: filedErr.message };
+      if (Array.isArray(filed) && typeof filed[0]?.id === "string") return { id: filed[0].id };
+      // not selected, not approved: a draft for a person to judge
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({ project_id: jobProject, user_id: row.user_id, footage_role: "reference", origin: "edit", file_url: path, ...insert }).select("id").single();
+      if (assetErr || !asset) return { error: assetErr?.message ?? "no asset row came back" };
+      return { id: asset.id as string };
+    };
+    const srcName = String(srcRow.file_url ?? "").split("/").pop()?.slice(0, 80) ?? "";
+    const meta = retimeMetadata(result, { id: row.id, bucket: OUTPUT_BUCKET });
+    const seconds = clipRetimeSeconds(result);
+    const clipAsset = await fileAsset(paths.clip, {
+      asset_type: "edited_clip",
+      parent_asset_id: named.sourceAssetId,
+      sha256: result.clip.sha256,
+      size_bytes: result.clip.bytes,
+      width: result.clip.width,
+      height: result.clip.height,
+      frame_count: result.clip.frames,
+      fps: result.clip.fps,
+      duration_seconds: seconds,
+      codec: result.clip.codec,
+      notes: clipRetimeNote(srcName, result),
+      metadata_json: meta,
+    });
+    if ("error" in clipAsset) return json(500, { ok: false, error: "asset_failed", message: clipAsset.error });
+    const frames = retimeStillFrames(result.clip.frames);
+    const stillOutputs: { label: string; frame: number; path: string; asset_id: string }[] = [];
+    for (let i = 0; i < paths.stills.length; i++) {
+      const still = result.stills[i];
+      const made = await fileAsset(paths.stills[i].path, {
+        asset_type: "reference_image",
+        parent_asset_id: clipAsset.id,
+        sha256: still.sha256,
+        size_bytes: still.bytes,
+        notes: `Retime check of ${srcName || "the clip"}: frame ${frames[still.label]} of ${result.clip.frames} at ${result.settings.speed}x speed ($0, on the Studio).`,
+        metadata_json: { bucket: OUTPUT_BUCKET, sha256: still.sha256, bytes: still.bytes, still: still.label, frame: still.frame, retime_asset_id: clipAsset.id, source_asset_id: named.sourceAssetId, method_id: meta.method_id, edit_render_id: row.id, cost_usd: 0 },
+      });
+      if ("error" in made) return json(500, { ok: false, error: "asset_failed", message: made.error });
+      stillOutputs.push({ label: still.label, frame: still.frame, path: paths.stills[i].path, asset_id: made.id });
+    }
+    const { error: metaErr } = await db.from("project_assets").update({ metadata_json: { ...meta, stills: stillOutputs } }).eq("id", clipAsset.id).eq("user_id", row.user_id);
+    if (metaErr) return json(500, { ok: false, error: "asset_failed", message: metaErr.message });
+    const assetIds = [clipAsset.id, ...stillOutputs.map((s) => s.asset_id)];
+    const summary = clipRetimeSummary(result);
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: paths.clip,
+        output_asset_id: clipAsset.id,
+        output_asset_ids: assetIds,
+        duration_seconds: seconds,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { retime_asset_id: clipAsset.id, still_asset_ids: stillOutputs.map((s) => s.asset_id), frames: result.clip.frames, source_frames: result.source.frames, fps: result.clip.fps, speed: result.settings.speed, method: result.settings.method, width: result.clip.width, height: result.clip.height, source_sha256: result.source.sha256, source_verified: result.source.verified, clip_sha256: result.clip.sha256, seconds: result.seconds } },
+        finished_at: new Date().toISOString(),
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, retimeAssetId: clipAsset.id, assetIds, words: summary });
   }
 
   // A front-view relief build finishes with a profile and one file, the report sheet. The subject and its takes are the

@@ -194,6 +194,26 @@ draft until it is seen on a mask-in. Nothing is done to the matte across time (n
 `docs/PROBLEM_INDEX.md`). One person: the matte is the one instance picked on frame 1, carried by MatAnyone2. The
 browser may not play a grey (4:0:0) H.264 file; the stills show it.
 
+## A clip slowed down (method `clip-retime`)
+
+A $0 job that slows one clip from AVT down, for a plate in slow motion while his real take plays at its own speed
+(Fendi, 21 Dec 2026, CMEW V1-01). The mask-in pairs a plate to the guide frame by frame and never retimes in silence,
+so the slowed plate is made first as its own asset and then named as the mask-in's plate.
+
+- Queue: MCP `queue_clip_retime` (`source_asset_id`, `speed` 0.1 to 1, `method` `mci` | `blend` | `repeat`, `out_fps`),
+  or SQL `queue_clip_retime(project, asset, options)`. Read: `get_clip_retime`, `avt_job_status`.
+- What runs: `clipRetime.mjs`, one ffmpeg command built by `allowlist.mjs clipRetimeCommand`:
+  `setpts=(PTS-STARTPTS)*(1/speed)`, then `minterpolate` (mci: `mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`),
+  `framerate` (blend) or `fps` (repeat) at `out_fps`, the last frame held, cut to exactly
+  `round(frames / fps / speed * out_fps)` frames. H.264 crf 12, yuv420p, tagged BT.709, no audio.
+- Checks: the source's frames counted twice (packets, decoded) and equal; the output counted the same two ways and
+  equal to the expected count, at the source's size and `out_fps`. AVT holds the record to the row again at `complete`.
+- Out: `project-exports/<user>/<project>/retimes/<job>/retimed.mp4` filed as an `edited_clip` (parent = the source,
+  unselected, unapproved) and three stills (first, middle, last frame) as reference pictures.
+- Speed: mci runs about 1 to 3 output frames a second at 1080p on the Studio (CPU); blend and repeat are near real time.
+- Not judged: mci can tear or smear on fast crossing motion. Watch the slowed plate in motion before it is used.
+- Tests: `workers/blender/clipRetime.test.ts` (runs all three methods on a synthetic clip), `_shared/clipRetime.test.ts`,
+  `avt-mcp/clipRetime.mcp.test.ts`.
 ## A soft edge on the set's outline (per shot, on the crane)
 
 Off unless the shot names an amount. $0. It does not move the camera and does not touch him.
