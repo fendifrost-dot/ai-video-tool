@@ -20,6 +20,10 @@
 // is layout, not a look. It is off unless a guide asks, and it changes nothing but that guide's render: not the
 // plan, not another guide, not a set build. A mask-in reads a guide's camera and its take card and draws no set,
 // so it does not read the list.
+//
+// A guide may add props: plain solids (a box or a cylinder) with a flat colour, each standing still or moving along
+// its own keys, for a prop the shot's action moves (a book that slides off a stack and falls). That is layout, not a
+// look. A mask-in draws no set and no prop.
 
 export const GUIDE_VERSION = 1;
 export const GUIDE_FPS = 24;
@@ -32,6 +36,8 @@ export const GUIDE_DEFAULT_SIZE = "720x1280";
 export const GUIDE_INTERPOLATIONS = ["linear", "smooth"];
 export const PERSON_KINDS = ["stand_in", "take_card"];
 export const STAND_IN_POSES = ["standing", "seated_cross_legged"];
+/** A prop is a plain solid: layout only, never a look. */
+export const PROP_KINDS = ["box", "cylinder"];
 
 /** The same limits guide_geometry.py holds. */
 export const GUIDE_LIMITS = {
@@ -60,6 +66,12 @@ export const GUIDE_LIMITS = {
   faceMinPx: 96,
   // the most top-level objects of the set's plan one guide leaves out of its own render
   leaveOut: 20,
+  // props: plain solids a guide adds, each still or moving along its own keys
+  props: 12,
+  propKeys: 240,
+  // a box's side, a cylinder's height, and a cylinder's radius, in metres
+  propSize: [0.01, 20],
+  propRadius: [0.005, 10],
 };
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
@@ -228,14 +240,57 @@ function readLeaveOut(list, r) {
   });
 }
 
+const PROP_FIELDS = {
+  box: ["name", "kind", "size", "colour", "at", "rotate", "path", "interpolation", "note"],
+  cylinder: ["name", "kind", "radius", "height", "colour", "at", "rotate", "path", "interpolation", "note"],
+};
+
+/**
+ * One prop, checked. A prop is a plain solid (a box or a cylinder) with a flat colour: layout only, never a look.
+ * Its `at` is the centre of its bottom face, the way a box of the set's plan stands. It stands at one place (at, and
+ * optionally rotate in degrees about X, Y and Z), or moves along a path of keys {frame, at, rotate}, held before the
+ * first key and after the last, joined by straight lines (linear, the default) or a curve with no corner (smooth).
+ */
+function readProp(prop, where, frames, r) {
+  if (!isRecord(prop)) return r.fail(where, "must be a record with a name and a kind");
+  if (typeof prop.name !== "string" || !NAME.test(prop.name)) r.fail(`${where}.name`, prop.name === undefined ? "is missing" : "must be 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit");
+  if (!PROP_KINDS.includes(prop.kind)) return r.fail(`${where}.kind`, prop.kind === undefined ? "is missing" : `must be one of ${PROP_KINDS.join(", ")}`);
+  r.keys(prop, where, PROP_FIELDS[prop.kind]);
+  r.text(prop.note, `${where}.note`, GUIDE_LIMITS.noteChars);
+  if (prop.kind === "box") r.list(prop.size, `${where}.size`, 3, { min: GUIDE_LIMITS.propSize[0], max: GUIDE_LIMITS.propSize[1] });
+  else {
+    r.number(prop.radius, `${where}.radius`, { min: GUIDE_LIMITS.propRadius[0], max: GUIDE_LIMITS.propRadius[1] });
+    r.number(prop.height, `${where}.height`, { min: GUIDE_LIMITS.propSize[0], max: GUIDE_LIMITS.propSize[1] });
+  }
+  if (prop.colour !== undefined) r.list(prop.colour, `${where}.colour`, 3, { min: 0, max: 1 });
+  if (prop.path === undefined) {
+    if (prop.interpolation !== undefined) r.fail(`${where}.interpolation`, "is for a prop that moves along a path: this one stands at one place");
+    r.list(prop.at, `${where}.at`, 3);
+    if (prop.rotate !== undefined) r.list(prop.rotate, `${where}.rotate`, 3, { min: -36000, max: 36000 });
+    return prop;
+  }
+  if (prop.at !== undefined || prop.rotate !== undefined) r.fail(where, "gives at or rotate and a path: a prop stands at one place, or moves along a path whose keys each give at and rotate");
+  if (prop.interpolation !== undefined && !GUIDE_INTERPOLATIONS.includes(prop.interpolation)) r.fail(`${where}.interpolation`, `must be one of ${GUIDE_INTERPOLATIONS.join(", ")}`);
+  const path = r.frameKeys(prop.path, `${where}.path`, frames, GUIDE_LIMITS.propKeys, 2);
+  if (Array.isArray(prop.path)) {
+    prop.path.forEach((key, i) => {
+      if (!isRecord(key)) return;
+      r.keys(key, `${where}.path[${i}]`, ["frame", "at", "rotate"]);
+      r.list(key.at, `${where}.path[${i}].at`, 3);
+      if (key.rotate !== undefined) r.list(key.rotate, `${where}.path[${i}].rotate`, 3, { min: -36000, max: 36000 });
+    });
+  }
+  return path;
+}
+
 /**
  * Check a guide. Returns { ok, errors, counts }. `errors` are sentences that name the field. `counts` is what the
- * guide asks for: frames, the frame's size, camera keys, and the people by kind. Pure.
+ * guide asks for: frames, the frame's size, camera keys, the people by kind, and the props (moving ones too). Pure.
  */
 export function validateGuide(guide) {
   const errors = [];
   const r = makeReader(errors);
-  const counts = { frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0 };
+  const counts = { frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0, props: 0, moving_props: 0 };
   const done = () => ({ ok: errors.length === 0, errors, counts });
   if (!isRecord(guide)) {
     errors.push("The guide must be a record.");
@@ -252,7 +307,7 @@ export function validateGuide(guide) {
     errors.push(`The guide is ${size} characters of JSON; ${GUIDE_LIMITS.guideChars} is the most.`);
     return done();
   }
-  r.keys(guide, "guide", ["version", "name", "note", "set", "shot_id", "frames", "size", "camera", "people"]);
+  r.keys(guide, "guide", ["version", "name", "note", "set", "shot_id", "frames", "size", "camera", "people", "props"]);
   if (guide.version !== GUIDE_VERSION) r.fail("version", `must be ${GUIDE_VERSION}`);
   r.text(guide.name, "name", GUIDE_LIMITS.nameChars);
   r.text(guide.note, "note", GUIDE_LIMITS.noteChars);
@@ -284,6 +339,21 @@ export function validateGuide(guide) {
       if (person.kind === "stand_in" && person.path !== undefined) counts.moving += 1;
     });
   }
+  const props = guide.props === undefined ? [] : guide.props;
+  if (!Array.isArray(props)) r.fail("props", "must be a list");
+  else if (props.length > GUIDE_LIMITS.props) r.fail("props", `has ${props.length}; ${GUIDE_LIMITS.props} is the most`);
+  else {
+    const seen = new Set();
+    props.forEach((prop, i) => {
+      readProp(prop, `props[${i}]`, frames, r);
+      if (!isRecord(prop) || typeof prop.name !== "string") return;
+      const key = prop.name.toLowerCase();
+      if (seen.has(key)) r.fail(`props[${i}].name`, `is "${prop.name}", and another prop has that name`);
+      seen.add(key);
+      counts.props += 1;
+      if (prop.path !== undefined) counts.moving_props += 1;
+    });
+  }
   const [width, height] = GUIDE_SIZES[Object.hasOwn(GUIDE_SIZES, guide.size) ? guide.size : GUIDE_DEFAULT_SIZE];
   counts.frames = frames ?? 0;
   counts.seconds = Math.round(((frames ?? 0) / GUIDE_FPS) * 1000) / 1000;
@@ -312,6 +382,11 @@ export function takeFramesOf(person, frames) {
 export function takeNeedOf(person, frames) {
   const count = Math.min(person.count, frames);
   return { first: person.start_frame, count, last: person.start_frame + count - 1 };
+}
+
+/** The props of a checked guide, in the guide's order: [] when it has none. */
+export function propsOf(guide) {
+  return (Array.isArray(guide?.props) ? guide.props : []).filter((p) => isRecord(p) && typeof p.name === "string");
 }
 
 /** The take cards of a checked guide, in the guide's order. */

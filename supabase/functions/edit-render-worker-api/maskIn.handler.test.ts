@@ -478,6 +478,25 @@ describe("a mask-in through a guide that leaves objects of its set out (set.leav
   });
 });
 
+describe("a mask-in through a guide with props", () => {
+  // a mask-in draws no set and no prop, but an older worker's check of the whole guide refuses the field
+  const book = { name: "book", kind: "box", size: [0.16, 0.24, 0.04], path: [{ frame: 1, at: [0, 0, 1.2] }, { frame: 6, at: [0.4, 0, 0] }] };
+  const carrying = (props: Row[]): Row => ({ ...copy(spec), props });
+
+  it("is handed only to a worker that knows the field, an empty list too, and then as any other mask-in", async () => {
+    for (const props of [[book], []]) {
+      for (const can of [["mask_in"], ["mask_in", "shot_guide", "shot_guide_leave_out"]]) {
+        const db = fakeDb(world({ shot_guides: [guideRow({ spec: carrying(props) })] }));
+        expectStopped(db, await claim(db, can), "This mask-in's guide carries props (plain solids that stand or move along a path), and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
+      }
+      const db = fakeDb(world({ shot_guides: [guideRow({ spec: carrying(props) })] }));
+      const got = await claim(db, ["mask_in", "shot_guide_props"]);
+      expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, guide: { id: GUIDE } });
+      expect(got.body.guide.spec.props).toEqual(props);
+    }
+  });
+});
+
 describe("a mask-in's render is completed", () => {
   it("is accepted with the proof at 0, read back from Storage, filed on the guide's shot as reference, and written on the mask-in and the job", async () => {
     const db = claimed();

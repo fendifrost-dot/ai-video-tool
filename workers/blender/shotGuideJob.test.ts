@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SHOT_GUIDE_SAMPLES, readTakeProbe, shotGuideCommand, shotGuideScriptPath, takeDecodeCommand, takeProbeCommand } from "./allowlist.mjs";
 import { GUIDE_FPS } from "./shotGuide.mjs";
-import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, decodeTakeCard, guideReason, readGuideReport, runShotGuide, shotGuideInputs, takeCardInputs } from "./shotGuideJob.mjs";
+import { GUIDE_REPORT_MAX_BYTES, SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, SHOT_GUIDE_PROPS_CAN, TAKE_PATTERN, TAKE_SIDE_MAX, checkTakeFrames, decodeTakeCard, guideReason, readGuideReport, runShotGuide, shotGuideInputs, takeCardInputs } from "./shotGuideJob.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
 import { MATTE_ID, MATTE_SHA, SET_ID, TAKE_ID, TAKE_SHA, guideLeftOut, guideReport, guideSpec, leavingOut } from "./__fixtures__/shotGuideReport.mjs";
 import * as edge from "../../supabase/functions/_shared/shotGuideJob.ts";
@@ -718,6 +718,10 @@ describe("the worker and AVT name a shot guide the same way", () => {
     expect(SHOT_GUIDE_LEAVE_OUT_CAN).toBe("shot_guide_leave_out");
     expect(SHOT_GUIDE_LEAVE_OUT_CAN).toBe(edge.SHOT_GUIDE_LEAVE_OUT_CAN);
     expect(WORKER_CAN).toContain(SHOT_GUIDE_LEAVE_OUT_CAN);
+    // and one for a guide with props
+    expect(SHOT_GUIDE_PROPS_CAN).toBe("shot_guide_props");
+    expect(SHOT_GUIDE_PROPS_CAN).toBe(edge.SHOT_GUIDE_PROPS_CAN);
+    expect(WORKER_CAN).toContain(SHOT_GUIDE_PROPS_CAN);
   });
 
   it("a report of a guide that leaves objects out is one the edge function accepts, and it keeps the names and the count", async () => {

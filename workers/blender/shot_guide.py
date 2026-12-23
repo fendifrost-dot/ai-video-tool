@@ -17,7 +17,9 @@ What it does, in order:
      for this render only: the picture, the void count and the camera-inside-an-object check all see the
      set without them. A name the plan does not have stops the job. Nothing is left out unless the guide asks;
   2. puts the people in: a stand_in is a plain figure of closed solids, a take_card is the performer's
-     own take frames on an upright flat card;
+     own take frames on an upright flat card; and the props: each a plain solid (a box or a cylinder) in a
+     flat colour, standing still or keyed in Blender along its path (location and rotation_euler, linear or
+     a bezier whose handles make the same smooth curve guide_geometry.prop_track draws);
   3. renders every frame through a camera that follows the guide's keys: the picture, then the same frame
      with the world left out and the people hidden, which is counted for void exactly as a set build
      counts it, then (when there is a card) the cards alone with everything else held out;
@@ -25,7 +27,8 @@ What it does, in order:
      it is rendered as emission under the Standard view, so the take's pixels reach the guide through one
      resampling and nothing else. No depth of field and no motion blur are on in this scene;
   5. writes report.json: the camera as the scene held it on every frame, every person's place, the void,
-     the frames the camera stood inside something, for a card the take frame shown on each guide
+     the frames the camera stood inside something, every prop's place and turn as the scene held it
+     (when the guide has props), for a card the take frame shown on each guide
      frame, the angle the camera saw it from and the width of the face in pixels, and, when the guide left
      objects out, their names and how many drawn objects that removed.
 
@@ -131,6 +134,84 @@ def build_stand_in(person, track, collection):
         collection.objects.link(obj)
         objects.append(obj)
     return {"name": name, "kind": "stand_in", "root": root, "objects": objects, "parts": parts, "track": track, "moves": len(set(track)) > 1}
+
+
+def prop_curves(obj):
+    """The curves that animate an object, read from the action's layers (Blender 5) or the action (older)."""
+    anim = obj.animation_data
+    action = anim.action if anim is not None else None
+    if action is None:
+        return []
+    curves = []
+    slot = getattr(anim, "action_slot", None)
+    layers = getattr(action, "layers", None) or []
+    for layer in layers:
+        for strip in getattr(layer, "strips", None) or []:
+            bag = strip.channelbag(slot) if slot is not None else None
+            if bag is not None:
+                curves.extend(bag.fcurves)
+    if not layers and getattr(action, "fcurves", None) is not None:
+        curves.extend(action.fcurves)
+    return curves
+
+
+def build_prop(prop, frames, collection):
+    """A prop: one plain solid with a flat colour, standing on the centre of its bottom face. One that stands still
+    is placed once; one on a path is keyed in Blender at each of its keys, location and rotation_euler, and each
+    curve is set to the path's interpolation: LINEAR, or BEZIER with free handles where prop_keys puts them, which is
+    the curve prop_track draws. Held before the first key and after the last (constant extrapolation)."""
+    name = prop["name"]
+    verts, faces = GG.prop_mesh(prop)
+    material = flat_material(f"prop_{name}", prop.get("colour") or GG.PROP_COLOUR)
+    obj = bpy.data.objects.new(f"prop_{name}", S.new_mesh(f"prop_{name}", verts, faces, material, smooth=prop["kind"] == "cylinder"))
+    obj["guide_prop"] = name
+    obj.rotation_mode = "XYZ"
+    collection.objects.link(obj)
+    keyed = GG.prop_keys(prop, frames)
+    moves = prop.get("path") is not None
+    if not moves:
+        value = keyed["keys"][0]["value"]
+        obj.location = value[:3]
+        obj.rotation_euler = [math.radians(v) for v in value[3:]]
+        return {"name": name, "kind": prop["kind"], "object": obj, "moves": False, "interpolation": None, "keys": 1}
+    for key in keyed["keys"]:
+        value = key["value"]
+        obj.location = value[:3]
+        obj.rotation_euler = [math.radians(v) for v in value[3:]]
+        obj.keyframe_insert("location", frame=key["frame"])
+        obj.keyframe_insert("rotation_euler", frame=key["frame"])
+    for curve in prop_curves(obj):
+        channel = {"location": 0, "rotation_euler": 3}.get(curve.data_path)
+        if channel is None:
+            continue
+        channel += curve.array_index
+        to_scene = math.radians if channel >= 3 else float
+        curve.extrapolation = "CONSTANT"
+        points = list(curve.keyframe_points)
+        if len(points) != len(keyed["keys"]):
+            raise ValueError(f"{name}: Blender holds {len(points)} keys on {curve.data_path}[{curve.array_index}] and the path has {len(keyed['keys'])}")
+        for point, key in zip(points, keyed["keys"]):
+            if not keyed["smooth"]:
+                point.interpolation = "LINEAR"
+                continue
+            point.interpolation = "BEZIER"
+            point.handle_left_type = point.handle_right_type = "FREE"
+            lf, lv = key["left"][channel]
+            rf, rv = key["right"][channel]
+            point.handle_left = (lf, to_scene(lv))
+            point.handle_right = (rf, to_scene(rv))
+        curve.update()
+    return {"name": name, "kind": prop["kind"], "object": obj, "moves": True, "interpolation": prop.get("interpolation", "linear"), "keys": len(keyed["keys"])}
+
+
+def prop_as_held(prop):
+    """Where the scene holds a prop now: (x, y, z, rx, ry, rz), the turns in degrees as the object's own XYZ euler."""
+    obj = prop["object"]
+    return tuple(float(v) for v in obj.matrix_world.to_translation()) + tuple(math.degrees(float(v)) for v in obj.rotation_euler)
+
+
+def prop_solids(props):
+    return [{"object": p["object"], "top": f'prop {p["name"]}', "lo": lo, "hi": hi, "kind": "box"} for p in props for lo, hi in [S.world_box(p["object"])]]
 
 
 def card_material(name):
@@ -377,6 +458,9 @@ def run(args):
     track = GG.camera_track(guide)
     people_specs = guide.get("people") or []
     tracks = [GG.person_track(person, frames) for person in people_specs]
+    prop_specs = guide.get("props") or []
+    for prop in prop_specs:
+        GG.prop_track(prop, frames)
     os.makedirs(args.out, exist_ok=True)
     frames_dir = os.path.join(args.out, "frames")
     os.makedirs(frames_dir, exist_ok=True)
@@ -399,6 +483,9 @@ def run(args):
             cards.append(built)
         people.append(built)
     cards_collection.hide_render = True
+    props_collection = new_collection("Guide props")
+    props = [build_prop(prop, frames, props_collection) for prop in prop_specs]
+    prop_rows = {prop["name"]: [] for prop in props}
     camera = make_camera(plan)
     scene.frame_start, scene.frame_end = 1, frames
     scene.render.fps = GG.FPS
@@ -420,10 +507,11 @@ def run(args):
     ground_level = float(plan["ground"]["level"])
     focal_px = [GG.focal_pixels(row["focal"], height) for row in track]
     still_solids = [solid for person in stand_ins if not person["moves"] for solid in person_solids(person)]
+    still_solids += prop_solids([prop for prop in props if not prop["moves"]])
     layers = {child.name: child for child in bpy.context.view_layer.layer_collection.children}
-    held_out = [layers.get(builder.collection.name), layers.get(people_collection.name)]
+    held_out = [layers.get(builder.collection.name), layers.get(people_collection.name), layers.get(props_collection.name)]
     built_seconds = time.time() - started
-    say(0.16, f"the set is built and {len(people)} people are in it")
+    say(0.16, f"the set is built and {len(people)} people are in it" + (f", with {len(props)} prop{'' if len(props) == 1 else 's'}" if props else ""))
 
     scratch = os.path.join(args.out, "tmp_coverage.png")
     picture_file, card_file = os.path.join(args.out, "tmp_set.png"), os.path.join(args.out, "tmp_cards.png")
@@ -446,6 +534,9 @@ def run(args):
         depsgraph = bpy.context.evaluated_depsgraph_get()
         cam = {"width": width, "height": height, "focal_px": focal_px[n - 1], "row": None}
         moving = [solid for person in stand_ins if person["moves"] for solid in person_solids(person)]
+        moving += prop_solids([prop for prop in props if prop["moves"]])
+        for prop in props:
+            prop_rows[prop["name"]].append(prop_as_held(prop))
         hit = S.inside_of(S.near_points(cam, seen["at"], seen["rotation"]), set_solids + still_solids + moving, depsgraph)
         if hit:
             inside_frames.append({"frame": n, "object": hit})
@@ -472,12 +563,12 @@ def run(args):
             scene.eevee.taa_render_samples = args.samples
             scene.render.filepath = picture_file if cards else final
             bpy.ops.render.render(write_still=True)
-            # the void is the set's own: the people are out of the frame that is counted
-            people_collection.hide_render = True
+            # the void is the set's own: the people and the props are out of the frame that is counted
+            people_collection.hide_render = props_collection.hide_render = True
             try:
                 alpha = S.coverage_pass(scratch, args.samples)
             finally:
-                people_collection.hide_render = False
+                people_collection.hide_render = props_collection.hide_render = False
             if alpha.shape != (height, width):
                 raise ValueError(f"a frame came back {alpha.shape[1]} by {alpha.shape[0]} and not {width} by {height}")
             G.check_coverage(alpha, f"frame {n}")
@@ -565,6 +656,16 @@ def run(args):
             if held_take:
                 warnings.append(f'{person["name"]}: the take has {person["count"]} frames and the guide {frames}: its last frame is held for {len(held_take)} frames.')
         people_rows.append(row)
+    prop_report = []
+    for prop, spec in zip(props, prop_specs):
+        held_rows = prop_rows[prop["name"]]
+        asked = GG.prop_track(spec, frames)
+        off = max((math.dist(a[:3], h[:3]) for a, h in zip(asked, held_rows)), default=0.0)
+        row = {"name": prop["name"], "kind": prop["kind"], "moves": prop["moves"], "at": round_list(held_rows[0][:3]), "rotate": round_list(held_rows[0][3:], 4),
+               "drawn": "a plain solid in a flat colour: layout only", "worst_at_error": round(off, 6)}
+        if prop["moves"]:
+            row.update({"interpolation": prop["interpolation"], "keys": prop["keys"], "track": [round_list(r, 4) for r in held_rows]})
+        prop_report.append(row)
     if inside_frames:
         warnings.append(f"the camera stands inside an object, or cuts into one, on {len(inside_frames)} of {frames} frames.")
     if under_ground:
@@ -605,6 +706,8 @@ def run(args):
             "shake": None if not shake else {"amplitude": float(shake["amplitude"]), "seed": int(shake.get("seed", 0)), "turns": [round_list(row["shake"], 4) for row in track]},
         },
         "people": people_rows,
+        # only when the guide has props: a guide with none writes the report it always wrote
+        **({"props": prop_report} if prop_report else {}),
         "void": {"counted": "the set alone, the people out of the frame, as a set build counts it", "pixels": width * height, "frames": void_frames, "void_pixels": void_pixels,
                  "worst": max(void_frames, key=lambda f: f["void"]) if void_frames else None},
         "inside_frames": inside_frames,

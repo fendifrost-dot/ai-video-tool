@@ -753,5 +753,75 @@ class LeavesOut(unittest.TestCase):
         self.assertEqual(GG.left_out_words({"names": ["rock", "wall"], "objects": 1}), "Left out of this render, as the guide asks: rock, wall. That is 1 drawn object fewer than the plan lays out. The plan is not changed.")
 
 
+class Props(unittest.TestCase):
+    """A prop: a plain solid standing on the centre of its bottom face, still or moving along its keys."""
+
+    BOOK = {"name": "book", "kind": "box", "size": [0.16, 0.24, 0.04], "colour": [0.4, 0.2, 0.1],
+            "path": [{"frame": 5, "at": [0, 0, 1.2]}, {"frame": 13, "at": [0.2, 0, 1.2], "rotate": [0, 20, 0]}, {"frame": 25, "at": [0.5, 0.1, 0], "rotate": [0, 0, 40]}]}
+
+    def test_a_box_and_a_cylinder_stand_on_the_centre_of_their_bottom_face_like_a_plan_box(self):
+        verts, faces = GG.prop_mesh(self.BOOK)
+        self.assertEqual((verts, faces), G.box_mesh([0.16, 0.24, 0.04]))
+        self.assertTrue(closed(faces))
+        self.assertAlmostEqual(volume(verts, faces), 0.16 * 0.24 * 0.04, places=9)
+        self.assertEqual(min(v[2] for v in verts), 0.0)
+        self.assertAlmostEqual(sum(v[0] for v in verts) / len(verts), 0.0, places=12)
+        can = GG.prop_mesh({"name": "can", "kind": "cylinder", "radius": 0.05, "height": 0.12, "at": [0, 0, 0]})
+        self.assertTrue(closed(can[1]))
+        self.assertEqual((min(v[2] for v in can[0]), max(v[2] for v in can[0])), (0.0, 0.12))
+
+    def test_a_still_prop_is_the_same_on_every_frame(self):
+        still = {"name": "cup", "kind": "box", "size": [0.1, 0.1, 0.1], "at": [1, 2, 0.8], "rotate": [0, 0, 30]}
+        self.assertEqual(GG.prop_track(still, 4), [(1.0, 2.0, 0.8, 0.0, 0.0, 30.0)] * 4)
+        self.assertEqual(GG.prop_track({**still, "rotate": None}, 2)[0][3:], (0.0, 0.0, 0.0))
+
+    def test_a_linear_path_is_held_outside_its_keys_and_a_straight_line_between_them(self):
+        track = GG.prop_track(self.BOOK, 30)
+        self.assertEqual(track[0], (0.0, 0.0, 1.2, 0.0, 0.0, 0.0))        # frame 1: held at the first key (frame 5)
+        self.assertEqual(track[4], (0.0, 0.0, 1.2, 0.0, 0.0, 0.0))
+        for k, want in enumerate((0.1, 0.0, 1.2, 0.0, 10.0, 0.0)):         # frame 9: half way to the key on 13
+            self.assertAlmostEqual(track[8][k], want, places=9)
+        self.assertEqual(track[24], (0.5, 0.1, 0.0, 0.0, 0.0, 40.0))
+        self.assertEqual(track[29], track[24])                              # held after the last key
+        self.assertIsNone(GG.prop_keys(self.BOOK, 30)["keys"][1]["left"])
+
+    def test_a_smooth_paths_bezier_handles_draw_the_very_curve_along_draws(self):
+        smooth = dict(self.BOOK, interpolation="smooth")
+        keyed = GG.prop_keys(smooth, 30)
+        track = GG.prop_track(smooth, 30)
+        self.assertTrue(keyed["smooth"])
+        keys = keyed["keys"]
+        for a, b in zip(keys, keys[1:]):
+            for frame in range(a["frame"] + 1, b["frame"]):
+                t = (frame - a["frame"]) / (b["frame"] - a["frame"])
+                for k in range(6):
+                    # the handles are a third of the way along: x is linear in t, so the value is the cubic at t
+                    (lx, p1), (rx, p2) = a["right"][k], b["left"][k]
+                    self.assertAlmostEqual(lx, a["frame"] + (b["frame"] - a["frame"]) / 3.0)
+                    self.assertAlmostEqual(rx, b["frame"] - (b["frame"] - a["frame"]) / 3.0)
+                    p0, p3 = a["value"][k], b["value"][k]
+                    cubic = (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3
+                    self.assertAlmostEqual(cubic, track[frame - 1][k], places=9)
+        # it starts and ends at rest: the end handles are level
+        self.assertEqual([v for _f, v in keys[0]["right"]], list(keys[0]["value"]))
+        self.assertEqual([v for _f, v in keys[-1]["left"]], list(keys[-1]["value"]))
+
+    def test_a_bad_prop_is_refused_in_a_sentence_that_names_it(self):
+        for prop, words in (({**self.BOOK, "at": [0, 0, 0]}, "book: it gives at or rotate and a path"),
+                            ({**self.BOOK, "path": self.BOOK["path"][:1]}, "book: a path needs at least two keys"),
+                            ({**self.BOOK, "interpolation": "bouncy"}, "book: its interpolation"),
+                            ({**self.BOOK, "size": [0.001, 1, 1]}, "book: size is outside"),
+                            ({"name": "can", "kind": "cylinder", "radius": 50, "height": 1, "at": [0, 0, 0]}, "can: radius is outside")):
+            with self.assertRaises(ValueError) as caught:
+                GG.prop_mesh(prop)
+                GG.prop_track(prop, 30)
+            self.assertIn(words, str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "two props are named"):
+            GG.check_guide(guide(props=[self.BOOK, dict(self.BOOK, name="BOOK")]))
+        with self.assertRaisesRegex(ValueError, "at most 12"):
+            GG.check_guide(guide(props=[dict(self.BOOK, name=f"b{i}") for i in range(13)]))
+        self.assertEqual(GG.check_guide(guide(props=[self.BOOK])), (25, 0))
+
+
 if __name__ == "__main__":
     unittest.main()
