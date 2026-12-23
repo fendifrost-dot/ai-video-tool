@@ -66,6 +66,10 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   differs is re-rolled. A slot is rolled at least 2 times on one prompt before it is changed, up to 5, and cut from the
   good stretches of 2 or 3 rolls. One page each: [`docs/rules/CHARACTER_CONTINUITY.md`](../rules/CHARACTER_CONTINUITY.md),
   [`docs/recipes/MONTAGE_FROM_ROLLS.md`](../recipes/MONTAGE_FROM_ROLLS.md).
+- **A timed spec per generated shot; Blender after 3 to 5 failed rolls** (Fendi, 23 Dec 2026: "tighten prompt being
+  super specific on camera angles time stamps of camera movement and camera positioning, body movement etc. if that
+  doesn't work after 3-5 generations we need to rebuild scene in blender"). Key props are in the start frame. One page:
+  [`docs/rules/TIMED_PROMPT_SPEC.md`](../rules/TIMED_PROMPT_SPEC.md).
 - **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
   majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
   visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not

@@ -19,6 +19,7 @@ methods page; `avt_project_rules_get`).
 | Is a mask-in laid through the guide's own camera? | [`STATIONARY_ON_THE_PLATE.md`](STATIONARY_ON_THE_PLATE.md) | No. The guide follows the slot's camera; the plate's own camera is solved and put on the mask-in guide; the skill's floor-lock check runs on the result and its numbers go in the post. |
 | Do the place and its props stay the same from shot to shot? | [`SCENE_CONTINUITY.md`](SCENE_CONTINUITY.md) | Yes. Each recurring place or prop has one anchor picture in AVT; every Seedance send carries it; a plate is compared with it before posting, and the shots that break the majority look are re-rendered. |
 | Do the same people look the same in every shot? When may a shot claim character continuity? | [`CHARACTER_CONTINUITY.md`](CHARACTER_CONTINUITY.md) | Yes. Each recurring character has one entity with one anchor picture and a written description (build, skin tone, hair, clothes, weapon); `montage-shot` sends it with every shot that lists it; a plate whose character differs is re-rolled. Only a shot whose dry run sent the picture claims it. |
+| How specific is a generation prompt? When do we stop rolling? | [`TIMED_PROMPT_SPEC.md`](TIMED_PROMPT_SPEC.md) | A timed spec: lens, camera position, each move and body beat with its seconds, every key prop in frame from the first frame. After 3 to 5 failed rolls, build the scene in Blender as the guide. |
 
 ## Adding a rule
 
