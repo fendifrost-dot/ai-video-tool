@@ -892,5 +892,89 @@ def np_mean(rows):
     return [float(sum(row[k] for row in rows)) / len(rows) for k in range(3)]
 
 
+def is_red(p):
+    return int(p[0]) > int(p[1]) + 60 and int(p[0]) > int(p[2]) + 60
+
+
+BOOK_PATH = [{"frame": 1, "at": [-0.3, -1.0, 0.6]}, {"frame": 5, "at": [-0.1, -1.0, 0.6], "rotate": [0, 20, 0]}, {"frame": 9, "at": [0.6, -1.0, 0.0], "rotate": [0, 0, 40]}]
+
+
+def prop_guide(interpolation=None, frames=9, **over):
+    book = {"name": "book", "kind": "box", "size": [0.3, 0.2, 0.08], "colour": [0.95, 0.05, 0.05], "path": BOOK_PATH, "note": "slides off the stack and falls"}
+    if interpolation:
+        book["interpolation"] = interpolation
+    stack = {"name": "stack", "kind": "cylinder", "radius": 0.1, "height": 0.3, "at": [1.2, -0.6, 0], "rotate": [0, 0, 15], "colour": [0.2, 0.2, 0.8]}
+    keys = [{"frame": 1, "at": [0, -4.0, 0.6], "look_at": [0, -1.0, 0.4], "focal": 30}, {"frame": frames, "at": [0, -4.0, 0.6], "look_at": [0, -1.0, 0.4], "focal": 30}]
+    return base_guide(**{"frames": frames, "camera": {"keys": keys}, "people": [], "props": [book, stack], **over})
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the prop test is skipped")
+class MovesAProp(unittest.TestCase):
+    """A book keyed along a path (linear and smooth, with no picture), and once rendered: the scene holds it where
+    guide_geometry.prop_track says on every frame, and it shows in the picture where it is."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.mkdtemp(prefix="avt-shot-guide-props-")
+        cls.plan = tiny_plan()
+        cls.linear = run_guide(os.path.join(cls.folder, "linear"), cls.plan, prop_guide(), extra=("--no-render",))
+        cls.smooth = run_guide(os.path.join(cls.folder, "smooth"), cls.plan, prop_guide("smooth"), extra=("--no-render",))
+        cls.drawn = run_guide(os.path.join(cls.folder, "drawn"), cls.plan, prop_guide("smooth"))
+        cls.none = run_guide(os.path.join(cls.folder, "none"), cls.plan, prop_guide(props=[]), extra=("--no-render",))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.folder, ignore_errors=True)
+
+    def setUp(self):
+        for ran, _out, _report in (self.linear, self.smooth, self.drawn, self.none):
+            self.assertEqual(ran.returncode, 0, ran.stderr[-3000:])
+
+    def assert_track(self, report, guide):
+        book = report["props"][0]
+        want = GG.prop_track(guide["props"][0], guide["frames"])
+        self.assertEqual(len(book["track"]), guide["frames"])
+        for n, (held, asked) in enumerate(zip(book["track"], want), start=1):
+            for k in range(6):
+                self.assertAlmostEqual(held[k], asked[k], delta=2e-3 if k >= 3 else 2e-4, msg=f"frame {n}, channel {k}")
+        self.assertLess(book["worst_at_error"], 1e-4)
+        return book
+
+    def test_a_linear_path_is_held_at_a_middle_frame_half_way_between_its_keys(self):
+        book = self.assert_track(self.linear[2], prop_guide())
+        self.assertEqual((book["moves"], book["interpolation"], book["keys"], book["kind"]), (True, "linear", 3, "box"))
+        x, y, z, rx, ry, rz = book["track"][2]                  # frame 3, half way from the key on 1 to the key on 5
+        self.assertAlmostEqual(x, -0.2, places=4)
+        self.assertAlmostEqual(z, 0.6, places=4)
+        self.assertAlmostEqual(ry, 10.0, places=2)
+        self.assertEqual(book["track"][8], [0.6, -1.0, 0.0, 0.0, 0.0, 40.0])
+
+    def test_a_smooth_path_is_the_curve_the_guide_maths_draws(self):
+        book = self.assert_track(self.smooth[2], prop_guide("smooth"))
+        self.assertEqual(book["interpolation"], "smooth")
+        self.assertNotAlmostEqual(book["track"][2][0], -0.2, places=3)  # not the straight line
+
+    def test_a_still_prop_stands_where_asked_and_the_report_lists_both(self):
+        stack = self.linear[2]["props"][1]
+        self.assertEqual((stack["name"], stack["kind"], stack["moves"], stack["at"]), ("stack", "cylinder", False, [1.2, -0.6, 0.0]))
+        self.assertAlmostEqual(stack["rotate"][2], 15.0, places=3)
+        self.assertNotIn("track", stack)
+
+    def test_a_guide_with_no_props_writes_the_report_it_always_wrote(self):
+        self.assertNotIn("props", self.none[2])
+
+    def test_the_book_shows_in_the_picture_where_it_is_and_is_not_counted_as_void(self):
+        report, out = self.drawn[2], self.drawn[1]
+        self.assert_track(report, prop_guide("smooth"))
+        guide = prop_guide("smooth")
+        first = picture(out, 1)
+        last = picture(out, 9)
+        centre = where(guide, 1, (-0.3, -1.0, 0.64))
+        self.assertTrue(all(is_red(p) for p in patch(first, centre)), patch(first, centre)[0])
+        self.assertFalse(any(is_red(p) for p in patch(last, centre)), patch(last, centre)[0])
+        self.assertTrue(all(is_red(p) for p in patch(last, where(guide, 9, (0.6, -1.0, 0.04)))))
+        self.assertEqual(report["void"]["frames"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

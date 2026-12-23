@@ -103,12 +103,14 @@ import {
   SHOT_GUIDE_CAN,
   SHOT_GUIDE_LEAVE_OUT_CAN,
   SHOT_GUIDE_METHOD,
+  SHOT_GUIDE_PROPS_CAN,
   type GuideTakeFile,
   guideTakeAssetIds,
   guideTakeInputs,
   acceptShotGuide,
   guideAlreadyFiled,
   guideCarriesLeaveOut,
+  guideCarriesProps,
   guideLeavesOut,
   guideMatchesJob,
   isShotGuide,
@@ -825,6 +827,10 @@ serve(async (req) => {
       if (guideCarriesLeaveOut(bound.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_LEAVE_OUT_CAN))) {
         return await stop("This guide carries a list of set objects to leave out (set.leave_out) and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the guide again.");
       }
+      // A worker older than props refuses a spec that carries them, an empty list included.
+      if (guideCarriesProps(bound.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_PROPS_CAN))) {
+        return await stop("This guide carries props (plain solids that stand or move along a path) and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the guide again.");
+      }
       const takeIds = guideTakeAssetIds(bound.spec);
       const takes: { card: string; take: GuideTakeFile & { signedUrl: string }; matte: GuideTakeFile & { signedUrl: string } }[] = [];
       if (takeIds.length > 0) {
@@ -946,6 +952,10 @@ serve(async (req) => {
       // refuses the field, an empty list included: such a guide goes only to a worker that knows it.
       if (guideCarriesLeaveOut(from.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_LEAVE_OUT_CAN))) {
         return await stop("This mask-in's guide carries a list of set objects to leave out (set.leave_out), and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
+      }
+      // A mask-in draws no prop either, but an older worker's check of the whole guide refuses the props field.
+      if (guideCarriesProps(from.spec) && !(Array.isArray(body.can) && body.can.includes(SHOT_GUIDE_PROPS_CAN))) {
+        return await stop("This mask-in's guide carries props (plain solids that stand or move along a path), and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the mask-in again.");
       }
       const { data: shot, error: shotErr } = await db.from("shots").select("id").eq("id", bound.shotId).eq("user_id", row.user_id).eq("project_id", jobProject).maybeSingle();
       if (shotErr) return await stop(`the guide's shot could not be read (${shotErr.message}). Queue the mask-in again.`);

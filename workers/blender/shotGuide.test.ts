@@ -99,7 +99,7 @@ print(json.dumps(dict(frames=frames, people=people, size=list(GG.size_of(g)), ro
 describe("a guide that passes", () => {
   it("is counted: frames, seconds, size, keys and the people by kind", () => {
     const got = worker.validateGuide(guide());
-    expect(got).toEqual({ ok: true, errors: [], counts: { frames: 131, seconds: 5.458, width: 720, height: 1280, keys: 2, people: 2, stand_ins: 1, take_cards: 1, moving: 0 } });
+    expect(got).toEqual({ ok: true, errors: [], counts: { frames: 131, seconds: 5.458, width: 720, height: 1280, keys: 2, people: 2, stand_ins: 1, take_cards: 1, moving: 0, props: 0, moving_props: 0 } });
     expect(worker.validateGuide(guide({ size: "1080x1920" })).counts).toMatchObject({ width: 1080, height: 1920 });
     expect(worker.guideSize(guide({ size: "1080x1920" }))).toEqual([1080, 1920]);
     expect(worker.guideSize(guide())).toEqual([720, 1280]);
@@ -231,7 +231,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
   }
 
   it("refuses a field it does not know, wherever it is, and says which fields there are", () => {
-    expect(errorsOf(guide({ look: { film: "agx" } }))).toMatch(/^guide\.look is not a field of the guide here\. The fields are: version, name, note, set, shot_id, frames, size, camera, people$/);
+    expect(errorsOf(guide({ look: { film: "agx" } }))).toMatch(/^guide\.look is not a field of the guide here\. The fields are: version, name, note, set, shot_id, frames, size, camera, people, props$/);
     expect(errorsOf(guide({ materials: {} }))).toMatch(/^guide\.materials is not a field/);
     expect(errorsOf(guide({ set: { id: SET, plan_revision: 7, blend: "x.blend" } }))).toMatch(/^set\.blend is not a field of the guide here\. The fields are: id, plan_revision, leave_out$/);
     expect(errorsOf(guide({ set: { id: SET, plan_revision: 7, leaveOut: ["cushion"] } }))).toMatch(/^set\.leaveOut is not a field of the guide here/);
@@ -402,9 +402,9 @@ describe("a guide is held at the edge of each limit, not only far past it", () =
   });
 
   it("counts what it can of a guide it refuses", () => {
-    expect(worker.validateGuide(guide({ frames: "x", people: [] })).counts).toEqual({ frames: 0, seconds: 0, width: 720, height: 1280, keys: 2, people: 0, stand_ins: 0, take_cards: 0, moving: 0 });
+    expect(worker.validateGuide(guide({ frames: "x", people: [] })).counts).toEqual({ frames: 0, seconds: 0, width: 720, height: 1280, keys: 2, people: 0, stand_ins: 0, take_cards: 0, moving: 0, props: 0, moving_props: 0 });
     expect(worker.validateGuide(guide({ camera: undefined, people: [] })).counts).toMatchObject({ frames: 131, seconds: 5.458, keys: 0 });
-    expect(worker.validateGuide([]).counts).toEqual({ frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0 });
+    expect(worker.validateGuide([]).counts).toEqual({ frames: 0, seconds: 0, width: 0, height: 0, keys: 0, people: 0, stand_ins: 0, take_cards: 0, moving: 0, props: 0, moving_props: 0 });
   });
 
   it("words a report's edges: exactly four stretches, a fourth object, a row that is no record, a stand-in with a card's fields", () => {
@@ -576,5 +576,80 @@ except ValueError as e:
       expect([good, worker.validateGuide(small(good)).ok]).toEqual([good, true]);
       expect(python(small(good), plan()).error).toMatch(/^the guide leaves out /);
     }
+  });
+});
+
+describe("a guide may add props: plain solids that stand or move along their own keys", () => {
+  const book = (over: Rec = {}): Rec => ({ name: "book", kind: "box", size: [0.16, 0.24, 0.04], colour: [0.35, 0.18, 0.08], path: [{ frame: 3, at: [0.2, 0.3, 1.25] }, { frame: 6, at: [0.35, 0.3, 1.2], rotate: [0, 25, 0] }, { frame: 10, at: [0.6, 0.1, 0], rotate: [0, 0, 40] }], interpolation: "smooth", ...over });
+  const can = (over: Rec = {}): Rec => ({ name: "can", kind: "cylinder", radius: 0.04, height: 0.12, at: [1, 0, 0], rotate: [0, 0, 30], ...over });
+  const withProps = (props: unknown) => guide({ frames: 12, props, camera: { keys: [key()] } });
+
+  it("is the same rules in the edge copy", () => {
+    expect(edge.PROP_KINDS).toEqual(worker.PROP_KINDS);
+    expect(edge.validateGuide(withProps([book(), can()]))).toEqual(worker.validateGuide(withProps([book(), can()])));
+  });
+
+  it("passes a moving box and a still cylinder, and counts them", () => {
+    const got = worker.validateGuide(withProps([book(), can()]));
+    expect(got.errors).toEqual([]);
+    expect(got.counts).toMatchObject({ props: 2, moving_props: 1 });
+    expect(errorsOf(withProps([book({ interpolation: undefined }), can({ rotate: undefined, colour: [1, 1, 1], note: "the stack" })]))).toBe("");
+    expect(errorsOf(withProps([]))).toBe("");
+    expect(worker.propsOf(withProps([book(), can()])).map((p: Rec) => p.name)).toEqual(["book", "can"]);
+    expect(worker.propsOf(guide())).toEqual([]);
+  });
+
+  it("refuses a bad prop in plain sentences that name the field", () => {
+    const cases: [unknown, RegExp][] = [
+      ["book", /^props must be a list$/],
+      [Array.from({ length: 13 }, (_, i) => can({ name: `c${i}` })), /^props has 13; 12 is the most$/],
+      [[book(), book({ name: "BOOK" })], /props\[1\]\.name is "BOOK", and another prop has that name/],
+      [[book({ kind: "sphere" })], /props\[0\]\.kind must be one of box, cylinder/],
+      [[book({ name: "a book" })], /props\[0\]\.name must be 1 to 40 letters/],
+      [[book({ size: [0.16, 0.24] })], /props\[0\]\.size must be 3 numbers/],
+      [[book({ size: [0.005, 0.24, 0.04] })], /props\[0\]\.size\[0\] must be between 0\.01 and 20/],
+      [[book({ radius: 0.1 })], /props\[0\]\.radius is not a field of the guide here/],
+      [[can({ radius: 11 })], /props\[0\]\.radius must be between 0\.005 and 10/],
+      [[can({ height: undefined })], /props\[0\]\.height is missing/],
+      [[can({ size: [1, 1, 1] })], /props\[0\]\.size is not a field of the guide here/],
+      [[book({ colour: [2, 0, 0] })], /props\[0\]\.colour\[0\] must be between 0 and 1/],
+      [[book({ at: [0, 0, 0] })], /props\[0\] gives at or rotate and a path/],
+      [[book({ path: [{ frame: 1, at: [0, 0, 0] }] })], /props\[0\]\.path must have 2 to 240 keys, not 1/],
+      [[book({ path: [{ frame: 4, at: [0, 0, 0] }, { frame: 2, at: [0, 0, 0] }] })], /props\[0\]\.path\[1\]\.frame is 2: a key comes after the one before it/],
+      [[book({ path: [{ frame: 1, at: [0, 0, 0] }, { frame: 13, at: [0, 0, 0] }] })], /props\[0\]\.path\[1\]\.frame must be between 1 and 12/],
+      [[book({ path: [{ frame: 1, at: [0, 0, 0], heading: 4 }, { frame: 2, at: [0, 0, 0] }] })], /props\[0\]\.path\[0\]\.heading is not a field of the guide here. The fields are: frame, at, rotate/],
+      [[book({ path: [{ frame: 1, at: [0, 0, 0], rotate: [0, "9", 0] }, { frame: 2, at: [0, 0, 0] }] })], /props\[0\]\.path\[0\]\.rotate\[1\] must be a number/],
+      [[book({ interpolation: "bouncy" })], /props\[0\]\.interpolation must be one of linear, smooth/],
+      [[can({ interpolation: "linear" })], /props\[0\]\.interpolation is for a prop that moves along a path/],
+      [[can({ at: undefined })], /props\[0\]\.at is missing/],
+      [[can({ rotate: [0, 0, 36001] })], /props\[0\]\.rotate\[2\] must be between -36000 and 36000/],
+    ];
+    for (const [props, want] of cases) {
+      const words = errorsOf(withProps(props));
+      expect([JSON.stringify(props).slice(0, 60), words]).toEqual([JSON.stringify(props).slice(0, 60), expect.stringMatching(want)]);
+      expect(edge.validateGuide(withProps(props)).errors).toEqual(worker.validateGuide(withProps(props)).errors);
+    }
+  });
+
+  it("holds the same limits the Python render holds, and a guide that passes here is one the Python render takes", () => {
+    const got = JSON.parse(
+      execFileSync("python3", ["-c", `
+import json, sys
+sys.path.insert(0, "workers/blender")
+import guide_geometry as GG
+g = json.loads(sys.stdin.read())
+GG.check_guide(g)
+print(json.dumps(dict(props=GG.MAX_PROPS, propKeys=GG.MAX_PROP_KEYS, kinds=list(GG.PROP_KINDS), size=list(GG.PROP_SIZE), radius=list(GG.PROP_RADIUS),
+  middle=[list(GG.prop_track(p, g["frames"])[4]) for p in g["props"]])))
+`], { encoding: "utf8", input: JSON.stringify(withProps([book({ interpolation: "linear" }), can()])) }),
+    );
+    expect(got.props).toBe(worker.GUIDE_LIMITS.props);
+    expect(got.propKeys).toBe(worker.GUIDE_LIMITS.propKeys);
+    expect(got.kinds).toEqual(worker.PROP_KINDS);
+    expect(got.size).toEqual(worker.GUIDE_LIMITS.propSize);
+    expect(got.radius).toEqual(worker.GUIDE_LIMITS.propRadius);
+    // frame 5 is two thirds of the way from the key on 3 to the key on 6
+    got.middle[0].forEach((v: number, i: number) => expect(v).toBeCloseTo([0.3, 0.3, 1.2 + 0.05 / 3, 0, 50 / 3, 0][i], 9));
+    expect(got.middle[1]).toEqual([1, 0, 0, 0, 0, 30]);
   });
 });

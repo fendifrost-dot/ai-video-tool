@@ -1224,6 +1224,7 @@ JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y
 | `size` | `720x1280` (when left out) or `1080x1920`. No other size |
 | `camera` | `{keys, interpolation, shake}` |
 | `people` | at most 12, each a `stand_in` or a `take_card` |
+| `props` | optional: at most 12 plain solids, each standing still or moving along its own keys (below) |
 
 **Leaving objects of the set out (`set.leave_out`, built 12 Dec 2026; not run live, not judged by him).** Optional:
 a list of at most 20 names, each once. A name is the `name` of a **top-level** object of the set's plan, written
@@ -1285,6 +1286,48 @@ and 0.42 m to each side. To centre the whole figure on a cushion, put `at` 0.16 
 cushion's centre. Or `path`, 2 to 120 `{frame, at, heading}` keys it
 slides along in straight lines. **Its limbs do not animate.** It is a figure to place, for other people and for a
 shot he is not performing in. It is not him.
+
+**A prop** (`props[]`, built 23 Dec 2026; not run live, not judged by him): a plain solid in a flat colour, for a
+thing the shot's action moves. It is layout only: no material, texture or look. What it is for: CMEW CO-03, the
+leather book that slides off the top of the stack he carries and falls to the pavement, which three Gemini rolls
+drew as a second book out of nowhere; Fendi's rule of 23 Dec 2026 rebuilds such a shot in Blender
+(`docs/rules/TIMED_PROMPT_SPEC.md`).
+
+| Field | What it is |
+|---|---|
+| `name` | 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit; each once (capitals do not count) |
+| `kind` | `box` or `cylinder` |
+| `size` | a box: `[x, y, z]` in metres, each 0.01 to 20 |
+| `radius`, `height` | a cylinder: 0.005 to 10 m, and 0.01 to 20 m |
+| `colour` | optional `[r, g, b]`, 0 to 1 (a neutral grey when left out) |
+| `at`, `rotate` | a prop that stands still: where the centre of its bottom face is, `[x, y, z]`, and optionally its turn in degrees about X, Y and Z (Blender's XYZ order) |
+| `path` | a prop that moves, in place of `at` and `rotate`: 2 to 240 keys `{frame, at, rotate}` in frame order (`rotate` is `[0, 0, 0]` when a key leaves it out) |
+| `interpolation` | a path only: `linear` (when left out) or `smooth`, the camera's curve with no corner at a key |
+| `note` | optional words, 400 characters |
+
+`at` is the centre of the prop's bottom face, as a box of the set's plan stands (`set_geometry.box_mesh`), and the
+prop turns about that point. Before the first key and after the last it holds. `shot_guide.py` keys it in Blender at
+each path key (`location` and `rotation_euler`), linear or a bezier with free handles a third of the way to the
+next key along the curve's slope, which is the same curve `guide_geometry.prop_track` draws; the report gives
+where the scene held it on every frame. A prop is not part of the set: it is out of the void count, held out of the
+card pass so it still hides a card it stands in front of, and a camera inside it is listed like a camera inside an
+object.
+
+```json
+"props": [
+  { "name": "book", "kind": "box", "size": [0.16, 0.24, 0.04], "colour": [0.35, 0.18, 0.08], "interpolation": "smooth",
+    "path": [{ "frame": 60, "at": [0.2, 0.3, 1.25] }, { "frame": 66, "at": [0.35, 0.3, 1.2], "rotate": [0, 25, 0] },
+             { "frame": 80, "at": [0.6, 0.1, 0], "rotate": [0, 0, 40] }] },
+  { "name": "stack", "kind": "box", "size": [0.17, 0.25, 0.16], "at": [0.2, 0.3, 1.09] }
+]
+```
+
+- **It is a solid, not a simulation.** It goes where its keys say: no gravity, no collision, no bounce. A fall is
+  keyed by hand. A stand-in still does not move its arms, so a stack "in his hands" is a box placed where his hands
+  would be.
+- **A worker older than this field is not handed a guide whose spec carries it,** an empty list included, or a
+  mask-in through such a guide (a mask-in draws no prop). The job stops with "Update the worker on the Studio (pull
+  and restart)". The worker says `shot_guide_props` in `can`.
 
 **A take card** (`kind: "take_card"`): the performer's real take on an upright flat card: the take's own pixels,
 with its matte as the alpha.
@@ -1413,6 +1456,8 @@ checked; none of the worker's sentences is kept, and the frames that warn are wo
 
 - `camera`: `at`, `aim` (a unit vector) and `focal` on every frame, as the scene held them; `keys[]` with each key's
   distance from the spec (`at_error` in metres, `aim_error` in degrees, `focal_error` in mm).
+- `props[]` (only when the guide has props): each prop's place and turn on frame 1, and for a moving one its
+  interpolation, its count of keys and its `track`, `[x, y, z, rx, ry, rz]` on every frame as the scene held it.
 - `people[]`: each person's place; a moving stand-in's `track` on every frame; a stand-in's `box`. For a card:
   `take.frames` (the take frame on every guide frame), `take.held_frames` and `take.source` (the two assets by id
   and sha256, the take's count of frames; no link and no path); `card` (its size and corners, and `lit: false`);

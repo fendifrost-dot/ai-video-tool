@@ -12,6 +12,15 @@ export const MATTE_SHA = "c2".repeat(32);
 /** The same guide, leaving the named top-level objects of its set's plan out of its own render. */
 export const leavingOut = (names, spec = guideSpec()) => ({ ...spec, set: { ...spec.set, leave_out: names } });
 
+/** The book that slides off a stack and falls (CMEW CO-03), and the stack it leaves, as a guide's props. */
+export const guideProps = () => [
+  { name: "book", kind: "box", size: [0.16, 0.24, 0.04], colour: [0.35, 0.18, 0.08], path: [{ frame: 3, at: [0.2, 0.3, 1.25] }, { frame: 6, at: [0.35, 0.3, 1.2], rotate: [0, 25, 0] }, { frame: 10, at: [0.6, 0.1, 0], rotate: [0, 0, 40] }], note: "slides off the top and falls" },
+  { name: "stack", kind: "box", size: [0.17, 0.25, 0.16], at: [0.2, 0.3, 1.09], rotate: [0, 0, 5] },
+];
+
+/** The same guide with props. */
+export const withProps = (props = guideProps(), spec = guideSpec()) => ({ ...spec, props });
+
 export const guideSpec = (over = {}) => ({
   version: 1,
   name: "B1 push in",
@@ -155,6 +164,16 @@ export function guideReport(spec = guideSpec(), over = {}) {
       shake: null,
     },
     people,
+    ...(Array.isArray(spec.props) && spec.props.length
+      ? {
+          props: spec.props.map((prop) => {
+            const first = prop.path ? prop.path[0] : prop;
+            const row = { name: prop.name, kind: prop.kind, moves: !!prop.path, at: first.at, rotate: first.rotate ?? [0, 0, 0], drawn: "a plain solid in a flat colour: layout only", worst_at_error: 0 };
+            if (prop.path) Object.assign(row, { interpolation: prop.interpolation ?? "linear", keys: prop.path.length, track: numbers.map((n) => round(along(prop.path, n, (k) => [...k.at, ...(k.rotate ?? [0, 0, 0])]), 4)) });
+            return row;
+          }),
+        }
+      : {}),
     void: { counted: "the set alone, the people out of the frame, as a set build counts it", pixels: width * height, frames: [], void_pixels: 0, worst: null },
     inside_frames: [],
     under_ground_frames: [],
