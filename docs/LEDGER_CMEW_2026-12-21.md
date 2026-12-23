@@ -14,3 +14,13 @@ AVT project `8e30f156-1a5e-40a1-9600-43f0ba07e3a2`. Opened 22 Dec 2026 from the 
 | 21 Dec 23:52 | omni-video video_edit 1080p 10 s, jobs 3f1ca606 and 1fe88101 | the same, with the framing written out (close medium, seat and floor below the frame) | 1.047 USD list each | 06b591cd: chair about 57 % of the guide's size at the start; 5ad9381e (roll D): chair within about 5 % of the guide's size, picked for the mask-in |
 
 Billed so far (jobs that returned a clip): 0.349 + 4 x 0.699 + 4 x 1.047 = 7.33 USD list.
+
+## Build of intro, Hook 1, Verse 1, Hook 2 (Fendi, 22 Dec 2026 about 11 PM CT: "proceed the build out ... you do not need any further approval")
+
+| When (CT) | Call | What | List estimate | Outcome |
+|---|---|---|---|---|
+| 22 Dec 23:1x | omni-video text_to_video 1080p 8 s, jobs a2d5ea0e, bcea2e18 | CO-01 Green Line train into 63rd and Cottage (shot 76c5fe5b), 2 rolls | 0.834 USD list each | clips 7a9f2b7c (A), 4ecb97d3 (B, picked: sign and crowd) |
+| 22 Dec 23:1x | omni-video text_to_video 1080p 8 s, jobs c4cb7720, c683f24e | CO-02 student steps off the train (shot ae8811c3), 2 rolls | 0.834 USD list each | clips 91616b5d (A, picked), ef18e778 (B) |
+| 22 Dec 23:1x | omni-video text_to_video 1080p 8 s, jobs ed726cc8, 5b56c696 | CO-03 student skirts the teens, drops the book (shot 0476a9ad), 2 rolls | 0.834 USD list each | clips 5d5ab2d4 (A, picked to 6.4 s: after that the student reaches for the book himself), 8c9e3404 (B) |
+| 22 Dec 23:1x | omni-video text_to_video 1080p 10 s, jobs 7b568584, db82e218 | CO-04 teen picks up and opens the book (shot aa3f1adb), 2 rolls | 1.043 USD list each | 85cd5c32 (A: wrong title on the cover, never opens it), c1e4c255 (B: opens it and ends on the pages; wrong title for about 1 s) |
+| 22 Dec 23:24 | omni-video image_to_video 1080p 10 s, jobs f1cf69a7, f6bcefd6 | CO-04 re-send from CO-03 frame f69ef569 with the title written | 1.043 USD list each | refused by Google before generating: "Your prepayment credits are depleted" (AI Studio prepay). Not billed |
