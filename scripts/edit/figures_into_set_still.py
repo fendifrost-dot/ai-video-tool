@@ -255,6 +255,11 @@ def main(layout_p, out_p):
         if "fig_black" in fdef or "fig_black" in L:
             gs["fig_black"] = float(fdef.get("fig_black", L.get("fig_black")))
         fg = grade(fg, a, gs)
+        tint = fdef.get("tint")      # {"bgr": [b,g,r], "amount": 0..1}: pull the whole figure toward the air's colour
+        if tint:
+            tb = np.array(tint["bgr"], np.float32); k = float(tint.get("amount", 0.3))
+            lum_f = fg.mean(2, keepdims=True)
+            fg = np.clip(fg * (1 - k) + (lum_f / 128.0) * tb * k, 0, 255)
         fw, fh = int(round(img.shape[1] * s)), int(round(img.shape[0] * s))
         fgs = cv2.resize(fg, (fw, fh), interpolation=cv2.INTER_AREA)
         als = cv2.resize(a, (fw, fh), interpolation=cv2.INTER_AREA)
