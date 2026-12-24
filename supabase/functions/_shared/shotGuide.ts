@@ -35,7 +35,7 @@ export const GUIDE_SIZES = { "720x1280": [720, 1280], "1080x1920": [1080, 1920],
 export const GUIDE_DEFAULT_SIZE = "720x1280";
 export const GUIDE_INTERPOLATIONS = ["linear", "smooth"];
 export const PERSON_KINDS = ["stand_in", "take_card"];
-export const STAND_IN_POSES = ["standing", "seated_cross_legged"];
+export const STAND_IN_POSES = ["standing", "seated_cross_legged", "lying"];
 /** A prop is a plain solid: layout only, never a look. */
 export const PROP_KINDS = ["box", "cylinder"];
 
@@ -47,7 +47,8 @@ export const GUIDE_LIMITS = {
   // 20 seconds at 24 a second: the most one guide renders
   frames: 480,
   keys: 120,
-  people: 12,
+  // a long line of people down a hill needs more than a dozen (CMEW H2-01, 24 Dec 2026)
+  people: 60,
   pathKeys: 120,
   // millimetres on a frame 36 mm high, the way a built set's own cameras are set
   focal: [4, 2000],
