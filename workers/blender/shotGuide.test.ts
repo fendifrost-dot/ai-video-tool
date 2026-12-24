@@ -179,12 +179,12 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["a shake past its most", guide(camera([key()], { shake: { amplitude: 5.1 } })), /^camera\.shake\.amplitude must be between 0 and 5$/],
     ["a shake seed that is not whole", guide(camera([key()], { shake: { amplitude: 1, seed: 1.5 } })), /^camera\.shake\.seed must be a whole number$/],
     ["people that are not a list", guide({ people: {} }), /^people must be a list$/],
-    ["too many people", guide({ people: Array.from({ length: 13 }, (_, i) => stand({ name: `p${i}` })) }), /^people has 13; 12 is the most$/],
+    ["too many people", guide({ people: Array.from({ length: 61 }, (_, i) => stand({ name: `p${i}` })) }), /^people has 61; 60 is the most$/],
     ["a person with no name", guide({ people: [stand({ name: undefined })] }), /^people\[0\]\.name is missing$/],
     ["a name with a slash in it", guide({ people: [stand({ name: "a/b" })] }), /^people\[0\]\.name must be 1 to 40 letters/],
     ["two people with one name", guide({ people: [stand(), stand({ name: "GUARD" })] }), /^people\[1\]\.name is "GUARD", and another person has that name$/],
     ["a kind it does not know", guide({ people: [stand({ kind: "mannequin" })] }), /^people\[0\]\.kind must be one of stand_in, take_card$/],
-    ["a pose it does not know", guide({ people: [stand({ pose: "kneeling" })] }), /^people\[0\]\.pose must be one of standing, seated_cross_legged$/],
+    ["a pose it does not know", guide({ people: [stand({ pose: "kneeling" })] }), /^people\[0\]\.pose must be one of standing, seated_cross_legged, lying$/],
     ["a stand-in taller than any", guide({ people: [stand({ height: 3.1 })] }), /^people\[0\]\.height must be between 0\.3 and 3$/],
     ["a colour past 1", guide({ people: [stand({ colour: [0.5, 1.5, 0] })] }), /^people\[0\]\.colour\[1\] must be between 0 and 1$/],
     ["a stand-in with no place", guide({ people: [stand({ at: undefined })] }), /^people\[0\]\.at is missing$/],
@@ -350,8 +350,8 @@ describe("a guide is held at the edge of each limit, not only far past it", () =
     passes(guide({ frames: 480, people: [], ...camera(keys(120)) }));
     refused(guide({ frames: 480, people: [], ...camera(keys(121)) }), /^camera\.keys must have 1 to 120 keys, not 121$/);
     const crowd = (n: number) => Array.from({ length: n }, (_, i) => stand({ name: `p${i}`, at: [i, 0, 0] }));
-    passes(guide({ people: crowd(12) }));
-    refused(guide({ people: crowd(13) }), /^people has 13; 12 is the most$/);
+    passes(guide({ people: crowd(60) }));
+    refused(guide({ people: crowd(61) }), /^people has 61; 60 is the most$/);
     const steps = (n: number) => Array.from({ length: n }, (_, i) => ({ frame: i + 1, at: [i * 0.01, 0, 0] }));
     passes(guide({ people: [walker(steps(120))] }));
     refused(guide({ people: [walker(steps(121))] }), /^people\[0\]\.path must have 2 to 120 keys, not 121$/);

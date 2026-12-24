@@ -43,6 +43,9 @@ def closed(faces):
     return all(count == 1 and edges.get((b, a)) == 1 for (a, b), count in edges.items())
 
 
+UPRIGHT = ("standing", "seated_cross_legged")
+
+
 class Keys(unittest.TestCase):
     def test_a_value_is_the_keys_own_at_a_key_and_held_outside_them(self):
         frames, values = [5, 10, 20], [(0.0, 1.0), (10.0, 3.0), (-4.0, 3.0)]
@@ -211,7 +214,7 @@ class People(unittest.TestCase):
                 self.assertGreater(volume(verts, faces), 0.0, f"{pose} {name}")
 
     def test_the_figure_reads_from_every_side_and_shows_which_way_it_faces(self):
-        for pose in GG.POSES:
+        for pose in UPRIGHT:
             parts = dict((name, verts) for name, verts, _f in GG.stand_in_parts(pose, 1.8))
             lo, hi = GG.parts_box(GG.stand_in_parts(pose, 1.8))
             # real depth as well as width: not a flat cut-out
@@ -461,13 +464,13 @@ class CameraHeld(unittest.TestCase):
         self.assertEqual(GG.check_guide(guide(frames=GG.MAX_FRAMES)), (480, 0))
         self.assertEqual(GG.check_guide(guide(camera={"keys": [{}] * GG.MAX_KEYS})), (25, 0))
         people = [{"name": "p%d" % i, "kind": "stand_in", "at": [i, 0, 0]} for i in range(GG.MAX_PEOPLE)]
-        self.assertEqual(GG.check_guide(guide(people=people)), (25, 12))
+        self.assertEqual(GG.check_guide(guide(people=people)), (25, GG.MAX_PEOPLE))
         self.assertEqual(GG.check_guide(guide(people=[{"name": "him", "kind": "take_card"}, {"name": "guard", "kind": "stand_in"}])), (25, 2))
         path = [{"frame": i + 1, "at": [i, 0, 0]} for i in range(GG.MAX_PATH_KEYS)]
         self.assertEqual(GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path}])), (200, 1))
         with self.assertRaises(ValueError):
             GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path + [{"frame": 150, "at": [0, 0, 0]}]}]))
-        self.assertEqual((GG.MAX_KEYS, GG.MAX_PEOPLE, GG.MAX_PATH_KEYS, GG.FPS), (120, 12, 120, 24))
+        self.assertEqual((GG.MAX_KEYS, GG.MAX_PEOPLE, GG.MAX_PATH_KEYS, GG.FPS), (120, 60, 120, 24))
         for bad in ({"camera": "wide"}, {"camera": {"keys": "two"}}, {"camera": {}}, {"people": "him"}, {"people": ["him"]}, {"people": [{"name": 5, "kind": "stand_in"}]},
                     {"people": [{"kind": "stand_in"}]}, {"people": [{"name": "a"}]}):
             with self.assertRaises(ValueError, msg=str(bad)):
@@ -522,6 +525,23 @@ class PeopleHeld(unittest.TestCase):
                 if not (pose == "seated_cross_legged" and name in ("shin_left", "foot_left")):
                     self.assertGreater(low[0][0] + low[1][0], 0.0, msg=f"{pose} {name}: the left side is on +X")
 
+    def test_a_lying_figure_is_the_standing_one_laid_face_down_along_its_heading(self):
+        for h in (1.5, 1.8):
+            lying = dict((name, verts) for name, verts, _f in GG.stand_in_parts("lying", h))
+            lo, hi = GG.parts_box(GG.stand_in_parts("lying", h))
+            self.assertAlmostEqual(lo[2], 0.0, places=9)
+            self.assertLess(hi[2], 0.25 * h)
+            # head toward -Y (the way it faces), feet toward +Y, its middle on the origin
+            self.assertAlmostEqual(lo[1], -h / 2.0, places=9)
+            self.assertAlmostEqual(hi[1], h / 2.0 + 0.0, delta=0.002 * h)
+            self.assertLess(max(v[1] for v in lying["head"]), min(v[1] for v in lying["foot_left"]))
+            # face down: the nose is under the head
+            self.assertLess(min(v[2] for v in lying["nose"]), min(v[2] for v in lying["head"]))
+            # the same width as the standing figure, left still on +X
+            standing = GG.parts_box(GG.stand_in_parts("standing", h))
+            self.assertAlmostEqual(lo[0], standing[0][0], places=9)
+            self.assertAlmostEqual(hi[0], standing[1][0], places=9)
+
     def test_a_figure_stays_inside_a_persons_reach(self):
         h = 1.7
         standing = GG.parts_box(GG.stand_in_parts("standing", h))
@@ -533,7 +553,7 @@ class PeopleHeld(unittest.TestCase):
         for got, want in zip(seated[0] + seated[1], (-0.240 * h, -0.243 * h, 0.0, 0.240 * h, 0.060 * h, 0.52 * h)):
             self.assertAlmostEqual(got, want, delta=0.002 * h)
         # no part is wider than a crossed shin or longer than a leg, and every part has a size
-        for pose in GG.POSES:
+        for pose in UPRIGHT:
             for name, verts, faces in GG.stand_in_parts(pose, h):
                 low, high = GG.parts_box([(name, verts, faces)])
                 size = [high[k] - low[k] for k in range(3)]

@@ -6,7 +6,7 @@ module turns a guide spec (version 1) into numbers for every frame:
 
   camera_track    where the camera stands, where it looks and its lens on each frame
   person_track    where each person is on each frame
-  stand_in_parts  a plain figure as closed solids (standing, or seated cross-legged)
+  stand_in_parts  a plain figure as closed solids (standing, seated cross-legged, or lying face down)
   card_corners    the upright card a take is shown on
   card_angle      how far the camera is from square-on to a card
   head_box        an estimate of where the head is in a take frame's matte
@@ -33,7 +33,7 @@ VERSION = 1
 FPS = 24
 MAX_FRAMES = 480             # 20 seconds: the most one guide renders
 MAX_KEYS = 120               # camera keys in one guide
-MAX_PEOPLE = 12
+MAX_PEOPLE = 60              # a long line of people down a hill needs more than a dozen (CMEW H2-01, 24 Dec 2026)
 MAX_PATH_KEYS = 120          # position keys of one stand-in
 SIZES = {"720x1280": (720, 1280), "1080x1920": (1080, 1920), "1280x720": (1280, 720), "1920x1080": (1920, 1080)}
 DEFAULT_SIZE = "720x1280"
@@ -45,7 +45,7 @@ CARD_HEIGHT = (0.1, 20.0)    # a card's own height, metres
 SHAKE_MAX = 5.0              # degrees
 SHAKE_WAVES = ((0.7, 0.6), (1.9, 0.3), (4.3, 0.1))   # (cycles a second, share): the shares add up to 1
 SHAKE_ROLL = 0.5             # the roll is this share of the pan and tilt
-POSES = ("standing", "seated_cross_legged")
+POSES = ("standing", "seated_cross_legged", "lying")
 KINDS = ("stand_in", "take_card")
 INTERPOLATIONS = ("linear", "smooth")
 SEATED_TOP = 0.52            # a seated figure's crown is this share of its standing height above where it sits
@@ -476,12 +476,15 @@ def stand_in_parts(pose, height):
 
     It stands or sits on Z 0 at its own origin and faces -Y (heading 0). `height` is the person's standing
     height. Standing, the crown is at `height`. Seated cross-legged, the crown is SEATED_TOP of it above
-    where the figure sits, as a person's is. A nose and feet say which way it faces, from any side. The
+    where the figure sits, as a person's is. Lying, it is the standing figure laid face down along the way it
+    faces: its middle is on its own origin, its head toward -Y (heading 0), its lowest point on Z 0. A nose and feet say which way it faces, from any side. The
     limbs are fixed: this is a figure to place, not one to animate.
     """
     if pose not in POSES:
         raise ValueError(f"a stand-in's pose is one of {', '.join(POSES)}")
     h = _number(height, "a stand-in's height", HEIGHT[0], HEIGHT[1])
+    if pose == "lying":
+        return _lying(stand_in_parts("standing", h), h)
     parts = []
 
     def add(name, mesh):
@@ -512,6 +515,17 @@ def stand_in_parts(pose, height):
             add(f"forearm_{side}", _limb(elbow, wrist, 0.024 * h, 0.020 * h))
             add(f"hand_{side}", _ball(wrist, (0.024 * h, 0.030 * h, 0.020 * h), 8))
     return parts
+
+
+LYING_LIFT = 0.110           # a lying figure is lifted by its toes' reach (the standing figure's front edge), as a share of its height
+
+
+def _lying(parts, h):
+    """The standing figure turned a quarter turn about X so that it lies face down, head toward -Y, middle on
+    the origin, lowest point (the toes) on Z 0. A turn, not a mirror: every part stays wound to face out."""
+    def turn(v):
+        return (v[0], h / 2.0 - v[2], v[1] + LYING_LIFT * h)
+    return [(name, [turn(v) for v in verts], faces) for name, verts, faces in parts]
 
 
 def placed(point, place):
