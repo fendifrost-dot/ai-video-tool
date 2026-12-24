@@ -144,8 +144,9 @@ def grade(fg, a, plate_stats):
     lum = cv2.cvtColor(fg.astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
     m = a > 0.5
     lo, hi = np.percentile(lum[m], 2), np.percentile(lum[m], 98)
-    t_lo, t_hi = plate_stats["black"], plate_stats["fig_high"]
-    g = (fg - lo) / max(1, hi - lo) * (t_hi - t_lo) + t_lo
+    t_lo, t_hi = plate_stats.get("fig_black", plate_stats["black"]), plate_stats["fig_high"]
+    gam = float(plate_stats.get("gamma", 1.0))      # below 1 opens the mids (faces, cloth) without lifting the blacks
+    g = np.clip((fg - lo) / max(1, hi - lo), 0, 1) ** gam * (t_hi - t_lo) + t_lo
     l2 = (lum - lo) / max(1, hi - lo)
     w = np.clip((l2 - 0.25) / 0.6, 0, 1)[..., None]              # 0 in the shadows, 1 in the highlights
     gold = np.array(plate_stats["gold_bgr"], np.float32)
@@ -233,7 +234,7 @@ def main(layout_p, out_p):
         return f["screen"].get("depth", 1e6) if "screen" in f else project(cam, f["feet"])[2]
     figs = sorted(L["figures"], key=lambda f: -depth_of(f))   # far to near
     report = []
-    placed = {}
+    placed = {"screen": (0.0, 0.0, 1.0)}   # "screen" names a point in frame pixels
     lum0 = cv2.cvtColor(np.clip(comp, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
     for fdef in figs:
         img = cv2.imread(os.path.join(base, fdef["image"]))
@@ -250,7 +251,10 @@ def main(layout_p, out_p):
             u, v, depth = project(cam, fdef["feet"])
             u2, v2, _ = project(cam, [fdef["feet"][0], fdef["feet"][1], fdef["feet"][2] + fdef["height_m"]])
         s = (v - v2) / tall_px_src
-        fg = grade(fg, a, dict(stats, fig_high=float(fdef.get("fig_high", stats["fig_high"]))))
+        gs = dict(stats, fig_high=float(fdef.get("fig_high", stats["fig_high"])), gamma=float(fdef.get("gamma", L.get("gamma", 1.0))))
+        if "fig_black" in fdef or "fig_black" in L:
+            gs["fig_black"] = float(fdef.get("fig_black", L.get("fig_black")))
+        fg = grade(fg, a, gs)
         fw, fh = int(round(img.shape[1] * s)), int(round(img.shape[0] * s))
         fgs = cv2.resize(fg, (fw, fh), interpolation=cv2.INTER_AREA)
         als = cv2.resize(a, (fw, fh), interpolation=cv2.INTER_AREA)
@@ -268,7 +272,7 @@ def main(layout_p, out_p):
         fid = fdef.get("id", fdef["image"])
         placed[fid] = (x0, y0, s)
         for st in L.get("strings", []):     # a string runs behind the figure it ends on and everything nearer
-            if st["to"][0] == fid and st["from"][0] in placed:
+            if st.get("behind", st["to"][0]) == fid and st["from"][0] in placed:
                 comp = draw_string(comp, st, placed, haze, rim_bgr)
         F = np.zeros((H, W, 3), np.float32); A = np.zeros((H, W), np.float32)
         ys0, ye0 = max(0, y0), min(H, y0 + fh); xs0, xe0 = max(0, x0), min(W, x0 + fw)
@@ -290,12 +294,29 @@ def main(layout_p, out_p):
         F = F + rs * rim_light(A, rim_bgr, L.get("sun_side", "behind"), int(L.get("rim_px", 2))) * rim_gain[..., None]
         hthr = fdef.get("behind_horizon")
         if hthr is not None:     # the figure stands behind the dark ground line of the plate (a hill)
-            ground = lum0 < float(hthr)
-            run = np.flipud(np.cumprod(np.flipud(ground).astype(np.uint8), axis=0)).astype(bool)   # dark run from the bottom up
-            hz_row = np.where(run.any(0), H - run.sum(0), H).astype(np.float32)
+            if isinstance(hthr, dict):     # a photographed plate: the first dark row below a given row, column by column
+                lb = cv2.blur(lum0, (5, 15))
+                r0 = int(hthr.get("from", 0))
+                below = lb[r0:] < float(hthr["thr"])
+                hz_row = np.where(below.any(0), r0 + below.argmax(0), H).astype(np.float32)
+                hz_row = cv2.medianBlur(hz_row.astype(np.uint16)[None, :], 5)[0].astype(np.float32)
+            else:                           # a rendered plate: the dark run from the bottom up
+                ground = lum0 < float(hthr)
+                run = np.flipud(np.cumprod(np.flipud(ground).astype(np.uint8), axis=0)).astype(bool)
+                hz_row = np.where(run.any(0), H - run.sum(0), H).astype(np.float32)
             hz_row = cv2.GaussianBlur(hz_row[None, :], (0, 0), 2)[0]
             behind = np.clip((np.arange(H)[:, None] - hz_row[None, :]) / 1.5 + 0.5, 0, 1)
             A = A * (1 - behind)
+        gp = fdef.get("grass_from_plate")
+        if gp is not None:       # a photographed field: the feet stand in the plate's own grass, its blades cross the shins
+            row, band = float(gp["row"]), float(gp.get("band", 30))
+            local = cv2.blur(lum0, (21, 21))
+            blade = np.clip((local - lum0 - float(gp.get("dark", 6))) / 10.0, 0, 1)      # strands darker than round them
+            yy = np.arange(H, dtype=np.float32)[:, None]
+            in_band = np.clip((yy - (row - band)) / max(1.0, band), 0, 1)
+            under = np.clip((yy - row) / 3.0 + 0.5, 0, 1)
+            occ = np.maximum(under, cv2.GaussianBlur(blade, (0, 0), 0.7) * in_band)
+            A = A * (1 - np.clip(occ, 0, 1))
         if fdef.get("no_contact", False):
             comp = comp * (1 - A[..., None]) + (F * (1 - float(fdef.get("depth_haze", 0))) + haze * float(fdef.get("depth_haze", 0))) * A[..., None]
             report.append({"image": fdef["image"], "top_px": round(v2), "bottom_px": round(v), "scale": round(s, 4)})
