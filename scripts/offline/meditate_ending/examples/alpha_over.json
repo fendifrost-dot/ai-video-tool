@@ -1,0 +1,14 @@
+{
+  "method": "alpha_over",
+  "note": "Placeholders.",
+  "free_settings": {
+    "fg_video": "him/fg.mp4",
+    "alpha_video": "him/alpha.mp4",
+    "plate_video": "plates/plate.mp4",
+    "out_video": "out/comp.mp4",
+    "plate_start": 0,
+    "dx": 0,
+    "dy": 0,
+    "scale": 1.0
+  }
+}

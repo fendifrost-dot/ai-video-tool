@@ -1,0 +1,8 @@
+{
+  "method": "film_finish",
+  "note": "Placeholders.",
+  "free_settings": {
+    "src_video": "comps/finished.mp4",
+    "out_video": "out/finished_film.mp4"
+  }
+}

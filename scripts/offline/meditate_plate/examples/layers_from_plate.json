@@ -1,0 +1,24 @@
+{
+  "method": "layers_from_plate",
+  "note": "The interpolation between shadow keys assumes frames 1, 96, 192. reg_dir name is a placeholder.",
+  "free_settings": {
+    "reg_dir": "him/plate_vid2_reg",
+    "layers_in": "terrace/layers_6547_him",
+    "weapons_dir": "terrace/weapons_6547c",
+    "shadow_dir": "him/shadow2",
+    "out_dir": "out/layers_6547_vid",
+    "frames": 192,
+    "free_left_monk": false,
+    "shadow_floor": 0.45,
+    "only_frames": null,
+    "cloud_drift_px": 0,
+    "monk_cols": 700,
+    "monk_box": [
+      0,
+      1850,
+      820,
+      2670
+    ],
+    "segmenter_model": "models/selfie_multiclass_256x256.tflite"
+  }
+}

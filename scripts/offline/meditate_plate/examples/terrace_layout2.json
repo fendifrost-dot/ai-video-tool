@@ -1,0 +1,16 @@
+{
+  "method": "terrace_layout2",
+  "note": "options takes the other flags of the original without \"--\" (probe, pillow, monks, detail, sun, sky, skyfill, caster-s, caster-box, linear ...). Cycles CPU.",
+  "free_settings": {
+    "out_png": "out/layout_6547.png",
+    "cam": "6547",
+    "cams_json": "terrace/cams_solved.json",
+    "racks_json": null,
+    "caster": null,
+    "caster_fold": null,
+    "options": {
+      "pct": 25,
+      "samples": 8
+    }
+  }
+}

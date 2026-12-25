@@ -1,0 +1,41 @@
+{
+  "method": "foot_lock",
+  "note": "c16 move and stone points. The card pass and finished file names are placeholders.",
+  "free_settings": {
+    "card_dir": "him/fg4k_c16",
+    "finished_video": "him/comp_c16.mp4",
+    "foot_npy": "integrate/foot_scaled.npy",
+    "frames": 192,
+    "camera": {
+      "f": 1564.45,
+      "cx": 540.0,
+      "cy": 926.0,
+      "h": 1.0
+    },
+    "move": {
+      "rise": 0.3,
+      "push": 0.22,
+      "side": 0.05,
+      "tilt": -6.0,
+      "pan": 0.6,
+      "frames": 192
+    },
+    "stone_points": [
+      [
+        "lit stone left of him",
+        150.0,
+        1560.0
+      ],
+      [
+        "lit stone right of him",
+        880.0,
+        1580.0
+      ],
+      [
+        "lit stone far right",
+        960.0,
+        1700.0
+      ]
+    ]
+  }
+}

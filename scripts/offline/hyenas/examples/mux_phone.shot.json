@@ -1,0 +1,11 @@
+{
+  "method": "mux_phone",
+  "note": "The v4 mux.",
+  "free_settings": {
+    "video": "work/hyenas_full_v4_video.mov",
+    "audio_from": "full_v3/hyenas_full_v3_master.mov",
+    "audio_pcm_sha256": "904abc859f9b81c7bd6c4f07b269e721217e3948d1fcb296edd613d17629ef86",
+    "master": "out/hyenas_full_master.mov",
+    "phone": "out/hyenas_full_phone.mp4"
+  }
+}
