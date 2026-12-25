@@ -70,6 +70,12 @@ robe smeared from about 17° (job `1399e6ea`). His full words are in
   super specific on camera angles time stamps of camera movement and camera positioning, body movement etc. if that
   doesn't work after 3-5 generations we need to rebuild scene in blender"). Key props are in the start frame. One page:
   [`docs/rules/TIMED_PROMPT_SPEC.md`](../rules/TIMED_PROMPT_SPEC.md).
+- **A failing shot cuts to a new angle; a public place is full of people** (Fendi, 25 Dec 2026: "at 3 seconds you montage
+  a clip to continue the scene from the same camera angle and the frame jumps and kills the cinematic effect"; "it needs
+  to look like a real scene and not just one man alone in a world"). Keep a roll's good stretch, then cut to a new
+  angle built in Blender and generated as the continuation; speed ramps put the cut on a clean break. Pages:
+  [`docs/rules/CUT_TO_A_NEW_ANGLE.md`](../rules/CUT_TO_A_NEW_ANGLE.md),
+  [`docs/rules/POPULATED_REAL_SCENES.md`](../rules/POPULATED_REAL_SCENES.md).
 - **He is never small in the frame for most of a shot** (Fendi, 11 Dec 2026: "I do not want to be small in the frame for
   majority of any shot"; a wide "should not be the default shot"). Medium or closer; a wide is a short start that a slow,
   visible crane push-in leaves; two cuts of the same wide are one shot with a crane move. A shot locked earlier is not
