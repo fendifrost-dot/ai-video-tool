@@ -96,3 +96,15 @@ Fendi's direction (25 Dec): a failing shot cuts to a new camera angle built in B
 - Stills and videos on his Gemini Ultra plan in the browser ($0 to AVT; confirmed model row `765790df`). One roll each: CO-01 A (platform, train in), CO-01 B (inside the car), CO-02 A (low, crowd off the train), CO-02 B (covered stairs from below), CO-03 A (sidewalk past the young men), CO-03 B (the gold-bordered book slips and lands), CO-04 A (over the shoulder: the reader calls after him, then picks it up). Two "hard time fulfilling" errors retried in fresh chats; no safety refusal, no age words.
 - Cut: 7 angles x 3.5 s (84 frames each, speed set per angle, cut on action), then intro v6 + Hook 1 unchanged (PSNR 49 dB against the approved intro file, song null-test aligned at 0 offset). 1954 frames, 81.42 s, 24 fps; song enters at file 30.0 s. Review file `COLD_OPEN_v1_new_angles_crowd_into_INTRO_v6_and_Hook1_with_song.mp4` (local review folder). Rolls and stills archived to AVT Storage `project-exports/.../cold_open_angles/co_angles_batch1.tar` (sha256 `02556302…aa69`).
 - Not judged. Locked cut and sequence `5c1f7a2e` untouched.
+
+## 2026-12-27 night CT: memory flash sources v1 (all 14 in the order)
+
+- Order from the AVT Execution Manager; Fendi: "Don't stop until all clips are generated." Face reference: friend face still v1 (Gemini, his plan). Fendi not in any flash; the four living friends not used.
+- Gemini Ultra in his browser ($0 to AVT; model row `765790df`): flash 01 friend alive (roll 1), 04 collapse (roll 1 refused, roll 2 kept with body-only wording), 05 ambulance, 06 stretcher out, 08 corridor, 10 tubes and hand, 11 facing the threat, 07 stretcher (rolls 1-2 refused on the masked still; start still v2 without the mask, roll 3 kept), 09 hospital bed (roll 1 refused, roll 2 kept with calm wording). Usage page 40% at the time; the refusals were not the limit.
+- Runway API, Seedance 2.5 image_to_video, via AVT `proxy-provider-call` -> Control Center `video-providers-runway-generate` (model row `35ffd999`):
+  - 03 run away: job `7d58170a` / Runway `9611c2bf`, 150 credits, kept.
+  - 12 gun aimed roll 1: job `b55b155a` / Runway `9eb1a028`, FAILED `INPUT_PREPROCESSING.SAFETY.THIRD_PARTY`, 0 credits (gun aimed at a photoreal face). Roll 2 from the empty-street frame, no face: job `9ed4a39e` / Runway `8c616688`, 150 credits, kept.
+  - 13 the shot: job `45ee1fa4` / Runway `cf4a16be`, 150 credits, kept. The fall is flash 04 forward.
+  - Total 450 credits (list about 25 cents each).
+- Local, $0: 00 kept rear walk (frames 336-412 of a copy of the locked intro), 14 three white frames and fade.
+- Files in the local review folder, prompts beside each. Effects (pulse, reverse, dip, ramp, blur) are for the edit. Not judged. Locked intro, sequence `5c1f7a2e`, CO-03, CO-04 roll 5 and the CO-03S bump cut untouched.
