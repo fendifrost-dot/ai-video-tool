@@ -53,7 +53,7 @@ describe("native runners", () => {
   it("claims the four kinds when python can import numpy", async () => {
     const { spawn, calls } = fakeSpawn(() => ({ out: "ok\n" }));
     const ready = await nativeCapability({ spawn });
-    expect(ready).toMatchObject({ ok: true, kinds: ["vfx", "beat_cut", "lens_look", "qc"] });
+    expect(ready).toMatchObject({ ok: true, kinds: ["vfx", "beat_cut", "lens_look", "qc", "cinetic"] });
     expect(calls[0].args.slice(0, 2)).toEqual(["-I", "-c"]);
     expect(calls[0].env.AVT_WORKER_SECRET).toBeUndefined();
     const missing = await nativeCapability({

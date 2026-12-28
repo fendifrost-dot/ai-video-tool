@@ -1,0 +1,18 @@
+{
+  "seconds": 20,
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "bpm": 100,
+  "font": "Inter",
+  "lines": [
+    {"t": 0.0, "text": "HOLD THE LINE", "title": true},
+    {"t": 2.4, "text": "CUT ON THE BEAT"},
+    {"t": 4.8, "text": "WORDS THAT MOVE"},
+    {"t": 7.2, "text": "KEEP THE PICTURE"},
+    {"t": 9.6, "text": "ONE LINE TO READ"},
+    {"t": 12.0, "text": "THEN THE FRAME"},
+    {"t": 14.4, "text": "STAY WITH THE SONG"},
+    {"t": 16.8, "text": "END ON THE HOLD", "title": true}
+  ]
+}
