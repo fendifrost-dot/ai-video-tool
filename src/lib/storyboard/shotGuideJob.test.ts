@@ -155,7 +155,7 @@ describe("the spec text as the editor reads it", () => {
     const bad = checkGuideText(JSON.stringify({ ...spec, version: 2, frames: 0, look: "real" }));
     expect(bad).toEqual({
       ok: false,
-      errors: ["guide.look is not a field of the guide here. The fields are: version, name, note, set, shot_id, frames, size, camera, people.", "version must be 1.", "frames must be between 1 and 480."],
+      errors: ["guide.look is not a field of the guide here. The fields are: version, name, note, set, shot_id, frames, size, camera, people, props.", "version must be 1.", "frames must be between 1 and 480."],
     });
     // none is held back: thirty keys with no lens are thirty sentences
     const keys = Array.from({ length: 30 }, (_, i) => ({ frame: i + 1, at: [0, 3, 1], look_at: [0, 0, 1] }));

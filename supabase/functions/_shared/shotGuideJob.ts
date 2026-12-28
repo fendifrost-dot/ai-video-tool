@@ -27,7 +27,7 @@
 // the API signs a read link for each. A guide names no folder, file or link.
 // No network. Used by edit-render-worker-api and tested in shotGuideJob.test.ts.
 import { validatePlan } from "./setPlan.ts";
-import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, leaveOutFromPlan, leaveOutOf, leftOutWords, takeCardsOf, takeFramesOf, validateGuide } from "./shotGuide.ts";
+import { GUIDE_FPS, GUIDE_LIMITS, guideSize, guideStills, guideVerdict, leaveOutFromPlan, leaveOutOf, leftOutWords, propsOf, takeCardsOf, takeFramesOf, validateGuide } from "./shotGuide.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "./subject3d.ts";
 import { type SyncInput, type SyncInputRow, syncInputOf } from "./takeSync.ts";
 
@@ -39,6 +39,12 @@ export const SHOT_GUIDE_CAN = "shot_guide";
  * mask-in through such a guide, is handed only to a worker that says it: an older worker's check refuses the field.
  */
 export const SHOT_GUIDE_LEAVE_OUT_CAN = "shot_guide_leave_out";
+/**
+ * What a worker says in `can` when its code reads a guide's props (plain solids, still or keyed along a path). A
+ * guide that carries the field, and a mask-in through such a guide, is handed only to a worker that says it: an
+ * older worker's check refuses the field.
+ */
+export const SHOT_GUIDE_PROPS_CAN = "shot_guide_props";
 /** How many drawn objects a render may say its leave_out removed: far above any plan (set_geometry.py MAX_INSTANCES). */
 const LEFT_OUT_OBJECTS_MAX = 10_000_000;
 export const GUIDE_REPORT_MAX_CHARS = 700_000;
@@ -175,6 +181,15 @@ export function guideLeavesOut(plan: Rec, spec: Rec): { ok: true; names: string[
 export function guideCarriesLeaveOut(spec: Rec): boolean {
   const set = recordOf(spec.set);
   return set !== null && set.leave_out !== undefined;
+}
+
+/**
+ * Whether a guide's spec carries the props field at all, an empty list included. A worker older than the field
+ * refuses a spec that carries it (an unknown field of the guide): so a guide that carries it, and a mask-in through
+ * such a guide, is handed only to a worker that says SHOT_GUIDE_PROPS_CAN.
+ */
+export function guideCarriesProps(spec: Rec): boolean {
+  return recordOf(spec) !== null && spec.props !== undefined;
 }
 
 // the role is the card's own, not the take sync's "take" | "song": intersected, the two leave no "matte"
@@ -591,6 +606,39 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
     people.push(row);
   }
 
+  // ---- the props, held to the spec: each where the guide puts it on frame 1, and a moving one on each of its keys
+  const wantedProps = propsOf(spec) as Rec[];
+  const gotProps = Array.isArray(report.props) ? report.props.map(recordOf) : [];
+  if (gotProps.length !== wantedProps.length) {
+    return no(
+      wantedProps.length && !Array.isArray(report.props)
+        ? `the report has no props and the guide names ${wantedProps.length}: this is not a render of this guide. Update the worker on the Studio (pull and restart), then queue the guide again.`
+        : `the report has ${gotProps.length} props; the guide names ${wantedProps.length}`,
+    );
+  }
+  const props: Rec[] = [];
+  for (let i = 0; i < wantedProps.length; i++) {
+    const want = wantedProps[i];
+    const got = gotProps[i];
+    const name = want.name as string;
+    if (!got || got.name !== name || got.kind !== want.kind) return no(`the report's prop ${i + 1} is not the guide's ${name} (${String(want.kind)})`);
+    const path = Array.isArray(want.path) ? (want.path as Rec[]) : null;
+    const at = triple(got.at);
+    if (!at || far(at, (path ? path[0].at : want.at) as number[]) > KEY_AT_TOLERANCE) return no(`the prop ${name} is not where the guide puts it on frame 1`);
+    const rotate = triple(got.rotate);
+    const row: Rec = { name, kind: want.kind, at, rotate, moves: !!path, drawn: "a plain solid in a flat colour: layout only" };
+    if (path) {
+      const track = Array.isArray(got.track) ? got.track : [];
+      if (track.length !== frames || !track.every((p) => Array.isArray(p) && p.length === 6 && p.every(finite))) return no(`the prop ${name}: the report does not give its place and turn on every frame`);
+      for (const key of path) {
+        const here = track[(key.frame as number) - 1] as number[];
+        if (far(here.slice(0, 3), key.at as number[]) > KEY_AT_TOLERANCE) return no(`the prop ${name} is not on the guide's path key at frame ${String(key.frame)}`);
+      }
+      Object.assign(row, { interpolation: want.interpolation ?? "linear", keys: path.length, track });
+    }
+    props.push(row);
+  }
+
   // ---- what is counted
   const voidRec = recordOf(report.void);
   if (!voidRec || !Array.isArray(voidRec.frames) || voidRec.frames.length > frames) return no("the report does not list its void frames");
@@ -689,6 +737,8 @@ export function acceptShotGuide(raw: unknown, spec: Rec): { ok: true; value: Sho
       focal: focals,
     },
     people,
+    // only when the guide has props: a guide with none keeps the report it always kept
+    ...(props.length ? { props } : {}),
     void: { counted: "the set alone, the people out of the frame, as a set build counts it", pixels, frames: voidFrames, void_pixels: voidPixels, worst },
     inside_frames: insideFrames,
     under_ground_frames: underGround,

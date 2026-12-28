@@ -2,7 +2,7 @@
 // AVT never holds the Gemini key. Submit, poll and download go to Control Center
 // (CONTROL_CENTER_URL + AVT_PROXY_KEY), which calls Google with Frost_Gemini.
 
-import { DOWNLOAD_MAX_BYTES } from "./dressConform.ts";
+import { DOWNLOAD_MAX_BYTES, readBounded } from "./dressConform.ts";
 import {
   callControlCenter,
   type ControlCenterCall,
@@ -10,18 +10,23 @@ import {
   type ControlCenterResult,
 } from "./controlCenterClient.ts";
 import {
+  OMNI_VIDEO_MAX_BYTES,
   buildOmniBody,
   interactionIdOf,
   interpretInteraction,
   isGeminiFileUri,
   isOmniInteractionId,
+  isOmniVideoMime,
   omniErrorMessage,
   omniJobId,
   omniStatusEnvelope,
   type InterpretedInteraction,
-  type OmniImage,
+  type OmniMedia,
   type OmniPlan,
+  type OmniVideoMime,
 } from "./geminiOmni.ts";
+import { validateUrl } from "./urlValidator.ts";
+import { bytesToBase64 } from "./vertexVeo.ts";
 
 type CallLike = (
   config: ControlCenterConfig,
@@ -134,7 +139,7 @@ export async function probeOmniKey(
 export async function submitOmniVideo(
   config: ControlCenterConfig,
   plan: OmniPlan,
-  images: { start?: OmniImage | null; end?: OmniImage | null; references?: OmniImage[] },
+  images: OmniMedia,
   previousInteractionId: string | null,
   meta: OmniSubmitMeta,
   call: CallLike = callControlCenter,
@@ -156,7 +161,9 @@ export async function submitOmniVideo(
   }
   const id = response.payload.interactionId;
   if (!isOmniInteractionId(id)) {
-    throw new Error("Control Center accepted the request and returned no interaction id AVT can poll");
+    throw new Error(
+      "Control Center accepted the request and returned no interaction id AVT can poll",
+    );
   }
   const expected = omniJobId(id);
   if (typeof response.payload.jobId === "string" && response.payload.jobId !== expected) {
@@ -200,8 +207,7 @@ async function downloadFileUri(
   uri: string,
   call: CallLike,
 ): Promise<{ bytes: Uint8Array; contentType: string }> {
-  if (!isGeminiFileUri(uri))
-    throw new Error("Google returned a video link AVT will not fetch");
+  if (!isGeminiFileUri(uri)) throw new Error("Google returned a video link AVT will not fetch");
   const response = await call(config, {
     endpoint: STATUS,
     body: { fileUri: uri },
@@ -236,4 +242,113 @@ export async function downloadOmniVideo(
     };
   }
   return downloadFileUri(config, interpreted.uri!, call);
+}
+
+type FetchLike = typeof fetch;
+
+/**
+ * Download a source clip from a signed Storage URL, cap it, and base64-encode in chunks
+ * (bytesToBase64) so a 15 MB file does not overflow the call stack.
+ */
+export async function fetchOmniVideo(
+  url: string,
+  fallbackMime: OmniVideoMime,
+  fetchImpl: FetchLike = fetch,
+): Promise<
+  | { ok: true; base64: string; mimeType: OmniVideoMime }
+  | { ok: false; error: string; detail: string }
+> {
+  const checked = validateUrl(url);
+  if (!checked.ok) {
+    return {
+      ok: false,
+      error: "video_url_refused",
+      detail: `The source video URL was refused (${checked.reason}). Nothing was sent.`,
+    };
+  }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  try {
+    let response = await fetchImpl(checked.url.toString(), {
+      signal: ctrl.signal,
+      redirect: "manual",
+    });
+    if (response.status >= 300 && response.status < 400) {
+      const next = response.headers.get("location");
+      if (!next)
+        return {
+          ok: false,
+          error: "video_redirect",
+          detail: "The source video redirect had no location. Nothing was sent.",
+        };
+      const again = validateUrl(new URL(next, checked.url).toString());
+      if (!again.ok) {
+        return {
+          ok: false,
+          error: "video_url_refused",
+          detail: `The source video redirect was refused (${again.reason}). Nothing was sent.`,
+        };
+      }
+      response = await fetchImpl(again.url.toString(), { signal: ctrl.signal, redirect: "error" });
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        error: "video_fetch_failed",
+        detail: `The source video returned HTTP ${response.status}. Nothing was sent.`,
+      };
+    }
+    const headerMime = (response.headers.get("content-type") ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const mimeType = isOmniVideoMime(headerMime)
+      ? headerMime
+      : !headerMime ||
+          headerMime === "application/octet-stream" ||
+          headerMime === "binary/octet-stream"
+        ? fallbackMime
+        : null;
+    if (!mimeType) {
+      return {
+        ok: false,
+        error: "not_a_video",
+        detail: `Gemini Omni video edit takes MP4, QuickTime or WebM. This file is ${headerMime || "an unknown type"}. Nothing was sent.`,
+      };
+    }
+    const declared = response.headers.get("content-length");
+    if (declared && Number(declared) > OMNI_VIDEO_MAX_BYTES) {
+      return {
+        ok: false,
+        error: "video_too_large",
+        detail: `The source video is over ${Math.round(OMNI_VIDEO_MAX_BYTES / 1048576)} MB. Nothing was sent.`,
+      };
+    }
+    if (!response.body)
+      return {
+        ok: false,
+        error: "video_empty",
+        detail: "The source video had no body. Nothing was sent.",
+      };
+    const bytes = await readBounded(response.body, OMNI_VIDEO_MAX_BYTES, () => ctrl.abort());
+    if (bytes.byteLength === 0)
+      return {
+        ok: false,
+        error: "video_empty",
+        detail: "The source video was empty. Nothing was sent.",
+      };
+    return { ok: true, base64: bytesToBase64(bytes), mimeType };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (/download limit|ran past/i.test(message)) {
+      return {
+        ok: false,
+        error: "video_too_large",
+        detail: `The source video is over ${Math.round(OMNI_VIDEO_MAX_BYTES / 1048576)} MB. Nothing was sent.`,
+      };
+    }
+    return { ok: false, error: "video_fetch_failed", detail: message.slice(0, 300) };
+  } finally {
+    clearTimeout(timer);
+  }
 }

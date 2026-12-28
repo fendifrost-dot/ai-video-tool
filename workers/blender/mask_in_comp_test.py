@@ -2255,9 +2255,97 @@ class LeftOffTheseAreTheFramesOfMainBefore(Folder):
             with open(os.path.join(theirs["out"], "report.json")) as fh:
                 before = json.load(fh)
             self.assertEqual(report["finish"]["settings"].pop("shadow_base"), 0.0)
+            # the occluder came later (options.occluder): left off, the report says only that none was asked
+            self.assertEqual(report.pop("occluder"), {"asked": False, "applied": False})
             for said in (report, before):
                 said.pop("timings")
             self.assertEqual(json.dumps(report, sort_keys=True), json.dumps(before, sort_keys=True), name)
+
+
+def occluder_job(folder, box, frames=3, missing=(), settings=None, value=255):
+    """make_job with an occluder matte of the plate: white (`value`) inside `box` (x0, y0, x1, y1), black elsewhere,
+    one frame for each plate frame, as the worker decodes it (8-bit, the guide's size)."""
+    job = make_job(folder, takes=tuple(range(1, frames + 1)), inputs={"occluder": {"asset_id": "00000000-0000-4000-8000-0000000000e1", "sha256": "e1" * 32, "verified": True, "frames": frames, "width": WIDTH, "height": HEIGHT}})
+    occ = os.path.join(folder, "occluder")
+    os.makedirs(occ)
+    x0, y0, x1, y1 = box
+    for number in range(1, frames + 1):
+        if number in missing:
+            continue
+        grey = np.zeros((HEIGHT, WIDTH, 3), np.uint8)
+        grey[y0:y1, x0:x1] = value
+        cv2.imwrite(os.path.join(occ, M.FRAME_PATTERN % number), grey)
+    job["occluder"] = occ
+    job["occluder_settings"] = json.dumps(settings or {"feather": 0, "dilate": 0})
+    return job
+
+
+# across his body below the middle: the coffee table in front of his thighs
+TABLE = (20, int(HEIGHT * 0.55), WIDTH - 20, int(HEIGHT * 0.75))
+
+
+class TheOccluder(Folder):
+    def test_where_the_occluder_is_white_the_written_frame_is_the_plate_and_the_proof_still_reads_0(self):
+        job = occluder_job(self.folder, TABLE)
+        report, said = run(job, OFF)
+        x0, y0, x1, y1 = TABLE
+        for n in (1, 2, 3):
+            plate = cv2.cvtColor(plate_frame(n), cv2.COLOR_BGR2RGB)
+            self.assertEqual(int(np.abs(out_frame(job, n)[y0:y1, x0:x1].astype(int) - plate[y0:y1, x0:x1].astype(int)).max()), 0)
+        proof = report["proof"]
+        self.assertEqual(proof["levels"], 0)
+        self.assertEqual(proof["pixels"], sum(report["matte"]["proof_core_px"]))
+        occ = report["occluder"]
+        self.assertEqual((occ["asked"], occ["applied"], occ["asset_id"], occ["frames"], occ["feather"], occ["dilate"]), (True, True, "00000000-0000-4000-8000-0000000000e1", 3, 0.0, 0))
+        self.assertEqual(len(occ["core_px_covered"]), 3)
+        self.assertGreater(min(occ["core_px_covered"]), 0)
+        self.assertEqual(occ["covered"]["first"], {"frame": 1, "pixels": occ["core_px_covered"][0]})
+        self.assertEqual(occ["covered"]["middle"]["frame"], 2)
+        self.assertEqual(occ["covered"]["last"]["frame"], 3)
+        self.assertEqual(occ["covered"]["most"]["pixels"], max(occ["core_px_covered"]))
+        self.assertIn(M.OCCLUDER_WARNING, report["warnings"])
+        self.assertIn("a test until the owner judges it", occ["warning"])
+        self.assertTrue(any("occluder matte" in step for step in report["finish"]["order"]))
+        order = report["finish"]["order"]
+        self.assertLess(order.index("light wrap on the edge band"), next(i for i, step in enumerate(order) if "occluder" in step))
+        self.assertLess(next(i for i, step in enumerate(order) if "occluder" in step), order.index("the frame written"))
+        # the same job with no occluder checks more of him: the covered core is what the proof left out
+        plain = make_job(os.path.join(self.folder, "plain"))
+        before, _ = run(plain, OFF)
+        self.assertLess(proof["pixels"], before["proof"]["pixels"])
+        self.assertEqual(before["occluder"], {"asked": False, "applied": False})
+        # outside the occluder the written frames are the frames with no occluder, byte for byte
+        for n in (1, 2, 3):
+            a, b = out_frame(job, n), out_frame(plain, n)
+            a[y0:y1, x0:x1] = 0
+            b[y0:y1, x0:x1] = 0
+            self.assertTrue(np.array_equal(a, b), n)
+
+    def test_a_feathered_and_dilated_occluder_still_proves_0_and_reaches_only_as_far_as_its_edge(self):
+        job = occluder_job(self.folder, TABLE, settings={"feather": 2.5, "dilate": 3})
+        report, _ = run(job, CHAIN)
+        self.assertEqual(report["proof"]["levels"], 0)
+        self.assertEqual((report["occluder"]["feather"], report["occluder"]["dilate"]), (2.5, 3))
+        x0, y0, x1, y1 = TABLE
+        plate = cv2.cvtColor(plate_frame(2), cv2.COLOR_BGR2RGB)
+        # deep inside the box, past the dilate and the feather, it is the plate
+        self.assertEqual(int(np.abs(out_frame(job, 2)[y0 + 10:y1 - 10, x0 + 10:x1 - 10].astype(int) - plate[y0 + 10:y1 - 10, x0 + 10:x1 - 10].astype(int)).max()), 0)
+
+    def test_a_missing_occluder_frame_or_settings_without_frames_stops_the_job(self):
+        job = occluder_job(self.folder, TABLE, missing=(2,))
+        self.assertIn("the occluder matte's frame 2", stopped_with(self, job, OFF))
+        half = make_job(os.path.join(self.folder, "half"))
+        half["occluder"] = ""
+        half["occluder_settings"] = json.dumps({"feather": 1, "dilate": 0})
+        self.assertIn("the occluder needs both", stopped_with(self, half, OFF))
+        bad = occluder_job(os.path.join(self.folder, "bad"), TABLE, settings={"feather": 9, "dilate": 0})
+        self.assertIn("feather", stopped_with(self, bad, OFF))
+
+    def test_left_out_nothing_changes(self):
+        job = make_job(self.folder)
+        report, _ = run(job, OFF)
+        self.assertEqual(report["occluder"], {"asked": False, "applied": False})
+        self.assertNotIn(M.OCCLUDER_WARNING, report["warnings"])
 
 
 if __name__ == "__main__":

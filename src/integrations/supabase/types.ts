@@ -5346,6 +5346,14 @@ export type Database = {
         }
         Returns: string
       }
+      queue_clip_retime: {
+        Args: {
+          p_options?: Json
+          p_project_id: string
+          p_source_asset_id: string
+        }
+        Returns: string
+      }
       queue_mask_in: {
         Args: { p_guide_id: string; p_options?: Json; p_plate_asset_id: string }
         Returns: string
@@ -5370,6 +5378,14 @@ export type Database = {
           p_name: string
           p_project_id: string
           p_view_asset_ids: string[]
+        }
+        Returns: string
+      }
+      queue_take_matte: {
+        Args: {
+          p_options?: Json
+          p_project_id: string
+          p_take_asset_id: string
         }
         Returns: string
       }

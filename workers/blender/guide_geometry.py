@@ -6,13 +6,16 @@ module turns a guide spec (version 1) into numbers for every frame:
 
   camera_track    where the camera stands, where it looks and its lens on each frame
   person_track    where each person is on each frame
-  stand_in_parts  a plain figure as closed solids (standing, or seated cross-legged)
+  stand_in_parts  a plain figure as closed solids (standing, seated cross-legged, or lying face down)
   card_corners    the upright card a take is shown on
   card_angle      how far the camera is from square-on to a card
   head_box        an estimate of where the head is in a take frame's matte
   face_width_px   how wide a face comes out in the rendered frame
   leave_out_of    the top-level objects of the set's plan a guide leaves out of its own render
   plan_without    the plan with those objects left out, and how many drawn objects that removed
+  prop_track      where each prop is and how it is turned on each frame
+  prop_keys       a moving prop's keys as Blender keys: values and the handles that make the same curve
+  prop_mesh       a prop as one closed solid, standing on the centre of its bottom face
 
 Metres, Z up. A heading is degrees about Z: 0 looks toward -Y and a positive heading turns toward +X, the
 same as a built set's views. Frames count from 1, at 24 a second.
@@ -30,7 +33,7 @@ VERSION = 1
 FPS = 24
 MAX_FRAMES = 480             # 20 seconds: the most one guide renders
 MAX_KEYS = 120               # camera keys in one guide
-MAX_PEOPLE = 12
+MAX_PEOPLE = 60              # a long line of people down a hill needs more than a dozen (CMEW H2-01, 24 Dec 2026)
 MAX_PATH_KEYS = 120          # position keys of one stand-in
 SIZES = {"720x1280": (720, 1280), "1080x1920": (1080, 1920), "1280x720": (1280, 720), "1920x1080": (1920, 1080)}
 DEFAULT_SIZE = "720x1280"
@@ -42,7 +45,7 @@ CARD_HEIGHT = (0.1, 20.0)    # a card's own height, metres
 SHAKE_MAX = 5.0              # degrees
 SHAKE_WAVES = ((0.7, 0.6), (1.9, 0.3), (4.3, 0.1))   # (cycles a second, share): the shares add up to 1
 SHAKE_ROLL = 0.5             # the roll is this share of the pan and tilt
-POSES = ("standing", "seated_cross_legged")
+POSES = ("standing", "seated_cross_legged", "lying")
 KINDS = ("stand_in", "take_card")
 INTERPOLATIONS = ("linear", "smooth")
 SEATED_TOP = 0.52            # a seated figure's crown is this share of its standing height above where it sits
@@ -51,6 +54,12 @@ FACE_MIN_PX = 96             # under this the report warns that the face is smal
 MAX_LEAVE_OUT = 20           # top-level objects of the set's plan one guide leaves out of its own render
 # one of those names: the pattern a plan object's own name is held to (setPlan.mjs NAME, shotGuide.mjs NAME)
 LEAVE_OUT_NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,39}"
+MAX_PROPS = 12               # plain solids one guide adds (a box or a cylinder each)
+MAX_PROP_KEYS = 240          # keys of one prop's path
+PROP_KINDS = ("box", "cylinder")
+PROP_SIZE = (0.01, 20.0)     # a box's side, a cylinder's height, metres
+PROP_RADIUS = (0.005, 10.0)  # a cylinder's radius, metres
+PROP_COLOUR = (0.55, 0.55, 0.55)
 FACE_OF_HEAD = 0.8           # a face is taken as this share of the head's outline in the matte
 HEAD_NECK = 0.85             # the neck is where the outline narrows to this share of the head's widest row
 HEAD_SEARCH = 0.5            # the neck is looked for in this share of the outline, from its top
@@ -150,6 +159,18 @@ def check_guide(guide):
         names.add(person["name"].lower())
         if len(person.get("path") or []) > MAX_PATH_KEYS:
             raise ValueError(f"{person['name']}: its path has more than {MAX_PATH_KEYS} keys")
+    props = guide.get("props", [])
+    if not isinstance(props, list) or len(props) > MAX_PROPS:
+        raise ValueError(f"the guide's props are not a list of at most {MAX_PROPS}")
+    names = set()
+    for prop in props:
+        if not isinstance(prop, dict) or not isinstance(prop.get("name"), str) or prop.get("kind") not in PROP_KINDS:
+            raise ValueError("a prop has no name or a kind that is not box or cylinder")
+        if prop["name"].lower() in names:
+            raise ValueError(f"two props are named {prop['name']}")
+        names.add(prop["name"].lower())
+        if len(prop.get("path") or []) > MAX_PROP_KEYS:
+            raise ValueError(f"{prop['name']}: its path has more than {MAX_PROP_KEYS} keys")
     leave_out_of(guide)
     return frames, len(people)
 
@@ -455,12 +476,15 @@ def stand_in_parts(pose, height):
 
     It stands or sits on Z 0 at its own origin and faces -Y (heading 0). `height` is the person's standing
     height. Standing, the crown is at `height`. Seated cross-legged, the crown is SEATED_TOP of it above
-    where the figure sits, as a person's is. A nose and feet say which way it faces, from any side. The
+    where the figure sits, as a person's is. Lying, it is the standing figure laid face down along the way it
+    faces: its middle is on its own origin, its head toward -Y (heading 0), its lowest point on Z 0. A nose and feet say which way it faces, from any side. The
     limbs are fixed: this is a figure to place, not one to animate.
     """
     if pose not in POSES:
         raise ValueError(f"a stand-in's pose is one of {', '.join(POSES)}")
     h = _number(height, "a stand-in's height", HEIGHT[0], HEIGHT[1])
+    if pose == "lying":
+        return _lying(stand_in_parts("standing", h), h)
     parts = []
 
     def add(name, mesh):
@@ -491,6 +515,17 @@ def stand_in_parts(pose, height):
             add(f"forearm_{side}", _limb(elbow, wrist, 0.024 * h, 0.020 * h))
             add(f"hand_{side}", _ball(wrist, (0.024 * h, 0.030 * h, 0.020 * h), 8))
     return parts
+
+
+LYING_LIFT = 0.110           # a lying figure is lifted by its toes' reach (the standing figure's front edge), as a share of its height
+
+
+def _lying(parts, h):
+    """The standing figure turned a quarter turn about X so that it lies face down, head toward -Y, middle on
+    the origin, lowest point (the toes) on Z 0. A turn, not a mirror: every part stays wound to face out."""
+    def turn(v):
+        return (v[0], h / 2.0 - v[2], v[1] + LYING_LIFT * h)
+    return [(name, [turn(v) for v in verts], faces) for name, verts, faces in parts]
 
 
 def placed(point, place):
@@ -611,3 +646,78 @@ def face_share(box, stated=None):
     if stated is not None:
         return float(stated), "the guide's own face_width"
     return FACE_OF_HEAD * (box["u1"] - box["u0"]), f"the head's outline in the take's matte ({box['found']}), times {FACE_OF_HEAD}"
+
+
+# ---- props ----------------------------------------------------------------------------------
+
+def _turns(value, what):
+    if value is None:
+        return (0.0, 0.0, 0.0)
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError(f"{what} is not three numbers")
+    return tuple(_number(v, what, -36000.0, 36000.0) for v in value)
+
+
+def prop_mesh(prop):
+    """A prop as one closed solid: (verts, faces), centred on X and Y and standing on its base at Z 0, the way
+    a box of the set's plan stands (set_geometry.box_mesh). So a prop's `at` is the centre of its bottom face,
+    and it turns about that point."""
+    name = prop.get("name")
+    if prop.get("kind") == "box":
+        size = prop.get("size")
+        if not isinstance(size, (list, tuple)) or len(size) != 3:
+            raise ValueError(f"{name}: its size is not three numbers")
+        return G.box_mesh([_number(v, f"{name}: size", PROP_SIZE[0], PROP_SIZE[1]) for v in size])
+    if prop.get("kind") == "cylinder":
+        radius = _number(prop.get("radius"), f"{name}: radius", PROP_RADIUS[0], PROP_RADIUS[1])
+        height = _number(prop.get("height"), f"{name}: height", PROP_SIZE[0], PROP_SIZE[1])
+        return G.cylinder_mesh(radius, height, 24)
+    raise ValueError(f"{name}: a prop is a box or a cylinder")
+
+
+def _prop_values(prop, frames):
+    """(key frames, (x, y, z, rx, ry, rz) at each key, smooth). A prop that stands still is one key."""
+    name = prop.get("name")
+    path = prop.get("path")
+    if path is None:
+        place = _point(prop.get("at"), f"{name}: at")
+        return [1], [place + _turns(prop.get("rotate"), f"{name}: rotate")], False
+    if prop.get("at") is not None or prop.get("rotate") is not None:
+        raise ValueError(f"{name}: it gives at or rotate and a path: a prop stands at one place or moves along a path")
+    if not isinstance(path, list) or len(path) < 2:
+        raise ValueError(f"{name}: a path needs at least two keys")
+    if prop.get("interpolation", "linear") not in INTERPOLATIONS:
+        raise ValueError(f"{name}: its interpolation is not one of {', '.join(INTERPOLATIONS)}")
+    at_frames = read_keys(path, frames, f"{name}: path")
+    values = [_point(key.get("at"), f"{name}: path key {i + 1}: at") + _turns(key.get("rotate"), f"{name}: path key {i + 1}: rotate") for i, key in enumerate(path)]
+    return at_frames, values, prop.get("interpolation", "linear") == "smooth"
+
+
+def prop_track(prop, frames):
+    """Where one prop is on every frame: a list of (x, y, z, rx, ry, rz), frame 1 first, the turns in degrees
+    about X, Y and Z (Blender's XYZ order). Held before the first key and after the last; between keys a straight
+    line (linear, the default) or the same curve with no corner a smooth camera move takes (along)."""
+    at_frames, values, smooth = _prop_values(prop, frames)
+    return [along(at_frames, values, frame, smooth) for frame in range(1, frames + 1)]
+
+
+def prop_keys(prop, frames):
+    """A prop's keys as Blender keys: {"smooth", "keys": [{"frame", "value", "left", "right"}]}.
+
+    `value` is (x, y, z, rx, ry, rz) with the turns in degrees. For a smooth path `left` and `right` are each
+    channel's two bezier handles as (frame, value): a third of the way to the key before and the key after, along
+    the slope `along` gives that key. A bezier with its handles there is the very curve `along` draws, so Blender
+    holds the prop where prop_track says on every frame. A linear path has no handles (None).
+    """
+    at_frames, values, smooth = _prop_values(prop, frames)
+    slopes = _slopes(at_frames, values, True) if smooth and len(at_frames) > 1 else None
+    out = []
+    for i, (frame, value) in enumerate(zip(at_frames, values)):
+        left = right = None
+        if slopes is not None:
+            before = (frame - at_frames[i - 1]) if i > 0 else (at_frames[1] - frame)
+            after = (at_frames[i + 1] - frame) if i < len(at_frames) - 1 else (frame - at_frames[i - 1])
+            left = tuple((frame - before / 3.0, value[k] - slopes[i][k] * before / 3.0) for k in range(6))
+            right = tuple((frame + after / 3.0, value[k] + slopes[i][k] * after / 3.0) for k in range(6))
+        out.append({"frame": frame, "value": tuple(value), "left": left, "right": right})
+    return {"smooth": smooth, "keys": out}

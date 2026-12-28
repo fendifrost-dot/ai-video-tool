@@ -127,6 +127,93 @@ on the Setup page). $0.
 The cache holds originals (hundreds of MB each). It is on the scratch volume, never in the repo. Removing a file
 from it is safe: the next job fetches it again.
 
+## A take's matte (method `take-matte`)
+
+Not a render. Built 21 Dec 2026; tests on synthetic clips only, not run on his footage, nothing judged by him. The
+worker makes the grey matte a take card needs (`matte_asset_id`: white where he is, made from that very take file,
+the take's count of frames) from one video asset of the project. $0: SAM 3 and MatAnyone2, both open source, run on
+the Studio. No provider and no download: the run is offline (`HF_HUB_OFFLINE`, `TRANSFORMERS_OFFLINE`).
+
+Queue it with `queue_take_matte` (MCP; SQL `queue_take_matte`): one take asset id and the matte's options. Read it
+with `get_take_matte`.
+
+| Option | Default | Range | What it is |
+|---|---|---|---|
+| `prompt` | `person` | 1 to 60 letters, spaces, `-`, `'` | SAM 3's text prompt on the take's first frame |
+| `point` | none | `[x, y]`, shares 0 to 1 | a point on him in the first frame (x right, y down, as a player shows it): the instance that holds it is him |
+| `box` | none | `[x0, y0, x1, y1]`, shares 0 to 1 | a box round him: the instance that best covers it (IoU) is him. Not with `point` |
+| `max_size` | none (full size) | 256 to 4096 | MatAnyone2's own `max_size`: a shorter side over it is brought down to it for the matting ("area"), and the matte is brought back to the take's size (bicubic) at the encode. The result says the size used |
+| `erode`, `dilate` | 10, 10 | 0 to 50 | MatAnyone2's kernels on the first-frame mask (its own defaults) |
+
+With neither a point nor a box the largest instance is him. No instance stops the job in words.
+
+1. The claim (`edit-render-worker-api`) reads the take's row again as the job's own user's in the job's own project,
+   holds it to a video type and its file to that user's and project's folder (`syncInputOf`), signs it for this
+   claim, and signs four uploads under `project-exports/<user>/<project>/mattes/<job>/`: `matte.mp4`,
+   `still_first.jpg`, `still_middle.jpg`, `still_last.jpg`. A worker that does not say `take_matte` in `can` is
+   handed nothing: the job fails asking for the worker to be updated.
+2. The worker (`takeMatte.mjs`) fetches the take into the input cache (`fetchInput`, held to the sha256 and size on
+   its row), then counts its frames twice with one command (`allowlist.mjs matteTakeProbeCommand`: packets and
+   decoded frames). Not one picture stream (cover art aside), counts that cannot be read, or two counts that differ
+   (an edit list) stop the job in words before a model is loaded: "Export the take again as a plain file".
+3. `take_matte.py` runs in the matting venv, isolated (`python -I`). It hashes the weights (MatAnyone2's must be the
+   file the worker expects, `AVT_MATANYONE2_SHA256`), decodes the take one frame at a time (never whole in memory),
+   finds him on frame 1 with SAM 3, lets SAM 3 go, and runs MatAnyone2 over every frame exactly as its own
+   `inference_matanyone2.py` does (dilate then erode the mask, 10 warm-up passes on frame 1). It writes one 8-bit
+   alpha PNG a frame, not MatAnyone2's own lossy mp4.
+4. The worker counts the PNGs (one per take frame), encodes them once (`matteEncodeCommand`: H.264 grey, full range,
+   crf 4, the take's size and frame rate), and counts the matte's frames the same two ways. All four counts equal, or
+   the job stops with the numbers. The mask-in's own decode (`takeDecodeCommand`) reads it exactly (measured 21 Dec 2026: a 0 to
+   255 ramp comes back with 0 levels of error; a real soft-edged matte of 96 frames, at most 8 levels on 4 pixels in a
+   million, mean 0.02).
+5. Three stills: the take's first, middle and last frame with the matte's same frame beside it (`matteStillCommand`).
+6. `complete` sends the record. The API holds it to the row (`_shared/takeMatte.ts acceptTakeMatte`: the take it
+   names, the take's sha256 on its row, the options as queued, the four counts equal, the matte at the take's size),
+   reads each file back from Storage for its size, and files the matte as a new `edited_clip` asset
+   (`footage_role` reference, `source_take_asset_id` and `parent_asset_id` = the take, no shot, unselected,
+   `approval_status` pending) and the stills as `reference_image` under it. The matte's `metadata_json` carries
+   `matte_of`, the take's sha256, `frame_count` of both, the two models and their weights' sha256, the settings,
+   the size the matting ran at and the seconds.
+
+On the Studio (the defaults; set a variable only to point elsewhere):
+
+```bash
+export AVT_MATTING_PYTHON="$HOME/avt-tools/matting-venv/bin/python"   # torch with MPS, transformers with Sam3Model, matanyone2 installed editable
+export AVT_MATANYONE2_DIR="$HOME/avt-tools/MatAnyone2"                # pretrained_models/matanyone2.pth
+export AVT_SAM3_DIR="$HOME/avt-tools/models/sam3"                     # config.json, model.safetensors
+# export AVT_MATANYONE2_SHA256=5e9821e4087231427376b437c85bb6e072b41e582314f06fd524f75bc4af5914   # the v1.0.0 weights (the default)
+```
+
+Speed: about 15 s a frame at 1536x2048 on MPS (measured by the owner's session); loading SAM 3 takes about a minute
+the first time. A take of 96 frames at full 4K is about half an hour; `max_size` 1024 is much faster. The job has
+30 minutes plus a minute a frame before it is stopped; the heartbeat keeps the row alive. At most 20,000 frames and
+4096 px a side.
+
+What it does not do: it is not an approved method. No problem-index row names MatAnyone2; a matte made here is a
+draft until it is seen on a mask-in. Nothing is done to the matte across time (no hold, freeze or flow carry,
+`docs/PROBLEM_INDEX.md`). One person: the matte is the one instance picked on frame 1, carried by MatAnyone2. The
+browser may not play a grey (4:0:0) H.264 file; the stills show it.
+
+## A clip slowed down (method `clip-retime`)
+
+A $0 job that slows one clip from AVT down, for a plate in slow motion while his real take plays at its own speed
+(Fendi, 21 Dec 2026, CMEW V1-01). The mask-in pairs a plate to the guide frame by frame and never retimes in silence,
+so the slowed plate is made first as its own asset and then named as the mask-in's plate.
+
+- Queue: MCP `queue_clip_retime` (`source_asset_id`, `speed` 0.1 to 1, `method` `mci` | `blend` | `repeat`, `out_fps`),
+  or SQL `queue_clip_retime(project, asset, options)`. Read: `get_clip_retime`, `avt_job_status`.
+- What runs: `clipRetime.mjs`, one ffmpeg command built by `allowlist.mjs clipRetimeCommand`:
+  `setpts=(PTS-STARTPTS)*(1/speed)`, then `minterpolate` (mci: `mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`),
+  `framerate` (blend) or `fps` (repeat) at `out_fps`, the last frame held, cut to exactly
+  `round(frames / fps / speed * out_fps)` frames. H.264 crf 12, yuv420p, tagged BT.709, no audio.
+- Checks: the source's frames counted twice (packets, decoded) and equal; the output counted the same two ways and
+  equal to the expected count, at the source's size and `out_fps`. AVT holds the record to the row again at `complete`.
+- Out: `project-exports/<user>/<project>/retimes/<job>/retimed.mp4` filed as an `edited_clip` (parent = the source,
+  unselected, unapproved) and three stills (first, middle, last frame) as reference pictures.
+- Speed: mci runs about 1 to 3 output frames a second at 1080p on the Studio (CPU); blend and repeat are near real time.
+- Not judged: mci can tear or smear on fast crossing motion. Watch the slowed plate in motion before it is used.
+- Tests: `workers/blender/clipRetime.test.ts` (runs all three methods on a synthetic clip), `_shared/clipRetime.test.ts`,
+  `avt-mcp/clipRetime.mcp.test.ts`.
 ## A soft edge on the set's outline (per shot, on the crane)
 
 Off unless the shot names an amount. $0. It does not move the camera and does not touch him.
@@ -1137,6 +1224,7 @@ JSON, in the set's metres, Z up. A heading is degrees about Z: 0 looks toward -Y
 | `size` | `720x1280` (when left out) or `1080x1920`. No other size |
 | `camera` | `{keys, interpolation, shake}` |
 | `people` | at most 12, each a `stand_in` or a `take_card` |
+| `props` | optional: at most 12 plain solids, each standing still or moving along its own keys (below) |
 
 **Leaving objects of the set out (`set.leave_out`, built 12 Dec 2026; not run live, not judged by him).** Optional:
 a list of at most 20 names, each once. A name is the `name` of a **top-level** object of the set's plan, written
@@ -1199,6 +1287,48 @@ cushion's centre. Or `path`, 2 to 120 `{frame, at, heading}` keys it
 slides along in straight lines. **Its limbs do not animate.** It is a figure to place, for other people and for a
 shot he is not performing in. It is not him.
 
+**A prop** (`props[]`, built 23 Dec 2026; not run live, not judged by him): a plain solid in a flat colour, for a
+thing the shot's action moves. It is layout only: no material, texture or look. What it is for: CMEW CO-03, the
+leather book that slides off the top of the stack he carries and falls to the pavement, which three Gemini rolls
+drew as a second book out of nowhere; Fendi's rule of 23 Dec 2026 rebuilds such a shot in Blender
+(`docs/rules/TIMED_PROMPT_SPEC.md`).
+
+| Field | What it is |
+|---|---|
+| `name` | 1 to 40 letters, digits, dots, dashes or underscores, starting with a letter or a digit; each once (capitals do not count) |
+| `kind` | `box` or `cylinder` |
+| `size` | a box: `[x, y, z]` in metres, each 0.01 to 20 |
+| `radius`, `height` | a cylinder: 0.005 to 10 m, and 0.01 to 20 m |
+| `colour` | optional `[r, g, b]`, 0 to 1 (a neutral grey when left out) |
+| `at`, `rotate` | a prop that stands still: where the centre of its bottom face is, `[x, y, z]`, and optionally its turn in degrees about X, Y and Z (Blender's XYZ order) |
+| `path` | a prop that moves, in place of `at` and `rotate`: 2 to 240 keys `{frame, at, rotate}` in frame order (`rotate` is `[0, 0, 0]` when a key leaves it out) |
+| `interpolation` | a path only: `linear` (when left out) or `smooth`, the camera's curve with no corner at a key |
+| `note` | optional words, 400 characters |
+
+`at` is the centre of the prop's bottom face, as a box of the set's plan stands (`set_geometry.box_mesh`), and the
+prop turns about that point. Before the first key and after the last it holds. `shot_guide.py` keys it in Blender at
+each path key (`location` and `rotation_euler`), linear or a bezier with free handles a third of the way to the
+next key along the curve's slope, which is the same curve `guide_geometry.prop_track` draws; the report gives
+where the scene held it on every frame. A prop is not part of the set: it is out of the void count, held out of the
+card pass so it still hides a card it stands in front of, and a camera inside it is listed like a camera inside an
+object.
+
+```json
+"props": [
+  { "name": "book", "kind": "box", "size": [0.16, 0.24, 0.04], "colour": [0.35, 0.18, 0.08], "interpolation": "smooth",
+    "path": [{ "frame": 60, "at": [0.2, 0.3, 1.25] }, { "frame": 66, "at": [0.35, 0.3, 1.2], "rotate": [0, 25, 0] },
+             { "frame": 80, "at": [0.6, 0.1, 0], "rotate": [0, 0, 40] }] },
+  { "name": "stack", "kind": "box", "size": [0.17, 0.25, 0.16], "at": [0.2, 0.3, 1.09] }
+]
+```
+
+- **It is a solid, not a simulation.** It goes where its keys say: no gravity, no collision, no bounce. A fall is
+  keyed by hand. A stand-in still does not move its arms, so a stack "in his hands" is a box placed where his hands
+  would be.
+- **A worker older than this field is not handed a guide whose spec carries it,** an empty list included, or a
+  mask-in through such a guide (a mask-in draws no prop). The job stops with "Update the worker on the Studio (pull
+  and restart)". The worker says `shot_guide_props` in `can`.
+
 **A take card** (`kind: "take_card"`): the performer's real take on an upright flat card: the take's own pixels,
 with its matte as the alpha.
 
@@ -1211,7 +1341,7 @@ field.
 | Field | What it is |
 |---|---|
 | `take_asset_id` | the take: the id of a video asset of this project (`reference_video`, `edited_clip` or `generated_clip`), put there with `avt_upload_asset`, `avt_file_asset` or the app's upload |
-| `matte_asset_id` | the take's matte: a second video asset of this project, a grey picture, white where he is. The convention `matte-video-proxy` writes and `composite_over_plate.py` reads. It is made from this very take file, so it has the take's count of frames; it may be smaller than the take and stored at another frame rate |
+| `matte_asset_id` | the take's matte: a second video asset of this project, a grey picture, white where he is. The convention `matte-video-proxy` and `queue_take_matte` write and `composite_over_plate.py` reads. It is made from this very take file, so it has the take's count of frames; it may be smaller than the take and stored at another frame rate |
 | `start_frame` | the take frame that guide frame 1 shows, counted from 1 (1 to 99,999) |
 | `count` | how many take frames the card runs through (1 to 99,999). Each guide frame shows the next take frame; the last is held when the guide is longer than `count` |
 | `at [x, y, z]`, `anchor` | where the picture's `anchor` stands (`[0.5, 1]` when left out: the middle of its bottom edge) |
@@ -1326,6 +1456,8 @@ checked; none of the worker's sentences is kept, and the frames that warn are wo
 
 - `camera`: `at`, `aim` (a unit vector) and `focal` on every frame, as the scene held them; `keys[]` with each key's
   distance from the spec (`at_error` in metres, `aim_error` in degrees, `focal_error` in mm).
+- `props[]` (only when the guide has props): each prop's place and turn on frame 1, and for a moving one its
+  interpolation, its count of keys and its `track`, `[x, y, z, rx, ry, rz]` on every frame as the scene held it.
 - `people[]`: each person's place; a moving stand-in's `track` on every frame; a stand-in's `box`. For a card:
   `take.frames` (the take frame on every guide frame), `take.held_frames` and `take.source` (the two assets by id
   and sha256, the take's count of frames; no link and no path); `card` (its size and corners, and `lit: false`);
@@ -1558,7 +1690,7 @@ one-change-at-a-time sweep was not run over `shot_guide.py`, `shotGuideJob.mjs`,
 - A take card is one flat view. The performer as a 3D character is gap G8.
 - The card casts no shadow and takes no light from the set.
 - Nothing ties a card's take to the shot's own selected take: the guide names any two video assets of the project.
-  The matte is not made by this job: it is made first (`matte-video-proxy`) and filed in the project.
+  The matte is not made by this job: it is made first (`queue_take_matte` on the Studio, or `matte-video-proxy`) and filed in the project.
 - A take that is not 24 frames a second is not retimed: it plays at another speed and the report says so. A take
   with an edit list is stopped, not read through its edit list: frames are counted as packets, so such a take whose
   matte counts only the frames that play is stopped as a mismatch of the two counts before anything is decoded.
@@ -1602,7 +1734,7 @@ with the same camera move.
 **What it is, and its limit.** One flat view of his take. It reads only while the camera stays near the card's
 front. It is not a 3D figure and is never called one. The report lists the frames seen from more than 20 degrees off
 the card's front. Nothing of the set is drawn in front of him: where the plate has something in front of where his
-card stands, he is laid over it. Unless a render asks for a relight (`options.relight`, off by default: "Contact
+card stands, he is laid over it, unless a render names an occluder ("An object of the plate in front of him" below). Unless a render asks for a relight (`options.relight`, off by default: "Contact
 shadow, relight and match to the scene" below), his take is laid as its asset holds it. With a relight on, his own
 pixels are multiplied by a light ratio before the card pass and the report says so. The job never grades him to the
 plate (the grade step of `docs/videos/meditate/build/01_THE_CHAIN.md` is not in it).
@@ -2306,6 +2438,32 @@ window with no mask-in queued or running: `edit-render-worker-api` and `avt-mcp`
 (pulled and restarted). In between every mask-in is refused: the finish now has twenty numbers. Then the front end
 is published for the panel's input and its words. Merging does none of these. It is NOT live as of this writing,
 and it has not run on his footage.
+
+### An object of the plate in front of him (`options.occluder`; built 22 Dec 2026; a test, not judged by him)
+
+Run on synthetic plates only. Asked for on Choose My Enemies Wisely, where his seated take is cut at the thighs by
+his own camera's frame: a coffee table in the plate, in front of him, hides that line ("We can also add a coffee
+table to obstruct my legs as well", 21 Dec 2026).
+
+`options.occluder: { matte_asset_id, feather?, dilate? }`.
+
+- `matte_asset_id`: a grey matte video asset of the guide's project, white where the plate's object stands in front of
+  him. Make it with the take-matte job run on the **plate** asset (`queue_take_matte` already takes any video asset of
+  the project: `reference_video`, `edited_clip` or `generated_clip`; its prompt names the object, e.g. "coffee table").
+- `feather`: 0 to 8 pixels of the guide's frame (a Gaussian sigma), 1 when left out.
+- `dilate`: 0 to 6 whole pixels, 0 when left out; the matte grows by it before the feather.
+
+The worker fetches the matte (held to its sha256 as the plate is), counts it, and stops the job **before his take
+is fetched** when its frame count or picture size is not the plate's, in words with both numbers. It is decoded with
+the plate's own command: the same plate frames, the same resize to the guide's size. In `mask_in_comp.py`, after his
+card is laid over the finished plate and the edge colour and the wrap are done, and before the frame is written, the
+finished plate is laid back over the frame with alpha = the matte (dilated, then feathered); where that alpha is 0
+the frame is untouched. The proof's deep core leaves out every pixel where the alpha is over 0, so it still reads 0
+on the rest of him. The report's `occluder` says the asset, its frames, the two numbers, and how many pixels of the
+plain core of his matte it covered on every frame (first, middle, last and the most), and carries the warning that
+the matte is a model's matte of the plate. Where that matte is wrong, the plate covers a part of him that should
+show, or he shows through the object: judge it in motion. SQL `20261222030000_mask_in_occluder.sql`. Tests:
+`mask_in_comp_test.py` (`TheOccluder`), `maskIn.test.ts`, `maskInJob.test.ts`, `_shared/maskInJob.test.ts`.
 
 ### Tests, and what they do not cover
 

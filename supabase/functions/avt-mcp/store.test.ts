@@ -254,7 +254,7 @@ describe("catalog rules", () => {
   it("keeps a lock when the save omits it", () => {
     const prior = { id: "s", locked: true, clips: [{ id: "c", locked: true }] };
     const next = { id: "s", clips: [{ id: "c", sourceIn: 1 }] };
-    expect(preserveLocks(prior, next, false).ok).toBe(true);
+    expect(preserveLocks<{ id: string; locked?: boolean; clips: { id: string; locked?: boolean; sourceIn?: number }[] }>(prior, next, false).ok).toBe(true);
     const cleared = preserveLocks(prior, { id: "s", locked: false, clips: [{ id: "c", locked: false }] }, false);
     expect(cleared.ok).toBe(false);
     expect(planEditLock({ sequence_id: PROJECT, locked: false }).ok).toBe(false);

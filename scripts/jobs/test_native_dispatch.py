@@ -176,6 +176,25 @@ def main() -> None:
         assert "audio" in probe_out.stdout
         assert "video" in probe_out.stdout
 
+    # fire_sim: the shot's params are checked before Blender is looked for; the clip decides size, rate and length
+    import fire_sim_job
+    cam = {"kind": "static", "location": [0, -6, 1.6], "rotation_deg": [85, 0, 0], "lens_mm": 30}
+    raises(lambda: job.run_job({"kind": "vfx", "settings": {"effect": "fire_sim", "params": {"camera": cam}}, "inputs": {"clip": "x.mp4"}}, tempfile.mkdtemp()), "emitters")
+    spec = fire_sim_job.build_spec({"camera": cam, "emitters": [{"kind": "fire", "at_px": [360, 1050]}]}, 720, 1280, 24, 48)
+    assert spec["frames"] == 48 and spec["width"] == 720 and spec["quality"] == "preview"
+    for bad, words in (
+        ({"camera": cam, "emitters": [{"kind": "fire", "at": [0, 0, 0]}], "frames": 49}, "frames"),
+        ({"camera": cam, "emitters": [{"kind": "fire", "at": [0, 0, 0]}], "width": 4000}, "does not take"),
+        ({"camera": cam, "emitters": [{"kind": "fire", "at": [0, 0, 0]}], "quality": "ultra"}, "quality"),
+    ):
+        try:
+            fire_sim_job.build_spec(bad, 720, 1280, 24, 48)
+        except fire_sim_job.FireSimError as exc:
+            assert words in str(exc), (words, str(exc))
+        else:
+            raise AssertionError(f"fire_sim took {bad}")
+    assert any(row["slug"] == "fire_sim" for row in catalog_rows())
+
     print("native dispatch checks passed")
 
 

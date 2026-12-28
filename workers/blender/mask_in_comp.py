@@ -1006,7 +1006,52 @@ def count_pictures(path):
     return n
 
 
-def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0):
+OCCLUDER_WARNING = ("an object of the plate was drawn in front of him through an occluder matte (options.occluder). That matte was made by a model (the take-matte job) from the plate, not from him: "
+                    "where it is wrong, the plate covers a part of him that should show, or he shows through the object. Its edge is a dilate and a feather, the same on every frame. It is a test until the owner judges it.")
+
+
+def read_occluder_settings(text):
+    """The occluder's two numbers, as the worker wrote them (allowlist.mjs maskInCompCommand): feather 0 to 8, dilate 0 to 6 whole."""
+    try:
+        record = json.loads(text)
+    except ValueError:
+        raise ValueError("the occluder's settings are not JSON")
+    feather, dilate = record.get("feather") if isinstance(record, dict) else None, record.get("dilate") if isinstance(record, dict) else None
+    if not isinstance(feather, (int, float)) or isinstance(feather, bool) or not math.isfinite(feather) or feather < 0 or feather > 8:
+        raise ValueError("the occluder's feather is not a number from 0 to 8")
+    if not isinstance(dilate, int) or isinstance(dilate, bool) or dilate < 0 or dilate > 6:
+        raise ValueError("the occluder's dilate is not a whole number from 0 to 6")
+    return {"feather": float(feather), "dilate": dilate}
+
+
+def occluder_alpha(path, width, height, feather, dilate):
+    """One frame of the occluder matte of the plate, as the alpha the finished plate is laid back over him with:
+    its grey 0..1 (white where the plate's object stands in front of him), grown `dilate` whole pixels (a max
+    filter with a disc), then feathered (a Gaussian, sigma `feather` pixels). Same size as the guide's frame."""
+    image = cv2.imread(path, cv2.IMREAD_COLOR)
+    if image is None:
+        raise ValueError(f"the occluder matte's frame {os.path.basename(path)} could not be read")
+    if image.shape[:2] != (height, width):
+        raise ValueError(f"the occluder matte's frame {os.path.basename(path)} is {image.shape[1]} by {image.shape[0]} and the guide is {width} by {height}")
+    grey = image.astype(np.float32).max(axis=2) / 255.0
+    if dilate > 0:
+        grey = cv2.dilate(grey, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * dilate + 1, 2 * dilate + 1)))
+    if feather > 0:
+        grey = cv2.GaussianBlur(grey, (0, 0), feather, borderType=cv2.BORDER_REPLICATE)
+    return np.clip(grey, 0.0, 1.0)
+
+
+def occlude(picture, plate, alpha):
+    """The finished plate laid back over the finished frame through the occluder's alpha. Where alpha is 0 the
+    frame is returned untouched (the same float values), so the proof there is the proof without an occluder."""
+    if alpha is None:
+        return picture
+    a = alpha[..., None]
+    out = picture * (1.0 - a) + plate * a
+    return np.where(a > 0, out, picture)
+
+
+def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0, occluded_at=None):
     """THE PROOF, on what was written. Every written frame is read back from disk and compared with the card
     pass's frame, rounded to 8 bits, on the deep core of his matte (alpha exactly 1, eroded erode_px[n] pixels
     with a square, past the finish's reach). Any difference stops the job with a sentence.
@@ -1019,7 +1064,12 @@ def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0
     core of the matte as it came are counted beside the proof (pixels_as_it_came, plain_core_px_as_it_came).
 
     Beside it, and apart from it: what the finish changed inside the PLAIN core (eroded CORE_ERODE_PX), where
-    the wrap's band does reach. Returns (proof, deep core pixels a frame, plain core pixels a frame, change)."""
+    the wrap's band does reach. Returns (proof, deep core pixels a frame, plain core pixels a frame, change).
+
+    OCCLUDER: when `occluded_at` is given (a function of the guide frame), the pixels where the occluder's alpha
+    is over 0 are taken out of the deep core, out of the deep core as it came, and out of the plain core whose
+    change is measured: there the written picture is the plate's object, laid on purpose. Everywhere else the
+    proof is the same proof."""
     proof = {"levels": 0, "frame": None, "pixels": 0, "pixels_as_it_came": 0, "plain_core_px_as_it_came": 0}
     change = {"levels": 0, "frame": None, "pixels": 0, "core_px": 0, "pixels_most": 0, "pixels_most_frame": None, "depth_px": 0.0, "depth_frame": None, "frames": 0, "pixels_all": 0}
     deep_px, core_px = [], []
@@ -1030,7 +1080,10 @@ def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0
         if written is None or written.dtype != np.uint8 or written.shape[:2] != solid.shape:
             raise ValueError(f"the written frame {n} could not be read back to take the proof on")
         apart = np.abs(written[..., ::-1].astype(np.int16) - to8(colour).astype(np.int16)).max(axis=2)
+        clear = None if occluded_at is None else ~occluded_at(n)
         deep = core_of(solid, erode_px[n - 1], square=True)
+        if clear is not None:
+            deep &= clear
         count = int(deep.sum())
         deep_px.append(count)
         proof["pixels"] += count
@@ -1038,6 +1091,8 @@ def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0
             proof["pixels_as_it_came"] += count
         else:
             deep_came = core_of(solid_came, erode_px[n - 1], square=True)
+            if clear is not None:
+                deep_came &= clear
             if (deep_came & ~deep).any():
                 raise ValueError(f"on frame {n} the deep core of his matte as it came is not inside the deep core of the firmed matte, so the proof would check less than it did before. No report was written and nothing is filed")
             proof["pixels_as_it_came"] += int(deep_came.sum())
@@ -1049,7 +1104,7 @@ def prove_written(card_dir, frames_dir, frames, erode_px, floor=0.0, ceiling=1.0
         core = core_of(solid)
         core_px.append(int(core.sum()))
         proof["plain_core_px_as_it_came"] += core_px[-1] if solid is solid_came else int(core_of(solid_came).sum())
-        moved = core & (apart > 0)
+        moved = core & (apart > 0) if clear is None else core & clear & (apart > 0)
         pixels = int(moved.sum())
         if pixels:
             levels = int(apart[moved].max())
@@ -1319,6 +1374,13 @@ def run(args):
     relight = read_relight(getattr(args, "relight", ""), inputs)
     edge_words = plate_edge(relight.get("applied") is True)      # what a plate step does to him, said for this job
     match = read_match(getattr(args, "match", ""), inputs)
+    occ_dir = getattr(args, "occluder", "") or ""
+    occ_settings = read_occluder_settings(args.occluder_settings) if occ_dir else None
+    if bool(occ_dir) != bool(getattr(args, "occluder_settings", "") or ""):
+        raise ValueError("the occluder needs both its decoded frames and its settings")
+    occ_input = (inputs or {}).get("occluder") if isinstance(inputs, dict) else None
+    if occ_dir and not isinstance(occ_input, dict):
+        raise ValueError("an occluder was given and the record of the inputs does not name it")
     if card_report.get("rendered") is not True or card_report.get("pass") != "card":
         raise ValueError("the card pass was not rendered")
     frames, width, height = int(card_report["frames"]), int(card_report["width"]), int(card_report["height"])
@@ -1334,6 +1396,13 @@ def run(args):
     for number in sorted(set(shown)):
         if not os.path.isfile(os.path.join(args.plate, FRAME_PATTERN % number)):
             raise ValueError(f"the plate's frame {number} was not decoded")
+        if occ_dir and not os.path.isfile(os.path.join(occ_dir, FRAME_PATTERN % number)):
+            raise ValueError(f"the occluder matte's frame {number} (the plate's frame {number}) was not decoded")
+    # the occluder's alpha on a guide frame: the matte's frame for the plate frame that guide frame shows (the plate's own pairing)
+    occluder_at = None
+    if occ_dir:
+        def occluder_at(n):
+            return occluder_alpha(os.path.join(occ_dir, FRAME_PATTERN % shown[n - 1]), width, height, occ_settings["feather"], occ_settings["dilate"])
     shadow_report = None
     if shadow_on(settings):
         if not args.shadow:
@@ -1394,6 +1463,7 @@ def run(args):
     shadow_px, shadow_dark = [], []
     base_rows, base_px, base_most, base_beyond, base_higher = [], [], [], [], []
     contact_px, contact_reach = [], []
+    occ_covered, occ_px = [], []
     floor, ceiling, firm_on = settings["matte_floor"], settings["matte_ceiling"], matte_firmed(settings)
     firm_words = f"matte floor {short(floor)}, ceiling {short(ceiling)}"
     for n in range(1, frames + 1):
@@ -1444,6 +1514,13 @@ def run(args):
         picture = over(him, alpha, plate)
         if settings["wrap"] > 0 and scale is not None:
             picture = wrap_onto(picture, him, plate, edge_band(alpha, float(scale)), settings["wrap"], wide_here)
+        # O: only when asked, the finished plate laid back over the finished frame through the occluder matte (the
+        # plate's object in front of him). After the edge colour and the wrap, before the frame is written and the proof
+        if occluder_at is not None:
+            occ = occluder_at(n)
+            picture = occlude(picture, plate, occ)
+            occ_covered.append(int((core_of(solid) & (occ > 0)).sum()))
+            occ_px.append(int((occ > 0).sum()))
         if not cv2.imwrite(os.path.join(frames_dir, FRAME_PATTERN % n), cv2.cvtColor(to8(picture), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_PNG_COMPRESSION, 3]):
             raise ValueError(f"frame {n} could not be written")
         boxes.append(box_of(alpha >= 0.5))
@@ -1460,7 +1537,7 @@ def run(args):
         raise ValueError(f"his card is in the picture on none of the guide's {frames} frames: there is nobody to mask in. Check where the guide's camera looks and where the card stands")
     # 3 and 4: the proof, on the frames as they were written, and what the finish did nearer his outline
     say(0.82, "reading the written frames back for the proof")
-    proof, deep_px, core_px, change = prove_written(args.card, frames_dir, frames, erode_px, floor, ceiling)
+    proof, deep_px, core_px, change = prove_written(args.card, frames_dir, frames, erode_px, floor, ceiling, None if occluder_at is None else (lambda n: occluder_at(n) > 0))
     # the two stops are taken on the matte AS IT CAME, firmed or not: firming a matte does not stand in for a
     # matte with a solid body. With the matte as it came these are the same two counts as before.
     firmed_too = ". Firming the matte does not stand in for a solid matte: the proof still needs the matte as it came to be solid that deep" if firm_on else ""
@@ -1698,6 +1775,27 @@ def run(args):
                         + (f", and behind it on {len(behind)}" if behind else "") + ". A card is one flat view of the take: from the side it thins, and from behind it is mirrored.")
     if absent:
         warnings.append(f"his card is not in the picture on {len(absent)} of {frames} frames.")
+    occluder_said = {"asked": False, "applied": False}
+    if occluder_at is not None:
+        middle = (frames + 1) // 2
+        most_n = max(range(1, frames + 1), key=lambda k: (occ_covered[k - 1], -k))
+        at = lambda k: {"frame": k, "pixels": occ_covered[k - 1]}
+        occluder_said = {
+            "asked": True,
+            "applied": True,
+            "asset_id": occ_input.get("asset_id"),
+            "frames": occ_input.get("frames"),
+            "feather": occ_settings["feather"],
+            "dilate": occ_settings["dilate"],
+            "what": "the finished plate laid back over the finished frame through the occluder matte (dilated, then feathered), after the edge colour and the wrap, before the frame was written and the proof taken",
+            "core_px_covered": occ_covered,
+            "occluder_px": occ_px,
+            "covered": {"first": at(1), "middle": at(middle), "last": at(frames), "most": at(most_n)},
+            "covered_what": f"pixels of the plain core of his matte (alpha exactly 1, eroded {CORE_ERODE_PX} px) where the occluder's alpha is over 0, a frame",
+            "proof": "the proof's core leaves out every pixel where the occluder's alpha is over 0: there the picture is the plate's object on purpose",
+            "warning": OCCLUDER_WARNING,
+        }
+        warnings.append(OCCLUDER_WARNING)
     if thin:
         warnings.append(f"his matte is not fully solid inside him on {len(thin)} of {frames} frames (at the least {min(measured) * 100:.1f}% of his body is alpha 1). The plate shows through his body there by up to "
                         f"{body_apart['levels']} of 255 levels. "
@@ -1838,6 +1936,8 @@ def run(args):
         "relight": relight,
         # only when asked: where each look number of this render came from (the set's light record, the render, the plate, the tool)
         "match": match_said,
+        # only when asked: a plate object drawn in front of him through a matte of the plate (options.occluder)
+        "occluder": occluder_said,
         "matte": {
             # which matte the composite used: as it came, or with its soft edge firmed. Every count below is of the matte as it was used
             "used": matte_used(firm_on, firm_words, shape_list),
@@ -1888,7 +1988,9 @@ def run(args):
                      + ([f"his shadow carried up to his base (shadow_base {short(settings['shadow_base'])}), on its factor"] if (shadow.get("base") or {}).get("applied") else [])
                      + ([f"his shadow laid on the plate (shadow {short(settings['shadow'])}, the sun {short(settings['shadow_soft'])} degrees wide), in linear light"] if shadow_report else [])
                      + ([f"a contact shadow under his lower outline (contact {short(settings['contact'])}), on the plate"] if contact["applied"] else [])
-                     + ([f"the soft edge of his matte firmed ({firm_words}), on every frame by itself"] if firm_on else []) + ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band", "the frame written", "the proof, on the written frames", "film grain, once, last"],
+                     + ([f"the soft edge of his matte firmed ({firm_words}), on every frame by itself"] if firm_on else []) + ["card over plate (straight alpha)", "edge colour from inside", "light wrap on the edge band"]
+                     + ([f"the finished plate laid back over him through the occluder matte (dilate {occ_settings['dilate']} px, feather {short(occ_settings['feather'])} px)"] if occluder_at is not None else [])
+                     + ["the frame written", "the proof, on the written frames", "film grain, once, last"],
             "scale_rule": {"on_him": "a length on him is in pixels of his take, multiplied on each frame by how many pixels of this frame one pixel of his take covers (take_px_scale)",
                            "on_the_frame": f"a length on the frame is in pixels of a frame {FULL_HEIGHT:g} high, scaled by this frame's height ({height}) over it"},
             "edge_colour": {"px_of_take": settings["edge_colour"], "px_here": ec_px, "px_here_least": min(ec_px), "px_here_most": max(ec_px), "px_here_at_head_still": ec_px[near - 1],
@@ -1931,6 +2033,8 @@ def main():
     parser.add_argument("--shapes", default="")
     parser.add_argument("--relight", default="")
     parser.add_argument("--match", default="")
+    parser.add_argument("--occluder", default="")
+    parser.add_argument("--occluder-settings", dest="occluder_settings", default="")
     args = parser.parse_args()
     try:
         run(args)

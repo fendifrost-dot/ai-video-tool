@@ -13,6 +13,11 @@
 // A mask-in (maskInJob.mjs, method "mask-in") lays his real take, on its flat card, over a plate through a saved shot
 // guide's camera. Its commands are in the allowlist (plateProbeCommand, plateDecodeCommand, maskInCardCommand,
 // maskInCompCommand); its clip is silent, and its song review copy is the same step again.
+// A take matte (takeMatte.mjs, method "take-matte") makes a grey matte of one take from AVT: SAM 3 for the first
+// frame and MatAnyone2 for every frame, in the matting venv (AVT_MATTING_PYTHON). Its commands are in the allowlist
+// (matteTakeProbeCommand, takeMatteCommand, matteEncodeCommand, matteStillCommand).
+// A clip retime (clipRetime.mjs, method "clip-retime") slows one clip from AVT down with one ffmpeg command
+// (clipRetimeCommand: mci in-betweens, blended or repeated frames) to exactly the expected count of frames.
 //
 // AVT_BLENDER is optional. Unset, the worker uses the highest versioned
 // /Applications/Blender*.app (the Studio has "Blender 5.3.app").
@@ -33,8 +38,10 @@ import { TAKE_SYNC_METHOD, inputCacheDir, runTakeSync } from "./takeSync.mjs";
 import { dirBytes, markKept, removeJobDir, sweepLimits, sweepScratch } from "./scratchCleanup.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
 import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
-import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, runShotGuide } from "./shotGuideJob.mjs";
+import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, SHOT_GUIDE_PROPS_CAN, runShotGuide } from "./shotGuideJob.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, runMaskIn } from "./maskInJob.mjs";
+import { TAKE_MATTE_CAN, TAKE_MATTE_METHOD, runTakeMatte } from "./takeMatte.mjs";
+import { CLIP_RETIME_CAN, CLIP_RETIME_METHOD, runClipRetime } from "./clipRetime.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
@@ -371,7 +378,11 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // "mask_in": this worker has mask_in.py, mask_in_comp.py and maskInJob.mjs. AVT hands a mask-in only to a worker that says so.
 // "shot_guide_leave_out": its guide check reads set.leave_out, and shot_guide.py draws the set without those objects.
 // AVT hands a guide whose spec carries set.leave_out, or a mask-in through such a guide, only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN];
+// "shot_guide_props": its guide check reads props, and shot_guide.py builds and keys them. AVT hands a guide whose spec
+// carries props, or a mask-in through such a guide, only to a worker that says so.
+// "take_matte": this worker has takeMatte.mjs and take_matte.py. AVT hands a take matte only to a worker that says so.
+// "clip_retime": this worker has clipRetime.mjs. AVT hands a clip retime only to a worker that says so.
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_PROPS_CAN, TAKE_MATTE_CAN, CLIP_RETIME_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
@@ -487,6 +498,8 @@ export async function pollOnce({
   setBuild = runSetBuild,
   shotGuide = runShotGuide,
   maskIn = runMaskIn,
+  takeMatte = runTakeMatte,
+  clipRetime = runClipRetime,
   songFor = fetchSong,
   songCopyOf = songReviewCopy,
   songCopyDeadlineMs = SONG_COPY_DEADLINE_MS,
@@ -537,6 +550,47 @@ export async function pollOnce({
       const s = body.sync;
       await say("done", { progress: 1, detail: `offset ${Number(s.offsetSeconds).toFixed(4)} s, drift ${Number(s.driftPpm).toFixed(1)} ppm${s.confident ? "" : ", NOT confident"}${done?.stored === false ? `; not stored: ${done.note ?? ""}` : ""}` });
       return { id: render.id, ok: true };
+    }
+    // A take's matte is made from the take alone: SAM 3 for the first frame, MatAnyone2 for every frame, in the
+    // matting venv. No Blender, no song. Its four files go up to the links the claim signed.
+    if (methodId === TAKE_MATTE_METHOD) {
+      try {
+        const body = await takeMatte(claim, {
+          say,
+          spawnImpl,
+          ffmpeg,
+          ffprobe,
+          workDir,
+          uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : (url, file, contentType) => uploadSigned(url, file, fetch, sha256File, contentType),
+        });
+        clearInterval(beat);
+        const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+        await say("done", { progress: 1, detail: typeof done?.words === "string" ? done.words.slice(0, 600) : "matte filed" });
+        return { id: render.id, ok: true };
+      } finally {
+        // the decoded alpha frames and the matte are in this job's own folder, and go once they are uploaded
+        dropWorkDir();
+      }
+    }
+    // A clip retime is one ffmpeg command on one clip from AVT. No Blender, no song. Its four files go up to the links
+    // the claim signed.
+    if (methodId === CLIP_RETIME_METHOD) {
+      try {
+        const body = await clipRetime(claim, {
+          say,
+          spawnImpl,
+          ffmpeg,
+          ffprobe,
+          workDir,
+          uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : (url, file, contentType) => uploadSigned(url, file, fetch, sha256File, contentType),
+        });
+        clearInterval(beat);
+        const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+        await say("done", { progress: 1, detail: typeof done?.words === "string" ? done.words.slice(0, 600) : "retime filed" });
+        return { id: render.id, ok: true };
+      } finally {
+        dropWorkDir();
+      }
     }
     // A front-view relief is measured from his takes: no Blender. Its one file is a report sheet, a JPEG, not a review clip.
     if (methodId === SUBJECT_3D_METHOD) {

@@ -43,6 +43,9 @@ def closed(faces):
     return all(count == 1 and edges.get((b, a)) == 1 for (a, b), count in edges.items())
 
 
+UPRIGHT = ("standing", "seated_cross_legged")
+
+
 class Keys(unittest.TestCase):
     def test_a_value_is_the_keys_own_at_a_key_and_held_outside_them(self):
         frames, values = [5, 10, 20], [(0.0, 1.0), (10.0, 3.0), (-4.0, 3.0)]
@@ -211,7 +214,7 @@ class People(unittest.TestCase):
                 self.assertGreater(volume(verts, faces), 0.0, f"{pose} {name}")
 
     def test_the_figure_reads_from_every_side_and_shows_which_way_it_faces(self):
-        for pose in GG.POSES:
+        for pose in UPRIGHT:
             parts = dict((name, verts) for name, verts, _f in GG.stand_in_parts(pose, 1.8))
             lo, hi = GG.parts_box(GG.stand_in_parts(pose, 1.8))
             # real depth as well as width: not a flat cut-out
@@ -461,13 +464,13 @@ class CameraHeld(unittest.TestCase):
         self.assertEqual(GG.check_guide(guide(frames=GG.MAX_FRAMES)), (480, 0))
         self.assertEqual(GG.check_guide(guide(camera={"keys": [{}] * GG.MAX_KEYS})), (25, 0))
         people = [{"name": "p%d" % i, "kind": "stand_in", "at": [i, 0, 0]} for i in range(GG.MAX_PEOPLE)]
-        self.assertEqual(GG.check_guide(guide(people=people)), (25, 12))
+        self.assertEqual(GG.check_guide(guide(people=people)), (25, GG.MAX_PEOPLE))
         self.assertEqual(GG.check_guide(guide(people=[{"name": "him", "kind": "take_card"}, {"name": "guard", "kind": "stand_in"}])), (25, 2))
         path = [{"frame": i + 1, "at": [i, 0, 0]} for i in range(GG.MAX_PATH_KEYS)]
         self.assertEqual(GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path}])), (200, 1))
         with self.assertRaises(ValueError):
             GG.check_guide(guide(frames=200, people=[{"name": "walker", "kind": "stand_in", "path": path + [{"frame": 150, "at": [0, 0, 0]}]}]))
-        self.assertEqual((GG.MAX_KEYS, GG.MAX_PEOPLE, GG.MAX_PATH_KEYS, GG.FPS), (120, 12, 120, 24))
+        self.assertEqual((GG.MAX_KEYS, GG.MAX_PEOPLE, GG.MAX_PATH_KEYS, GG.FPS), (120, 60, 120, 24))
         for bad in ({"camera": "wide"}, {"camera": {"keys": "two"}}, {"camera": {}}, {"people": "him"}, {"people": ["him"]}, {"people": [{"name": 5, "kind": "stand_in"}]},
                     {"people": [{"kind": "stand_in"}]}, {"people": [{"name": "a"}]}):
             with self.assertRaises(ValueError, msg=str(bad)):
@@ -522,6 +525,23 @@ class PeopleHeld(unittest.TestCase):
                 if not (pose == "seated_cross_legged" and name in ("shin_left", "foot_left")):
                     self.assertGreater(low[0][0] + low[1][0], 0.0, msg=f"{pose} {name}: the left side is on +X")
 
+    def test_a_lying_figure_is_the_standing_one_laid_face_down_along_its_heading(self):
+        for h in (1.5, 1.8):
+            lying = dict((name, verts) for name, verts, _f in GG.stand_in_parts("lying", h))
+            lo, hi = GG.parts_box(GG.stand_in_parts("lying", h))
+            self.assertAlmostEqual(lo[2], 0.0, places=9)
+            self.assertLess(hi[2], 0.25 * h)
+            # head toward -Y (the way it faces), feet toward +Y, its middle on the origin
+            self.assertAlmostEqual(lo[1], -h / 2.0, places=9)
+            self.assertAlmostEqual(hi[1], h / 2.0 + 0.0, delta=0.002 * h)
+            self.assertLess(max(v[1] for v in lying["head"]), min(v[1] for v in lying["foot_left"]))
+            # face down: the nose is under the head
+            self.assertLess(min(v[2] for v in lying["nose"]), min(v[2] for v in lying["head"]))
+            # the same width as the standing figure, left still on +X
+            standing = GG.parts_box(GG.stand_in_parts("standing", h))
+            self.assertAlmostEqual(lo[0], standing[0][0], places=9)
+            self.assertAlmostEqual(hi[0], standing[1][0], places=9)
+
     def test_a_figure_stays_inside_a_persons_reach(self):
         h = 1.7
         standing = GG.parts_box(GG.stand_in_parts("standing", h))
@@ -533,7 +553,7 @@ class PeopleHeld(unittest.TestCase):
         for got, want in zip(seated[0] + seated[1], (-0.240 * h, -0.243 * h, 0.0, 0.240 * h, 0.060 * h, 0.52 * h)):
             self.assertAlmostEqual(got, want, delta=0.002 * h)
         # no part is wider than a crossed shin or longer than a leg, and every part has a size
-        for pose in GG.POSES:
+        for pose in UPRIGHT:
             for name, verts, faces in GG.stand_in_parts(pose, h):
                 low, high = GG.parts_box([(name, verts, faces)])
                 size = [high[k] - low[k] for k in range(3)]
@@ -751,6 +771,76 @@ class LeavesOut(unittest.TestCase):
     def test_the_sentence_says_what_was_left_out_and_how_many_objects_that_was(self):
         self.assertEqual(GG.left_out_words({"names": ["cushion"], "objects": 2}), "Left out of this render, as the guide asks: cushion. That is 2 drawn objects fewer than the plan lays out. The plan is not changed.")
         self.assertEqual(GG.left_out_words({"names": ["rock", "wall"], "objects": 1}), "Left out of this render, as the guide asks: rock, wall. That is 1 drawn object fewer than the plan lays out. The plan is not changed.")
+
+
+class Props(unittest.TestCase):
+    """A prop: a plain solid standing on the centre of its bottom face, still or moving along its keys."""
+
+    BOOK = {"name": "book", "kind": "box", "size": [0.16, 0.24, 0.04], "colour": [0.4, 0.2, 0.1],
+            "path": [{"frame": 5, "at": [0, 0, 1.2]}, {"frame": 13, "at": [0.2, 0, 1.2], "rotate": [0, 20, 0]}, {"frame": 25, "at": [0.5, 0.1, 0], "rotate": [0, 0, 40]}]}
+
+    def test_a_box_and_a_cylinder_stand_on_the_centre_of_their_bottom_face_like_a_plan_box(self):
+        verts, faces = GG.prop_mesh(self.BOOK)
+        self.assertEqual((verts, faces), G.box_mesh([0.16, 0.24, 0.04]))
+        self.assertTrue(closed(faces))
+        self.assertAlmostEqual(volume(verts, faces), 0.16 * 0.24 * 0.04, places=9)
+        self.assertEqual(min(v[2] for v in verts), 0.0)
+        self.assertAlmostEqual(sum(v[0] for v in verts) / len(verts), 0.0, places=12)
+        can = GG.prop_mesh({"name": "can", "kind": "cylinder", "radius": 0.05, "height": 0.12, "at": [0, 0, 0]})
+        self.assertTrue(closed(can[1]))
+        self.assertEqual((min(v[2] for v in can[0]), max(v[2] for v in can[0])), (0.0, 0.12))
+
+    def test_a_still_prop_is_the_same_on_every_frame(self):
+        still = {"name": "cup", "kind": "box", "size": [0.1, 0.1, 0.1], "at": [1, 2, 0.8], "rotate": [0, 0, 30]}
+        self.assertEqual(GG.prop_track(still, 4), [(1.0, 2.0, 0.8, 0.0, 0.0, 30.0)] * 4)
+        self.assertEqual(GG.prop_track({**still, "rotate": None}, 2)[0][3:], (0.0, 0.0, 0.0))
+
+    def test_a_linear_path_is_held_outside_its_keys_and_a_straight_line_between_them(self):
+        track = GG.prop_track(self.BOOK, 30)
+        self.assertEqual(track[0], (0.0, 0.0, 1.2, 0.0, 0.0, 0.0))        # frame 1: held at the first key (frame 5)
+        self.assertEqual(track[4], (0.0, 0.0, 1.2, 0.0, 0.0, 0.0))
+        for k, want in enumerate((0.1, 0.0, 1.2, 0.0, 10.0, 0.0)):         # frame 9: half way to the key on 13
+            self.assertAlmostEqual(track[8][k], want, places=9)
+        self.assertEqual(track[24], (0.5, 0.1, 0.0, 0.0, 0.0, 40.0))
+        self.assertEqual(track[29], track[24])                              # held after the last key
+        self.assertIsNone(GG.prop_keys(self.BOOK, 30)["keys"][1]["left"])
+
+    def test_a_smooth_paths_bezier_handles_draw_the_very_curve_along_draws(self):
+        smooth = dict(self.BOOK, interpolation="smooth")
+        keyed = GG.prop_keys(smooth, 30)
+        track = GG.prop_track(smooth, 30)
+        self.assertTrue(keyed["smooth"])
+        keys = keyed["keys"]
+        for a, b in zip(keys, keys[1:]):
+            for frame in range(a["frame"] + 1, b["frame"]):
+                t = (frame - a["frame"]) / (b["frame"] - a["frame"])
+                for k in range(6):
+                    # the handles are a third of the way along: x is linear in t, so the value is the cubic at t
+                    (lx, p1), (rx, p2) = a["right"][k], b["left"][k]
+                    self.assertAlmostEqual(lx, a["frame"] + (b["frame"] - a["frame"]) / 3.0)
+                    self.assertAlmostEqual(rx, b["frame"] - (b["frame"] - a["frame"]) / 3.0)
+                    p0, p3 = a["value"][k], b["value"][k]
+                    cubic = (1 - t) ** 3 * p0 + 3 * (1 - t) ** 2 * t * p1 + 3 * (1 - t) * t ** 2 * p2 + t ** 3 * p3
+                    self.assertAlmostEqual(cubic, track[frame - 1][k], places=9)
+        # it starts and ends at rest: the end handles are level
+        self.assertEqual([v for _f, v in keys[0]["right"]], list(keys[0]["value"]))
+        self.assertEqual([v for _f, v in keys[-1]["left"]], list(keys[-1]["value"]))
+
+    def test_a_bad_prop_is_refused_in_a_sentence_that_names_it(self):
+        for prop, words in (({**self.BOOK, "at": [0, 0, 0]}, "book: it gives at or rotate and a path"),
+                            ({**self.BOOK, "path": self.BOOK["path"][:1]}, "book: a path needs at least two keys"),
+                            ({**self.BOOK, "interpolation": "bouncy"}, "book: its interpolation"),
+                            ({**self.BOOK, "size": [0.001, 1, 1]}, "book: size is outside"),
+                            ({"name": "can", "kind": "cylinder", "radius": 50, "height": 1, "at": [0, 0, 0]}, "can: radius is outside")):
+            with self.assertRaises(ValueError) as caught:
+                GG.prop_mesh(prop)
+                GG.prop_track(prop, 30)
+            self.assertIn(words, str(caught.exception))
+        with self.assertRaisesRegex(ValueError, "two props are named"):
+            GG.check_guide(guide(props=[self.BOOK, dict(self.BOOK, name="BOOK")]))
+        with self.assertRaisesRegex(ValueError, "at most 12"):
+            GG.check_guide(guide(props=[dict(self.BOOK, name=f"b{i}") for i in range(13)]))
+        self.assertEqual(GG.check_guide(guide(props=[self.BOOK])), (25, 0))
 
 
 if __name__ == "__main__":

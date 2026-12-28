@@ -22,6 +22,8 @@ export type OmniVideoRequest = {
   endLookId?: string | null;
   startAssetId?: string | null;
   endAssetId?: string | null;
+  videoAssetId?: string | null;
+  referenceAssetIds?: string[];
   aspectRatio: OmniAspect;
   resolution: OmniResolution;
   duration: number;

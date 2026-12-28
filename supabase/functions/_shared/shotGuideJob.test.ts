@@ -18,9 +18,11 @@ import {
   SHOT_GUIDE_CAN,
   SHOT_GUIDE_LEAVE_OUT_CAN,
   SHOT_GUIDE_METHOD,
+  SHOT_GUIDE_PROPS_CAN,
   acceptShotGuide,
   guideAlreadyFiled,
   guideCarriesLeaveOut,
+  guideCarriesProps,
   guideLeavesOut,
   guideMatchesJob,
   isShotGuide,
@@ -34,7 +36,7 @@ import {
 } from "./shotGuideJob.ts";
 import { GUIDE_METHOD, GUIDE_SONG_COPY_NOTE, SONG_COPY_METHODS, songCopyNote, takesSongCopy } from "./craneSong.ts";
 // the spec and the report a render of it would write, shared with the worker's own tests
-import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes, leavingOut } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideProps, guideSpec, guideTakes, leavingOut, withProps } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 import { EDIT_MEDIA_BUCKETS, bucketOfStoredAsset } from "./editMedia.ts";
 
 type Rec = Record<string, unknown>;
@@ -207,6 +209,55 @@ describe("what a guide leaves out of its set, when the job is claimed", () => {
     // a mask-in's claim: only the worker's `can`. The names are never held to a plan there
     expect(api).toMatch(/if \(guideCarriesLeaveOut\(from\.spec\) && !\(Array\.isArray\(body\.can\) && body\.can\.includes\(SHOT_GUIDE_LEAVE_OUT_CAN\)\)\) \{\s*return await stop\("This mask-in's guide carries a list of set objects to leave out \(set\.leave_out\), and the Studio worker is older than that field\. Update the worker on the Studio \(pull and restart\), then queue the mask-in again\."\);/);
     expect(api.match(/guideLeavesOut\(/g)).toHaveLength(1);
+  });
+});
+
+describe("a guide with props, when the job is claimed and when its render comes back", () => {
+  it("carries the field only when the spec has it, an empty list included", () => {
+    expect(guideCarriesProps(guideSpec())).toBe(false);
+    expect(guideCarriesProps(withProps([]))).toBe(true);
+    expect(guideCarriesProps(withProps())).toBe(true);
+  });
+
+  it("the worker API hands such a guide, and a mask-in through one, only to a worker that knows the field", () => {
+    expect(SHOT_GUIDE_PROPS_CAN).toBe("shot_guide_props");
+    const api = readFileSync("supabase/functions/edit-render-worker-api/index.ts", "utf8");
+    expect(api).toMatch(/if \(guideCarriesProps\(bound\.spec\) && !\(Array\.isArray\(body\.can\) && body\.can\.includes\(SHOT_GUIDE_PROPS_CAN\)\)\) \{\s*return await stop\("This guide carries props/);
+    expect(api).toMatch(/if \(guideCarriesProps\(from\.spec\) && !\(Array\.isArray\(body\.can\) && body\.can\.includes\(SHOT_GUIDE_PROPS_CAN\)\)\) \{\s*return await stop\("This mask-in's guide carries props/);
+  });
+
+  it("keeps each prop where the scene held it, a moving one's place and turn on every frame, and a guide with none keeps the report it kept", () => {
+    const spec = withProps();
+    const got = acceptShotGuide(sent(spec), spec);
+    if (!got.ok) throw new Error(got.error);
+    const kept = got.value.report as any;
+    expect(kept.props.map((p: Rec) => [p.name, p.kind, p.moves])).toEqual([["book", "box", true], ["stack", "box", false]]);
+    expect(kept.props[0]).toMatchObject({ at: [0.2, 0.3, 1.25], interpolation: "linear", keys: 3, drawn: "a plain solid in a flat colour: layout only" });
+    expect(kept.props[0].track).toHaveLength(12);
+    expect(kept.props[0].track[9]).toEqual([0.6, 0.1, 0, 0, 0, 40]);
+    expect(kept.props[1]).toEqual({ name: "stack", kind: "box", at: [0.2, 0.3, 1.09], rotate: [0, 0, 5], moves: false, drawn: "a plain solid in a flat colour: layout only" });
+    // the worker's own words are not kept
+    expect("worst_at_error" in kept.props[0]).toBe(false);
+    const plain = acceptShotGuide(sent(guideSpec()), guideSpec());
+    if (!plain.ok) throw new Error(plain.error);
+    expect("props" in (plain.value.report as any)).toBe(false);
+    expect(got.value.warnings).toEqual(plain.value.warnings);
+    const empty = withProps([]);
+    const none = acceptShotGuide(sent(empty), empty);
+    if (!none.ok) throw new Error(none.error);
+    expect(none.value.report).toEqual(plain.value.report);
+  });
+
+  it("refuses a report whose props are not the guide's, or not where its keys put them", () => {
+    const spec = withProps();
+    expect(errorOf(changed((r) => delete r.props, spec), spec)).toBe("the report has no props and the guide names 2: this is not a render of this guide. Update the worker on the Studio (pull and restart), then queue the guide again.");
+    expect(errorOf(changed((r) => r.props.pop(), spec), spec)).toBe("the report has 1 props; the guide names 2");
+    expect(errorOf(sent(spec), guideSpec())).toBe("the report has 2 props; the guide names 0");
+    expect(errorOf(changed((r) => r.props.reverse(), spec), spec)).toBe("the report's prop 1 is not the guide's book (box)");
+    expect(errorOf(changed((r) => (r.props[1].at = [0.2, 0.3, 1.2]), spec), spec)).toBe("the prop stack is not where the guide puts it on frame 1");
+    expect(errorOf(changed((r) => r.props[0].track.pop(), spec), spec)).toBe("the prop book: the report does not give its place and turn on every frame");
+    expect(errorOf(changed((r) => (r.props[0].track[5] = [0.35, 0.3, 1.1, 0, 25, 0]), spec), spec)).toBe("the prop book is not on the guide's path key at frame 6");
+    expect(guideProps()).toHaveLength(2);
   });
 });
 

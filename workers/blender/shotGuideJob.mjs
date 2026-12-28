@@ -47,6 +47,12 @@ export const SHOT_GUIDE_CAN = "shot_guide";
  * worker that says this: an older worker's check refuses the field.
  */
 export const SHOT_GUIDE_LEAVE_OUT_CAN = "shot_guide_leave_out";
+/**
+ * Said in `can` as well: this worker's code reads a guide's props (plain solids, still or keyed along a path), and
+ * shot_guide.py builds and keys them. AVT hands a guide whose spec carries props, or a mask-in through such a guide,
+ * only to a worker that says this: an older worker's check refuses the field.
+ */
+export const SHOT_GUIDE_PROPS_CAN = "shot_guide_props";
 export const SHOT_GUIDE_TIMEOUT_MS = 90 * 60 * 1000;
 export const GUIDE_REPORT_MAX_BYTES = 2 * 1024 * 1024;
 /** A take frame's longer side, at most (allowlist.mjs): a file that says more is refused before a frame is decoded. */

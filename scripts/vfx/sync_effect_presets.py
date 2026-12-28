@@ -48,6 +48,13 @@ def _schema(params: dict) -> dict:
     return {"type": "object", "additionalProperties": True, "required": [], "properties": properties}
 
 
+FIRE_SIM_PARAMS = {
+    "camera": "object", "emitters": "array", "floor_z": "number", "wind": "array", "quality": "string",
+    "light": "object", "seed": "integer", "height_m": "number", "frames": "integer", "grain": "string",
+    "matte": "boolean",
+}
+
+
 def catalog_rows() -> list[dict]:
     rows = []
     effect_slugs = set(library.EFFECTS)
@@ -60,6 +67,16 @@ def catalog_rows() -> list[dict]:
             "params_schema": _schema(spec.get("params") or {}),
             "params_defaults": {},
         })
+    # a real gas simulation, not a frame function: it runs Blender (scripts/vfx/fire_sim_job.py)
+    rows.append({
+        "slug": "fire_sim",
+        "name": "fire sim",
+        "family": "effect",
+        "code_ref": "scripts/vfx/fire_sim_job.py:run",
+        "params_schema": {"type": "object", "additionalProperties": False, "required": ["camera", "emitters"],
+                          "properties": {key: {"type": kind} for key, kind in FIRE_SIM_PARAMS.items()}},
+        "params_defaults": {},
+    })
     for name in recipes.RECIPES:
         slug = name if name not in effect_slugs else f"recipe_{name}"
         rows.append({

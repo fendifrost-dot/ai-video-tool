@@ -12,12 +12,15 @@
 //   referenceAssetIds (up to 6)         reference-to-video (not with a start frame)
 //   continueFromJobId                   extends an earlier Omni job of this project from its end
 //                                       (3 to 10 s a turn, 30 s in all)
+//   videoAssetId                        video-to-video edit of that project clip (3 to 15 s;
+//                                       source at most 15 s and 15 MB). Optional reference
+//                                       images. Not with a start/end frame or a continuation.
 // To continue from a clip of another model, send its last frame as the start image and name the
 // clip in continuesAssetId; the job records it.
 //
-// dryRun: true checks every asset and the earlier job, returns the exact request (images shown
-// by their asset id), the price, whether Control Center and Frost_Gemini are set, and the model
-// confirmation. It signs nothing, writes nothing and calls Google for nothing.
+// dryRun: true checks every asset and the earlier job, returns the exact request (images and the
+// source video shown by their asset id), the price, whether Control Center and Frost_Gemini are
+// set, and the model confirmation. It signs nothing, writes nothing and calls Google for nothing.
 // A paid call is refused (MODEL_NOT_CONFIRMED) until Fendi has confirmed gemini-omni-1.2-flash
 // for the project or the shot. A Veo confirmation does not count.
 //
@@ -29,7 +32,7 @@
 //   { projectId, prompt, model: "gemini-omni-1.2-flash", shotId?, aspectRatio?: "9:16" | "16:9",
 //     resolution?: "360p" | "720p" | "1080p" | "4k", duration?: 3..15 (default 8),
 //     startAssetId?, lookId?, endAssetId?, endLookId?, referenceAssetIds?, continueFromJobId?,
-//     continuesAssetId?, dryRun? }
+//     continuesAssetId?, videoAssetId?, dryRun? }
 //
 // Auth: user JWT. Secrets: SUPABASE_URL, SUPABASE_ANON_KEY, CONTROL_CENTER_URL, AVT_PROXY_KEY.
 
@@ -46,14 +49,23 @@ import {
   buildOmniBody,
   interactionIdOf,
   isOmniJobId,
+  OMNI_VIDEO_MAX_BYTES,
   planOmniVideo,
   type OmniImage,
   type OmniPlan,
+  type OmniVideo,
+  type OmniVideoMime,
 } from "../_shared/geminiOmni.ts";
-import { probeOmniKey, submitOmniVideo } from "../_shared/geminiOmniClient.ts";
+import { fetchOmniVideo, probeOmniKey, submitOmniVideo } from "../_shared/geminiOmniClient.ts";
 import { controlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { fetchStartFrame } from "../_shared/vertexVeoClient.ts";
-import { isStartImage, readOmniRequest, secondsOfOmniJob } from "./plan.ts";
+import {
+  isStartImage,
+  omniVideoMimeOf,
+  readOmniRequest,
+  secondsOfAsset,
+  secondsOfOmniJob,
+} from "./plan.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,6 +89,13 @@ type ImageSource = {
   lookId?: string;
   path: string;
   buckets: string[];
+};
+
+type VideoSource = {
+  assetId: string;
+  path: string;
+  buckets: string[];
+  mimeType: OmniVideoMime;
 };
 
 Deno.serve(async (req) => {
@@ -193,6 +212,61 @@ Deno.serve(async (req) => {
     });
   }
 
+  // --- a video edit: the source clip -------------------------------------------------------------------------
+  let videoSource: VideoSource | null = null;
+  if (request.videoAssetId) {
+    const { data: row, error } = await db
+      .from("project_assets")
+      .select("id, project_id, file_url, asset_type, metadata_json, duration_seconds, size_bytes")
+      .eq("id", request.videoAssetId)
+      .maybeSingle();
+    if (error) return fail(500, "asset_query_failed", error.message);
+    if (!row || row.project_id !== request.projectId) {
+      return fail(
+        404,
+        "asset_not_found",
+        `The source video ${request.videoAssetId} is not an asset on this project. Nothing was sent.`,
+      );
+    }
+    const mimeType = omniVideoMimeOf(row as never);
+    if (!row.file_url || !mimeType) {
+      return fail(
+        400,
+        "not_a_video",
+        `The source video ${request.videoAssetId} is not an MP4, QuickTime or WebM video asset. Nothing was sent.`,
+      );
+    }
+    const sizeBytes = typeof row.size_bytes === "number" ? row.size_bytes : null;
+    if (sizeBytes != null && sizeBytes > OMNI_VIDEO_MAX_BYTES) {
+      return fail(
+        400,
+        "video_too_large",
+        `The source video is over ${Math.round(OMNI_VIDEO_MAX_BYTES / 1048576)} MB. Nothing was sent.`,
+      );
+    }
+    const seconds = secondsOfAsset(row as never);
+    const again = planOmniVideo({
+      model: plan.model,
+      prompt: plan.prompt,
+      duration: plan.durationSeconds,
+      aspectRatio: plan.aspectRatio,
+      resolution: plan.resolution,
+      hasVideo: true,
+      videoInputSeconds: seconds,
+      referenceCount: request.referenceAssetIds.length,
+    });
+    if (!again.ok) return fail(400, again.error, again.detail);
+    plan = again.plan;
+    const meta = (row.metadata_json ?? {}) as { bucket?: string };
+    const preferred = typeof meta.bucket === "string" ? meta.bucket : "project-clips";
+    videoSource = {
+      assetId: row.id,
+      path: row.file_url,
+      buckets: [preferred, ...BUCKETS.filter((b) => b !== preferred)],
+      mimeType,
+    };
+  }
+
   // --- an extension: the earlier Omni job --------------------------------------------------------------------
   let previousInteractionId: string | null = null;
   let previousSeconds: number | null = null;
@@ -269,6 +343,12 @@ Deno.serve(async (req) => {
           ? marker(sources.find((s) => s.role === "end")!)
           : null,
         references: sources.filter((s) => s.role === "reference").map(marker),
+        video: videoSource
+          ? {
+              base64: `<video: asset ${videoSource.assetId}>`,
+              mimeType: videoSource.mimeType,
+            }
+          : null,
       },
       previousInteractionId,
     );
@@ -287,6 +367,7 @@ Deno.serve(async (req) => {
       shotId: request.shotId,
       continueFromJobId: request.continueFromJobId,
       continuesAssetId: request.continuesAssetId,
+      videoAssetId: request.videoAssetId,
       totalSeconds:
         previousSeconds != null ? previousSeconds + plan.durationSeconds : plan.durationSeconds,
       request: body,
@@ -297,7 +378,7 @@ Deno.serve(async (req) => {
         ? { confirmed: true, model: decided.matched }
         : { confirmed: false, detail: decided.detail },
       notes: [
-        "Mime types in this dry run are placeholders; the paid call sends each file's own JPEG or PNG type.",
+        "Mime types in this dry run are placeholders for images; the paid call sends each file's own JPEG or PNG type. A source video is shown by its asset id and sends its own MP4, QuickTime or WebM type.",
         "Omni generates audio by default and has no switch for it: say so in the prompt if you want none.",
         "Omni may cut between shots unless the prompt asks for a single continuous shot.",
       ],
@@ -341,6 +422,27 @@ Deno.serve(async (req) => {
   const endImage = fetched.find((f) => f.source.role === "end")?.image ?? null;
   const references = fetched.filter((f) => f.source.role === "reference").map((f) => f.image);
 
+  let sourceVideo: OmniVideo | null = null;
+  if (videoSource) {
+    let signedUrl: string | null = null;
+    for (const bucket of videoSource.buckets) {
+      const signed = await db.storage.from(bucket).createSignedUrl(videoSource.path, 600);
+      if (signed.data?.signedUrl) {
+        signedUrl = signed.data.signedUrl;
+        break;
+      }
+    }
+    if (!signedUrl)
+      return fail(
+        400,
+        "asset_sign_failed",
+        "The source video could not be signed. Nothing was sent.",
+      );
+    const clip = await fetchOmniVideo(signedUrl, videoSource.mimeType, fetch);
+    if (!clip.ok) return fail(400, clip.error, clip.detail);
+    sourceVideo = { base64: clip.base64, mimeType: clip.mimeType };
+  }
+
   // --- write ahead, then the paid call -----------------------------------------------------------------------
   const startSource = sources.find((s) => s.role === "start");
   const totalSeconds =
@@ -374,6 +476,7 @@ Deno.serve(async (req) => {
           end_asset_id: request.endAssetId,
           end_look_id: request.endLookId,
           reference_asset_ids: request.referenceAssetIds,
+          video_asset_id: request.videoAssetId,
           continuation: request.continueFromJobId
             ? { kind: "omni_extend", jobId: request.continueFromJobId }
             : request.continuesAssetId
@@ -398,7 +501,7 @@ Deno.serve(async (req) => {
     submitted = await submitOmniVideo(
       cc,
       plan,
-      { start: startImage, end: endImage, references },
+      { start: startImage, end: endImage, references, video: sourceVideo },
       previousInteractionId,
       {
         avt_user_id: userId,

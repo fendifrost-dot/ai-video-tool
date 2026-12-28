@@ -1,7 +1,13 @@
 // omni-video, pure half: reading the request into a checked plan. index.ts does the database,
 // the image bytes and the paid call.
 
-import { planOmniVideo, type OmniPlan, type PlanFail } from "../_shared/geminiOmni.ts";
+import {
+  isOmniVideoMime,
+  planOmniVideo,
+  type OmniPlan,
+  type OmniVideoMime,
+  type PlanFail,
+} from "../_shared/geminiOmni.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,6 +26,8 @@ export type OmniRequest = {
   continueFromJobId: string | null;
   /** The clip this one follows, when the start frame is that clip's last frame. Recorded on the job only. */
   continuesAssetId: string | null;
+  /** Source clip for video_edit, a project_assets video. */
+  videoAssetId: string | null;
   dryRun: boolean;
 };
 
@@ -50,6 +58,7 @@ export function readOmniRequest(
     "endLookId",
     "continueFromJobId",
     "continuesAssetId",
+    "videoAssetId",
   ]) {
     const read = optionalUuid(input[name], name);
     if (!read.ok) return read;
@@ -95,6 +104,23 @@ export function readOmniRequest(
     return { ok: false, error: "invalid_dry_run", detail: "dryRun must be true or false" };
   }
   const hasStart = !!(startAssetId || fields.lookId);
+  const hasEnd = !!(fields.endAssetId || fields.endLookId);
+  const hasVideo = !!fields.videoAssetId;
+  if (hasVideo && (hasStart || hasEnd)) {
+    return {
+      ok: false,
+      error: "video_edit_with_frames",
+      detail: "A video edit takes the source clip, not a start or end frame. Nothing was sent.",
+    };
+  }
+  if (hasVideo && (fields.continueFromJobId || fields.continuesAssetId)) {
+    return {
+      ok: false,
+      error: "video_edit_with_extend",
+      detail:
+        "A video edit and a continuation are different turns. Send videoAssetId or continueFromJobId / continuesAssetId, not both. Nothing was sent.",
+    };
+  }
   const planned = planOmniVideo({
     model: input.model,
     modelVariant: input.modelVariant,
@@ -103,9 +129,10 @@ export function readOmniRequest(
     aspectRatio: input.aspectRatio,
     resolution: input.resolution,
     hasStart,
-    hasEnd: !!(fields.endAssetId || fields.endLookId),
+    hasEnd,
     referenceCount: referenceAssetIds.length,
     continues: !!fields.continueFromJobId,
+    hasVideo,
   });
   if (!planned.ok) return planned;
   return {
@@ -121,6 +148,7 @@ export function readOmniRequest(
       referenceAssetIds,
       continueFromJobId: fields.continueFromJobId,
       continuesAssetId: fields.continuesAssetId,
+      videoAssetId: fields.videoAssetId,
       dryRun: input.dryRun === true,
     },
   };
@@ -147,4 +175,52 @@ export function isStartImage(row: {
   if (/\.(mp4|mov|webm|m4v)$/i.test(path)) return false;
   if (/\.(png|jpe?g)$/i.test(path)) return true;
   return (row.asset_type ?? "").includes("image");
+}
+
+const VIDEO_EXT: Record<string, OmniVideoMime> = {
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm",
+};
+
+/** The source clip's type, or null when the row is not an Omni video_edit input. */
+export function omniVideoMimeOf(row: {
+  asset_type?: string | null;
+  file_url?: string | null;
+  metadata_json?: { mime_type?: string } | null;
+}): OmniVideoMime | null {
+  const mime = (row.metadata_json?.mime_type ?? "").split(";")[0].trim().toLowerCase();
+  if (mime.startsWith("image/")) return null;
+  if (isOmniVideoMime(mime)) return mime;
+  const path = row.file_url ?? "";
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase() ?? "";
+  if (VIDEO_EXT[ext]) return VIDEO_EXT[ext];
+  if ((row.asset_type ?? "").includes("video") && !mime) return "video/mp4";
+  return null;
+}
+
+export function isOmniVideo(row: {
+  asset_type?: string | null;
+  file_url?: string | null;
+  metadata_json?: { mime_type?: string } | null;
+}): boolean {
+  return omniVideoMimeOf(row) != null;
+}
+
+/** Seconds on the asset row or in its metadata, when recorded. */
+export function secondsOfAsset(row: {
+  duration_seconds?: number | null;
+  metadata_json?: { duration_seconds?: unknown } | null;
+}): number | null {
+  if (
+    typeof row.duration_seconds === "number" &&
+    Number.isFinite(row.duration_seconds) &&
+    row.duration_seconds > 0
+  )
+    return row.duration_seconds;
+  const meta = row.metadata_json?.duration_seconds;
+  if (typeof meta === "number" && Number.isFinite(meta) && meta > 0) return meta;
+  if (typeof meta === "string" && meta.trim() && Number.isFinite(Number(meta)) && Number(meta) > 0)
+    return Number(meta);
+  return null;
 }

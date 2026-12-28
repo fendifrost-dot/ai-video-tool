@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { OMNI_MODEL } from "../_shared/geminiOmni.ts";
-import { isStartImage, readOmniRequest, secondsOfOmniJob } from "./plan.ts";
+import {
+  isOmniVideo,
+  isStartImage,
+  omniVideoMimeOf,
+  readOmniRequest,
+  secondsOfAsset,
+  secondsOfOmniJob,
+} from "./plan.ts";
 
 const P = "92a16eea-2042-4fe9-80cd-394ef31ca221";
 const A = "ecb4f589-8607-49a6-8cb3-145f2e286df6";
@@ -105,6 +112,54 @@ describe("readOmniRequest", () => {
       plan: { mode: "reference_to_video", images: { references: 2 } },
     });
   });
+
+  it("reads a video_edit request", () => {
+    const out = readOmniRequest({ ...base, videoAssetId: A, durationSeconds: 12, dryRun: true });
+    expect(out).toMatchObject({
+      ok: true,
+      plan: { mode: "video_edit", video: true, durationSeconds: 12 },
+      request: { videoAssetId: A, dryRun: true, startAssetId: null },
+    });
+  });
+
+  it("allows reference images on a video edit", () => {
+    const out = readOmniRequest({ ...base, videoAssetId: A, referenceAssetIds: [B] });
+    expect(out).toMatchObject({
+      ok: true,
+      plan: { mode: "video_edit", images: { references: 1 } },
+    });
+  });
+
+  it("refuses a video edit mixed with frames or a continuation", () => {
+    expect(readOmniRequest({ ...base, videoAssetId: A, startAssetId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: A, assetId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: A, lookId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: A, endAssetId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_frames",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: A, continueFromJobId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_extend",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: A, continuesAssetId: B })).toMatchObject({
+      ok: false,
+      error: "video_edit_with_extend",
+    });
+    expect(readOmniRequest({ ...base, videoAssetId: "nope" })).toMatchObject({
+      ok: false,
+      error: "bad_videoAssetId",
+    });
+  });
 });
 
 describe("secondsOfOmniJob", () => {
@@ -123,5 +178,28 @@ describe("isStartImage", () => {
     expect(isStartImage({ metadata_json: { mime_type: "video/mp4" }, file_url: "a.png" })).toBe(
       false,
     );
+  });
+});
+
+describe("isOmniVideo", () => {
+  it("takes MP4, QuickTime and WebM, not images", () => {
+    expect(isOmniVideo({ file_url: "a/b.mp4" })).toBe(true);
+    expect(omniVideoMimeOf({ file_url: "a/b.mov" })).toBe("video/quicktime");
+    expect(omniVideoMimeOf({ metadata_json: { mime_type: "video/webm" } })).toBe("video/webm");
+    expect(isOmniVideo({ file_url: "a/b.png" })).toBe(false);
+    expect(isOmniVideo({ metadata_json: { mime_type: "image/jpeg" }, file_url: "a.mp4" })).toBe(
+      false,
+    );
+    expect(
+      isOmniVideo({ metadata_json: { mime_type: "video/x-msvideo" }, file_url: "a.avi" }),
+    ).toBe(false);
+  });
+});
+
+describe("secondsOfAsset", () => {
+  it("reads the row, then metadata", () => {
+    expect(secondsOfAsset({ duration_seconds: 7.2 })).toBe(7.2);
+    expect(secondsOfAsset({ metadata_json: { duration_seconds: 4 } })).toBe(4);
+    expect(secondsOfAsset({})).toBeNull();
   });
 });

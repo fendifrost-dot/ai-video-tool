@@ -6,7 +6,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes, leavingOut } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
+import { MATTE_ID, MATTE_SHA, SET_ID, SHOT_ID, TAKE_ID, TAKE_SHA, guideReport, guideSpec, guideTakes, leavingOut, withProps } from "../../../workers/blender/__fixtures__/shotGuideReport.mjs";
 import { SIGN_TTL_SECONDS } from "../_shared/editMedia.ts";
 import { songCopyPath } from "../_shared/craneSong.ts";
 import { shotGuidePaths } from "../_shared/shotGuideJob.ts";
@@ -398,6 +398,21 @@ describe("a shot guide is claimed", () => {
     const old = fakeDb(world({ shot_guides: [guideRow({ spec: leavingOut(["throne"], copy(spec)) })] }));
     expect((await claim(old)).body).toEqual({ ok: true, render: null, skipped: JOB });
     expect(job(old).error).toMatch(/^the guide leaves out "throne"/);
+  });
+
+  it("is handed a guide with props only by a worker that says it knows them: an empty list too", async () => {
+    const KNOWS = ["shot_guide", "shot_guide_props"];
+    for (const props of [withProps(undefined, copy(spec)).props, []]) {
+      for (const can of [["shot_guide"], ["shot_guide", "shot_guide_leave_out", "mask_in"]]) {
+        const db = fakeDb(world({ shot_guides: [guideRow({ spec: withProps(props, copy(spec)) })] }));
+        expectStopped(db, await claim(db, can), "This guide carries props (plain solids that stand or move along a path) and the Studio worker is older than that field. Update the worker on the Studio (pull and restart), then queue the guide again.");
+        expect([db.signedReads, db.signedUploads]).toEqual([[], []]);
+      }
+      const db = fakeDb(world({ shot_guides: [guideRow({ spec: withProps(props, copy(spec)) })] }));
+      const got = await claim(db, KNOWS);
+      expect(got.body).toMatchObject({ ok: true, render: { id: JOB }, guide: { id: GUIDE } });
+      expect(got.body.guide.spec.props).toEqual(props);
+    }
   });
 
   it("is not handed, when its spec carries the list, to a worker that does not say it knows the field", async () => {

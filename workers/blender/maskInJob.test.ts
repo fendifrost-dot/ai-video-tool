@@ -1592,3 +1592,91 @@ describe.skipIf(!hasAll)("a mask-in matched to the scene with his take relit, fo
     expect(edge.acceptMaskIn(body.maskIn, spec, { ...held, sun: { elevation: 45, azimuth: 250 } })).toMatchObject({ ok: false });
   });
 });
+
+describe("what a claim hands a mask-in with an occluder, and the command it runs", () => {
+  const OCC_ID = "00000000-0000-4000-8000-0000000000e1";
+  const OCC_SHA = "e1".repeat(32);
+  const asked = { occluder: { matte_asset_id: OCC_ID } };
+  const claim = (over: Rec = {}) => ({ ...claimOf(), maskIn: { id: "m1", plateAssetId: PLATE_ID, options: asked }, ...over });
+
+  it("is the matte the options name, signed from this project's Storage", () => {
+    const got = maskInInputs(claim({ occluder: handed("occluder", OCC_ID, OCC_SHA, "table_matte.mp4") }), HOST) as Rec;
+    expect(got).toMatchObject({ ok: true, occluder: { assetId: OCC_ID, role: "occluder matte" } });
+    expect((got.options as Rec).occluder).toEqual({ matte_asset_id: OCC_ID, feather: 1, dilate: 0 });
+    // none asked: nothing is handed on, whatever the claim carries
+    expect((maskInInputs({ ...claimOf(), occluder: handed("occluder", OCC_ID, OCC_SHA, "table_matte.mp4") }, HOST) as Rec).occluder).toBeNull();
+  });
+
+  it("is refused in words when the matte is not handed, is under another id, or comes from another host", () => {
+    const refused = /asks for an occluder and the claim did not hand the occluder matte it names/;
+    expect(maskInInputs(claim(), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(refused) });
+    expect(maskInInputs(claim({ occluder: handed("occluder", PLATE_ID, OCC_SHA, "table_matte.mp4") }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(refused) });
+    expect(maskInInputs(claim({ occluder: { ...handed("occluder", OCC_ID, OCC_SHA, "t.mp4"), signedUrl: "https://elsewhere.example/t.mp4?token=x" } }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(refused) });
+  });
+
+  it("hands the composite the decoded matte's folder and two plain numbers, and nothing when none was asked", () => {
+    const base = { python: "/v/bin/python", cardDir: "/w/card", plateDir: "/w/plate", conformFile: "/w/conform.json", inputsFile: "/w/inputs.json", outDir: "/w", ffmpeg: "/f/ffmpeg", finish: { ...MASK_IN_FINISH } };
+    const argv = maskInCompCommand({ ...base, occluderDir: "/w/occluder", occluder: { feather: 2.5, dilate: 3 } });
+    expect(argv.slice(-4)).toEqual(["--occluder", "/w/occluder", "--occluder-settings", JSON.stringify({ feather: 2.5, dilate: 3 })]);
+    expect(maskInCompCommand(base)).not.toContain("--occluder");
+    expect(() => maskInCompCommand({ ...base, occluderDir: "/w/occluder" })).toThrow(/both its decoded frames and its numbers/);
+    expect(() => maskInCompCommand({ ...base, occluderDir: "w/occluder", occluder: { feather: 1, dilate: 0 } })).toThrow(/absolute occluderDir/);
+    expect(() => maskInCompCommand({ ...base, occluderDir: "/w/occluder", occluder: { feather: 9, dilate: 0 } })).toThrow(/feather/);
+    expect(() => maskInCompCommand({ ...base, occluderDir: "/w/occluder", occluder: { feather: 1, dilate: 1.5 } })).toThrow(/dilate/);
+  });
+});
+
+describe.skipIf(!hasMedia)("an occluder matte that does not fit its plate stops the job in words, before his take is fetched (real ffmpeg, synthetic plate)", () => {
+  const OCC_ID = "00000000-0000-4000-8000-0000000000e1";
+  let dir = "";
+  const video = (name: string, size: string, frames: number) => {
+    const file = join(dir, name);
+    execFileSync(FFMPEG as string, ["-hide_banner", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", `testsrc2=s=${size}:r=24`, "-frames:v", String(frames), "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", file]);
+    return file;
+  };
+  const run = (files: Record<string, string>) => {
+    const fetched: string[] = [];
+    const job = runMaskIn(claimOf(spec6(), { maskIn: { plateAssetId: PLATE_ID, options: { occluder: { matte_asset_id: OCC_ID } } }, occluder: handed("occluder", OCC_ID, "e1".repeat(32), "table_matte.mp4") }), {
+      workDir: mkdtempSync(join(dir, "job-")),
+      dir: join(dir, "cache"),
+      fetchOne: (async (input: Rec) => {
+        fetched.push(String(input.role));
+        const file = files[String(input.role)];
+        if (!file) throw new Error(`the ${String(input.role)} was fetched`);
+        return { path: file, sha256: sha(readFileSync(file)), verified: false, cached: false };
+      }) as never,
+      say: async () => {},
+      uploadFile: vi.fn() as never,
+      runCommand: spawnCommand,
+      reviewArgv: silentReviewArgv,
+      storageHost: HOST,
+      blender: "/nowhere/Blender",
+      python: PYTHON as string,
+      ffmpeg: FFMPEG as string,
+      ffprobe: FFPROBE as string,
+    });
+    return { job, fetched };
+  };
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "avt-maskin-occluder-"));
+    mkdirSync(join(dir, "cache"), { recursive: true });
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  it("a matte with another frame count than the plate's: both numbers, and his take is never fetched", async () => {
+    const { job, fetched } = run({ plate: video("plate.mp4", "720x1280", 8), "occluder matte": video("short_matte.mp4", "720x1280", 7) });
+    await expect(job).rejects.toThrow(/the occluder matte has 7 frames and the plate has 8\./);
+    expect(fetched).toEqual(["plate", "occluder matte"]);
+  });
+
+  it("a matte of another size than the plate's", async () => {
+    const { job } = run({ plate: video("plate2.mp4", "720x1280", 8), "occluder matte": video("small_matte.mp4", "360x640", 8) });
+    await expect(job).rejects.toThrow(/the occluder matte is 360 by 640 and the plate is 720 by 1280/);
+  });
+
+  it("a matte that fits goes on to his take, decoded beside the plate", async () => {
+    const { job, fetched } = run({ plate: video("plate3.mp4", "720x1280", 8), "occluder matte": video("matte3.mp4", "720x1280", 8) });
+    await expect(job).rejects.toThrow(/take/);
+    expect(fetched.slice(0, 3)).toEqual(["plate", "occluder matte", "take"]);
+  });
+});
