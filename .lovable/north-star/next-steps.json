@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "run_id": "01a2c2f1-d61d-714f-ba05-8526e9239a3a",
+  "refreshed_at": "2026-12-29T17:58:33.56146694Z",
+  "nudged_at": "2026-12-29T17:31:49.207Z",
+  "title": "Next steps to a finished music video",
+  "period": "December 22 to December 29, 2026",
+  "window": {
+    "from": "2026-12-22",
+    "to": "2026-12-29",
+    "visits": 0
+  },
+  "reports": [],
+  "steps": [
+    {
+      "id": "file-finished-gemini-omni-clips",
+      "lane": "polish",
+      "title": "Make finished Gemini Omni clips show up in the project",
+      "status": "open",
+      "problem": "Some Gemini Omni shots never reach the project after Google finishes",
+      "cause": "Checking progress and saving the finished clip each decide on their own whether a job is a Gemini Omni video, so a done clip can be looked for in the wrong place and never arrive.",
+      "kind": "change",
+      "source": "dreaming",
+      "target": {
+        "metric": "Music videos with a completed full-cut render each month",
+        "window_days": 30
+      },
+      "cta": "Fix Gemini Omni clips",
+      "change": "Use one rule to spot Gemini Omni videos when checking and saving, so every shot arrives.",
+      "message": "Make finished Gemini Omni videos always land in the project: checking progress and saving the finished clip should use the same rule to recognize them, and clips already saved must still be recognized. This is step file-finished-gemini-omni-clips in .lovable/north-star/next-steps.json.",
+      "context": "Fragile code finding BKDMACCUWVLLQ2X6. Files: supabase/functions/_shared/ingestClip.ts, supabase/functions/omni-video/index.ts, supabase/functions/provider-jobs-tick/index.ts, supabase/functions/proxy-provider-call/index.ts. Fix: share one Gemini Omni job classifier across the status and filing consumers while retaining recognition of already filed job IDs. Read: ingestClip picks the Omni path from provider plus job ID format (isOmniJobId), while omni-video also checks the saved route. A shot that never arrives keeps a video from reaching a full-cut render. The app had 0 visits on the published site from 2026-12-22 to 2026-12-29, so this rests on the code alone."
+    },
+    {
+      "id": "one-way-to-save-cuts",
+      "lane": "polish",
+      "title": "Give Timeline and the assistant one way to save a cut",
+      "status": "open",
+      "problem": "A clip left out of a cut can still play in the finished video",
+      "cause": "Timeline removes clips a save leaves out, but the assistant keeps them, so a cut reopened in Timeline can hold a clip the artist meant to drop.",
+      "kind": "change",
+      "source": "dreaming",
+      "target": {
+        "metric": "Music videos with a completed full-cut render each month",
+        "window_days": 30
+      },
+      "cta": "Unify how cuts are saved",
+      "change": "Save cuts one way, with a clear keep-or-drop choice for unmentioned clips, so cuts match intent.",
+      "message": "Give Timeline and the assistant one way to save a cut, with a clear choice about whether clips that weren't mentioned are kept or removed, and keep older saved versions readable. Today a clip left out of an assistant save can still play after reopening in Timeline. This is step one-way-to-save-cuts in .lovable/north-star/next-steps.json.",
+      "context": "Fragile code finding SZT2HLQSIIZ4WHBA. Files: src/lib/queries/editSequences.ts, supabase/functions/avt-mcp/editTools.ts. Fix: use one save transaction with explicit replace and merge modes and a common format for new snapshots while keeping old snapshots readable. Recorded as large, the owner's decision: plan it with the user before building."
+    },
+    {
+      "id": "same-render-checks-everywhere",
+      "lane": "polish",
+      "title": "Check locks and speed rules the same way before every render",
+      "status": "open",
+      "problem": "Timeline can render a cut that the assistant refuses",
+      "cause": "Export preview in Timeline renders a locked cut or a disallowed speed change, while the assistant stops the same cut, so a full cut can come out in a state the artist did not approve.",
+      "kind": "change",
+      "source": "dreaming",
+      "target": {
+        "metric": "Music videos with a completed full-cut render each month",
+        "window_days": 30
+      },
+      "cta": "Match the render checks",
+      "change": "Run the same lock and speed checks before Timeline's Export preview as the assistant does.",
+      "message": "Make Timeline's Export preview check the same locks and speed-change rules as the assistant before it renders a cut, so both accept and refuse the same cuts. This is step same-render-checks-everywhere in .lovable/north-star/next-steps.json.",
+      "context": "Fragile code finding W3NXZUJMUVGGNLVM. Files: src/lib/queries/editSequences.ts, supabase/functions/avt-mcp/editTools.ts, supabase/functions/edit-render/index.ts. Fix: have both entry points use one _shared render preflight for locks and time-remap rules. Read: editTools.ts calls renderLockReason and lockedClipMutation; edit-render/index.ts has no lock or time-remap check. Export preview is the way a full-cut MP4 is made, per the Export page."
+    },
+    {
+      "id": "match-seedance-clip-length",
+      "lane": "polish",
+      "title": "Stop Storyboard calling Seedance clips one frame short",
+      "status": "open",
+      "problem": "Storyboard can flag a Seedance shot as too short when it isn't",
+      "cause": "Saving a Seedance clip and checking its length in Storyboard count its frames differently, so a clip that covers its shot can look one frame short.",
+      "kind": "change",
+      "source": "dreaming",
+      "cta": "Fix Seedance clip length",
+      "change": "Use one frame count when saving Seedance clips and checking them in Storyboard, so full shots pass.",
+      "message": "Make Storyboard use the same frame calculation for Seedance clips as when they are saved, so a clip that covers its shot is not shown as one frame short. Keep measured fractional lengths as measured. This is step match-seedance-clip-length in .lovable/north-star/next-steps.json.",
+      "context": "Fragile code finding 222T5WE3ODAK2SS6. Files: src/lib/queries/storyboard.ts, src/lib/storyboard/restage.ts, src/lib/storyboard/seedanceDuration.ts, supabase/functions/_shared/jobProgress.ts. Fix: have the browser duration helper import the frame calculation from the existing dependency-free _shared/seedanceDuration.ts and keep route or lineage eligibility explicit at the callers. Recorded as small."
+    },
+    {
+      "id": "run-deep-security-scan",
+      "lane": "launch",
+      "title": "Run a deep security scan of the studio",
+      "status": "open",
+      "problem": "The studio's private projects have never had a deep security check",
+      "cause": "The app signs people in and keeps artists' footage and projects, and no deep scan has ever checked whether one person can reach another's files.",
+      "kind": "change",
+      "source": "security-scan",
+      "cta": "Run a security scan",
+      "change": "Run a deep security scan, then close what it finds so each artist's projects stay their own.",
+      "message": "Run a deep security scan of the app to check whether anyone can see or change another person's projects or files. No deep scan has run yet. This is step run-deep-security-scan in .lovable/north-star/next-steps.json.",
+      "context": "Project facts: last deep security scan never. The app signs people in (registration closed) and stores media and projects in a backend. Ranked after the code faults on the render path."
+    }
+  ]
+}
