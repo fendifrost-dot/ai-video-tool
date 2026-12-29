@@ -120,7 +120,8 @@ describe("functions", () => {
   it("offers no budget, cap or ledger tool", () => {
     expect(TOOLS.map((t) => t.name).filter((n) => /budget|spend|cap/.test(n))).toEqual([]);
     expect(TOOLS.find((t) => t.name === "avt_call")!.inputSchema.properties).not.toHaveProperty("budget_id");
-    expect(TOOLS).toHaveLength(106);
+    expect(TOOLS).toHaveLength(110);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_shot_spec_get", "avt_shot_spec_list", "avt_shot_spec_correct", "avt_shot_spec_check"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_override_request", "avt_override_approve", "avt_skill_check_record", "avt_skill_audit_read", "avt_skill_audit_record", "avt_skill_approve", "avt_effect_sync"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_model_choice_get", "avt_model_choice_record"]));
     const record = TOOLS.find((t) => t.name === "avt_model_choice_record");

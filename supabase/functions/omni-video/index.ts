@@ -42,6 +42,7 @@ import {
   decideModelChoice,
   loadActiveModelChoices,
 } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import {
   OMNI_CC_PROXY_KEY,
   OMNI_CC_URL_KEY,
@@ -323,6 +324,11 @@ Deno.serve(async (req) => {
     dryRun: false,
     estimatedUsd: plan.estimatedUsd,
   };
+
+  {
+    const specBlocked = await blockWithoutCurrentSpec(db, specGateCallFromBody(raw as Record<string, unknown>, request.projectId, request.shotId));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   if (request.dryRun) {
     const loaded = await loadActiveModelChoices(db, request.projectId);

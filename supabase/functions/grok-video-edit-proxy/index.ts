@@ -18,6 +18,7 @@ import {
 } from "../_shared/grokVideoEditRequest.ts";
 import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
 import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -417,6 +418,11 @@ serve(async (req) => {
     referenceCount: referenceUrls.length,
     xaiRequestBody: redactSignedUrls(xaiBody),
   };
+
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, body.shotId ?? null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   if (body.dryRun) return json(200, { dryRun: true, billed: false, ...plan });
 

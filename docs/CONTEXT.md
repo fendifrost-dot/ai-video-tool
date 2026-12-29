@@ -15,6 +15,7 @@ Where to go is [`AGENTS.md`](../AGENTS.md). The files that must load every sessi
 | Grok billing and surfaces | [`docs/_shared/GROK_LANES.md`](_shared/GROK_LANES.md) |
 | Other Lovable app ids (FanFuel, Modest Chic, Continuum, LAAAN) | the table in `HARD_RULES.md` (they are not in the manifest) |
 | A video's current handoff list | [`docs/videos/`](videos/_index.md) |
+| The derived spec for a cut, and the generation gate | [`docs/SHOT_SPEC.md`](SHOT_SPEC.md) |
 | One ledger per video | the ledger linked from that video's record. Append a row. Do not load a ledger whole. |
 
 ## Shelves

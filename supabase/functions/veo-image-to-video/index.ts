@@ -27,6 +27,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
 import { planVeoImageToVideo, type VeoImagePlan } from "./plan.ts";
@@ -133,6 +134,11 @@ Deno.serve(async (req) => {
     dryRun: false,
     estimatedUsd: plan.estimatedUsd,
   };
+
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(raw as unknown as Record<string, unknown>, plan.projectId, plan.shotId));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   if (plan.dryRun) {
     const loaded = await loadActiveModelChoices(userClient, plan.projectId);

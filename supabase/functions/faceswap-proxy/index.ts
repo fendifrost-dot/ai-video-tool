@@ -24,6 +24,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { callerMayRead, callerMayReadAny, callerOwnsArtist, refusalResponse } from "../_shared/storageAccess.ts";
 
 const corsHeaders = {
@@ -242,6 +243,10 @@ serve(async (req) => {
 
   // ---- VLONE / project-asset flow (existing) -------------------------
   if (!body?.projectId) return json(400, { error: "missing_project_id" });
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
   if (!body?.scenePath) return json(400, { error: "missing_scene_path" });
   const sceneBucket = body.sceneBucket || "project-references";
 

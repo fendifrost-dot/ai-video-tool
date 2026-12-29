@@ -35,6 +35,7 @@ import { composeConstraintsFirst, lookSpecificationText, orderLookReferences, re
 import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callControlCenter, controlCenterConfig, type ControlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { buildRunwayVideoEditRequest } from "./contract.ts";
 
 const corsHeaders = {
@@ -409,6 +410,11 @@ async function handleRequest(req: Request): Promise<Response> {
   // The local plan is resolved without touching anything. Control Center's own dry run is
   // then attempted for the authoritative provider envelope, but a failure there must not
   // cost the caller the local plan — inspection has to work before CC is even deployed.
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, body.shotId ?? null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
+
   if (body.dryRun) {
     let controlCenterDryRun: unknown = null;
     let controlCenterError: string | null = null;

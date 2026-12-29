@@ -26,7 +26,7 @@ Blender script, grouped by production stage, each with cost, dry run and source.
 | Stage | Reach for first |
 |---|---|
 | Song | `avt_beat_grid_get/save`, `lyric-align-proxy`, `performance-sync`, `queue_take_sync` / `get_take_sync` (a 4K take, on the Studio), `avt_rpc lyric_lines_in_window` |
-| Treatment, board, shot list | Treatment page, `avt_shot_list_get/save/apply`, Format Remake, `avt_project_rules_save` |
+| Treatment, board, shot list | Treatment page, `avt_shot_list_get/save/apply`, Format Remake, `avt_project_rules_save`, `avt_shot_spec_get` before any generation |
 | Stills and plates | Gemini (his plan in the browser on Meditate; `world-still-proxy` with the Gemini model named elsewhere), `asset-derivative` |
 | Motion | `avt_montage` / `montage-shot` (Seedance), `avt_alter_*` (480p drafts), `dress-clip` (Genjutsu) |
 | A shot generated from the 3D scene's guide clip (untested, no result approved) | He is not in it: `avt_call` `montage-shot` with `guide: { assetId }` and `continuous: { action }` (the guide is `@Video1`: camera path and blocking; the place still is the look; `dryRun` shows the prompt, every reference and the cost). He is in it: `avt_alter_plan` preset `new-location`, the guide clip as `video_url`, `performance: true` when he raps in it and `false` when his mouth is at rest. Run sheet: [`../recipes/GUIDE_TO_SEEDANCE.md`](../recipes/GUIDE_TO_SEEDANCE.md) |

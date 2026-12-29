@@ -37,6 +37,8 @@ import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
 import { MASK_IN_TOOL_NAMES, runMaskInTool } from "./maskInHandlers.ts";
 import { MODEL_CHOICE_TOOL_NAMES, runModelChoiceTool } from "./modelChoiceHandlers.ts";
+import { SHOT_SPEC_TOOL_NAMES, runShotSpecTool } from "./shotSpecHandlers.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { deleteGuardStatus } from "./storeContract.ts";
 import { lockedPathBlock, runStoreTool, STORE_TOOL_NAMES } from "./storeHandlers.ts";
 import { CAMERA_MOVE_TOOL_NAMES } from "../_shared/cameraMoves/toolDefs.ts";
@@ -394,6 +396,19 @@ async function callFunction(ctx: Ctx, args: Record<string, unknown>) {
   if (policy.access === "blocked") throw new ToolError(`"${name}" cannot be called from here: ${policy.why}`);
   const refusal = await refusalForCall(ctx.user, ctx.session.userId, name, body);
   if (refusal) throw new ToolError(refusal);
+  const GENERATION_FUNCTIONS = new Set([
+    "montage-shot", "world-still-proxy", "dress-clip", "veo-image-to-video", "omni-video",
+    "grok-broll-proxy", "grok-video-edit-proxy", "runway-video-edit-proxy", "faceswap-proxy",
+    "lipsync-shot", "proxy-provider-call", "grok-image-garment-proxy", "grok-image-look-composite",
+    "grok-imagine-video", "compose-look-proxy",
+  ]);
+  if (GENERATION_FUNCTIONS.has(name)) {
+    const inner = name === "proxy-provider-call" && body.body && typeof body.body === "object"
+      ? { ...(body.body as Record<string, unknown>), shot_spec_id: body.shot_spec_id ?? (body.body as Record<string, unknown>).shot_spec_id, shot_spec_hash: body.shot_spec_hash ?? (body.body as Record<string, unknown>).shot_spec_hash }
+      : body;
+    const blocked = await blockWithoutCurrentSpec(ctx.user, specGateCallFromBody(inner, null, null));
+    if (blocked) throw new ToolError(String(blocked.body.errorMessage));
+  }
 
   const target = new URL(`${ctx.url}/functions/v1/${name}`);
   if (method === "GET") for (const [k, v] of Object.entries(body)) target.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
@@ -459,6 +474,19 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const filters = filtersOrThrow(args.filters);
       if (!namesRowsById(filters)) throw new ToolError("name the rows by id (a filter on id with eq or in)");
       if (!args.values || typeof args.values !== "object" || Array.isArray(args.values)) throw new ToolError("values must be an object");
+      if (table === "project_assets" && (args.values as { approval_status?: string }).approval_status === "approved") {
+        const peek = dbResult(await applyFilters(ctx.user.from(table).select("id, shot_id, asset_type"), filters));
+        for (const row of Array.isArray(peek) ? peek : []) {
+          const asset = row as { id: string; shot_id: string | null; asset_type: string };
+          if (!asset.shot_id) continue;
+          if (!["generated_clip", "edited_clip", "generated_still", "generated_image"].includes(asset.asset_type)) continue;
+          const { data: checks, error } = await ctx.user.from("shot_spec_reviews").select("id, overall").eq("clip_asset_id", asset.id).eq("overall", "pass").limit(1);
+          if (error) throw new ToolError(error.message);
+          if (!checks || (Array.isArray(checks) && checks.length === 0)) {
+            throw new ToolError("cannot mark this take approved without a passing shot spec check; call avt_shot_spec_check");
+          }
+        }
+      }
       return toolText(dbResult(await applyFilters(ctx.user.from(table).update(args.values), filters).select()));
     }
     case "avt_delete": {
@@ -498,12 +526,16 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       return await callFunction(ctx, args);
     case "avt_montage": {
       // the storyboard's Montage button as a server call (montage-shot); the same policy and answer as avt_call
+      const blockedMontage = await blockWithoutCurrentSpec(ctx.user, specGateCallFromBody(args, typeof args.project_id === "string" ? args.project_id : null, typeof args.shot_id === "string" ? args.shot_id : null));
+      if (blockedMontage) throw new ToolError(String(blockedMontage.body.errorMessage));
       const body: Record<string, unknown> = { projectId: args.project_id };
       if (typeof args.shot_id === "string") body.shotId = args.shot_id;
       if (typeof args.shot_key === "string") body.shotKey = args.shot_key;
       if (typeof args.variation_id === "string") body.variationId = args.variation_id;
       if (typeof args.lines === "string") body.lines = args.lines;
       if (args.dry_run === true) body.dryRun = true;
+      if (typeof args.shot_spec_id === "string") body.shot_spec_id = args.shot_spec_id;
+      if (typeof args.shot_spec_hash === "string") body.shot_spec_hash = args.shot_spec_hash;
       return await callFunction(ctx, { function: "montage-shot", body });
     }
     case "avt_signed_url": {
@@ -547,6 +579,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const planned = planStyleFromToolArgs(args);
       if (!planned.ok) throw new ToolError(planned.error);
       return toolText(planned.value);
+    }
+  }
+  if ((SHOT_SPEC_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runShotSpecTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
     }
   }
   if ((MODEL_CHOICE_TOOL_NAMES as readonly string[]).includes(name)) {

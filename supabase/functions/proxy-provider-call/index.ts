@@ -39,6 +39,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, generationCallFromProxy } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { isVertexOperationName, planVertexGenerate, readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, pollVertexOperation, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
 import { isOmniJobId } from "../_shared/geminiOmni.ts";
@@ -139,6 +140,10 @@ Deno.serve(async (req) => {
     return omniPoll(query.id);
   }
 
+  if (endpoint.includes("generate") || endpoint.includes("video-edit") || endpoint.includes("higgsfield") || endpoint.includes("grok-edit")) {
+    const specBlocked = await blockWithoutCurrentSpec(supabase, specGateCallFromBody(inner, null, null));
+    if (specBlocked) return jsonResponse(specBlocked.status, specBlocked.body);
+  }
   const blocked = await blockUnconfirmedModel(supabase, generationCallFromProxy(endpoint, inner));
   if (blocked) return jsonResponse(blocked.status, blocked.body);
 
@@ -212,6 +217,8 @@ async function vertexGenerate(
       billed: false,
     });
   }
+  const specBlocked = await blockWithoutCurrentSpec(supabase, specGateCallFromBody(inner, null, null));
+  if (specBlocked) return jsonResponse(specBlocked.status, specBlocked.body);
   const blocked = await blockUnconfirmedModel(
     supabase,
     generationCallFromProxy("video-providers-veo-generate", { ...inner, modelVariant: planned.plan.model }),
