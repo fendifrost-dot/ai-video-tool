@@ -11,7 +11,7 @@ const WHEN = "2026-12-29 3:50 PM CT";
 const WHEN_GATE = "2026-12-29 4:16 PM CT";
 
 function c(cut: number, field: string, value: unknown, why: string, when = WHEN): OwnerCorrection {
-  return { cut_number: cut, field, value, who: "Fendi", when, why };
+  return { cut_number: cut, field, value, who: "Fendi", when, why, section: "Verse 1" };
 }
 
 /** Timestamped owner corrections. Later entries win. cut_number 0 applies to every cut. */

@@ -120,6 +120,7 @@ export type OwnerCorrection = {
   who: string;
   when: string;
   why: string;
+  section?: string;
 };
 
 function fail(error: string): SpecResult<never> {
@@ -244,7 +245,7 @@ export function parseShotSpec(raw: unknown): SpecResult<ShotSpecDoc> {
 
 export function applyCorrections(spec: ShotSpecDoc, corrections: OwnerCorrection[]): ShotSpecDoc {
   const mine = corrections
-    .filter((c) => c.cut_number === spec.cut_number || c.cut_number === 0)
+    .filter((c) => (c.cut_number === spec.cut_number || c.cut_number === 0) && (!c.section || c.section === spec.section))
     .slice()
     .sort((a, b) => a.when.localeCompare(b.when));
   let next = { ...spec, conflicts: [...spec.conflicts], field_sources: [...spec.field_sources] };

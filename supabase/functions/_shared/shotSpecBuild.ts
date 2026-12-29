@@ -40,7 +40,7 @@ export type ContinuityRow = {
 
 export type BuiltSetRow = { id: string; name: string; plan_revision?: number; status?: string };
 export type GuideRow = { id: string; shot_id: string; name: string; spec_revision?: number };
-export type BoardShot = { id: string; shot_number?: number; spec_key?: string | null; scene_description?: string | null; notes?: string | null; generated_json?: Record<string, unknown> | null };
+export type BoardShot = { id: string; shot_number?: number; spec_key?: string | null; scene_description?: string | null; notes?: string | null; generated_json?: Record<string, unknown> | null; variation_id?: string | null };
 
 export type SpecSources = {
   project_id: string;
@@ -50,6 +50,7 @@ export type SpecSources = {
   built_sets: BuiltSetRow[];
   guides: GuideRow[];
   board_shots: BoardShot[];
+  active_variation_id?: string | null;
   treatment_text: string;
   project_rules_text: string;
   notes: string;
@@ -245,14 +246,23 @@ function conflictsFor(slot: ShotListSlot, sources: SpecSources): FieldConflict[]
   return conflicts;
 }
 
-function checklistFor(cut: ParsedCut, spec: { action: string; environment: string }): ChecklistItem[] {
+export function checklistFromResolved(spec: ShotSpecDoc): ChecklistItem[] {
+  const cast = spec.cast.map((member) => `${member.name}: ${member.race}, ${member.wardrobe}`).join("; ") || UNSPECIFIED;
+  const place = spec.location.map((row) => row.name).join("; ") || UNSPECIFIED;
   return [
-    { id: `c${cut.cut_number}-time`, text: `The cut occupies song time ${cut.song_in}-${cut.song_out}.` },
-    { id: `c${cut.cut_number}-cast`, text: "Every visible person matches this spec's cast. Unspecified stays unspecified." },
-    { id: `c${cut.cut_number}-place`, text: "The location matches this spec." },
-    { id: `c${cut.cut_number}-action`, text: spec.action },
-    { id: `c${cut.cut_number}-motion`, text: spec.environment },
+    { id: `c${spec.cut_number}-time`, text: `The cut occupies song time ${spec.song_time.in}-${spec.song_time.out}.` },
+    { id: `c${spec.cut_number}-cast`, text: `Every visible person matches this spec's cast: ${cast}.` },
+    { id: `c${spec.cut_number}-place`, text: `The location matches this spec: ${place}.` },
+    { id: `c${spec.cut_number}-action`, text: spec.action },
+    { id: `c${spec.cut_number}-motion`, text: spec.environment },
   ];
+}
+
+function boardForSlot(sources: SpecSources, slot: string): BoardShot | undefined {
+  const active = sources.active_variation_id
+    ? sources.board_shots.filter((shot) => !shot.variation_id || shot.variation_id === sources.active_variation_id)
+    : sources.board_shots;
+  return active.find((shot) => (shot.spec_key ?? "") === slot);
 }
 
 export function buildShotSpecs(sources: SpecSources): ShotSpecDoc[] {
@@ -265,7 +275,7 @@ export function buildShotSpecs(sources: SpecSources): ShotSpecDoc[] {
   for (const cut of cuts) {
     const slot = sources.slots.find((s) => s.slot === cut.slot);
     if (!slot) continue;
-    const board = sources.board_shots.find((s) => (s.spec_key ?? "") === cut.slot || (s.spec_key ?? "").includes(cut.slot) || (s.scene_description ?? "").includes(cut.slot) || (s.notes ?? "").includes(cut.slot));
+    const board = boardForSlot(sources, cut.slot);
     const inSec = songClockToSeconds(cut.song_in);
     const outSec = songClockToSeconds(cut.song_out);
     if (!inSec.ok || !outSec.ok) continue;
@@ -319,12 +329,13 @@ export function buildShotSpecs(sources: SpecSources): ShotSpecDoc[] {
         { field: "camera.move", source: `shot list ${cut.slot}.move`, value: cut.move },
       ],
       conflicts: conflictsFor(slot, sources),
-      checklist: checklistFor(cut, { action: action || UNSPECIFIED, environment }),
+      checklist: [],
       status: "draft" as const,
     };
     const parsed = parseShotSpec(draft);
     if (!parsed.ok) continue;
-    docs.push(applyCorrections(parsed.value, corrections));
+    const resolved = applyCorrections(parsed.value, corrections);
+    docs.push({ ...resolved, checklist: checklistFromResolved(resolved) });
   }
   return docs;
 }
