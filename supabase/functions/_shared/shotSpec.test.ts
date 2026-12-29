@@ -128,6 +128,39 @@ describe("auto-build", () => {
     expect(cmewOwnerCorrections().some((c) => c.when.includes("4:16"))).toBe(true);
   });
 
+  it("keeps cut 1 of two sections as two specs and matches the active board shot", () => {
+    const specs = buildShotSpecs(sources({
+      active_variation_id: "active",
+      slots: [
+        { slot: "CO-01", section: "Cold open", story: "Green Line train", on_screen: "Green Line train", camera: "wide", move: "cut 1 0:00.00-0:02.00 train" },
+        ...V1_SLOTS,
+      ],
+      board_shots: [
+        { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", spec_key: "V1-01", variation_id: "old", notes: "mentions CO-01" },
+        { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", spec_key: "CO-01", variation_id: "active" },
+        { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", spec_key: "V1-01", variation_id: "active" },
+      ],
+      corrections: [{
+        cut_number: 1,
+        field: "action",
+        value: "Cold open is the platform, not the train.",
+        who: "Fendi",
+        when: "2026-12-29 5:00 PM CT",
+        why: "replace the train",
+        section: "Cold open",
+      }],
+    }));
+    const cold = specs.find((s) => s.slot === "CO-01" && s.cut_number === 1)!;
+    const verse = specs.find((s) => s.slot === "V1-01" && s.cut_number === 1)!;
+    expect(cold.shot_id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2");
+    expect(verse.shot_id).toBe("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3");
+    expect(cold.action).toMatch(/platform/);
+    expect(cold.checklist.find((item) => item.id === "c1-action")?.text).toMatch(/platform/);
+    expect(cold.checklist.find((item) => item.id === "c1-action")?.text).not.toMatch(/Green Line train/);
+    expect(verse.checklist.find((item) => item.id === "c1-motion")?.text).toMatch(/torn wallpaper/);
+    expect(verse.checklist.find((item) => item.id === "c1-motion")?.text).not.toMatch(/UNSPECIFIED/);
+  });
+
   it("marks unspecified details instead of inventing them", () => {
     const parsed = parseShotSpec({
       project_id: CMEW_PROJECT_ID,

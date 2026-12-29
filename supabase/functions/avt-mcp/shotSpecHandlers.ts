@@ -22,7 +22,7 @@ export const SHOT_SPEC_TOOLS = [
   {
     name: "avt_shot_spec_get",
     description:
-      "The current derived shot spec for one cut or one shot. Rebuilt from the shot list, continuity, built sets, guides, treatment, project rules, notes, skills and owner corrections. If a source changed, the spec is regenerated on this read. Returns id, spec_revision, spec_hash, conflicts and per-field sources. Pass shot_spec_id and shot_spec_hash on every later generation. Read only apart from that rebuild. $0.",
+      "The current derived shot spec for one cut or one shot. Rebuilt from the shot list, continuity, built sets, guides, treatment, project rules, notes, skills and owner corrections. If a source changed, the spec is regenerated on this read. Pass section or shot_list_asset_id when cut_number is not unique across sections. An ambiguous cut_number returns the candidates and does not guess. Returns id, spec_revision, spec_hash, conflicts and per-field sources. Pass shot_spec_id and shot_spec_hash on every later generation. Read only apart from that rebuild. $0.",
     inputSchema: {
       type: "object",
       properties: {
@@ -30,6 +30,7 @@ export const SHOT_SPEC_TOOLS = [
         cut_number: { type: "number" },
         shot_id: { type: "string" },
         shot_list_asset_id: { type: "string" },
+        section: { type: "string" },
       },
       required: ["project_id"],
     },
@@ -113,8 +114,8 @@ export const SHOT_SPEC_SOURCE_SELECTS = {
   continuity_entities: "id, kind, name, description, constraints",
   built_sets: "id, name, plan_revision, status",
   shot_guides: "id, shot_id, name, spec_revision",
-  shots: "id, shot_number, spec_key, scene_description, notes, generated_json",
-  video_projects: "id, notes, treatment_json",
+  shots: "id, shot_number, spec_key, scene_description, notes, generated_json, variation_id",
+  video_projects: "id, notes, treatment_json, active_variation_id",
   shot_spec_corrections: "cut_number, field, value, who, when, why",
   project_skill_pins: "skill_version_id",
   shot_specs: "id, spec_hash, spec_revision, stale, shot_id, cut_number",
@@ -153,7 +154,7 @@ async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> 
     id: String(r.id), shot_id: String(r.shot_id), name: String(r.name), spec_revision: Number(r.spec_revision ?? 0),
   }));
   const board = (await rows(db, "shots", projectId, SHOT_SPEC_SOURCE_SELECTS.shots)).map((r) => ({
-    id: String(r.id), shot_number: Number(r.shot_number ?? 0), spec_key: r.spec_key as string | null, scene_description: r.scene_description as string | null, notes: r.notes as string | null, generated_json: r.generated_json as Record<string, unknown> | null,
+    id: String(r.id), shot_number: Number(r.shot_number ?? 0), spec_key: r.spec_key as string | null, scene_description: r.scene_description as string | null, notes: r.notes as string | null, generated_json: r.generated_json as Record<string, unknown> | null, variation_id: r.variation_id as string | null,
   }));
   const { data: project } = await db.from("video_projects").select(SHOT_SPEC_SOURCE_SELECTS.video_projects).eq("id", projectId).maybeSingle();
   const rulesAsset = assets.find((a) => {
@@ -181,6 +182,7 @@ async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> 
     built_sets: built,
     guides,
     board_shots: board,
+    active_variation_id: project ? ((project as Row).active_variation_id as string | null) : null,
     treatment_text: project ? JSON.stringify((project as Row).treatment_json ?? {}) : "",
     project_rules_text: rulesAsset ? JSON.stringify(rulesAsset.metadata_json ?? {}) : "",
     notes: project ? String((project as Row).notes ?? "") : "",
@@ -218,9 +220,16 @@ export async function runShotSpecTool(db: UserDb, name: string, args: Record<str
 
   if (name === "avt_shot_spec_get" || name === "avt_shot_spec_list") {
     const saved = await rebuild(db, projectId);
+    const section = typeof args.section === "string" ? args.section : null;
+    const listId = typeof args.shot_list_asset_id === "string" ? args.shot_list_asset_id : null;
+    const scoped = saved.filter((s) => {
+      const spec = s.spec as { section?: string; shot_list_asset_id?: string };
+      if (section && spec.section !== section) return false;
+      if (listId && spec.shot_list_asset_id !== listId && s.shot_list_asset_id !== listId) return false;
+      return true;
+    });
     if (name === "avt_shot_spec_list") {
-      const section = typeof args.section === "string" ? args.section : null;
-      const specs = saved.filter((s) => !section || (s.spec as { section?: string }).section === section);
+      const specs = scoped;
       return {
         project_id: projectId,
         count: specs.length,
@@ -232,13 +241,39 @@ export async function runShotSpecTool(db: UserDb, name: string, args: Record<str
     }
     const cut = typeof args.cut_number === "number" ? args.cut_number : null;
     const shotId = uuidArg(args, "shot_id", false);
-    const match = saved.find((s) => (cut != null && s.cut_number === cut) || (shotId && s.shot_id === shotId));
-    if (!match && shotId) {
-      const forShot = saved.filter((s) => s.shot_id === shotId);
-      if (forShot.length) return { project_id: projectId, shot_id: shotId, cuts: forShot };
+    if (shotId) {
+      const forShot = scoped.filter((s) => s.shot_id === shotId);
+      if (forShot.length === 1 && cut == null) return forShot[0];
+      if (forShot.length > 1 && cut == null) return { project_id: projectId, shot_id: shotId, cuts: forShot };
+      if (forShot.length && cut != null) {
+        const one = forShot.find((s) => s.cut_number === cut);
+        if (one) return one;
+      }
+      if (!forShot.length) {
+        const { data: shot } = await db.from("shots").select("id, spec_key, variation_id, project_id").eq("id", shotId).maybeSingle();
+        if (!shot) throw new Error(`shot spec not found; shot ${shotId} does not exist`);
+        const row = shot as Row;
+        const { data: project } = await db.from("video_projects").select("active_variation_id").eq("id", projectId).maybeSingle();
+        const active = (project as Row | null)?.active_variation_id;
+        const key = typeof row.spec_key === "string" ? row.spec_key : "";
+        const current = scoped.filter((s) => (s.spec as { slot?: string }).slot === key);
+        if (active && row.variation_id && row.variation_id !== active) {
+          const replacement = current[0]?.shot_id ?? null;
+          throw new Error(`shot ${shotId} is not on the active variation; current shot for ${key || "that slot"} is ${replacement ?? "none"}`);
+        }
+        if (current.length === 1 && cut == null) return current[0];
+        if (current.length) return { project_id: projectId, shot_id: shotId, slot: key, cuts: current };
+        throw new Error(`shot spec not found for shot ${shotId}`);
+      }
     }
-    if (!match) throw new Error("shot spec not found; pass cut_number or shot_id");
-    return match;
+    if (cut == null) throw new Error("shot spec not found; pass cut_number or shot_id");
+    const matches = scoped.filter((s) => s.cut_number === cut);
+    if (matches.length > 1) {
+      const candidates = matches.map((s) => `${s.id} section ${(s.spec as { section?: string }).section} slot ${(s.spec as { slot?: string }).slot} shot ${s.shot_id}`).join("; ");
+      throw new Error(`cut_number ${cut} is ambiguous across sections; pass section or shot_id. Candidates: ${candidates}`);
+    }
+    if (!matches.length) throw new Error("shot spec not found; pass cut_number or shot_id");
+    return matches[0];
   }
 
   if (name === "avt_shot_spec_correct") {
