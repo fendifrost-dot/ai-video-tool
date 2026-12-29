@@ -1162,10 +1162,10 @@ exports[`montage-shot without a guide answers what it answered on main > refusal
   "noShot": {
     "json": {
       "billed": false,
-      "detail": "This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
+      "detail": "SHOT_SPEC_REQUIRED: This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
       "error": "shot_spec_required",
       "errorCode": "SHOT_SPEC_REQUIRED",
-      "errorMessage": "This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
+      "errorMessage": "SHOT_SPEC_REQUIRED: This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
       "ok": false,
       "spec_tool": "avt_shot_spec_get",
     },

@@ -40,7 +40,7 @@ export type ContinuityRow = {
 
 export type BuiltSetRow = { id: string; name: string; plan_revision?: number; status?: string };
 export type GuideRow = { id: string; shot_id: string; name: string; spec_revision?: number };
-export type BoardShot = { id: string; shot_number?: number; title?: string | null; notes?: string | null; generated_json?: Record<string, unknown> | null };
+export type BoardShot = { id: string; shot_number?: number; spec_key?: string | null; scene_description?: string | null; notes?: string | null; generated_json?: Record<string, unknown> | null };
 
 export type SpecSources = {
   project_id: string;
@@ -265,7 +265,7 @@ export function buildShotSpecs(sources: SpecSources): ShotSpecDoc[] {
   for (const cut of cuts) {
     const slot = sources.slots.find((s) => s.slot === cut.slot);
     if (!slot) continue;
-    const board = sources.board_shots.find((s) => (s.title ?? "").includes(cut.slot) || (s.notes ?? "").includes(cut.slot));
+    const board = sources.board_shots.find((s) => (s.spec_key ?? "") === cut.slot || (s.spec_key ?? "").includes(cut.slot) || (s.scene_description ?? "").includes(cut.slot) || (s.notes ?? "").includes(cut.slot));
     const inSec = songClockToSeconds(cut.song_in);
     const outSec = songClockToSeconds(cut.song_out);
     if (!inSec.ok || !outSec.ok) continue;

@@ -348,5 +348,5 @@ export function planReview(args: {
 export const SPEC_GATE_ERROR = "shot_spec_required";
 
 export function specGateMessage(detail: string): string {
-  return `${detail} Call ${SHOT_SPEC_TOOL} for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.`;
+  return `SHOT_SPEC_REQUIRED: ${detail} Call ${SHOT_SPEC_TOOL} for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.`;
 }

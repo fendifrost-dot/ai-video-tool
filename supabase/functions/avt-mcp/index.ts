@@ -294,6 +294,7 @@ async function requireImportSpec(ctx: Ctx, args: Record<string, unknown>, shotId
   const call = specGateCallFromBody(args, typeof args.project_id === "string" ? args.project_id : null, shotId);
   const blocked = await blockWithoutCurrentSpec(ctx.user, call);
   if (blocked) throw new ToolError(String(blocked.body.errorMessage ?? blocked.body.detail));
+
   const preflightId = preflightIdFrom(args);
   let preflight: { id: string; spec_hash: string; shot_spec_id: string } | null = null;
   if (preflightId) {

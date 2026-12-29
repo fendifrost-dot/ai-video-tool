@@ -13,7 +13,7 @@ A shot spec is derived from what AVT already holds for that cut. It is not a sep
 7. After the render, `avt_shot_spec_check` with every checklist item.
 8. A take cannot be marked approved without a passing check.
 
-A missing spec, a missing hash, or a stale hash is refused. The error names `avt_shot_spec_get`. Regenerations and retries are included. Dry runs are included.
+A missing spec, a missing hash, or a stale hash is refused. The error text includes `SHOT_SPEC_REQUIRED` and names `avt_shot_spec_get`. Regenerations and retries are included. Dry runs are included.
 
 AVT routes to Higgsfield, Kling and Seedance go through `proxy-provider-call`, `montage-shot`, `dress-clip` and `runway-video-edit-proxy`. Those calls are gated. There is no AVT route that submits LTX. A clip made in LTX or Blender enters only through the import gate.
 
