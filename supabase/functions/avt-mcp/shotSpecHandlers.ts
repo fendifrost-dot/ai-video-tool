@@ -107,6 +107,21 @@ function uuidArg(args: Record<string, unknown>, key: string, required = true): s
   return v;
 }
 
+/** Columns the rebuild reads. Each name must exist on the production table. */
+export const SHOT_SPEC_SOURCE_SELECTS = {
+  project_assets: "id, metadata_json, tags, version_number, created_at",
+  continuity_entities: "id, kind, name, description, constraints",
+  built_sets: "id, name, plan_revision, status",
+  shot_guides: "id, shot_id, name, spec_revision",
+  shots: "id, shot_number, spec_key, scene_description, notes, generated_json",
+  video_projects: "id, notes, treatment_json",
+  shot_spec_corrections: "cut_number, field, value, who, when, why",
+  project_skill_pins: "skill_version_id",
+  shot_specs: "id, spec_hash, spec_revision, stale, shot_id, cut_number",
+  shot_spec_preflights: "id, spec_hash, shot_spec_id",
+  shot_spec_reviews: "id, overall",
+} as const;
+
 async function rows(db: UserDb, table: string, projectId: string, columns = "*"): Promise<Row[]> {
   const { data, error } = await db.from(table).select(columns).eq("project_id", projectId).limit(500);
   if (error) throw new Error(error.message);
@@ -114,7 +129,7 @@ async function rows(db: UserDb, table: string, projectId: string, columns = "*")
 }
 
 async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> {
-  const assets = await rows(db, "project_assets", projectId, "id, metadata_json, tags, version_number, created_at");
+  const assets = await rows(db, "project_assets", projectId, SHOT_SPEC_SOURCE_SELECTS.project_assets);
   const lists = assets
     .filter((a) => {
       const meta = (a.metadata_json ?? {}) as Row;
@@ -128,25 +143,25 @@ async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> 
   const meta = (list.metadata_json ?? {}) as Row;
   const doc = ((meta.document ?? meta) as Row);
   const slots = Array.isArray(doc.slots) ? doc.slots as ShotListSlot[] : [];
-  const continuity = (await rows(db, "continuity_entities", projectId, "id, kind, name, description, constraints")).map((r) => ({
+  const continuity = (await rows(db, "continuity_entities", projectId, SHOT_SPEC_SOURCE_SELECTS.continuity_entities)).map((r) => ({
     id: String(r.id), kind: String(r.kind), name: String(r.name), description: r.description as string | null, constraints: r.constraints as string | null,
   }));
-  const built = (await rows(db, "built_sets", projectId, "id, name, plan_revision, status")).map((r) => ({
+  const built = (await rows(db, "built_sets", projectId, SHOT_SPEC_SOURCE_SELECTS.built_sets)).map((r) => ({
     id: String(r.id), name: String(r.name), plan_revision: Number(r.plan_revision ?? 0), status: String(r.status ?? ""),
   }));
-  const guides = (await rows(db, "shot_guides", projectId, "id, shot_id, name, spec_revision")).map((r) => ({
+  const guides = (await rows(db, "shot_guides", projectId, SHOT_SPEC_SOURCE_SELECTS.shot_guides)).map((r) => ({
     id: String(r.id), shot_id: String(r.shot_id), name: String(r.name), spec_revision: Number(r.spec_revision ?? 0),
   }));
-  const board = (await rows(db, "shots", projectId, "id, shot_number, title, notes, generated_json")).map((r) => ({
-    id: String(r.id), shot_number: Number(r.shot_number ?? 0), title: r.title as string | null, notes: r.notes as string | null, generated_json: r.generated_json as Record<string, unknown> | null,
+  const board = (await rows(db, "shots", projectId, SHOT_SPEC_SOURCE_SELECTS.shots)).map((r) => ({
+    id: String(r.id), shot_number: Number(r.shot_number ?? 0), spec_key: r.spec_key as string | null, scene_description: r.scene_description as string | null, notes: r.notes as string | null, generated_json: r.generated_json as Record<string, unknown> | null,
   }));
-  const { data: project } = await db.from("video_projects").select("id, notes, treatment_json").eq("id", projectId).maybeSingle();
+  const { data: project } = await db.from("video_projects").select(SHOT_SPEC_SOURCE_SELECTS.video_projects).eq("id", projectId).maybeSingle();
   const rulesAsset = assets.find((a) => {
     const m = (a.metadata_json ?? {}) as Row;
     return m.format === "avt.project_rules" || ((m.document ?? {}) as Row).format === "avt.project_rules";
   });
   let corrections: OwnerCorrection[] = [];
-  const corr = await db.from("shot_spec_corrections").select("cut_number, field, value, who, when, why").eq("project_id", projectId).limit(500);
+  const corr = await db.from("shot_spec_corrections").select(SHOT_SPEC_SOURCE_SELECTS.shot_spec_corrections).eq("project_id", projectId).limit(500);
   if (!corr.error && Array.isArray(corr.data)) {
     corrections = corr.data.map((r: Row) => ({
       cut_number: Number(r.cut_number ?? 0),
@@ -157,7 +172,7 @@ async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> 
       why: String(r.why),
     }));
   }
-  const pins = await rows(db, "project_skill_pins", projectId, "skill_version_id");
+  const pins = await rows(db, "project_skill_pins", projectId, SHOT_SPEC_SOURCE_SELECTS.project_skill_pins);
   return {
     project_id: projectId,
     shot_list_asset_id: String(list.id),

@@ -158,7 +158,10 @@ describe("staleness and gate", () => {
       dryRun: false,
     }, current);
     expect(decided.ok).toBe(false);
-    if (!decided.ok) expect(decided.detail).toMatch(/stale/);
+    if (!decided.ok) {
+      expect(decided.detail).toMatch(/SHOT_SPEC_REQUIRED/);
+      expect(decided.detail).toMatch(/stale/);
+    }
   });
 
   it("accepts the current id and hash", () => {
