@@ -830,12 +830,16 @@ export type Database = {
           mouth: string | null
           name: string
           placeholder: boolean
+          preflight_id: string | null
           sequence_id: string
           shot_id: string | null
           shot_key: string | null
+          shot_spec_hash: string | null
+          shot_spec_id: string | null
           song_zero_offset_seconds: number | null
           source_in_seconds: number
           source_out_seconds: number
+          spec_preflight_missing: boolean
           speed: number
           time_remap_allowed: boolean
           timeline_in_frame: number | null
@@ -866,12 +870,16 @@ export type Database = {
           mouth?: string | null
           name: string
           placeholder?: boolean
+          preflight_id?: string | null
           sequence_id: string
           shot_id?: string | null
           shot_key?: string | null
+          shot_spec_hash?: string | null
+          shot_spec_id?: string | null
           song_zero_offset_seconds?: number | null
           source_in_seconds: number
           source_out_seconds: number
+          spec_preflight_missing?: boolean
           speed?: number
           time_remap_allowed?: boolean
           timeline_in_frame?: number | null
@@ -901,12 +909,16 @@ export type Database = {
           mouth?: string | null
           name?: string
           placeholder?: boolean
+          preflight_id?: string | null
           sequence_id?: string
           shot_id?: string | null
           shot_key?: string | null
+          shot_spec_hash?: string | null
+          shot_spec_id?: string | null
           song_zero_offset_seconds?: number | null
           source_in_seconds?: number
           source_out_seconds?: number
+          spec_preflight_missing?: boolean
           speed?: number
           time_remap_allowed?: boolean
           timeline_in_frame?: number | null
@@ -3073,13 +3085,17 @@ export type Database = {
           id: string
           is_primary: boolean
           notes: string | null
+          preflight_id: string | null
           project_id: string
           role: string
           shot_id: string
+          shot_spec_hash: string | null
+          shot_spec_id: string | null
           slip_seconds: number
           sort_order: number
           source_in_seconds: number | null
           source_out_seconds: number | null
+          spec_preflight_missing: boolean
           trim_head_seconds: number
           trim_tail_seconds: number
           updated_at: string
@@ -3094,13 +3110,17 @@ export type Database = {
           id?: string
           is_primary?: boolean
           notes?: string | null
+          preflight_id?: string | null
           project_id: string
           role: string
           shot_id: string
+          shot_spec_hash?: string | null
+          shot_spec_id?: string | null
           slip_seconds?: number
           sort_order?: number
           source_in_seconds?: number | null
           source_out_seconds?: number | null
+          spec_preflight_missing?: boolean
           trim_head_seconds?: number
           trim_tail_seconds?: number
           updated_at?: string
@@ -3114,13 +3134,17 @@ export type Database = {
           id?: string
           is_primary?: boolean
           notes?: string | null
+          preflight_id?: string | null
           project_id?: string
           role?: string
           shot_id?: string
+          shot_spec_hash?: string | null
+          shot_spec_id?: string | null
           slip_seconds?: number
           sort_order?: number
           source_in_seconds?: number | null
           source_out_seconds?: number | null
+          spec_preflight_missing?: boolean
           trim_head_seconds?: number
           trim_tail_seconds?: number
           updated_at?: string
@@ -3329,6 +3353,242 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      shot_spec_corrections: {
+        Row: {
+          created_at: string
+          cut_number: number
+          field: string
+          id: string
+          project_id: string
+          user_id: string
+          value: NonNullable<Json>
+          when: string
+          who: string
+          why: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          cut_number?: number
+          field: string
+          id?: string
+          project_id: string
+          user_id: string
+          value: NonNullable<Json>
+          when: string
+          who: string
+          why: string
+        }
+        Update: {
+          created_at?: string
+          cut_number?: number
+          field?: string
+          id?: string
+          project_id?: string
+          user_id?: string
+          value?: NonNullable<Json>
+          when?: string
+          who?: string
+          why?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shot_spec_corrections_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shot_spec_preflights: {
+        Row: {
+          caller: string
+          created_at: string
+          id: string
+          model: string
+          project_id: string
+          prompt: string
+          provider: string
+          shot_spec_id: string
+          spec_hash: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          caller: string
+          created_at?: string
+          id?: string
+          model: string
+          project_id: string
+          prompt: string
+          provider: string
+          shot_spec_id: string
+          spec_hash: string
+          user_id: string
+        }
+        Update: {
+          caller?: string
+          created_at?: string
+          id?: string
+          model?: string
+          project_id?: string
+          prompt?: string
+          provider?: string
+          shot_spec_id?: string
+          spec_hash?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shot_spec_preflights_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shot_spec_preflights_shot_spec_id_fkey"
+            columns: ["shot_spec_id"]
+            isOneToOne: false
+            referencedRelation: "shot_specs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shot_spec_reviews: {
+        Row: {
+          clip_asset_id: string
+          created_at: string
+          id: string
+          items: NonNullable<Json>
+          notes: string | null
+          overall: string
+          project_id: string
+          reviewed_at: string
+          reviewed_by: string
+          shot_spec_id: string
+          spec_hash: string
+          user_id: string
+          why: string
+        }
+        ComputedFields: never
+        Insert: {
+          clip_asset_id: string
+          created_at?: string
+          id?: string
+          items: NonNullable<Json>
+          notes?: string | null
+          overall: string
+          project_id: string
+          reviewed_at: string
+          reviewed_by: string
+          shot_spec_id: string
+          spec_hash: string
+          user_id: string
+          why: string
+        }
+        Update: {
+          clip_asset_id?: string
+          created_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          notes?: string | null
+          overall?: string
+          project_id?: string
+          reviewed_at?: string
+          reviewed_by?: string
+          shot_spec_id?: string
+          spec_hash?: string
+          user_id?: string
+          why?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shot_spec_reviews_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "shot_spec_reviews_shot_spec_id_fkey"
+            columns: ["shot_spec_id"]
+            isOneToOne: false
+            referencedRelation: "shot_specs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      shot_specs: {
+        Row: {
+          change_log: NonNullable<Json>
+          created_at: string
+          cut_number: number
+          id: string
+          project_id: string
+          section: string | null
+          shot_id: string | null
+          shot_list_asset_id: string
+          slot: string | null
+          source_hash: string
+          spec: NonNullable<Json>
+          spec_hash: string
+          spec_revision: number
+          stale: boolean
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          change_log?: NonNullable<Json>
+          created_at?: string
+          cut_number: number
+          id?: string
+          project_id: string
+          section?: string | null
+          shot_id?: string | null
+          shot_list_asset_id: string
+          slot?: string | null
+          source_hash: string
+          spec: NonNullable<Json>
+          spec_hash: string
+          spec_revision?: number
+          stale?: boolean
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          change_log?: NonNullable<Json>
+          created_at?: string
+          cut_number?: number
+          id?: string
+          project_id?: string
+          section?: string | null
+          shot_id?: string | null
+          shot_list_asset_id?: string
+          slot?: string | null
+          source_hash?: string
+          spec?: NonNullable<Json>
+          spec_hash?: string
+          spec_revision?: number
+          stale?: boolean
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "shot_specs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "video_projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       shots: {
         Row: {
@@ -5111,6 +5371,42 @@ export type Database = {
         }
         Returns: Json
       }
+      avt_record_shot_spec_correction: {
+        Args: {
+          p_cut_number: number
+          p_field: string
+          p_project_id: string
+          p_value: Json
+          p_when: string
+          p_who: string
+          p_why: string
+        }
+        Returns: Json
+      }
+      avt_record_shot_spec_preflight: {
+        Args: {
+          p_caller: string
+          p_model: string
+          p_project_id: string
+          p_prompt: string
+          p_provider: string
+          p_shot_spec_id: string
+          p_spec_hash: string
+        }
+        Returns: Json
+      }
+      avt_record_shot_spec_review: {
+        Args: {
+          p_change: Json
+          p_clip_asset_id: string
+          p_items: Json
+          p_notes: string
+          p_project_id: string
+          p_shot_spec_id: string
+          p_spec_hash: string
+        }
+        Returns: Json
+      }
       avt_register_brand_run: {
         Args: {
           p_archive_id?: string
@@ -5148,6 +5444,19 @@ export type Database = {
         Returns: string
       }
       avt_skill_task: { Args: { p_settings: Json }; Returns: string }
+      avt_upsert_shot_spec: {
+        Args: {
+          p_change: Json
+          p_cut_number: number
+          p_project_id: string
+          p_shot_id: string
+          p_shot_list_asset_id: string
+          p_source_hash: string
+          p_spec: Json
+          p_spec_hash: string
+        }
+        Returns: Json
+      }
       claim_edit_render: {
         Args: { p_worker: string }
         Returns: {
