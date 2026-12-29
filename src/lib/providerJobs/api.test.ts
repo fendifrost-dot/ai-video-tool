@@ -437,7 +437,7 @@ describe("fetchAndIngestResult", () => {
       provider: "runway",
       external_job_id: "upstream-done",
       result_asset_id: null,
-      request_payload_json: { modelVariant: "gen3a_turbo", shotId: "shot-7" },
+      request_payload_json: { modelVariant: "gen3a_turbo", shotId: "shot-7", shot_spec_id: "spec-1", shot_spec_hash: "hash-1" },
     };
     mocks.getTable("project_assets").insertResult = { id: "asset-1" };
 
@@ -474,6 +474,8 @@ describe("fetchAndIngestResult", () => {
     const fetchCall = (globalThis.fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
     const init = fetchCall[1] as RequestInit;
     expect((init.headers as Record<string, string>)["X-Bucket"]).toBe("project-clips");
+    expect((init.headers as Record<string, string>)["X-Shot-Spec-Id"]).toBe("spec-1");
+    expect((init.headers as Record<string, string>)["X-Shot-Spec-Hash"]).toBe("hash-1");
     expect((init.headers as Record<string, string>)["X-Path"]).toContain(
       "user-uuid/proj-1/row-done/",
     );

@@ -27,6 +27,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import {
   buildLipsyncInput,
   buildStemInput,
@@ -247,6 +248,10 @@ serve(async (req) => {
   const projectId = typeof body.projectId === "string" ? body.projectId.trim() : "";
   if (!UUID_RE.test(projectId)) return json(400, { ok: false, error: "missing_project_id" });
   const dryRun = body.dryRun === true;
+  {
+    const specBlocked = await blockWithoutCurrentSpec(user, specGateCallFromBody(body as unknown as Record<string, unknown>, projectId, typeof body.shotId === "string" ? body.shotId : null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   // 1. the project and the shot
   const { data: project, error: projErr } = await user.from("video_projects").select("id, active_variation_id").eq("id", projectId).maybeSingle();
@@ -356,6 +361,7 @@ serve(async (req) => {
       request_payload_json: {
         modelVariant: LIPSYNC_MODEL,
         shotId: shot.id,
+        ...specFieldsFromBody(body as unknown as Record<string, unknown>),
         input: buildLipsyncInput("<signed clip>", "<signed vocals slice>"),
         settings: {
           batchRun: "storyboard",

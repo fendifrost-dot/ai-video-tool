@@ -28,6 +28,7 @@
 
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
+import { blockWithoutCurrentSpec, specGateCallFromBody, specGateRefusalBody } from "../_shared/shotSpecGate.ts";
 
 const ALLOWED_BUCKETS = new Set([
   "artist-assets",
@@ -50,7 +51,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers":
-    "authorization, content-type, x-bucket, x-path, x-upsert, x-client-info, apikey",
+    "authorization, content-type, x-bucket, x-path, x-upsert, x-client-info, apikey, x-shot-id, x-shot-spec-id, x-shot-spec-hash, x-preflight-id",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -102,6 +103,22 @@ Deno.serve(async (req) => {
     return json(401, { error: "invalid_jwt", detail: userErr?.message });
   }
   const userId = userData.user.id;
+
+  const videoClip = bucket === "project-clips" && (contentType.startsWith("video/") || /\.(mp4|mov|webm|mkv)$/i.test(path) || !!req.headers.get("x-shot-id"));
+  if (videoClip) {
+    const anon = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+    const userClient = createClient(supabaseUrl, anon, {
+      global: { headers: { Authorization: `Bearer ${jwt}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody({
+      shot_id: req.headers.get("x-shot-id"),
+      shot_spec_id: req.headers.get("x-shot-spec-id"),
+      shot_spec_hash: req.headers.get("x-shot-spec-hash"),
+      preflight_id: req.headers.get("x-preflight-id"),
+    }, null, req.headers.get("x-shot-id")));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   // Path must start with `${userId}/` — same invariant the RLS storage
   // policies enforce. Caught here too so a bad caller fails fast.

@@ -1,0 +1,38 @@
+# Shot specs
+
+A shot spec is derived from what AVT already holds for that cut. It is not a separate hand-kept document. The Verse 1 sheet is seed and validation data only.
+
+## Read it before any generation
+
+1. `avt_shot_spec_get` with `project_id` and `cut_number` or `shot_id`.
+2. The read rebuilds the spec if a source changed.
+3. Keep `id` and `spec_hash` from the answer.
+4. Pass `shot_spec_id` and `shot_spec_hash` on the generation, edit, extend, i2v, fire_sim or provider call.
+5. For a generation outside AVT (Higgsfield MCP, Kling, Seedance, LTX, or a local Blender render), call `avt_shot_spec_preflight` first and keep the `preflight_id`.
+6. An import, upload of a clip, attach to a shot, or timeline placement needs the current `shot_spec_id` and `shot_spec_hash`. Pass `preflight_id` too. A missing preflight is allowed and flagged. A missing or stale spec returns `SHOT_SPEC_REQUIRED`.
+7. After the render, `avt_shot_spec_check` with every checklist item.
+8. A take cannot be marked approved without a passing check.
+
+A missing spec, a missing hash, or a stale hash is refused. The error names `avt_shot_spec_get`. Regenerations and retries are included. Dry runs are included.
+
+AVT routes to Higgsfield, Kling and Seedance go through `proxy-provider-call`, `montage-shot`, `dress-clip` and `runway-video-edit-proxy`. Those calls are gated. There is no AVT route that submits LTX. A clip made in LTX or Blender enters only through the import gate.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `avt_shot_spec_get` | Current derived spec for one cut or shot. Returns id, revision, hash, conflicts and field sources. |
+| `avt_shot_spec_list` | Specs for a project or section. |
+| `avt_shot_spec_correct` | Log an owner correction with who, when and why. Later timestamps win. Marks the spec stale. |
+| `avt_shot_spec_check` | Pass or fail per checklist item for one clip. |
+| `avt_shot_spec_preflight` | Record that the current spec was read before an external generation. Returns `preflight_id`. |
+
+## What the spec is built from
+
+Shot list rows, continuity entities, built sets, shot guides, treatment, project rules, notes, skills, and the correction log. Each field keeps its source. When two sources disagree, both stay on `conflicts`. An owner correction with a timestamp wins over an older entry. Anything no source states is `UNSPECIFIED`.
+
+## CMEW Verse 1
+
+Project `8e30f156-1a5e-40a1-9600-43f0ba07e3a2`, shot list v22. Owner corrections of 29 Dec 2026 include: all five kids white; KID1 throws the one Molotov from the street; the other kids keep filming; room plates move; the interviewer pours and exits; the host enters after ignition; the cemetery is seen only through the window behind Fendi; fire is Kling, then Seedance, never Gemini.
+
+The migrations `20261229220000_shot_specs.sql` and `20261229233000_shot_spec_preflight.sql` are applied in Lovable's SQL editor after merge, in that order. Then redeploy `avt-mcp`, `upload-asset`, and the generation functions named in the PR.

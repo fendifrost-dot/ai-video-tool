@@ -13,6 +13,7 @@ import { SUBJECT_3D_TOOLS } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOLS } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOLS } from "./shotGuideHandlers.ts";
 import { MASK_IN_TOOLS } from "./maskInHandlers.ts";
+import { SHOT_SPEC_TOOLS } from "./shotSpecHandlers.ts";
 
 export const SERVER_NAME = "avt";
 export const SERVER_VERSION = "1.16.0";
@@ -32,6 +33,7 @@ export const INSTRUCTIONS = [
   "Crane on a shot: get_shot_crane, set_shot_crane, queue_crane_preview, queue_crane_render. Each shot starts empty. There is no preset. A deep push to a close-up is allowed. Softness from a small plate is a note, not a block. $0.",
   "set_shot_crane tool list schema: 2026-12-10a.",
   "A new production skill is published only after evidence of the real jobs, a passing validation, a passing method audit by a different agent, and Fendi's approval. Skill audit schema: 2026-12-10a.",
+  "Before any generation, edit, extend, i2v, fire_sim or provider call for a shot, call avt_shot_spec_get and pass shot_spec_id and shot_spec_hash. A missing or stale spec is refused. An outside generation (Higgsfield MCP, Kling, Seedance, LTX, Blender) calls avt_shot_spec_preflight first. Import, upload, attach and timeline placement need the current spec; a missing preflight is flagged. After a render, avt_shot_spec_check. A take cannot be marked approved without a passing check.",
 ].join("\n");
 
 // ---------------------------------------------------------------------------------------------------- credentials
@@ -115,6 +117,10 @@ export const READ_ONLY_TABLES = new Set([
   "skill_method_approvals",
   // Confirmed generation models. Written only by avt_record_generation_model.
   "generation_model_choices",
+  "shot_specs",
+  "shot_spec_corrections",
+  "shot_spec_reviews",
+  "shot_spec_preflights",
   // Brand delivery receipts (S6): readable after catalog regen; writes stay refused by grants.
   "avt_brand_runs",
   "avt_brand_file_status",
@@ -145,6 +151,10 @@ export const TABLE_NOTES: Record<string, string> = {
   skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author cannot write this. A designated approver may approve a version they audited",
   provider_jobs: "every generation job: status, request/response payloads, cost, result_asset_id",
   generation_model_choices: "the model Fendi confirmed for a project or a shot, with his words and the time, or an in-app confirm by the owner. Read only here; avt_model_choice_record writes it. A paid generation is refused until the call uses one of these.",
+  shot_specs: "derived per-cut shot spec. Rebuilt on avt_shot_spec_get from the shot list, continuity, sets, guides, treatment, rules, notes, skills and owner corrections. Read only here. Generation must pass id and spec_hash.",
+  shot_spec_corrections: "owner corrections on a derived shot spec. Later timestamps win. Written by avt_shot_spec_correct.",
+  shot_spec_reviews: "pass/fail of a render against a shot spec checklist. Written by avt_shot_spec_check. A take cannot be approved without a passing row.",
+  shot_spec_preflights: "a record that a spec was read before an external generation. Written by avt_shot_spec_preflight. An import without one is flagged.",
   writer_runs: "treatment-writer runs and their evidence",
   lyric_lines: "the song's lyric lines on the song clock",
   song_analyses: "beat grid / sections",
@@ -851,6 +861,10 @@ export const TOOLS = [
         expected_bytes: { type: "integer", description: "finalize only. Byte length of the local file. The stored size must equal it." },
         local_bytes: { type: "integer", description: "verify only. Byte length of the local scratch file. A different stored size refuses the clearance." },
         local_sha256: { type: "string", description: "verify only. Hash of the local scratch file. The tool compares it to the stored object and deletes nothing." },
+        shot_id: { type: "string", description: "Required with the current shot spec when this upload is a clip for a shot." },
+        shot_spec_id: { type: "string", description: "Current spec id from avt_shot_spec_get. Required for a project-clips video or a shot upload." },
+        shot_spec_hash: { type: "string", description: "Current spec hash. A missing or stale hash returns SHOT_SPEC_REQUIRED." },
+        preflight_id: { type: "string", description: "From avt_shot_spec_preflight. A clip upload without one is flagged." },
       },
       required: ["mode", "bucket", "path"],
     },
@@ -881,8 +895,11 @@ export const TOOLS = [
         sort_order: { type: "integer", description: "default is one more than the highest sort_order on that shot and variation" },
         slip_seconds: { type: "number", description: "default 0, from -30 to 30" },
         assignment_notes: { type: "string" },
+        shot_spec_id: { type: "string", description: "Current spec id from avt_shot_spec_get. Required." },
+        shot_spec_hash: { type: "string", description: "Current spec hash. A missing or stale hash returns SHOT_SPEC_REQUIRED." },
+        preflight_id: { type: "string", description: "From avt_shot_spec_preflight. Filing without one is flagged." },
       },
-      required: ["project_id", "shot_id", "variation_id", "asset_type", "file_url", "source_tool", "footage_role", "role"],
+      required: ["project_id", "shot_id", "variation_id", "asset_type", "file_url", "source_tool", "footage_role", "role", "shot_spec_id", "shot_spec_hash"],
     },
   },
   {
@@ -1369,6 +1386,7 @@ export const TOOLS = [
   ...BUILT_SET_TOOLS,
   ...SHOT_GUIDE_TOOLS,
   ...MASK_IN_TOOLS,
+  ...SHOT_SPEC_TOOLS,
   ...CAMERA_MOVE_TOOLS,
   ...ALTER_TOOLS,
   ...JOB_TOOL_DEFS,

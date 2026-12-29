@@ -120,7 +120,8 @@ describe("functions", () => {
   it("offers no budget, cap or ledger tool", () => {
     expect(TOOLS.map((t) => t.name).filter((n) => /budget|spend|cap/.test(n))).toEqual([]);
     expect(TOOLS.find((t) => t.name === "avt_call")!.inputSchema.properties).not.toHaveProperty("budget_id");
-    expect(TOOLS).toHaveLength(106);
+    expect(TOOLS).toHaveLength(111);
+    expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_shot_spec_get", "avt_shot_spec_list", "avt_shot_spec_correct", "avt_shot_spec_check", "avt_shot_spec_preflight"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_override_request", "avt_override_approve", "avt_skill_check_record", "avt_skill_audit_read", "avt_skill_audit_record", "avt_skill_approve", "avt_effect_sync"]));
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining(["avt_model_choice_get", "avt_model_choice_record"]));
     const record = TOOLS.find((t) => t.name === "avt_model_choice_record");
@@ -354,7 +355,7 @@ describe("avt_file_asset and avt_delete_object", () => {
     expect(t.description).toMatch(/one database transaction/);
     expect(t.description).toContain("project_assets");
     expect(t.description).toContain("is_primary");
-    expect(t.inputSchema.required).toEqual(["project_id", "shot_id", "variation_id", "asset_type", "file_url", "source_tool", "footage_role", "role"]);
+    expect(t.inputSchema.required).toEqual(["project_id", "shot_id", "variation_id", "asset_type", "file_url", "source_tool", "footage_role", "role", "shot_spec_id", "shot_spec_hash"]);
     const filed = parseFileAsset(OWNER, {
       project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51",
       shot_id: "0bad80da-e7a4-4edc-a281-8e7cd4a69300",

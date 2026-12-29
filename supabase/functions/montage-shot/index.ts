@@ -67,6 +67,7 @@ import { continuousSeconds, continuousSongStart, lyricsInTake, type TakeLyric } 
 import { sliceVocals } from "../_shared/vocalSlice.ts";
 import { GUIDE_METHOD_ID } from "../_shared/guidePrompt.ts";
 import { GUIDE_UNPROVEN, guideClipOf, guidePreflight, guideRefusal, guideShapeGaps, guideTraceGaps } from "./guide.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -222,6 +223,10 @@ serve(async (req) => {
   if (!UUID_RE.test(projectId)) return json(400, { ok: false, error: "missing_project_id" });
   const dryRun = body.dryRun === true;
   const lines = typeof body.lines === "string" ? body.lines : null;
+  {
+    const specBlocked = await blockWithoutCurrentSpec(user, specGateCallFromBody(body as unknown as Record<string, unknown>, projectId, typeof body.shotId === "string" ? body.shotId : null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   // 1. the project (its frame, its board) and the shot
   const { data: project, error: projErr } = await user
@@ -766,7 +771,7 @@ serve(async (req) => {
       ...(shot.variationId ? { variation_id: shot.variationId } : {}),
       provider: "higgsfield",
       status: "queued",
-      request_payload_json: plan.payload,
+      request_payload_json: { ...plan.payload, ...specFieldsFromBody(body as unknown as Record<string, unknown>) },
     })
     .select("id")
     .single();

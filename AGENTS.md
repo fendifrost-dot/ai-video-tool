@@ -20,6 +20,7 @@ Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT
 | A symptom (flicker, edge, matte, face, mouth, model, timing) | [`docs/PROBLEM_INDEX.md`](docs/PROBLEM_INDEX.md) (the SessionStart hook prints it) |
 | A video's current state | [`docs/videos/_index.md`](docs/videos/_index.md) |
 | A code change | [`docs/_shared/ENGINEERING.md`](docs/_shared/ENGINEERING.md), then [`docs/ARCHITECTURE_REVIEW.md`](docs/ARCHITECTURE_REVIEW.md) |
+| A shot spec before generation | [`docs/SHOT_SPEC.md`](docs/SHOT_SPEC.md). `avt_shot_spec_get`, then pass the id and hash. An outside generation also calls `avt_shot_spec_preflight`. |
 | Format Remake (a reel's structure, his idea, his footage) | [`docs/FORMAT_REMAKE.md`](docs/FORMAT_REMAKE.md) |
 | Deploy or SQL | [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT_BOOTSTRAP.md) and [`.deployment/manifest.yml`](.deployment/manifest.yml) |
 | A handoff | [`docs/_templates/HANDOFF_TEMPLATE.md`](docs/_templates/HANDOFF_TEMPLATE.md) |

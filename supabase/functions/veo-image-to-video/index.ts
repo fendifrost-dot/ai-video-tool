@@ -27,6 +27,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
 import { planVeoImageToVideo, type VeoImagePlan } from "./plan.ts";
@@ -134,6 +135,11 @@ Deno.serve(async (req) => {
     estimatedUsd: plan.estimatedUsd,
   };
 
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(raw as unknown as Record<string, unknown>, plan.projectId, plan.shotId));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
+
   if (plan.dryRun) {
     const loaded = await loadActiveModelChoices(userClient, plan.projectId);
     const decided = loaded.ok ? decideModelChoice(loaded.rows, choiceCall) : { ok: false as const, detail: loaded.error };
@@ -186,6 +192,7 @@ Deno.serve(async (req) => {
         aspectRatio: plan.aspectRatio,
         resolution: plan.resolution,
         shotId: plan.shotId,
+        ...specFieldsFromBody(raw as unknown as Record<string, unknown>),
         referenceImagePath: asset.file_url,
         settings: { route: "veo_image_to_video", model: plan.model, asset_id: plan.assetId, provider: "vertex" },
       },

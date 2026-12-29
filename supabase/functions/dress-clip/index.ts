@@ -27,6 +27,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { pieceOf, planDressClip, SWAP_ENDPOINT, type ClipFacts, type CropFacts } from "./plan.ts";
 import { DRESS_ROUTE, scrubEnvelope, wornPieces } from "../_shared/dressWords.ts";
 import { mp4Durations } from "../_shared/mp4Retime.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -106,6 +107,10 @@ serve(async (req) => {
   if (Array.isArray(body.pieceIds) && askedPieces && askedPieces.length !== body.pieceIds.length)
     return json(400, { ok: false, error: "bad_piece_ids" });
   const dryRun = body.dryRun === true;
+  {
+    const specBlocked = await blockWithoutCurrentSpec(user, specGateCallFromBody(body as unknown as Record<string, unknown>, projectId, null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
 
   // 1. the clip, its shot, its place on the song
   const { data: clipRow, error: clipErr } = await user
@@ -412,7 +417,7 @@ serve(async (req) => {
       ...(shot.variationId ? { variation_id: shot.variationId } : {}),
       provider: "higgsfield",
       status: "queued",
-      request_payload_json: plan.payload,
+      request_payload_json: { ...plan.payload, ...specFieldsFromBody(body as unknown as Record<string, unknown>) },
     })
     .select("id")
     .single();

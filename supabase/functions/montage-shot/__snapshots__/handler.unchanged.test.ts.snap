@@ -1161,11 +1161,15 @@ exports[`montage-shot without a guide answers what it answered on main > refusal
   },
   "noShot": {
     "json": {
-      "detail": "give shotId, or shotKey (c042) with the board's variationId",
-      "error": "missing_shot",
+      "billed": false,
+      "detail": "This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
+      "error": "shot_spec_required",
+      "errorCode": "SHOT_SPEC_REQUIRED",
+      "errorMessage": "This generation names no shot spec. Call avt_shot_spec_get for this shot, then pass shot_spec_id and shot_spec_hash from that answer. A stale spec is refused. Nothing was sent.",
       "ok": false,
+      "spec_tool": "avt_shot_spec_get",
     },
-    "status": 400,
+    "status": 409,
   },
   "unsigned": {
     "json": {
@@ -1270,6 +1274,7 @@ exports[`montage-shot without a guide answers what it answered on main > send: a
           "duration": 6,
           "mode": "reference_to_video",
           "modelVariant": "seedance-2.5-reference",
+          "preflight_id": null,
           "promptText": "One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. It happens in the place of @Image1. @Image2 is the guards: they are these men. The camera move, the only one: a slow crane down. It runs from the first frame to the last at one steady pace. Everything is already moving on the first frame — the camera is mid-move and whatever moves in the place is mid-movement: no still opening, no settling frames, no slowing to a stop, no freeze or hold at the end. Guards run in and take the staffs off the racks. Nobody performs to camera and no face fills the frame; he appears only where this says so. On the last frames: the last guard running out left — still moving on the very last frame, so the edit can cut on the motion. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. 24 fps, 35 mm film grain, cinematic and grounded.",
           "referenceImagePath": "u/p/worlds/plate_terrace.png",
           "settings": {
@@ -1312,6 +1317,8 @@ exports[`montage-shot without a guide answers what it answered on main > send: a
             },
           },
           "shotId": "50505050-0000-4000-8000-000000000050",
+          "shot_spec_hash": "current-spec-hash",
+          "shot_spec_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
         },
         "response_payload_json": {
           "ok": true,
@@ -1516,6 +1523,7 @@ exports[`montage-shot without a guide answers what it answered on main > send: t
           "duration": 4,
           "mode": "reference_to_video",
           "modelVariant": "seedance-2.5-reference",
+          "preflight_id": null,
           "promptText": "@Video1 is the performer, rapping to camera. Re-shoot the exact same performance from a second camera: a fast-cut montage in the place of @Image1, shot like news footage: shaky handheld camerawork, quick optical zooms, 35mm film grain, muted warm night colours, fast cuts. Deadpan: nobody and nothing in the place reacts to anything unusual. Show in order, in seconds from the first frame:
 — 0.0–1.4 s: the orcas surface outside the window; he is not in it
 — 1.4–2.3 s: HARD CUT to him in profile by the window, rapping
@@ -1609,6 +1617,8 @@ exports[`montage-shot without a guide answers what it answered on main > send: t
             },
           },
           "shotId": "928ff526-26d3-44cd-b9c9-299590524b9a",
+          "shot_spec_hash": "current-spec-hash",
+          "shot_spec_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000001",
         },
         "response_payload_json": {
           "ok": true,

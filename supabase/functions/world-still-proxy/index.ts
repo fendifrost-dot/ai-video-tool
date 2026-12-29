@@ -42,6 +42,7 @@ import { callXaiImageEditsDetailed } from "../_shared/xaiImageEdits.ts";
 import { boundedInt, normalizeResolution, parseReferenceRequest, planStillRequest, redactSigned, resolveReferences, STILL_RESOLUTIONS, type ResolvedReference } from "../_shared/stillReferences.ts";
 import { GEMINI_MODEL, geminiPlan, geminiStill, recoverGeminiJob, unsupportedNanoAlias, validateGeminiRequest } from "./gemini.ts";
 import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -241,6 +242,10 @@ serve(async (req) => {
       },
     });
     return json(result.ok ? 200 : 409, { ...plan, provider: "gemini", billingAccount: "Google Gemini API", billed: false, recovery: true, ...result });
+  }
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, typeof body.shotId === "string" ? body.shotId : null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
   }
   if (isGemini) {
     if (body.dryRun !== true && estimatedCostUsd !== 0) {

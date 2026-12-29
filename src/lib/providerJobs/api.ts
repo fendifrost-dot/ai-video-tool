@@ -497,7 +497,14 @@ export async function fetchAndIngestResult(
   }
 
   const modelPath = ((row.request_payload_json as Record<string, unknown> | null)?.modelVariant as string) ?? "";
-  const shotId = ((row.request_payload_json as Record<string, unknown> | null)?.shotId as string) ?? null;
+  const payload = (row.request_payload_json as Record<string, unknown> | null) ?? {};
+  const shotId = (payload.shotId as string) ?? null;
+  const specId = typeof payload.shot_spec_id === "string" ? payload.shot_spec_id : null;
+  const specHash = typeof payload.shot_spec_hash === "string" ? payload.shot_spec_hash : null;
+  const preflightId = typeof payload.preflight_id === "string" ? payload.preflight_id : null;
+  if (shotId && (!specId || !specHash)) {
+    throw new ProviderCallError("INVALID_INPUT", "SHOT_SPEC_REQUIRED: call avt_shot_spec_get and pass shot_spec_id and shot_spec_hash before this clip is filed.");
+  }
   const query: Record<string, string> = {
     provider: row.provider,
     id: row.external_job_id,
@@ -534,6 +541,10 @@ export async function fetchAndIngestResult(
       "X-Bucket": "project-clips",
       "X-Path": path,
       "X-Upsert": "true",
+      ...(shotId ? { "X-Shot-Id": shotId } : {}),
+      ...(specId ? { "X-Shot-Spec-Id": specId } : {}),
+      ...(specHash ? { "X-Shot-Spec-Hash": specHash } : {}),
+      ...(preflightId ? { "X-Preflight-Id": preflightId } : {}),
     },
     body: bytes,
   });
@@ -559,6 +570,10 @@ export async function fetchAndIngestResult(
         mime_type: result.contentType || "video/mp4",
         provider_job_id: row.id,
         external_job_id: row.external_job_id,
+        shot_spec_id: specId,
+        shot_spec_hash: specHash,
+        preflight_id: preflightId,
+        spec_preflight_missing: !preflightId,
       } as unknown) as never,
     })
     .select("id")

@@ -37,6 +37,8 @@ import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
 import { MASK_IN_TOOL_NAMES, runMaskInTool } from "./maskInHandlers.ts";
 import { MODEL_CHOICE_TOOL_NAMES, runModelChoiceTool } from "./modelChoiceHandlers.ts";
+import { SHOT_SPEC_TOOL_NAMES, runShotSpecTool } from "./shotSpecHandlers.ts";
+import { blockWithoutCurrentSpec, clipImportNeedsGate, decideImportGate, preflightIdFrom, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { deleteGuardStatus } from "./storeContract.ts";
 import { lockedPathBlock, runStoreTool, STORE_TOOL_NAMES } from "./storeHandlers.ts";
 import { CAMERA_MOVE_TOOL_NAMES } from "../_shared/cameraMoves/toolDefs.ts";
@@ -288,10 +290,34 @@ async function writeUploadAudit(
  * Storage writes run on the owner's client. The insert policy is auth.uid() = the first folder, which is the
  * same prefix parseUploadRequest already enforced, so a service-role upload is not required.
  */
+async function requireImportSpec(ctx: Ctx, args: Record<string, unknown>, shotId: string | null) {
+  const call = specGateCallFromBody(args, typeof args.project_id === "string" ? args.project_id : null, shotId);
+  const blocked = await blockWithoutCurrentSpec(ctx.user, call);
+  if (blocked) throw new ToolError(String(blocked.body.errorMessage ?? blocked.body.detail));
+  const preflightId = preflightIdFrom(args);
+  let preflight: { id: string; spec_hash: string; shot_spec_id: string } | null = null;
+  if (preflightId) {
+    const { data } = await ctx.user.from("shot_spec_preflights").select("id, spec_hash, shot_spec_id").eq("id", preflightId).maybeSingle();
+    preflight = data as { id: string; spec_hash: string; shot_spec_id: string } | null;
+  }
+  const { data: spec } = call.specId
+    ? await ctx.user.from("shot_specs").select("id, spec_hash, spec_revision, stale, shot_id, cut_number").eq("id", call.specId).maybeSingle()
+    : { data: null };
+  const decided = decideImportGate(call, spec as never, preflight, preflightId);
+  if (!decided.ok) throw new ToolError(decided.detail);
+  return { flagged: decided.flagged, flag: decided.flag, preflight_id: preflightId, shot_spec_id: call.specId, shot_spec_hash: call.specHash };
+}
+
 async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
   const parsed = parseUploadRequest(ctx.session.userId, args);
   if (!parsed.ok) throw new ToolError(parsed.error);
   const req = parsed.request;
+  let importGate: Awaited<ReturnType<typeof requireImportSpec>> | null = null;
+  if (clipImportNeedsGate(req.bucket, args.shot_id, "contentType" in req ? req.contentType : null, req.path)) {
+    importGate = await requireImportSpec(ctx, args, typeof args.shot_id === "string" ? args.shot_id : null);
+  }
+  const finish = <T extends Record<string, unknown>>(value: T) =>
+    importGate ? { ...value, spec_preflight_missing: importGate.flagged, spec_flag: importGate.flag, preflight_id: importGate.preflight_id } : value;
 
   if (req.mode === "signed_url" || req.mode === "tus") {
     const { data, error } = await ctx.user.storage.from(req.bucket).createSignedUploadUrl(req.path, { upsert: req.upsert });
@@ -303,8 +329,8 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }
     const audit = await writeUploadAudit(ctx, { mode: req.mode, bucket: req.bucket, path: req.path, bytes: null, sha256: null });
-    if (req.mode === "signed_url") return { ...shaped, ...audit };
-    return {
+    if (req.mode === "signed_url") return finish({ ...shaped, ...audit });
+    return finish({
       bucket: req.bucket,
       path: req.path,
       expires_in: shaped.expires_in,
@@ -319,14 +345,14 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
         sha256: req.expectedSha256,
       }),
       ...audit,
-    };
+    });
   }
 
   if (req.mode === "base64") {
     const sha256 = await sha256HexBytes(req.bytes);
     await uploadOwnedBytes(ctx, req.bucket, req.path, req.bytes, req.contentType, req.upsert, sha256);
     const audit = await writeUploadAudit(ctx, { mode: "base64", bucket: req.bucket, path: req.path, bytes: req.bytes.byteLength, sha256 });
-    return { ...storedObjectResult(req.bucket, req.path, req.bytes.byteLength, sha256), ...audit };
+    return finish({ ...storedObjectResult(req.bucket, req.path, req.bytes.byteLength, sha256), ...audit });
   }
 
   if (req.mode === "verify") {
@@ -339,7 +365,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
     const audit = decision.match
       ? await writeUploadAudit(ctx, { mode: "verify", bucket: req.bucket, path: req.path, bytes, sha256: remote })
       : { audit_id: null as string | null };
-    return { bucket: req.bucket, path: req.path, ...decision, sha256: remote, ...audit };
+    return finish({ bucket: req.bucket, path: req.path, ...decision, sha256: remote, ...audit });
   }
 
   const info = await readObjectInfo(ctx, req.bucket, req.path);
@@ -348,7 +374,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
   if (plan.action === "reject") throw new ToolError(plan.error);
   if (plan.action === "skip") {
     const audit = await writeUploadAudit(ctx, { mode: "finalize", bucket: req.bucket, path: req.path, bytes: plan.sizeBytes, sha256: plan.sha256 });
-    return { ...storedObjectResult(req.bucket, req.path, plan.sizeBytes, plan.sha256), sha256_source: "metadata", bytes_read_back: false, ...audit };
+    return finish({ ...storedObjectResult(req.bucket, req.path, plan.sizeBytes, plan.sha256), sha256_source: "metadata", bytes_read_back: false, ...audit });
   }
 
   const { data, error } = await ctx.user.storage.from(req.bucket).download(req.path);
@@ -361,7 +387,7 @@ async function uploadAsset(ctx: Ctx, args: Record<string, unknown>) {
   const sha256 = await sha256HexBytes(bytes);
   if (req.expectedSha256 && sha256 !== req.expectedSha256) throw new ToolError("downloaded sha256 does not match expected_sha256");
   const audit = await writeUploadAudit(ctx, { mode: "finalize", bucket: req.bucket, path: req.path, bytes: bytes.byteLength, sha256 });
-  return { ...storedObjectResult(req.bucket, req.path, bytes.byteLength, sha256), sha256_source: "bytes", bytes_read_back: true, ...audit };
+  return finish({ ...storedObjectResult(req.bucket, req.path, bytes.byteLength, sha256), sha256_source: "bytes", bytes_read_back: true, ...audit });
 }
 
 async function deleteObject(ctx: Ctx, args: Record<string, unknown>) {
@@ -379,10 +405,19 @@ async function deleteObject(ctx: Ctx, args: Record<string, unknown>) {
 async function fileAsset(ctx: Ctx, args: Record<string, unknown>) {
   const parsed = parseFileAsset(ctx.session.userId, args);
   if (!parsed.ok) throw new ToolError(parsed.error);
-  const { data, error } = await ctx.user.rpc("file_mcp_asset", parsed.args);
+  const gate = await requireImportSpec(ctx, args, typeof args.shot_id === "string" ? args.shot_id : null);
+  const meta = args.metadata_json && typeof args.metadata_json === "object" ? { ...(args.metadata_json as Record<string, unknown>) } : {};
+  meta.shot_spec_id = gate.shot_spec_id;
+  meta.shot_spec_hash = gate.shot_spec_hash;
+  meta.preflight_id = gate.preflight_id;
+  meta.spec_preflight_missing = gate.flagged;
+  args = { ...args, metadata_json: meta };
+  const reparsed = parseFileAsset(ctx.session.userId, args);
+  if (!reparsed.ok) throw new ToolError(reparsed.error);
+  const { data, error } = await ctx.user.rpc("file_mcp_asset", reparsed.args);
   if (error) throw new ToolError(error.message);
   if (!data || typeof data !== "object") throw new ToolError("filing returned nothing");
-  return data;
+  return { ...(data as Record<string, unknown>), spec_preflight_missing: gate.flagged, spec_flag: gate.flag };
 }
 
 async function callFunction(ctx: Ctx, args: Record<string, unknown>) {
@@ -394,6 +429,19 @@ async function callFunction(ctx: Ctx, args: Record<string, unknown>) {
   if (policy.access === "blocked") throw new ToolError(`"${name}" cannot be called from here: ${policy.why}`);
   const refusal = await refusalForCall(ctx.user, ctx.session.userId, name, body);
   if (refusal) throw new ToolError(refusal);
+  const GENERATION_FUNCTIONS = new Set([
+    "montage-shot", "world-still-proxy", "dress-clip", "veo-image-to-video", "omni-video",
+    "grok-broll-proxy", "grok-video-edit-proxy", "runway-video-edit-proxy", "faceswap-proxy",
+    "lipsync-shot", "proxy-provider-call", "grok-image-garment-proxy", "grok-image-look-composite",
+    "grok-imagine-video", "compose-look-proxy",
+  ]);
+  if (GENERATION_FUNCTIONS.has(name)) {
+    const inner = name === "proxy-provider-call" && body.body && typeof body.body === "object"
+      ? { ...(body.body as Record<string, unknown>), shot_spec_id: body.shot_spec_id ?? (body.body as Record<string, unknown>).shot_spec_id, shot_spec_hash: body.shot_spec_hash ?? (body.body as Record<string, unknown>).shot_spec_hash }
+      : body;
+    const blocked = await blockWithoutCurrentSpec(ctx.user, specGateCallFromBody(inner, null, null));
+    if (blocked) throw new ToolError(String(blocked.body.errorMessage));
+  }
 
   const target = new URL(`${ctx.url}/functions/v1/${name}`);
   if (method === "GET") for (const [k, v] of Object.entries(body)) target.searchParams.set(k, typeof v === "string" ? v : JSON.stringify(v));
@@ -452,6 +500,27 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const table = tableOrThrow(args.table, "write");
       const rows = args.rows;
       if (!Array.isArray(rows) || rows.length === 0 || rows.length > 50) throw new ToolError("rows must be 1–50 objects");
+      if (table === "shot_asset_assignments" || table === "edit_clips" || table === "project_assets") {
+        for (const row of rows) {
+          const rec = row as Record<string, unknown>;
+          const shotId = typeof rec.shot_id === "string" ? rec.shot_id : null;
+          if (!shotId && table !== "shot_asset_assignments") continue;
+          const gate = await requireImportSpec(ctx, { ...args, ...rec }, shotId);
+          if (table === "project_assets") {
+            const meta = rec.metadata_json && typeof rec.metadata_json === "object" ? { ...(rec.metadata_json as Record<string, unknown>) } : {};
+            meta.shot_spec_id = gate.shot_spec_id;
+            meta.shot_spec_hash = gate.shot_spec_hash;
+            meta.preflight_id = gate.preflight_id;
+            meta.spec_preflight_missing = gate.flagged;
+            rec.metadata_json = meta;
+          } else {
+            rec.shot_spec_id = gate.shot_spec_id;
+            rec.shot_spec_hash = gate.shot_spec_hash;
+            rec.preflight_id = gate.preflight_id;
+            rec.spec_preflight_missing = gate.flagged;
+          }
+        }
+      }
       return toolText(dbResult(await ctx.user.from(table).insert(rows).select()));
     }
     case "avt_update": {
@@ -459,6 +528,19 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const filters = filtersOrThrow(args.filters);
       if (!namesRowsById(filters)) throw new ToolError("name the rows by id (a filter on id with eq or in)");
       if (!args.values || typeof args.values !== "object" || Array.isArray(args.values)) throw new ToolError("values must be an object");
+      if (table === "project_assets" && (args.values as { approval_status?: string }).approval_status === "approved") {
+        const peek = dbResult(await applyFilters(ctx.user.from(table).select("id, shot_id, asset_type"), filters));
+        for (const row of Array.isArray(peek) ? peek : []) {
+          const asset = row as { id: string; shot_id: string | null; asset_type: string };
+          if (!asset.shot_id) continue;
+          if (!["generated_clip", "edited_clip", "generated_still", "generated_image"].includes(asset.asset_type)) continue;
+          const { data: checks, error } = await ctx.user.from("shot_spec_reviews").select("id, overall").eq("clip_asset_id", asset.id).eq("overall", "pass").limit(1);
+          if (error) throw new ToolError(error.message);
+          if (!checks || (Array.isArray(checks) && checks.length === 0)) {
+            throw new ToolError("cannot mark this take approved without a passing shot spec check; call avt_shot_spec_check");
+          }
+        }
+      }
       return toolText(dbResult(await applyFilters(ctx.user.from(table).update(args.values), filters).select()));
     }
     case "avt_delete": {
@@ -498,12 +580,16 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       return await callFunction(ctx, args);
     case "avt_montage": {
       // the storyboard's Montage button as a server call (montage-shot); the same policy and answer as avt_call
+      const blockedMontage = await blockWithoutCurrentSpec(ctx.user, specGateCallFromBody(args, typeof args.project_id === "string" ? args.project_id : null, typeof args.shot_id === "string" ? args.shot_id : null));
+      if (blockedMontage) throw new ToolError(String(blockedMontage.body.errorMessage));
       const body: Record<string, unknown> = { projectId: args.project_id };
       if (typeof args.shot_id === "string") body.shotId = args.shot_id;
       if (typeof args.shot_key === "string") body.shotKey = args.shot_key;
       if (typeof args.variation_id === "string") body.variationId = args.variation_id;
       if (typeof args.lines === "string") body.lines = args.lines;
       if (args.dry_run === true) body.dryRun = true;
+      if (typeof args.shot_spec_id === "string") body.shot_spec_id = args.shot_spec_id;
+      if (typeof args.shot_spec_hash === "string") body.shot_spec_hash = args.shot_spec_hash;
       return await callFunction(ctx, { function: "montage-shot", body });
     }
     case "avt_signed_url": {
@@ -518,8 +604,10 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       if (error) throw new ToolError(error.message);
       return toolText(data);
     }
-    case "avt_upload_asset":
-      return toolText(await uploadAsset(ctx, args));
+    case "avt_upload_asset": {
+      const uploaded = await uploadAsset(ctx, args);
+      return toolText(uploaded);
+    }
     case "avt_file_asset":
       return toolText(await fileAsset(ctx, args));
     case "avt_delete_object":
@@ -531,6 +619,14 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
     case "avt_edit_save": {
       const sequence = args.sequence as EditSequence;
       if (!sequence || typeof sequence !== "object" || !sequence.projectId) throw new ToolError("sequence.projectId is required");
+      for (const clip of sequence.clips ?? []) {
+        if (!clip.shotId) continue;
+        const gate = await requireImportSpec(ctx, { ...args, ...(clip as unknown as Record<string, unknown>), project_id: sequence.projectId }, clip.shotId);
+        (clip as unknown as Record<string, unknown>).shot_spec_id = gate.shot_spec_id;
+        (clip as unknown as Record<string, unknown>).shot_spec_hash = gate.shot_spec_hash;
+        (clip as unknown as Record<string, unknown>).preflight_id = gate.preflight_id;
+        (clip as unknown as Record<string, unknown>).spec_preflight_missing = gate.flagged;
+      }
       return toolText(await editSave(ctx.user, sequence, args.commit === true, args.unlock === true));
     }
     case "avt_edit_render":
@@ -547,6 +643,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const planned = planStyleFromToolArgs(args);
       if (!planned.ok) throw new ToolError(planned.error);
       return toolText(planned.value);
+    }
+  }
+  if ((SHOT_SPEC_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runShotSpecTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
     }
   }
   if ((MODEL_CHOICE_TOOL_NAMES as readonly string[]).includes(name)) {

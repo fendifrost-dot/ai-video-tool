@@ -35,6 +35,7 @@ import { composeConstraintsFirst, lookSpecificationText, orderLookReferences, re
 import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callControlCenter, controlCenterConfig, type ControlCenterConfig } from "../_shared/controlCenterClient.ts";
 import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { buildRunwayVideoEditRequest } from "./contract.ts";
 
 const corsHeaders = {
@@ -112,7 +113,7 @@ type Body = {
 /** Everything the persistence step needs; stored in provider_jobs.request_payload_json so a
  *  finalize call can rebuild it without re-resolving the Look. */
 type JobContext = {
-  rowId: string; taskId: string; userId: string; projectId: string; shotId: string | null; videoAssetId: string; wardrobeFeatureId: string;
+  rowId: string; taskId: string; userId: string; projectId: string; shotId: string | null; shotSpecId: string | null; shotSpecHash: string | null; preflightId: string | null; videoAssetId: string; wardrobeFeatureId: string;
   lookId: string | null; modelId: string; promptVersion: string; referencePlan: unknown; keyframeCount: number; estimatedCostUsd: number;
   providerCapability: unknown; controlCenterJobId: string | null; avtAuthorizedMaxCents: number; providerEstimateCentsFromControlCenter: number | null; submitPayload: unknown;
 };
@@ -201,7 +202,8 @@ async function settleJob(cc: ControlCenterConfig, admin: Admin, ctx: JobContext,
             // Provenance across the boundary: control_center_job_id is CC's
             // tool_execution_logs.request_id, so an AVT artifact joins to CC's audit row.
             credential_location: "control_center", control_center_job_id: ctx.controlCenterJobId,
-            avt_authorized_max_cents: ctx.avtAuthorizedMaxCents, cc_provider_estimate_cents: ctx.providerEstimateCentsFromControlCenter, provider_jobs_row_id: ctx.rowId },
+            avt_authorized_max_cents: ctx.avtAuthorizedMaxCents, cc_provider_estimate_cents: ctx.providerEstimateCentsFromControlCenter, provider_jobs_row_id: ctx.rowId,
+            shot_spec_id: ctx.shotSpecId, shot_spec_hash: ctx.shotSpecHash, preflight_id: ctx.preflightId, spec_preflight_missing: !ctx.preflightId },
         }).select("id").single();
         if (!assetErr && assetRow) assetId = assetRow.id as string; else persistError = `project_assets_insert: ${assetErr?.message ?? "no_row"}`;
       }
@@ -247,6 +249,7 @@ async function handleRequest(req: Request): Promise<Response> {
     if (rp.lane !== "canonical_look_runway_video_edit") return json(400, { error: "not_a_runway_video_edit_job" });
     const ctx: JobContext = {
       rowId: row.id as string, taskId: String(row.external_job_id), userId, projectId: String(row.project_id), shotId: (rp.shotId as string | null) ?? null,
+      shotSpecId: typeof rp.shot_spec_id === "string" ? rp.shot_spec_id : null, shotSpecHash: typeof rp.shot_spec_hash === "string" ? rp.shot_spec_hash : null, preflightId: typeof rp.preflight_id === "string" ? rp.preflight_id : null,
       videoAssetId: String(rp.videoAssetId ?? ""), wardrobeFeatureId: String(rp.wardrobeFeatureId ?? ""), lookId: (rp.lookId as string | null) ?? null, modelId: String(rp.model ?? "aleph2"),
       promptVersion: String(rp.promptVersion ?? "unspecified"), referencePlan: rp.referencePlan ?? [], keyframeCount: Number(rp.keyframeCount ?? 0), estimatedCostUsd: Number(rp.estimatedCostUsd ?? 0),
       providerCapability: rp.providerCapability ?? null, controlCenterJobId: (rp.controlCenterJobId as string | null) ?? null, avtAuthorizedMaxCents: Number(rp.avtAuthorizedMaxCents ?? 0),
@@ -409,6 +412,11 @@ async function handleRequest(req: Request): Promise<Response> {
   // The local plan is resolved without touching anything. Control Center's own dry run is
   // then attempted for the authoritative provider envelope, but a failure there must not
   // cost the caller the local plan — inspection has to work before CC is even deployed.
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, body.shotId ?? null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
+
   if (body.dryRun) {
     let controlCenterDryRun: unknown = null;
     let controlCenterError: string | null = null;
@@ -465,7 +473,7 @@ async function handleRequest(req: Request): Promise<Response> {
   {
     const { data: jobRow, error: jobErr } = await admin.from("provider_jobs").insert({
       user_id: userId, project_id: body.projectId, prompt_id: null, provider: "runway", status: "queued", external_job_id: taskId,
-      request_payload_json: { lane: plan.lane, model: modelId, contract: spec.contract, videoAssetId: body.videoAssetId, wardrobeFeatureId: body.wardrobeFeatureId, lookId, shotId: body.shotId ?? null,
+      request_payload_json: { ...specFieldsFromBody(body as unknown as Record<string, unknown>), lane: plan.lane, model: modelId, contract: spec.contract, videoAssetId: body.videoAssetId, wardrobeFeatureId: body.wardrobeFeatureId, lookId, shotId: body.shotId ?? null,
         promptVersion, promptText: composedPrompt, referencePlan, keyframeCount: keyframes.length, inputSeconds, estimatedCostUsd, avtAuthorizedMaxCents, controlCenterJobId, ccProviderEstimateCents, providerCapability: plan.providerCapability },
       response_payload_json: submit.payload,
     }).select("id").single();
@@ -476,7 +484,8 @@ async function handleRequest(req: Request): Promise<Response> {
   // finished later through `finalizeProviderJobRowId` ---------------------------------------
   if (!providerJobRowId) return json(200, { ...plan, billed: true, submit: { httpStatus: submit.httpStatus, accepted: true, taskId }, controlCenterJobId, providerJobRowId: null,
     finalStatus: "unknown", persistError: "provider_jobs_insert_failed: the job ran but cannot be finalized by row id; use the task id", output: null });
-  const ctx: JobContext = { rowId: providerJobRowId, taskId, userId, projectId: body.projectId, shotId: body.shotId ?? null, videoAssetId: body.videoAssetId, wardrobeFeatureId: body.wardrobeFeatureId, lookId, modelId,
+  const spec = specFieldsFromBody(body as unknown as Record<string, unknown>);
+  const ctx: JobContext = { rowId: providerJobRowId, taskId, userId, projectId: body.projectId, shotId: body.shotId ?? null, shotSpecId: spec.shot_spec_id, shotSpecHash: spec.shot_spec_hash, preflightId: spec.preflight_id, videoAssetId: body.videoAssetId, wardrobeFeatureId: body.wardrobeFeatureId, lookId, modelId,
     promptVersion, referencePlan, keyframeCount: keyframes.length, estimatedCostUsd, providerCapability: plan.providerCapability, controlCenterJobId, avtAuthorizedMaxCents, providerEstimateCentsFromControlCenter: ccProviderEstimateCents, submitPayload: submit.payload };
   const waitMs = Math.min(MAX_WAIT_MS, Math.max(0, (body.maxWaitSeconds ?? MAX_WAIT_MS / 1000) * 1000));
   const settled = await settleJob(cc, admin, ctx, waitMs);

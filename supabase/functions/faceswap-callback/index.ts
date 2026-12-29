@@ -208,6 +208,10 @@ serve(async (req) => {
         width: body.width ?? null,
         height: body.height ?? null,
         content_type: body.content_type ?? mime,
+        shot_spec_id: req_payload.shot_spec_id ?? null,
+        shot_spec_hash: req_payload.shot_spec_hash ?? null,
+        preflight_id: req_payload.preflight_id ?? null,
+        spec_preflight_missing: !req_payload.preflight_id,
       },
     })
     .select("*")

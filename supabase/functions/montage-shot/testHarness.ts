@@ -148,7 +148,20 @@ export function world(tables: Record<string, Record<string, unknown>[]>, user: R
   const writes: Write[] = [];
   const signed: { bucket: string; path: string; ttl: number }[] = [];
   const sent: Sent[] = [];
-  g.__avt_db = JSON.parse(JSON.stringify(tables));
+  const copy = JSON.parse(JSON.stringify(tables)) as Record<string, Record<string, unknown>[]>;
+  const shots = copy.shots ?? [];
+  copy.shot_specs = [
+    ...(copy.shot_specs ?? []),
+    ...shots.map((shot, i) => ({
+      id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(i + 1).padStart(12, "0")}`,
+      spec_hash: "current-spec-hash",
+      spec_revision: 1,
+      stale: false,
+      shot_id: shot.id,
+      cut_number: i + 1,
+    })),
+  ];
+  g.__avt_db = copy;
   g.__avt_user = user;
   g.__avt_seq = 0;
   g.__avt_writes = writes;
@@ -169,11 +182,26 @@ export async function call(
   body: unknown,
   signedIn = true,
 ): Promise<{ status: number; json: Record<string, unknown> }> {
+  const payload = body && typeof body === "object" && !Array.isArray(body) ? { ...(body as Record<string, unknown>) } : body;
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    const rec = payload as Record<string, unknown>;
+    if (rec.shot_spec_id == null) {
+      const db = ((globalThis as { __avt_db?: { shots?: { id: string; spec_key?: string }[]; shot_specs?: { id: string; shot_id: string; spec_hash: string }[] } }).__avt_db);
+      const shotId = typeof rec.shotId === "string"
+        ? rec.shotId
+        : db?.shots?.find((shot) => shot.spec_key === rec.shotKey)?.id;
+      const spec = shotId ? db?.shot_specs?.find((row) => row.shot_id === shotId) : undefined;
+      if (spec) {
+        rec.shot_spec_id = spec.id;
+        rec.shot_spec_hash = spec.spec_hash;
+      }
+    }
+  }
   const res = await handler(
     new Request("https://stub.local/functions/v1/montage-shot", {
       method: "POST",
       headers: { "content-type": "application/json", ...(signedIn ? { authorization: "Bearer stub" } : {}) },
-      body: JSON.stringify(body),
+      body: JSON.stringify(payload),
     }),
   );
   return { status: res.status, json: (await res.json()) as Record<string, unknown> };

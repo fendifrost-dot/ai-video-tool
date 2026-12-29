@@ -21,6 +21,7 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { callerMayReadAny } from "../_shared/storageAccess.ts";
 import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -142,6 +143,10 @@ serve(async (req) => {
   let body: Body;
   try { body = await req.json(); } catch { return json(400, { error: "invalid_json" }); }
   if (!body.projectId || !UUID_RE.test(body.projectId)) return json(400, { error: "missing_project_id" });
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, typeof body.shotId === "string" ? body.shotId : null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
   const mode = body.mode ?? "submit";
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
@@ -184,6 +189,7 @@ serve(async (req) => {
             bucket: "project-clips", mime_type: "video/mp4", file_size_bytes: byteLength, lane: body.imagePath || body.imageUrl ? "grok_broll_image_to_video" : "grok_broll_text_to_video", model, grok_request_id: requestId, shot_label: shotLabel,
             prompt_version: body.promptVersion ?? null, source_image_path: body.imagePath ?? body.imageUrl ?? null, actual_cost_usd: actualCostUsd, final_status: status,
             duration_seconds: body.duration ?? null, aspect_ratio: body.aspectRatio ?? null, resolution: body.resolution ?? null,
+            ...specFieldsFromBody(body as unknown as Record<string, unknown>),
           },
         }).select("id").single();
         if (aErr || !row) persistError = `project_assets_insert: ${aErr?.message ?? "no_row"}`; else assetId = row.id as string;

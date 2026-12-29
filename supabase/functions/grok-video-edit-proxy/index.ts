@@ -18,6 +18,7 @@ import {
 } from "../_shared/grokVideoEditRequest.ts";
 import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
 import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -418,6 +419,11 @@ serve(async (req) => {
     xaiRequestBody: redactSignedUrls(xaiBody),
   };
 
+  {
+    const specBlocked = await blockWithoutCurrentSpec(userClient, specGateCallFromBody(body as unknown as Record<string, unknown>, body.projectId, body.shotId ?? null));
+    if (specBlocked) return json(specBlocked.status, specBlocked.body);
+  }
+
   if (body.dryRun) return json(200, { dryRun: true, billed: false, ...plan });
 
   if (plan.estimatedCostUsd !== 0) {
@@ -509,6 +515,7 @@ serve(async (req) => {
           composedPrompt,
           referenceFiles: garmentPaths.map((p) => p.split("/").pop() ?? p),
         });
+        Object.assign(insertRow.metadata_json, specFieldsFromBody(body as unknown as Record<string, unknown>));
         const { data: assetRow, error: assetErr } = await admin
           .from("project_assets")
           .insert(insertRow)
