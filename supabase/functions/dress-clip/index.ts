@@ -27,7 +27,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
 import { pieceOf, planDressClip, SWAP_ENDPOINT, type ClipFacts, type CropFacts } from "./plan.ts";
 import { DRESS_ROUTE, scrubEnvelope, wornPieces } from "../_shared/dressWords.ts";
 import { mp4Durations } from "../_shared/mp4Retime.ts";
-import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -417,7 +417,7 @@ serve(async (req) => {
       ...(shot.variationId ? { variation_id: shot.variationId } : {}),
       provider: "higgsfield",
       status: "queued",
-      request_payload_json: plan.payload,
+      request_payload_json: { ...plan.payload, ...specFieldsFromBody(body as unknown as Record<string, unknown>) },
     })
     .select("id")
     .single();

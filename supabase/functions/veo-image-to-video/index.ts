@@ -27,7 +27,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import { blockUnconfirmedModel, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
-import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
 import { planVeoImageToVideo, type VeoImagePlan } from "./plan.ts";
@@ -192,6 +192,7 @@ Deno.serve(async (req) => {
         aspectRatio: plan.aspectRatio,
         resolution: plan.resolution,
         shotId: plan.shotId,
+        ...specFieldsFromBody(raw as unknown as Record<string, unknown>),
         referenceImagePath: asset.file_url,
         settings: { route: "veo_image_to_video", model: plan.model, asset_id: plan.assetId, provider: "vertex" },
       },

@@ -15,6 +15,7 @@ export const SHOT_SPEC_TOOL_NAMES = [
   "avt_shot_spec_list",
   "avt_shot_spec_correct",
   "avt_shot_spec_check",
+  "avt_shot_spec_preflight",
 ] as const;
 
 export const SHOT_SPEC_TOOLS = [
@@ -74,6 +75,24 @@ export const SHOT_SPEC_TOOLS = [
         change: { type: "object" },
       },
       required: ["project_id", "shot_spec_id", "shot_spec_hash", "clip_asset_id", "items", "change"],
+    },
+  },
+  {
+    name: "avt_shot_spec_preflight",
+    description:
+      "Record that the current shot spec was read before a generation outside AVT, such as Higgsfield MCP, Kling, Seedance, LTX or a local Blender render. Needs shot_spec_id, shot_spec_hash, provider, model, prompt and caller. Returns preflight_id. An import that omits that id is flagged. A missing or stale spec is refused. $0.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project_id: { type: "string" },
+        shot_spec_id: { type: "string" },
+        shot_spec_hash: { type: "string" },
+        provider: { type: "string" },
+        model: { type: "string" },
+        prompt: { type: "string" },
+        caller: { type: "string" },
+      },
+      required: ["project_id", "shot_spec_id", "shot_spec_hash", "provider", "model", "prompt", "caller"],
     },
   },
 ] as const;
@@ -254,6 +273,25 @@ export async function runShotSpecTool(db: UserDb, name: string, args: Record<str
     });
     if (recorded.error) throw new Error(recorded.error.message);
     return recorded.data;
+  }
+
+  if (name === "avt_shot_spec_preflight") {
+    const specId = uuidArg(args, "shot_spec_id");
+    if (typeof args.shot_spec_hash !== "string" || !args.shot_spec_hash.trim()) throw new Error("shot_spec_hash is required");
+    for (const key of ["provider", "model", "caller"]) {
+      if (typeof args[key] !== "string" || !String(args[key]).trim()) throw new Error(`${key} is required`);
+    }
+    const { data, error } = await db.rpc("avt_record_shot_spec_preflight", {
+      p_project_id: projectId,
+      p_shot_spec_id: specId,
+      p_spec_hash: args.shot_spec_hash,
+      p_provider: args.provider,
+      p_model: args.model,
+      p_prompt: typeof args.prompt === "string" ? args.prompt : "",
+      p_caller: args.caller,
+    });
+    if (error) throw new Error(error.message);
+    return data;
   }
 
   throw new Error(`unknown tool ${name}`);

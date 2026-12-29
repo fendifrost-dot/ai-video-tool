@@ -87,6 +87,9 @@ async function submit(ctx: Ctx, args: Record<string, unknown>) {
   if (plan.value.job_kind === "vfx" || plan.value.job_kind === "blender" || effect === "fire_sim") {
     const blocked = await blockWithoutCurrentSpec(ctx.db, specGateCallFromBody({ ...args, ...plan.value.settings }, plan.value.project_id, typeof args.shot_id === "string" ? args.shot_id : typeof plan.value.settings.shot_id === "string" ? plan.value.settings.shot_id : null));
     if (blocked) throw new Error(String(blocked.body.errorMessage));
+    const specId = typeof args.shot_spec_id === "string" ? args.shot_spec_id : typeof plan.value.settings.shot_spec_id === "string" ? plan.value.settings.shot_spec_id : null;
+    const specHash = typeof args.shot_spec_hash === "string" ? args.shot_spec_hash : typeof plan.value.settings.shot_spec_hash === "string" ? plan.value.settings.shot_spec_hash : null;
+    plan.value.settings = { ...plan.value.settings, shot_spec_id: specId, shot_spec_hash: specHash, preflight_id: typeof args.preflight_id === "string" ? args.preflight_id : null };
   }
   if (plan.value.dryRun) return { ...plan.value, inserted: false };
   // A put-back is queued through its own door (SQL queue_putback_job): the job table's policy admits only rows tied

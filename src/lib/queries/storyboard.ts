@@ -285,8 +285,20 @@ export async function applyAssignmentOps(projectId: string, ops: readonly Assign
       const { error } = await supabase.from("shot_asset_assignments").delete().eq("id", o.id);
       if (error) throw new Error(`could not take the footage off the box: ${error.message}`);
     } else {
+      const specs = supabase as unknown as { from: (table: string) => any };
+      const { data: spec, error: specError } = await specs
+        .from("shot_specs")
+        .select("id, spec_hash, stale")
+        .eq("shot_id", o.shotId)
+        .eq("stale", false)
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (specError || !spec) {
+        throw new Error("SHOT_SPEC_REQUIRED: call avt_shot_spec_get and pass the current shot_spec_id and shot_spec_hash before this clip lands on a shot");
+      }
       const { error } = await supabase.from("shot_asset_assignments").upsert(
-        {
+        ({
           project_id: projectId,
           ...(variationId ? { variation_id: variationId } : {}),
           shot_id: o.shotId,
@@ -301,7 +313,10 @@ export async function applyAssignmentOps(projectId: string, ops: readonly Assign
           ...(o.excluded != null ? { excluded: o.excluded } : {}),
           ...(o.slip_seconds ? { slip_seconds: o.slip_seconds } : {}),
           updated_at: now,
-        },
+          shot_spec_id: spec.id,
+          shot_spec_hash: spec.spec_hash,
+          spec_preflight_missing: true,
+        }) as never,
         { onConflict: "shot_id,asset_id,role" },
       );
       if (error) throw new Error(`could not put the footage on the box: ${error.message}`);

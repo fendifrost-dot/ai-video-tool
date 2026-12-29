@@ -133,6 +133,14 @@ export async function editSave(db: Db, sequence: EditSequence, commit: boolean, 
   // the label is read from the assets, not taken from the caller
   const { sequence: labelled } = await withProvenance(db, kept.value);
   const rows = sequenceToRows(labelled, data.user.id);
+  for (const clip of rows.clips as Array<Record<string, unknown>>) {
+    const source = labelled.clips.find((row) => row.id === clip.id) as unknown as Record<string, unknown> | undefined;
+    if (!source) continue;
+    if (typeof source.shot_spec_id === "string") clip.shot_spec_id = source.shot_spec_id;
+    if (typeof source.shot_spec_hash === "string") clip.shot_spec_hash = source.shot_spec_hash;
+    if (typeof source.preflight_id === "string") clip.preflight_id = source.preflight_id;
+    if (source.spec_preflight_missing === true) clip.spec_preflight_missing = true;
+  }
   const { error } = await db.from("edit_sequences").upsert(rows.sequence);
   if (error) throw new Error(error.message);
   if (rows.clips.length) {

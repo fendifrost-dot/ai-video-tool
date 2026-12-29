@@ -27,7 +27,7 @@
 
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.45.0";
-import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
+import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import {
   buildLipsyncInput,
   buildStemInput,
@@ -361,6 +361,7 @@ serve(async (req) => {
       request_payload_json: {
         modelVariant: LIPSYNC_MODEL,
         shotId: shot.id,
+        ...specFieldsFromBody(body as unknown as Record<string, unknown>),
         input: buildLipsyncInput("<signed clip>", "<signed vocals slice>"),
         settings: {
           batchRun: "storyboard",

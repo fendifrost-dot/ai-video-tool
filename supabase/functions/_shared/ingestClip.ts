@@ -17,6 +17,7 @@ import { isVertexOperationName, readVertexEnv } from "./vertexVeo.ts";
 import { downloadVertexVideo } from "./vertexVeoClient.ts";
 import { isOmniJobId } from "./geminiOmni.ts";
 import { downloadOmniVideo } from "./geminiOmniClient.ts";
+import { specFromPayload } from "./shotSpecGate.ts";
 
 export type IngestRow = {
   id: string;
@@ -87,6 +88,13 @@ export async function ingestOne(
   const modelVariant =
     (row.request_payload_json?.modelVariant as string | undefined) ?? "";
   const shotId = (row.request_payload_json?.shotId as string | undefined) ?? null;
+  const spec = specFromPayload(row.request_payload_json);
+  const specId = spec.shot_spec_id;
+  const specHash = spec.shot_spec_hash;
+  const preflightId = spec.preflight_id;
+  if (shotId && (!specId || !specHash)) {
+    throw new Error("SHOT_SPEC_REQUIRED: call avt_shot_spec_get and pass shot_spec_id and shot_spec_hash before this clip is filed");
+  }
 
   let bytes: Uint8Array | null = null;
   let contentType = "video/mp4";
@@ -249,6 +257,10 @@ export async function ingestOne(
         provider_job_id: row.id,
         external_job_id: row.external_job_id,
         ingested_by: "ingest-provider-job",
+        shot_spec_id: specId,
+        shot_spec_hash: specHash,
+        preflight_id: preflightId,
+        spec_preflight_missing: !preflightId,
         ...transformed,
       },
     })

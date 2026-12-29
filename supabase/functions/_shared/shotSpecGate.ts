@@ -38,6 +38,53 @@ export function specGateCallFromBody(body: Record<string, unknown> | null, proje
   };
 }
 
+export function preflightIdFrom(body: Record<string, unknown> | null): string | null {
+  const b = body ?? {};
+  return text(b.preflight_id) ?? text(b.shot_spec_preflight_id) ?? text(b.preflightId);
+}
+
+/** An import may land only with the current spec. A missing preflight is allowed through and flagged. */
+export function decideImportGate(
+  call: SpecGateCall,
+  current: CurrentSpec | null,
+  preflight: { id: string; spec_hash: string; shot_spec_id: string } | null,
+  preflightId: string | null,
+): { ok: true; flagged: boolean; flag: string | null } | { ok: false; detail: string } {
+  const decided = decideSpecGate(call, current);
+  if (!decided.ok) return decided;
+  if (!preflightId) {
+    return { ok: true, flagged: true, flag: "import has no shot spec preflight; call avt_shot_spec_preflight before an external generation" };
+  }
+  if (!preflight || preflight.id !== preflightId) {
+    return { ok: true, flagged: true, flag: "preflight id was not found" };
+  }
+  if (preflight.spec_hash !== call.specHash || preflight.shot_spec_id !== call.specId) {
+    return { ok: true, flagged: true, flag: "preflight does not match the current shot spec hash" };
+  }
+  return { ok: true, flagged: false, flag: null };
+}
+
+export function clipImportNeedsGate(bucket: unknown, shotId: unknown, contentType?: unknown, path?: unknown): boolean {
+  if (typeof shotId === "string" && shotId.length > 0) return true;
+  if (bucket !== "project-clips") return false;
+  const type = typeof contentType === "string" ? contentType : "";
+  const name = typeof path === "string" ? path : "";
+  return type.startsWith("video/") || /\.(mp4|mov|webm|mkv)$/i.test(name);
+}
+
+export function specFieldsFromBody(body: Record<string, unknown> | null | undefined): { shot_spec_id: string | null; shot_spec_hash: string | null; preflight_id: string | null } {
+  return specFromPayload(body);
+}
+
+export function specFromPayload(payload: Record<string, unknown> | null | undefined): { shot_spec_id: string | null; shot_spec_hash: string | null; preflight_id: string | null } {
+  const p = payload ?? {};
+  const settings = p.settings && typeof p.settings === "object" ? p.settings as Record<string, unknown> : {};
+  const id = text(p.shot_spec_id) ?? text(p.shotSpecId) ?? text(settings.shot_spec_id);
+  const hash = text(p.shot_spec_hash) ?? text(p.shotSpecHash) ?? text(settings.shot_spec_hash);
+  const preflight = text(p.preflight_id) ?? text(settings.preflight_id);
+  return { shot_spec_id: id, shot_spec_hash: hash, preflight_id: preflight };
+}
+
 export function decideSpecGate(call: SpecGateCall, current: CurrentSpec | null): { ok: true } | { ok: false; detail: string } {
   if (!call.shotId && !call.specId) {
     return { ok: false, detail: specGateMessage("This generation names no shot spec.") };

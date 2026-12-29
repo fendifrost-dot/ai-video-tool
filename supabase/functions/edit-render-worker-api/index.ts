@@ -2383,6 +2383,9 @@ serve(async (req) => {
             ? {
                 method_id: (row.settings as { method_id?: string } | null)?.method_id ?? null,
                 shot_id: (row.settings as { shot_id?: string } | null)?.shot_id ?? null,
+                shot_spec_id: (row.settings as { shot_spec_id?: string } | null)?.shot_spec_id ?? null,
+                shot_spec_hash: (row.settings as { shot_spec_hash?: string } | null)?.shot_spec_hash ?? null,
+                preflight_id: (row.settings as { preflight_id?: string } | null)?.preflight_id ?? null,
                 review_draft: true,
               }
             : {}),

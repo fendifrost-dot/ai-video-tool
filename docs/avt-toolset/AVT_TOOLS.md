@@ -43,7 +43,7 @@ hard-codes it (8 Dec 2026). **Guards on paid work (VERIFIED):** Blocked to agent
 | `treatment-writer-proxy` | Writes the treatment plus each storyboard shot's scene; the grid owns timing | picked by the user: Grok 4 Fast / 4.6 (xAI), Gemini 3.1 Pro / 3 Flash, GPT-5.5 (Lovable AI gateway); `src/lib/treatment/writerModels.ts` | no | EF |
 | `lyric-visualizer-proxy` | Each lyric line to literal, surreal and performance concepts + i2v prompts | picked by the user (same list as the treatment writer) | yes | EF |
 | `avt_shot_list_get` / `avt_shot_list_save` | Versioned avt.shot_list with slot fields (in/out frame, section, story, camera, move, source, made_by) | $0, audited | n/a | MCP:1072, 1077 |
-| `avt_shot_spec_get` / `_list` / `_correct` / `_check` | Derived per-cut spec from AVT sources. Generation needs the current id and hash. Check is required before approval. [`../SHOT_SPEC.md`](../SHOT_SPEC.md) | $0 | n/a | `shotSpecHandlers.ts` |
+| `avt_shot_spec_get` / `_list` / `_correct` / `_check` / `_preflight` | Derived per-cut spec from AVT sources. Generation and clip import need the current id and hash. Preflight records an external generation. Check is required before approval. [`../SHOT_SPEC.md`](../SHOT_SPEC.md) | $0 | n/a | `shotSpecHandlers.ts` |
 | `avt_shot_list_apply` | One board shot per slot into a named variation; old variation archived | $0; redeployed 8 Dec 2026 | n/a | MCP:1086 |
 | `avt_project_rules_get` / `_save` | avt.project_rules that QC reads (face fixed; mouth and likeness in the first or the scoped wording; `standing_rules` in his words; preview 1080x1920) | $0 | n/a | MCP:1194, 1199 |
 | `avt_rpc duplicate_variation` | Copy a board variation | $0 | n/a | MCP:93 |

@@ -383,6 +383,7 @@ exports[`montage-shot with a guide: a shot he is not in > send: ONE reference vi
           "duration": 6,
           "mode": "reference_to_video",
           "modelVariant": "seedance-2.5-reference",
+          "preflight_id": null,
           "promptText": "@Video1 is a previs of this shot, rendered from a rough 3D scene. It is the layout, not the picture: follow it for the camera path from the first frame to the last, the framing at every moment of the move, where each figure is and how each one travels, and the timing of all of it. One continuous take, 6 seconds: a single unbroken shot — no cuts, no edits, no scene change, no fade, no flash, no second angle, from the first frame to the last. Copy nothing of how @Video1 looks: its plain surfaces, flat colours, stand-in figures and flat lighting are placeholders, and none of them is in the result. The look of the place is @Image1's: its architecture, materials, colours, weather and light, in every frame. @Image2 is the guards: they are these men. What is in the shot, and who each stand-in figure of @Video1 is and what each one does, is this: Six guards in grey robes run in from the left gate; each one pulls a staff off the rack in his own time, none in step, and turns to face the hall. Hard morning sun from the right, long shadows on the paving. The light: Bright hard morning sun on a mountain terrace. no dusk, no snow falling, no frost, no lamps. Every frame is the same kind of picture as @Image1: never a previs, a 3D render or an animatic.",
           "referenceImagePath": "u/p/worlds/plate_terrace.png",
           "settings": {
@@ -442,6 +443,8 @@ exports[`montage-shot with a guide: a shot he is not in > send: ONE reference vi
             },
           },
           "shotId": "50505050-0000-4000-8000-000000000050",
+          "shot_spec_hash": "current-spec-hash",
+          "shot_spec_id": "aaaaaaaa-aaaa-4aaa-8aaa-000000000002",
         },
         "response_payload_json": {
           "ok": true,

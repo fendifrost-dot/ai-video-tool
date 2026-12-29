@@ -42,6 +42,7 @@ const EXTRA_TABLES = [
   "shot_specs",
   "shot_spec_corrections",
   "shot_spec_reviews",
+  "shot_spec_preflights",
 ];
 /**
  * How much of a function's notes and request type an outside caller is shown. Raised on 10 Dec 2026 (from 3000 and

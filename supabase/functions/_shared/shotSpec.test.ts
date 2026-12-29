@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cmewOwnerCorrections, CMEW_PROJECT_ID, CMEW_SHOT_LIST_V22 } from "./cmewV1ShotSpecs.ts";
 import { buildShotSpecs, parseCutsFromSlots, type SpecSources } from "./shotSpecBuild.ts";
 import { applyCorrections, parseShotSpec, planReview, UNSPECIFIED } from "./shotSpec.ts";
-import { blockWithoutCurrentSpec, decideSpecGate, specGateCallFromBody } from "./shotSpecGate.ts";
+import { blockWithoutCurrentSpec, clipImportNeedsGate, decideImportGate, decideSpecGate, specFromPayload, specGateCallFromBody } from "./shotSpecGate.ts";
 import { readFileSync } from "node:fs";
 
 const V1_SLOTS = [
@@ -190,6 +190,77 @@ describe("staleness and gate", () => {
     });
     expect(blocked?.status).toBe(409);
     expect(String(blocked?.body.errorMessage)).toMatch(/avt_shot_spec_get/);
+  });
+});
+
+describe("external import gate and preflight", () => {
+  const current = {
+    id: "spec-1",
+    spec_hash: "hash-1",
+    spec_revision: 1,
+    stale: false,
+    shot_id: "shot-1",
+    cut_number: 1,
+  };
+
+  it("refuses an import that did not pass the current spec", () => {
+    const decided = decideImportGate({
+      projectId: "p",
+      shotId: "shot-1",
+      specId: null,
+      specHash: null,
+      dryRun: false,
+    }, current, null, null);
+    expect(decided.ok).toBe(false);
+    if (!decided.ok) expect(decided.detail).toMatch(/avt_shot_spec_get/);
+  });
+
+  it("accepts the current spec and flags an import with no preflight", () => {
+    const decided = decideImportGate({
+      projectId: "p",
+      shotId: "shot-1",
+      specId: "spec-1",
+      specHash: "hash-1",
+      dryRun: false,
+    }, current, null, null);
+    expect(decided.ok).toBe(true);
+    if (decided.ok) {
+      expect(decided.flagged).toBe(true);
+      expect(decided.flag).toMatch(/preflight/);
+    }
+  });
+
+  it("accepts a matching preflight without a flag", () => {
+    const decided = decideImportGate({
+      projectId: "p",
+      shotId: "shot-1",
+      specId: "spec-1",
+      specHash: "hash-1",
+      dryRun: false,
+    }, current, { id: "pre-1", spec_hash: "hash-1", shot_spec_id: "spec-1" }, "pre-1");
+    expect(decided).toEqual({ ok: true, flagged: false, flag: null });
+  });
+
+  it("gates a project-clips video upload and leaves a song upload alone", () => {
+    expect(clipImportNeedsGate("project-clips", null, "video/mp4", "u/clip.mp4")).toBe(true);
+    expect(clipImportNeedsGate("project-audio", null, "audio/wav", "u/song.wav")).toBe(false);
+  });
+
+  it("reads the spec a generation stored on the job", () => {
+    expect(specFromPayload({ settings: { shot_spec_id: "spec-1", shot_spec_hash: "hash-1" } })).toEqual({
+      shot_spec_id: "spec-1",
+      shot_spec_hash: "hash-1",
+      preflight_id: null,
+    });
+  });
+
+  it("the preflight migration refuses a clip with no current spec", () => {
+    const sql = readFileSync(new URL("../../migrations/20261229233000_shot_spec_preflight.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/avt_record_shot_spec_preflight/);
+    expect(sql).toMatch(/SHOT_SPEC_REQUIRED/);
+    expect(sql).toMatch(/shot_spec_assignment_gate/);
+    expect(sql).toMatch(/shot_spec_edit_clip_gate/);
+    expect(sql).toMatch(/spec_preflight_missing/);
   });
 });
 
