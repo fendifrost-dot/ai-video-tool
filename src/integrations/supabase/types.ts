@@ -3361,6 +3361,11 @@ export type Database = {
           field: string
           id: string
           project_id: string
+          scope_project: boolean
+          section: string | null
+          shot_id: string | null
+          shot_list_asset_id: string | null
+          slot: string | null
           user_id: string
           value: NonNullable<Json>
           when: string
@@ -3374,6 +3379,11 @@ export type Database = {
           field: string
           id?: string
           project_id: string
+          scope_project?: boolean
+          section?: string | null
+          shot_id?: string | null
+          shot_list_asset_id?: string | null
+          slot?: string | null
           user_id: string
           value: NonNullable<Json>
           when: string
@@ -3386,6 +3396,11 @@ export type Database = {
           field?: string
           id?: string
           project_id?: string
+          scope_project?: boolean
+          section?: string | null
+          shot_id?: string | null
+          shot_list_asset_id?: string | null
+          slot?: string | null
           user_id?: string
           value?: NonNullable<Json>
           when?: string
@@ -5376,6 +5391,11 @@ export type Database = {
           p_cut_number: number
           p_field: string
           p_project_id: string
+          p_scope_project?: boolean
+          p_section?: string
+          p_shot_id?: string
+          p_shot_list_asset_id?: string
+          p_slot?: string
           p_value: Json
           p_when: string
           p_who: string
