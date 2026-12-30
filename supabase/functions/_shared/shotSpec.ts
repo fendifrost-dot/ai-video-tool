@@ -75,6 +75,7 @@ export type CameraSpec = {
   lens: string;
   height: string;
   move: string;
+  directive?: string;
 };
 
 export type ModelRoute = {
@@ -82,9 +83,17 @@ export type ModelRoute = {
   backup: string;
   never: string[];
   notes: string;
+  directive?: string;
 };
 
-export type ChecklistItem = { id: string; text: string };
+export type ChecklistItem = { id: string; text: string; owner_correction?: boolean };
+
+export type OwnerRule = {
+  field: string;
+  text: string;
+  who: string;
+  when: string;
+};
 
 export type ShotSpecDoc = {
   format: typeof SHOT_SPEC_FORMAT;
@@ -110,6 +119,7 @@ export type ShotSpecDoc = {
   field_sources: FieldSource[];
   conflicts: FieldConflict[];
   checklist: ChecklistItem[];
+  owner_rules: OwnerRule[];
   status: ShotSpecStatus;
 };
 
@@ -239,6 +249,7 @@ export function parseShotSpec(raw: unknown): SpecResult<ShotSpecDoc> {
         lens: typeof camera.lens === "string" ? camera.lens : UNSPECIFIED,
         height: typeof camera.height === "string" ? camera.height : UNSPECIFIED,
         move: typeof camera.move === "string" ? camera.move : UNSPECIFIED,
+        ...(typeof camera.directive === "string" ? { directive: camera.directive } : {}),
       },
       environment: typeof raw.environment === "string" && raw.environment.trim() ? raw.environment : UNSPECIFIED,
       lighting: typeof raw.lighting === "string" && raw.lighting.trim() ? raw.lighting : UNSPECIFIED,
@@ -248,11 +259,13 @@ export function parseShotSpec(raw: unknown): SpecResult<ShotSpecDoc> {
         backup: typeof model.backup === "string" ? model.backup : UNSPECIFIED,
         never: Array.isArray(model.never) ? model.never.map(String) : [],
         notes: typeof model.notes === "string" ? model.notes : UNSPECIFIED,
+        ...(typeof model.directive === "string" ? { directive: model.directive } : {}),
       },
       sources: isRecord(raw.sources) ? Object.fromEntries(Object.entries(raw.sources).map(([k, v]) => [k, String(v)])) : {},
       field_sources: Array.isArray(raw.field_sources) ? (raw.field_sources as FieldSource[]) : [],
       conflicts: Array.isArray(raw.conflicts) ? (raw.conflicts as FieldConflict[]) : [],
       checklist: Array.isArray(raw.checklist) ? (raw.checklist as ChecklistItem[]) : [],
+      owner_rules: Array.isArray(raw.owner_rules) ? (raw.owner_rules as OwnerRule[]) : [],
       status,
     },
   };
@@ -280,6 +293,10 @@ export function applyCorrections(spec: ShotSpecDoc, corrections: OwnerCorrection
       });
     }
     next = writeField(next, field, correction.value);
+    if (typeof correction.value === "string" && isStructuredField(field)) {
+      next = bindDirective(next, field, correction.value);
+    }
+    next.owner_rules = [...(next.owner_rules ?? []), { field, text: incoming, who: correction.who, when: correction.when }];
     next.sources = { ...next.sources, [field]: `${correction.who} ${correction.when}: ${correction.why}` };
     next.field_sources.push({ field, source: `${correction.who} ${correction.when}`, value: incoming });
   }
@@ -290,6 +307,16 @@ function fieldValue(spec: ShotSpecDoc, field: string): string {
   const raw = (spec as unknown as Record<string, unknown>)[field];
   if (raw == null) return UNSPECIFIED;
   return typeof raw === "string" ? raw : stableStringify(raw);
+}
+
+function isStructuredField(field: string): boolean {
+  return field === "camera" || field === "model_route" || field === "cast" || field === "location" || field === "song_time" || field === "frames" || field === "vfx_layer_order";
+}
+
+function bindDirective(spec: ShotSpecDoc, field: string, text: string): ShotSpecDoc {
+  if (field === "camera") return { ...spec, camera: { ...spec.camera, directive: text } };
+  if (field === "model_route") return { ...spec, model_route: { ...spec.model_route, directive: text } };
+  return spec;
 }
 
 function writeField(spec: ShotSpecDoc, field: string, value: unknown): ShotSpecDoc {
@@ -304,6 +331,7 @@ function writeField(spec: ShotSpecDoc, field: string, value: unknown): ShotSpecD
         lens: typeof value.lens === "string" ? value.lens : spec.camera.lens,
         height: typeof value.height === "string" ? value.height : spec.camera.height,
         move: typeof value.move === "string" ? value.move : spec.camera.move,
+        ...(typeof value.directive === "string" ? { directive: value.directive } : spec.camera.directive ? { directive: spec.camera.directive } : {}),
       },
     };
   }
@@ -349,13 +377,18 @@ export function planReview(args: {
   }
   const missing = args.spec.checklist.filter((item) => !seen.has(item.id)).map((item) => item.id);
   if (missing.length) return fail(`review is missing checklist items: ${missing.join(", ")}`);
+  const missingOwner = args.spec.checklist.filter((item) => item.owner_correction && !seen.has(item.id)).map((item) => item.id);
+  const overall = items.every((item) => item.result === "pass") ? "pass" : "fail";
+  if (overall === "pass" && missingOwner.length) {
+    return fail(`a pass needs every owner-correction checklist item: ${missingOwner.join(", ")}`);
+  }
   return {
     ok: true,
     value: {
       clip_asset_id: args.clip_asset_id,
       items,
       notes: typeof args.notes === "string" ? args.notes : "",
-      overall: items.every((item) => item.result === "pass") ? "pass" : "fail",
+      overall,
       change: logged.value,
     },
   };

@@ -255,6 +255,11 @@ export function checklistFromResolved(spec: ShotSpecDoc): ChecklistItem[] {
     { id: `c${spec.cut_number}-place`, text: `The location matches this spec: ${place}.` },
     { id: `c${spec.cut_number}-action`, text: spec.action },
     { id: `c${spec.cut_number}-motion`, text: spec.environment },
+    ...(spec.owner_rules ?? []).map((rule, index) => ({
+      id: `c${spec.cut_number}-owner-${index + 1}`,
+      text: `Owner correction on ${rule.field}: ${rule.text}`,
+      owner_correction: true,
+    })),
   ];
 }
 
@@ -330,6 +335,7 @@ export function buildShotSpecs(sources: SpecSources): ShotSpecDoc[] {
       ],
       conflicts: conflictsFor(slot, sources),
       checklist: [],
+      owner_rules: [],
       status: "draft" as const,
     };
     const parsed = parseShotSpec(draft);

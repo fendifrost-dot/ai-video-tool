@@ -199,6 +199,34 @@ describe("auto-build", () => {
     expect(specs[0].action).not.toBe("unscoped");
   });
 
+  it("keeps camera subfields and puts a string correction on the camera and the checklist", () => {
+    const specs = buildShotSpecs(sources({
+      corrections: [{
+        cut_number: 0,
+        field: "camera",
+        value: "PERSPECTIVE RULE: every shot is from inside the room.",
+        who: "Fendi",
+        when: "2026-12-29 6:25 PM CT",
+        why: "room perspective",
+        section: "Verse 1",
+      }],
+    }));
+    const cut = specs.find((s) => s.cut_number === 1)!;
+    expect(cut.camera.angle).not.toBe("");
+    expect(cut.camera.directive).toMatch(/PERSPECTIVE RULE/);
+    expect(cut.owner_rules.some((rule) => rule.field === "camera" && /PERSPECTIVE RULE/.test(rule.text))).toBe(true);
+    const ownerItem = cut.checklist.find((item) => item.owner_correction && /PERSPECTIVE RULE/.test(item.text));
+    expect(ownerItem).toBeTruthy();
+    const withoutOwner = planReview({
+      spec: cut,
+      clip_asset_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      items: cut.checklist.filter((item) => !item.owner_correction).map((item) => ({ id: item.id, result: "pass", notes: "" })),
+      notes: "",
+      change: { who: "Director", when: "2026-12-29 6:30 PM CT", why: "frame check" },
+    });
+    expect(withoutOwner.ok).toBe(false);
+  });
+
   it("marks unspecified details instead of inventing them", () => {
     const parsed = parseShotSpec({
       project_id: CMEW_PROJECT_ID,
