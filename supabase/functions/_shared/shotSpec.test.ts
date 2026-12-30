@@ -161,6 +161,44 @@ describe("auto-build", () => {
     expect(verse.checklist.find((item) => item.id === "c1-motion")?.text).not.toMatch(/UNSPECIFIED/);
   });
 
+  it("applies a Verse 1 correction only inside Verse 1", () => {
+    const specs = buildShotSpecs(sources({
+      slots: [
+        { slot: "CO-01", section: "Pre-Song Cold Open", story: "Cold open", on_screen: "platform", camera: "wide", move: "cut 1 0:00.00-0:02.00 platform" },
+        ...V1_SLOTS,
+      ],
+      corrections: [{
+        cut_number: 0,
+        field: "action",
+        value: "Verse 1 room perspective only",
+        who: "Fendi",
+        when: "2026-12-29 6:25 PM CT",
+        why: "Verse 1 only",
+        section: "Verse 1",
+      }],
+    }));
+    const cold = specs.find((s) => s.section === "Pre-Song Cold Open")!;
+    const verse = specs.find((s) => s.section === "Verse 1" && s.cut_number === 1)!;
+    expect(verse.action).toBe("Verse 1 room perspective only");
+    expect(cold.action).not.toBe("Verse 1 room perspective only");
+    expect(verse.checklist.find((item) => item.id === "c1-action")?.text).toBe("Verse 1 room perspective only");
+    expect(cold.checklist.find((item) => item.id.endsWith("-action"))?.text).not.toMatch(/Verse 1 room perspective/);
+  });
+
+  it("does not apply a correction that has no scope", () => {
+    const specs = buildShotSpecs(sources({
+      corrections: [{
+        cut_number: 0,
+        field: "action",
+        value: "unscoped",
+        who: "Fendi",
+        when: "2026-12-29 6:25 PM CT",
+        why: "missing scope",
+      }],
+    }));
+    expect(specs[0].action).not.toBe("unscoped");
+  });
+
   it("marks unspecified details instead of inventing them", () => {
     const parsed = parseShotSpec({
       project_id: CMEW_PROJECT_ID,
@@ -329,6 +367,7 @@ describe("post-generation check and approval", () => {
       who: "Fendi",
       when: "2026-12-29 4:16 PM CT",
       why: "owner correction",
+      scope_project: true,
     }]);
     expect(next.action).toBe("corrected action");
     expect(next.conflicts.some((c) => c.field === "action" && c.winner === "corrected action")).toBe(true);
