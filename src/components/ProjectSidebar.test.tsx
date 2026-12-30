@@ -3,7 +3,7 @@
  *
  * Locks the merged Wave 1+2 acceptance criteria for the project rail:
  *   • Primary rail is the creative workflow (Setup → Treatment → Storyboard →
- *     Review → Export) and exposes NO engineering / Architecture-C surfaces in
+ *     Review → Color & grain → Export) and exposes NO engineering / Architecture-C surfaces in
  *     the default creative mode.
  *   • Flipping to Advanced (engineering mode) reveals the engineering
  *     destinations — nothing is deleted, only gated.
@@ -74,7 +74,7 @@ describe("ProjectSidebar rail composition", () => {
     render(<ProjectSidebar projectId={PROJECT_ID} />);
 
     // Primary funnel is always present.
-    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Export"]) {
+    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Color & grain", "Export"]) {
       expect(labelCount(label)).toBeGreaterThanOrEqual(1);
     }
     expect(primaryItems.map((i) => i.key)).toEqual([
@@ -84,6 +84,7 @@ describe("ProjectSidebar rail composition", () => {
       "storyboard",
       "editor",
       "review",
+      "match",
       "export",
     ]);
 
@@ -182,7 +183,7 @@ describe("the phone row is the only project navigation under md", () => {
   // real-browser screenshot shows that.
   it("renders every workflow step, not just the first", () => {
     render(<ProjectSidebar projectId={PROJECT_ID} />);
-    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Export"]) {
+    for (const label of ["Setup", "Treatment", "Format Remake", "Shots", "Timeline", "Review", "Color & grain", "Export"]) {
       expect(
         labelCount(label),
         `${label} should be in the phone row as well as the rail`,

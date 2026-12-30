@@ -327,7 +327,7 @@ function NextStepsCard() {
       <strong className="text-foreground">Setup</strong> (the song, the lyrics and all your real footage),{" "}
       <strong className="text-foreground">Treatment</strong>, <strong className="text-foreground">Format Remake</strong>{" "}
       (a reference reel and one line, written as a shot list), <strong className="text-foreground">Storyboard</strong>{" "}
-      (where every shot is written, generated and filled), <strong className="text-foreground">Review</strong> and{" "}
+      (where every shot is written, generated and filled), <strong className="text-foreground">Timeline</strong>, <strong className="text-foreground">Review</strong>, <strong className="text-foreground">Color &amp; grain</strong> and{" "}
       <strong className="text-foreground">Export</strong>. The library and the specialist studios live under{" "}
       <strong className="text-foreground">Advanced</strong>.
     </div>

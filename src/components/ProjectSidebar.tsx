@@ -49,7 +49,7 @@ type NavItem = {
 };
 
 /**
- * The creative workflow — always visible: Setup → Treatment → Format Remake → Storyboard (Shots) → Timeline → Review → Export.
+ * The creative workflow — always visible: Setup → Treatment → Format Remake → Storyboard (Shots) → Timeline → Review → Color & grain → Export.
  * The storyboard is the production workspace; Timeline is the CapCut-style cut.
  */
 export const primaryItems: readonly NavItem[] = [
@@ -59,6 +59,7 @@ export const primaryItems: readonly NavItem[] = [
   { to: "/projects/$id/storyboard", label: "Shots", icon: LayoutGrid, key: "storyboard" },
   { to: "/projects/$id/editor", label: "Timeline", icon: Film, key: "editor" },
   { to: "/projects/$id/review", label: "Review", icon: Eye, key: "review" },
+  { to: "/projects/$id/match", label: "Color & grain", icon: Palette, key: "match" },
   { to: "/projects/$id/export", label: "Export", icon: Download, key: "export" },
 ] as const;
 
@@ -293,7 +294,7 @@ export function ProjectSidebar({ projectId }: { projectId: string }) {
               <EngineeringModeToggle collapsed />
             </div>
           </div>
-          <div className="grid grid-cols-3 gap-0.5 pt-1 sm:grid-cols-6" data-testid="mobile-workflow-steps">
+          <div className="grid grid-cols-4 gap-0.5 pt-1 sm:grid-cols-8" data-testid="mobile-workflow-steps">
             {primaryItems.map((item) => renderLink(item, "chip"))}
           </div>
           {showAdvanced && (
