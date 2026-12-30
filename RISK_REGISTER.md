@@ -1000,3 +1000,11 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Residual.** CPU time. A `full` bake and render of a long clip can occupy the worker for hours, and no queue priority exists. Mantaflow has no active developer. It has known glitched-frame and crash reports on high-res bakes. Known gaps: the effect is not judged against his footage, the fire's light does not reach him, and there is no plate camera solve.
 - **Deploy.** SQL: `supabase/migrations/20261221120000_effect_catalog_fire_sim.sql` (one catalog row, through Lovable). Redeploy `edit-render-worker-api` and `avt-mcp` (both import `_shared/nativeJobs.ts`). Then on every edit-render worker: git pull, restart. The worker needs Blender 5.2 or later.
 
+
+## MATCH-1 — Color and grain matching on approved clips
+
+**Medium · Confirmed · Mitigated · Products (AVT) · 2026-12-30**
+
+Scene content, lighting, codec artifacts and limited flat areas affect a statistical match. One stable transform per clip avoids frame-wise pumping. The editor shows a comparison, source and target values, warnings, and measurements from the encoded MP4. Use Rec.709 SDR. Convert Log first. Tagged HDR and wide gamut are refused. Eight-bit processing cannot recover lost detail. A match still needs visual review.
+
+The private source is read with the existing session and project checks. Outputs are new pending assets with provenance. Original files, approvals, assignments and timelines stay intact. A shot link requires a unique current spec. A legacy clip without one gets a project-only review copy. No provider or new storage policies are involved. Group documents live in the existing owner-scoped variation row with a revision check. Processing runs in the open tab. Stopping a batch keeps completed copies, and a network interruption during filing can leave an unregistered upload. See [Color and grain](docs/SHOT_MATCH.md).
