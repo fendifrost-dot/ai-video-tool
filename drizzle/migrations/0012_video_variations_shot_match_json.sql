@@ -1,0 +1,1 @@
+ALTER TABLE public.video_variations ADD COLUMN IF NOT EXISTS shot_match_json jsonb;

@@ -5123,6 +5123,7 @@ export type Database = {
           name: string
           notes: string | null
           project_id: string
+          shot_match_json: Json | null
           treatment_json: NonNullable<Json>
           updated_at: string
           user_id: string
@@ -5138,6 +5139,7 @@ export type Database = {
           name: string
           notes?: string | null
           project_id: string
+          shot_match_json?: Json | null
           treatment_json?: NonNullable<Json>
           updated_at?: string
           user_id?: string
@@ -5152,6 +5154,7 @@ export type Database = {
           name?: string
           notes?: string | null
           project_id?: string
+          shot_match_json?: Json | null
           treatment_json?: NonNullable<Json>
           updated_at?: string
           user_id?: string
