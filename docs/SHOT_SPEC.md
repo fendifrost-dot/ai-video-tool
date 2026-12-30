@@ -29,7 +29,7 @@ AVT routes to Higgsfield, Kling and Seedance go through `proxy-provider-call`, `
 
 ## What the spec is built from
 
-Shot list rows, continuity entities, built sets, shot guides, treatment, project rules, notes, skills, and the correction log. Each field keeps its source. When two sources disagree, both stay on `conflicts`. An owner correction with a timestamp wins over an older entry. Anything no source states is `UNSPECIFIED`.
+Shot list rows, continuity entities, built sets, shot guides, treatment, project rules, notes, skills, and the correction log. Each field keeps its source. When two sources disagree, both stay on `conflicts`. An owner correction with a timestamp wins over an older entry. A string correction on a structured field keeps the subfields and stores the text as a directive and an owner rule. Every winning correction is a checklist item, and a check cannot pass if that item is missing. Anything no source states is `UNSPECIFIED`.
 
 ## CMEW Verse 1
 
