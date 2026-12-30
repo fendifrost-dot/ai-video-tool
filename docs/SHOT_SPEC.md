@@ -23,7 +23,7 @@ AVT routes to Higgsfield, Kling and Seedance go through `proxy-provider-call`, `
 |---|---|
 | `avt_shot_spec_get` | Current derived spec for one cut or shot. Pass `section` or `shot_list_asset_id` when the cut number is not unique. An ambiguous cut number returns the candidates. |
 | `avt_shot_spec_list` | Specs for a project, section, or shot list. |
-| `avt_shot_spec_correct` | Log an owner correction with who, when and why. Later timestamps win. Marks the spec stale. |
+| `avt_shot_spec_correct` | Log an owner correction with who, when and why. Scope it with `section`, `shot_list_asset_id`, `slot`, or `shot_id`. `cut_number` 0 means every cut in that scope. Without a scope, pass `scope: "project"`. Later timestamps win. Marks only the scoped specs stale. |
 | `avt_shot_spec_check` | Pass or fail per checklist item for one clip. |
 | `avt_shot_spec_preflight` | Record that the current spec was read before an external generation. Returns `preflight_id`. |
 
@@ -35,4 +35,4 @@ Shot list rows, continuity entities, built sets, shot guides, treatment, project
 
 Project `8e30f156-1a5e-40a1-9600-43f0ba07e3a2`, shot list v22. Owner corrections of 29 Dec 2026 include: all five kids white; KID1 throws the one Molotov from the street; the other kids keep filming; room plates move; the interviewer pours and exits; the host enters after ignition; the cemetery is seen only through the window behind Fendi; fire is Kling, then Seedance, never Gemini.
 
-The migrations `20261229220000_shot_specs.sql`, `20261229233000_shot_spec_preflight.sql`, and `20261229234500_shot_spec_slot_unique.sql` are applied in Lovable's SQL editor after merge, in that order. Then redeploy `avt-mcp`. The uniqueness migration is required: without it, two sections that share a cut number overwrite one spec.
+The migrations `20261229220000_shot_specs.sql`, `20261229233000_shot_spec_preflight.sql`, `20261229234500_shot_spec_slot_unique.sql`, and `20261230003000_shot_spec_correction_scope.sql` are applied in Lovable's SQL editor after merge, in that order. Then redeploy `avt-mcp`. The correction-scope migration is required: it stores the scope and limits correction `8180e550` to Verse 1.

@@ -47,7 +47,7 @@ export const SHOT_SPEC_TOOLS = [
   {
     name: "avt_shot_spec_correct",
     description:
-      "Log an owner correction on a cut (cut_number 0 = every cut). Needs who, when and why. The correction wins over older source entries on the next read. Marks the spec stale. $0.",
+      "Log an owner correction. cut_number 0 means every cut inside the given scope. Scope is section, shot_list_asset_id, slot, or shot_id, on the call or inside change. Without a scope, pass scope \"project\". Needs who, when and why. The correction wins over older source entries on the next read. Marks only the scoped specs stale. $0.",
     inputSchema: {
       type: "object",
       properties: {
@@ -56,6 +56,11 @@ export const SHOT_SPEC_TOOLS = [
         field: { type: "string" },
         value: {},
         change: { type: "object" },
+        section: { type: "string" },
+        shot_list_asset_id: { type: "string" },
+        slot: { type: "string" },
+        shot_id: { type: "string" },
+        scope: { type: "string", description: "Pass project only when the correction is meant for every section." },
       },
       required: ["project_id", "field", "value", "change"],
     },
@@ -116,7 +121,7 @@ export const SHOT_SPEC_SOURCE_SELECTS = {
   shot_guides: "id, shot_id, name, spec_revision",
   shots: "id, shot_number, spec_key, scene_description, notes, generated_json, variation_id",
   video_projects: "id, notes, treatment_json, active_variation_id",
-  shot_spec_corrections: "cut_number, field, value, who, when, why",
+  shot_spec_corrections: "cut_number, field, value, who, when, why, section, shot_list_asset_id, slot, shot_id, scope_project",
   project_skill_pins: "skill_version_id",
   shot_specs: "id, spec_hash, spec_revision, stale, shot_id, cut_number",
   shot_spec_preflights: "id, spec_hash, shot_spec_id",
@@ -171,6 +176,11 @@ async function loadSources(db: UserDb, projectId: string): Promise<SpecSources> 
       who: String(r.who),
       when: String(r.when),
       why: String(r.why),
+      section: typeof r.section === "string" ? r.section : undefined,
+      shot_list_asset_id: typeof r.shot_list_asset_id === "string" ? r.shot_list_asset_id : undefined,
+      slot: typeof r.slot === "string" ? r.slot : undefined,
+      shot_id: typeof r.shot_id === "string" ? r.shot_id : undefined,
+      scope_project: r.scope_project === true,
     }));
   }
   const pins = await rows(db, "project_skill_pins", projectId, SHOT_SPEC_SOURCE_SELECTS.project_skill_pins);
@@ -281,6 +291,20 @@ export async function runShotSpecTool(db: UserDb, name: string, args: Record<str
     if (!change.ok) throw new Error(change.error);
     if (typeof args.field !== "string" || !args.field.trim()) throw new Error("field is required");
     const cut = typeof args.cut_number === "number" ? args.cut_number : 0;
+    const changeRec = args.change && typeof args.change === "object" ? args.change as Record<string, unknown> : {};
+    const text = (key: string) => {
+      const top = args[key];
+      const nested = changeRec[key];
+      return typeof top === "string" && top.trim() ? top.trim() : typeof nested === "string" && nested.trim() ? nested.trim() : null;
+    };
+    const section = text("section");
+    const listId = text("shot_list_asset_id");
+    const slot = text("slot");
+    const shotId = text("shot_id");
+    const scopeProject = args.scope === "project" || changeRec.scope === "project";
+    if (!scopeProject && !section && !listId && !slot && !shotId) {
+      throw new Error("a correction needs a scope: section, shot_list_asset_id, slot, or shot_id. Pass scope \"project\" only when it is meant for every section.");
+    }
     const { data, error } = await db.rpc("avt_record_shot_spec_correction", {
       p_project_id: projectId,
       p_cut_number: cut,
@@ -289,6 +313,11 @@ export async function runShotSpecTool(db: UserDb, name: string, args: Record<str
       p_who: change.value.who,
       p_when: change.value.when,
       p_why: change.value.why,
+      p_section: section,
+      p_shot_list_asset_id: listId,
+      p_slot: slot,
+      p_shot_id: shotId,
+      p_scope_project: scopeProject,
     });
     if (error) throw new Error(error.message);
     return data;

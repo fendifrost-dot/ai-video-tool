@@ -121,7 +121,22 @@ export type OwnerCorrection = {
   when: string;
   why: string;
   section?: string;
+  shot_list_asset_id?: string;
+  slot?: string;
+  shot_id?: string;
+  scope_project?: boolean;
 };
+
+export function correctionApplies(spec: ShotSpecDoc, correction: OwnerCorrection): boolean {
+  if (!correction.scope_project && !correction.section && !correction.shot_list_asset_id && !correction.slot && !correction.shot_id) {
+    return false;
+  }
+  if (correction.section && correction.section !== spec.section) return false;
+  if (correction.shot_list_asset_id && correction.shot_list_asset_id !== spec.shot_list_asset_id) return false;
+  if (correction.slot && correction.slot !== spec.slot) return false;
+  if (correction.shot_id && correction.shot_id !== spec.shot_id) return false;
+  return correction.cut_number === 0 || correction.cut_number === spec.cut_number;
+}
 
 function fail(error: string): SpecResult<never> {
   return { ok: false, error };
@@ -245,7 +260,7 @@ export function parseShotSpec(raw: unknown): SpecResult<ShotSpecDoc> {
 
 export function applyCorrections(spec: ShotSpecDoc, corrections: OwnerCorrection[]): ShotSpecDoc {
   const mine = corrections
-    .filter((c) => (c.cut_number === spec.cut_number || c.cut_number === 0) && (!c.section || c.section === spec.section))
+    .filter((c) => correctionApplies(spec, c))
     .slice()
     .sort((a, b) => a.when.localeCompare(b.when));
   let next = { ...spec, conflicts: [...spec.conflicts], field_sources: [...spec.field_sources] };
