@@ -642,6 +642,22 @@ function optionalText(raw: unknown, name: string): { ok: true; value: string | n
   return { ok: true, value: raw };
 }
 
+const PROJECT_ASSET_INSERT_DROP = ["shot_spec_id", "shotSpecId", "shot_spec_hash", "shotSpecHash", "preflight_id", "preflightId", "shot_spec_preflight_id", "spec_preflight_missing"] as const;
+
+/** project_assets stores the spec on metadata_json. These keys are not columns. */
+export function prepareProjectAssetInsert(row: Record<string, unknown>): Record<string, unknown> {
+  const next = { ...row };
+  if (next.asset_type === "generated_image") next.asset_type = "generated_still";
+  for (const key of PROJECT_ASSET_INSERT_DROP) delete next[key];
+  return next;
+}
+
+/** edit_markers.user_id must equal auth.uid(). An omitted owner id fails the policy. */
+export function fillEditMarkerOwner(row: Record<string, unknown>, userId: string): Record<string, unknown> {
+  if (typeof row.user_id === "string" && row.user_id.trim()) return row;
+  return { ...row, user_id: userId };
+}
+
 /** Arguments for file_mcp_asset. The database function runs as the caller, so row level security still applies. */
 export function parseFileAsset(userId: string, args: Record<string, unknown>): { ok: true; args: FileAssetArgs } | { ok: false; error: string } {
   const projectId = uuidField(args.project_id, "project_id", true);
@@ -650,7 +666,9 @@ export function parseFileAsset(userId: string, args: Record<string, unknown>): {
   if (!shotId.ok) return shotId;
   const variationId = uuidField(args.variation_id, "variation_id", true);
   if (!variationId.ok) return variationId;
-  const assetType = oneOf(args.asset_type, ASSET_TYPES, "asset_type");
+  // generated_image is an assignment role. The asset enum stores a still as generated_still.
+  const rawType = args.asset_type === "generated_image" ? "generated_still" : args.asset_type;
+  const assetType = oneOf(rawType, ASSET_TYPES, "asset_type");
   if (!assetType.ok) return assetType;
   const fileUrl = resolveOwnerStoragePath(userId, args.file_url);
   if (!fileUrl.ok) return fileUrl;

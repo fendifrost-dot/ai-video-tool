@@ -27,20 +27,40 @@ function text(value: unknown): string | null {
   return t ? t : null;
 }
 
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** Spec fields may sit on the call, inside settings, or inside metadata_json. */
+function specSources(body: Record<string, unknown> | null): Record<string, unknown>[] {
+  const b = body ?? {};
+  return [b, record(b.settings), record(b.metadata_json)];
+}
+
+function firstText(sources: Record<string, unknown>[], keys: string[]): string | null {
+  for (const source of sources) {
+    for (const key of keys) {
+      const value = text(source[key]);
+      if (value) return value;
+    }
+  }
+  return null;
+}
+
 export function specGateCallFromBody(body: Record<string, unknown> | null, projectId: string | null, shotId: string | null): SpecGateCall {
   const b = body ?? {};
+  const sources = specSources(body);
   return {
     projectId: projectId ?? text(b.projectId) ?? text(b.project_id) ?? text(b.avt_project_id),
     shotId: shotId ?? text(b.shotId) ?? text(b.shot_id) ?? text(b.avt_shot_id),
-    specId: text(b.shot_spec_id) ?? text(b.shotSpecId),
-    specHash: text(b.shot_spec_hash) ?? text(b.shotSpecHash),
+    specId: firstText(sources, ["shot_spec_id", "shotSpecId"]),
+    specHash: firstText(sources, ["shot_spec_hash", "shotSpecHash"]),
     dryRun: b.dryRun === true || b.dry_run === true,
   };
 }
 
 export function preflightIdFrom(body: Record<string, unknown> | null): string | null {
-  const b = body ?? {};
-  return text(b.preflight_id) ?? text(b.shot_spec_preflight_id) ?? text(b.preflightId);
+  return firstText(specSources(body), ["preflight_id", "shot_spec_preflight_id", "preflightId"]);
 }
 
 /** An import may land only with the current spec. A missing preflight is allowed through and flagged. */
@@ -77,12 +97,12 @@ export function specFieldsFromBody(body: Record<string, unknown> | null | undefi
 }
 
 export function specFromPayload(payload: Record<string, unknown> | null | undefined): { shot_spec_id: string | null; shot_spec_hash: string | null; preflight_id: string | null } {
-  const p = payload ?? {};
-  const settings = p.settings && typeof p.settings === "object" ? p.settings as Record<string, unknown> : {};
-  const id = text(p.shot_spec_id) ?? text(p.shotSpecId) ?? text(settings.shot_spec_id);
-  const hash = text(p.shot_spec_hash) ?? text(p.shotSpecHash) ?? text(settings.shot_spec_hash);
-  const preflight = text(p.preflight_id) ?? text(settings.preflight_id);
-  return { shot_spec_id: id, shot_spec_hash: hash, preflight_id: preflight };
+  const sources = specSources(payload ?? {});
+  return {
+    shot_spec_id: firstText(sources, ["shot_spec_id", "shotSpecId"]),
+    shot_spec_hash: firstText(sources, ["shot_spec_hash", "shotSpecHash"]),
+    preflight_id: firstText(sources, ["preflight_id", "shot_spec_preflight_id", "preflightId"]),
+  };
 }
 
 export function decideSpecGate(call: SpecGateCall, current: CurrentSpec | null): { ok: true } | { ok: false; detail: string } {

@@ -62,7 +62,9 @@ import {
   isRpcRequest,
   namesRowsById,
   parseDeleteObject,
+  fillEditMarkerOwner,
   parseFileAsset,
+  prepareProjectAssetInsert,
   parseFilters,
   parseUploadRequest,
   planFinalizeRead,
@@ -501,11 +503,19 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
       const table = tableOrThrow(args.table, "write");
       const rows = args.rows;
       if (!Array.isArray(rows) || rows.length === 0 || rows.length > 50) throw new ToolError("rows must be 1–50 objects");
+      if (table === "edit_markers") {
+        for (let i = 0; i < rows.length; i++) {
+          rows[i] = fillEditMarkerOwner(rows[i] as Record<string, unknown>, ctx.session.userId);
+        }
+      }
       if (table === "shot_asset_assignments" || table === "edit_clips" || table === "project_assets") {
-        for (const row of rows) {
-          const rec = row as Record<string, unknown>;
+        for (let i = 0; i < rows.length; i++) {
+          const rec = { ...(rows[i] as Record<string, unknown>) };
           const shotId = typeof rec.shot_id === "string" ? rec.shot_id : null;
-          if (!shotId && table !== "shot_asset_assignments") continue;
+          if (!shotId && table !== "shot_asset_assignments") {
+            rows[i] = rec;
+            continue;
+          }
           const gate = await requireImportSpec(ctx, { ...args, ...rec }, shotId);
           if (table === "project_assets") {
             const meta = rec.metadata_json && typeof rec.metadata_json === "object" ? { ...(rec.metadata_json as Record<string, unknown>) } : {};
@@ -514,11 +524,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
             meta.preflight_id = gate.preflight_id;
             meta.spec_preflight_missing = gate.flagged;
             rec.metadata_json = meta;
+            rows[i] = prepareProjectAssetInsert(rec);
           } else {
             rec.shot_spec_id = gate.shot_spec_id;
             rec.shot_spec_hash = gate.shot_spec_hash;
             rec.preflight_id = gate.preflight_id;
             rec.spec_preflight_missing = gate.flagged;
+            rows[i] = rec;
           }
         }
       }
@@ -534,7 +546,7 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
         for (const row of Array.isArray(peek) ? peek : []) {
           const asset = row as { id: string; shot_id: string | null; asset_type: string };
           if (!asset.shot_id) continue;
-          if (!["generated_clip", "edited_clip", "generated_still", "generated_image"].includes(asset.asset_type)) continue;
+          if (!["generated_clip", "edited_clip", "generated_still"].includes(asset.asset_type)) continue;
           const { data: checks, error } = await ctx.user.from("shot_spec_reviews").select("id, overall").eq("clip_asset_id", asset.id).eq("overall", "pass").limit(1);
           if (error) throw new ToolError(error.message);
           if (!checks || (Array.isArray(checks) && checks.length === 0)) {
