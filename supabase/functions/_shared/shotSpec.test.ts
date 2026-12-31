@@ -356,6 +356,33 @@ describe("external import gate and preflight", () => {
     });
   });
 
+  it("reads a fresh spec and preflight from metadata_json", () => {
+    const call = specGateCallFromBody({
+      metadata_json: {
+        shot_spec_id: "spec-1",
+        shot_spec_hash: "hash-1",
+        preflight_id: "pre-1",
+      },
+    }, "p", "shot-1");
+    expect(call.specId).toBe("spec-1");
+    expect(call.specHash).toBe("hash-1");
+    expect(decideSpecGate(call, current).ok).toBe(true);
+    expect(decideImportGate(call, current, { id: "pre-1", spec_hash: "hash-1", shot_spec_id: "spec-1" }, "pre-1")).toEqual({
+      ok: true,
+      flagged: false,
+      flag: null,
+    });
+  });
+
+  it("still refuses a stale hash even when the spec id is present in metadata_json", () => {
+    const call = specGateCallFromBody({
+      metadata_json: { shot_spec_id: "spec-1", shot_spec_hash: "stale-hash" },
+    }, "p", "shot-1");
+    const decided = decideSpecGate(call, current);
+    expect(decided.ok).toBe(false);
+    if (!decided.ok) expect(decided.detail).toMatch(/stale or does not match/);
+  });
+
   it("the preflight migration refuses a clip with no current spec", () => {
     const sql = readFileSync(new URL("../../migrations/20261229233000_shot_spec_preflight.sql", import.meta.url), "utf8");
     expect(sql).toMatch(/avt_record_shot_spec_preflight/);
@@ -386,6 +413,14 @@ describe("post-generation check and approval", () => {
     expect(sql).toMatch(/avt_shot_spec_check/);
   });
 
+  it("the filing migration compares asset_type as text and defaults marker owners", () => {
+    const sql = readFileSync(new URL("../../migrations/20261231030000_file_asset_gate_and_marker_owner.sql", import.meta.url), "utf8");
+    expect(sql).toMatch(/new\.asset_type::text in \('generated_clip', 'edited_clip', 'generated_still'\)/);
+    expect(sql).not.toMatch(/asset_type in \([^)]*generated_image/);
+    expect(sql).toMatch(/alter column user_id set default auth\.uid\(\)/);
+    expect(sql).toMatch(/SHOT_SPEC_REQUIRED/);
+  });
+
   it("a later correction wins over an older derived field", () => {
     const base = buildShotSpecs(sources({ project_id: "00000000-0000-4000-8000-000000000001" }))[0];
     const next = applyCorrections(base, [{
@@ -399,5 +434,34 @@ describe("post-generation check and approval", () => {
     }]);
     expect(next.action).toBe("corrected action");
     expect(next.conflicts.some((c) => c.field === "action" && c.winner === "corrected action")).toBe(true);
+  });
+
+  it("a song_time correction updates song_time and frames", () => {
+    const base = buildShotSpecs(sources({ project_id: "00000000-0000-4000-8000-000000000001" }))[0];
+    const next = applyCorrections(base, [{
+      cut_number: 1,
+      field: "song_time",
+      value: { in: "0:51.42", out: "0:54.50", in_seconds: 51.42, out_seconds: 54.5 },
+      who: "Fendi",
+      when: "2026-12-30 5:19 PM CT",
+      why: "locked v3.5 timing",
+      scope_project: true,
+    }]);
+    expect(next.song_time).toEqual({ in: "0:51.42", out: "0:54.50", in_seconds: 51.42, out_seconds: 54.5 });
+    expect(next.frames).toEqual({ in_frame: 1234, out_frame: 1308, fps: 24 });
+  });
+
+  it("a frames correction updates the dedicated frames field", () => {
+    const base = buildShotSpecs(sources({ project_id: "00000000-0000-4000-8000-000000000001" }))[0];
+    const next = applyCorrections(base, [{
+      cut_number: 1,
+      field: "frames",
+      value: { in_frame: 10, out_frame: 40, fps: 24 },
+      who: "Fendi",
+      when: "2026-12-30 5:20 PM CT",
+      why: "frame window",
+      scope_project: true,
+    }]);
+    expect(next.frames).toEqual({ in_frame: 10, out_frame: 40, fps: 24 });
   });
 });

@@ -18,8 +18,10 @@ import {
   isRpcRequest,
   namesRowsById,
   parseDeleteObject,
+  fillEditMarkerOwner,
   parseFileAsset,
   parseFilters,
+  prepareProjectAssetInsert,
   parseUploadRequest,
   planFinalizeRead,
   storedObjectSize,
@@ -379,6 +381,52 @@ describe("avt_file_asset and avt_delete_object", () => {
     }
     expect(parseFileAsset(OTHER, { ...{ project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51", shot_id: "0bad80da-e7a4-4edc-a281-8e7cd4a69300", variation_id: "c067efb9-90af-418e-aa6d-58834f6e19de", asset_type: "edited_clip", file_url: HELLO_PATH, source_tool: "manual", footage_role: "b_roll", role: "b_roll" } }).ok).toBe(false);
     expect(parseFileAsset(OWNER, { project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51", shot_id: "0bad80da-e7a4-4edc-a281-8e7cd4a69300", variation_id: "c067efb9-90af-418e-aa6d-58834f6e19de", asset_type: "edited_clip", file_url: `${OWNER}/x.bin`, source_tool: "manual", footage_role: "nope", role: "b_roll" }).ok).toBe(false);
+  });
+
+  it("files a png still as generated_still and keeps the caller asset_type for a clip", () => {
+    const still = parseFileAsset(OWNER, {
+      project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51",
+      shot_id: "0bad80da-e7a4-4edc-a281-8e7cd4a69300",
+      variation_id: "c067efb9-90af-418e-aa6d-58834f6e19de",
+      asset_type: "generated_image",
+      file_url: `${OWNER}/still.png`,
+      source_tool: "manual",
+      footage_role: "b_roll",
+      role: "generated_image",
+    });
+    expect(still.ok).toBe(true);
+    if (still.ok) expect(still.args.p_asset_type).toBe("generated_still");
+    const clip = parseFileAsset(OWNER, {
+      project_id: "764a63d2-93cd-44f3-905f-292f14ab2f51",
+      shot_id: "0bad80da-e7a4-4edc-a281-8e7cd4a69300",
+      variation_id: "c067efb9-90af-418e-aa6d-58834f6e19de",
+      asset_type: "edited_clip",
+      file_url: `${OWNER}/clip.mp4`,
+      source_tool: "manual",
+      footage_role: "performance",
+      role: "performance",
+    });
+    expect(clip.ok).toBe(true);
+    if (clip.ok) expect(clip.args.p_asset_type).toBe("edited_clip");
+  });
+
+  it("strips spec keys that are not project_assets columns and fills an omitted marker owner", () => {
+    expect(prepareProjectAssetInsert({
+      asset_type: "generated_image",
+      shot_spec_id: "3df3cda5-7183-402e-82b0-8ff7daaf830c",
+      shot_spec_hash: "abc",
+      preflight_id: "13f28231-d542-441f-81e2-6f88baea9943",
+      metadata_json: { bucket: "project-exports" },
+    })).toEqual({
+      asset_type: "generated_still",
+      metadata_json: { bucket: "project-exports" },
+    });
+    expect(fillEditMarkerOwner({ sequence_id: "seq", kind: "comment" }, OWNER)).toEqual({
+      sequence_id: "seq",
+      kind: "comment",
+      user_id: OWNER,
+    });
+    expect(fillEditMarkerOwner({ user_id: OWNER, kind: "beat" }, "someone-else").user_id).toBe(OWNER);
   });
 
   it("deletes only under the owner's prefix and the same buckets", () => {

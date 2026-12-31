@@ -316,12 +316,45 @@ function isStructuredField(field: string): boolean {
 function bindDirective(spec: ShotSpecDoc, field: string, text: string): ShotSpecDoc {
   if (field === "camera") return { ...spec, camera: { ...spec.camera, directive: text } };
   if (field === "model_route") return { ...spec, model_route: { ...spec.model_route, directive: text } };
+  if (field === "song_time" || field === "frames") return writeField(spec, field, text);
   return spec;
+}
+
+function songTimeFromCorrection(value: unknown): ShotSpecDoc["song_time"] | null {
+  if (isRecord(value) && typeof value.in === "string" && typeof value.out === "string") {
+    const inSec = songClockToSeconds(value.in);
+    const outSec = songClockToSeconds(value.out);
+    if (!inSec.ok || !outSec.ok || outSec.value < inSec.value) return null;
+    return { in: value.in, out: value.out, in_seconds: inSec.value, out_seconds: outSec.value };
+  }
+  if (typeof value !== "string") return null;
+  const match = /(\d+:\d{2}(?:\.\d+)?)\s*(?:[-–]|to)\s*(\d+:\d{2}(?:\.\d+)?)/i.exec(value);
+  if (!match) return null;
+  const inSec = songClockToSeconds(match[1]);
+  const outSec = songClockToSeconds(match[2]);
+  if (!inSec.ok || !outSec.ok || outSec.value < inSec.value) return null;
+  return { in: match[1], out: match[2], in_seconds: inSec.value, out_seconds: outSec.value };
 }
 
 function writeField(spec: ShotSpecDoc, field: string, value: unknown): ShotSpecDoc {
   if (field === "action" || field === "story_intent" || field === "environment" || field === "lighting" || field === "slot" || field === "section") {
     return { ...spec, [field]: typeof value === "string" ? value : stableStringify(value) };
+  }
+  if (field === "song_time") {
+    const song = songTimeFromCorrection(value);
+    if (!song) return spec;
+    return { ...spec, song_time: song, frames: framesFromSong(song.in_seconds, song.out_seconds, spec.frames.fps) };
+  }
+  if (field === "frames" && isRecord(value)) {
+    const fps = typeof value.fps === "number" && Number.isFinite(value.fps) && value.fps > 0 ? value.fps : spec.frames.fps;
+    const inFrame = typeof value.in_frame === "number" && Number.isFinite(value.in_frame) ? value.in_frame : spec.frames.in_frame;
+    const outFrame = typeof value.out_frame === "number" && Number.isFinite(value.out_frame) ? value.out_frame : spec.frames.out_frame;
+    return { ...spec, frames: { in_frame: inFrame, out_frame: outFrame, fps } };
+  }
+  if (field === "frames" && typeof value === "string") {
+    const match = /(\d+)\s*[-–]\s*(\d+)/.exec(value);
+    if (!match) return spec;
+    return { ...spec, frames: { in_frame: Number(match[1]), out_frame: Number(match[2]), fps: spec.frames.fps } };
   }
   if (field === "camera" && isRecord(value)) {
     return {
