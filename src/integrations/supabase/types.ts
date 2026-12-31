@@ -986,7 +986,7 @@ export type Database = {
           sequence_id: string
           time_in_seconds: number
           time_out_seconds?: number | null
-          user_id: string
+          user_id?: string
         }
         Update: {
           clip_id?: string | null
