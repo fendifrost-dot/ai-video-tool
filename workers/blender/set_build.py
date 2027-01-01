@@ -638,18 +638,15 @@ def write_project_uvs(obj, camera):
     mesh.update()
 
 
-def face_visible_from(obj, camera, face):
-    """Whether this face looks toward the camera and a ray from it reaches the camera unblocked."""
-    mw = obj.matrix_world
-    centre = mw @ face.center
-    normal = (mw.to_3x3() @ face.normal).normalized()
-    to_cam = camera.matrix_world.translation - centre
+def point_visible_from(obj, camera, point, normal):
+    """Whether this point looks toward the camera and a ray from it reaches the camera unblocked."""
+    to_cam = camera.matrix_world.translation - point
     if to_cam.length < 1e-8:
         return False
     direction = to_cam.normalized()
     if normal.dot(direction) <= 0.05:
         return False
-    origin = centre + normal * 1e-4
+    origin = point + normal * 1e-4
     depsgraph = bpy.context.evaluated_depsgraph_get()
     hit, _loc, _n, _i, hit_obj, _m = bpy.context.scene.ray_cast(depsgraph, origin, direction, distance=to_cam.length - 1e-4)
     if not hit:
@@ -657,8 +654,43 @@ def face_visible_from(obj, camera, face):
     return hit_obj == obj
 
 
+def face_sample_points(obj, face):
+    """Points on this face used for visibility: each corner, each edge midpoint, the centre, and a 3 by 3 grid.
+    One ray from the centre alone marks a whole backdrop card hidden when a wall covers only that centre."""
+    mw = obj.matrix_world
+    mesh = obj.data
+    corners = [mw @ mesh.vertices[i].co for i in face.vertices]
+    points = list(corners)
+    n = len(corners)
+    for i in range(n):
+        points.append((corners[i] + corners[(i + 1) % n]) * 0.5)
+    centre = mw @ face.center
+    points.append(centre)
+    if n >= 3:
+        # a coarse grid in the face plane, from the first corner
+        a, b, c = corners[0], corners[1], corners[2]
+        for u in (0.25, 0.5, 0.75):
+            for v in (0.25, 0.5, 0.75):
+                if u + v >= 0.95:
+                    continue
+                points.append(a + (b - a) * u + (c - a) * v)
+    return points
+
+
+def face_visible_from(obj, camera, face):
+    """Whether any sample on this face is seen by the camera. A face whose centre is blocked
+    but whose edge shows through a hole stays visible, so the projected picture is kept there."""
+    mw = obj.matrix_world
+    normal = (mw.to_3x3() @ face.normal).normalized()
+    for point in face_sample_points(obj, face):
+        if point_visible_from(obj, camera, point, normal):
+            return True
+    return False
+
+
 def write_project_visibility(obj, camera):
-    """Per face: 1 when the camera can see it, 0 when it is back-facing or occluded."""
+    """Per face: 1 when any sample on the face is seen by the camera, 0 when every sample is
+    back-facing or occluded. Partly visible faces keep the projected picture."""
     mesh = obj.data
     attr = mesh.attributes.get("project_vis") or mesh.attributes.new(name="project_vis", type="FLOAT", domain="FACE")
     for face in mesh.polygons:
