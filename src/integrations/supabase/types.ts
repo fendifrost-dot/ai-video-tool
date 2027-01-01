@@ -1594,42 +1594,57 @@ export type Database = {
       }
       generation_model_choices: {
         Row: {
+          backup_model: string | null
           confirmed_by: string
           created_at: string
+          cut_key: string | null
+          cut_version: string | null
           fendi_words: string | null
           id: string
           instructed_at: string | null
           job_kind: string | null
-          model: string
+          model: string | null
           project_id: string
+          section: string | null
           shot_id: string | null
+          status: string
           superseded_at: string | null
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          backup_model?: string | null
           confirmed_by: string
           created_at?: string
+          cut_key?: string | null
+          cut_version?: string | null
           fendi_words?: string | null
           id?: string
           instructed_at?: string | null
           job_kind?: string | null
-          model: string
+          model?: string | null
           project_id: string
+          section?: string | null
           shot_id?: string | null
+          status?: string
           superseded_at?: string | null
           user_id: string
         }
         Update: {
+          backup_model?: string | null
           confirmed_by?: string
           created_at?: string
+          cut_key?: string | null
+          cut_version?: string | null
           fendi_words?: string | null
           id?: string
           instructed_at?: string | null
           job_kind?: string | null
-          model?: string
+          model?: string | null
           project_id?: string
+          section?: string | null
           shot_id?: string | null
+          status?: string
           superseded_at?: string | null
           user_id?: string
         }
@@ -5379,12 +5394,17 @@ export type Database = {
       }
       avt_record_generation_model: {
         Args: {
+          p_backup_model?: string
+          p_cut_key?: string
+          p_cut_version?: string
           p_fendi_words?: string
           p_instructed_at?: string
           p_job_kind?: string
           p_model: string
           p_project_id: string
+          p_section?: string
           p_shot_id?: string
+          p_status?: string
           p_supersede?: boolean
         }
         Returns: Json
