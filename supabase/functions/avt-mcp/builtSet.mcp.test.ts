@@ -182,6 +182,10 @@ describe("built set mcp tools", () => {
     const out = await runBuiltSetTool(user, "queue_set_build", { project_id: PID, set_id: SET, pct: 400, samples: 4096, engine: "CYCLES", command: "rm -rf /" });
     expect(user.calls).toEqual([{ fn: "queue_set_build", args: { p_set_id: SET, p_preview: true } }]);
     expect(out).toMatchObject({ set_id: SET, job_id: JOB, name: "Meditate terrace", plan_revision: 3, preview: true, status: "queued", cost_usd: 0 });
+    const pinned = fakeUser({ built_sets: [setRow] }, { data: JOB, error: null });
+    await runBuiltSetTool(pinned, "queue_set_build", { project_id: PID, set_id: SET, target_worker_id: "gcp-l4-blender" });
+    expect(pinned.calls).toEqual([{ fn: "queue_set_build", args: { p_set_id: SET, p_preview: true, p_target_worker_id: "gcp-l4-blender" } }]);
+    await expect(runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "queue_set_build", { project_id: PID, set_id: SET, target_worker_id: "gcp l4" })).rejects.toThrow(/worker id/);
     const full = fakeUser({ built_sets: [setRow] }, { data: JOB, error: null });
     await runBuiltSetTool(full, "queue_set_build", { project_id: PID, set_id: SET, preview: false });
     expect(full.calls[0].args).toEqual({ p_set_id: SET, p_preview: false });
@@ -203,7 +207,7 @@ describe("built set mcp tools", () => {
     });
     const out = (await runBuiltSetTool(user, "set_plan_get", { project_id: PID })) as { project_id: string; sets: Row[] };
     expect(out.sets.map((s) => s.id)).toEqual([SET, OLDER]);
-    expect(Object.keys(out.sets[0]).sort()).toEqual(["build", "built_revision", "created_at", "error", "id", "job", "marks", "name", "note", "plan_revision", "status", "updated_at"]);
+    expect(Object.keys(out.sets[0]).sort()).toEqual(["build", "built_revision", "created_at", "default_blender_worker", "error", "id", "job", "marks", "name", "note", "plan_revision", "status", "updated_at"]);
     expect(out.sets[0]).toMatchObject({
       name: "Meditate terrace",
       status: "incomplete",

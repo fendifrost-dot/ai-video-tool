@@ -9,6 +9,7 @@
 import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, TEXTURE_BUCKET, imageAssetIds, planMarks, texturePaths, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
 import { imagePathOwnedBy } from "../_shared/builtSet.ts";
 import { MASK_IN_LIGHT_FIELDS, MASK_IN_LIGHT_KEYS, MASK_IN_MATCH_NOT_MEASURED, maskInLightOf } from "../_shared/maskIn.ts";
+import { blenderWorkerIdOf } from "../_shared/blenderTarget.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 20;
@@ -47,13 +48,14 @@ export const BUILT_SET_TOOLS = [
   {
     name: "queue_set_build",
     description:
-      "Queue the build of a built set (a set modelled as real geometry from a stored plan), as a job for the owner's Studio worker. $0, no generation, no paid call. The worker builds every object of the stored plan in Blender, saves the scene file, renders a check still from each named view and a silent check clip of each orbit, and counts on every rendered frame the pixels where the camera saw no object and no sky (void). A set whose frames show any void, or whose camera stood inside an object on any frame, is stored as incomplete, with the frames named; one with neither is stored as complete. Neither word is a judgement of how the set looks: that is the owner's. Complete is a weak word here: the plan's far ground counts as an object and closes most views, and an object the build left out (skipped) makes the set incomplete. Not yet: no shot or crane job is rendered from a built set, and the performer is not in it. preview is true unless you send false: half size and fewer samples, which is what a check needs. The same plan revision already queued or building at the same size returns that job. Read the result with set_plan_get (set_id), the job with avt_job_status (job_id).",
+      "Queue the build of a built set (a set modelled as real geometry from a stored plan), as a job for the owner's Studio worker. $0, no generation, no paid call. The worker builds every object of the stored plan in Blender, saves the scene file, renders a check still from each named view and a silent check clip of each orbit, and counts on every rendered frame the pixels where the camera saw no object and no sky (void). A set whose frames show any void, or whose camera stood inside an object on any frame, is stored as incomplete, with the frames named; one with neither is stored as complete. Neither word is a judgement of how the set looks: that is the owner's. Complete is a weak word here: the plan's far ground counts as an object and closes most views, and an object the build left out (skipped) makes the set incomplete. Not yet: no shot or crane job is rendered from a built set, and the performer is not in it. preview is true unless you send false: half size and fewer samples, which is what a check needs. Optional target_worker_id pins the job to the worker whose claim sends that id (AVT_WORKER_ID, for example gcp-l4-blender). Left out, the set's default_blender_worker is used, then the project's; with none of those the job is untargeted and any worker of the account may take it, as today. A worker that sends no id never takes a targeted job. The same plan revision already queued or building at the same size returns that job. Read the result with set_plan_get (set_id), the job with avt_job_status (job_id).",
     inputSchema: {
       type: "object",
       properties: {
         project_id: { type: "string" },
         set_id: { type: "string", description: "The set to build, from set_plan_save or set_plan_get." },
         preview: { type: "boolean", description: "Default true: half size, fewer samples. false renders the check pictures at the plan's full frame size." },
+        target_worker_id: { type: "string", description: "Optional. Pin the build to this worker id (AVT_WORKER_ID), for example gcp-l4-blender. Left out, the set or project default is used when one is set." },
       },
       required: ["project_id", "set_id"],
     },
@@ -103,7 +105,7 @@ type Row = Record<string, unknown>;
 const recordOf = (v: unknown): Row | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Row) : null);
 
 const LIVE_JOB = ["queued", "rendering"];
-const COLUMNS = "id, name, status, error, plan_revision, built_revision, last_job_id, blend_path, report, created_at, updated_at";
+const COLUMNS = "id, name, status, error, plan_revision, built_revision, last_job_id, blend_path, report, default_blender_worker, created_at, updated_at";
 
 function setOut(row: Row, job: Row | null, withPlan: boolean) {
   const waiting = row.status === "queued" || row.status === "building";
@@ -140,6 +142,7 @@ function setOut(row: Row, job: Row | null, withPlan: boolean) {
           bucket: outputs?.bucket ?? null,
         }
       : null,
+    default_blender_worker: row.default_blender_worker ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     job: job ? { job_id: job.id, status: job.status, progress: job.progress ?? null, error: job.error ?? null } : row.last_job_id ? { job_id: row.last_job_id, status: null, progress: null, error: null } : null,
@@ -217,12 +220,15 @@ export async function runBuiltSetTool(user: any, name: string, args: Record<stri
     const setId = uuidArg(args, "set_id", true) as string;
     if (args.preview !== undefined && args.preview !== null && typeof args.preview !== "boolean") throw new Error("preview must be true or false");
     const preview = args.preview !== false;
+    const target = blenderWorkerIdOf(args.target_worker_id);
     // the door takes only a set id: make sure it is a set of this project before it is asked
     const found = await user.from("built_sets").select("id, name, plan_revision").eq("id", setId).eq("project_id", projectId).maybeSingle();
     if (found.error) throw new Error(found.error.message);
     const set = (found.data ?? null) as Row | null;
     if (!set) throw new Error("set not found in this project");
-    const { data, error } = await user.rpc("queue_set_build", { p_set_id: setId, p_preview: preview });
+    const rpcArgs: Record<string, unknown> = { p_set_id: setId, p_preview: preview };
+    if (target) rpcArgs.p_target_worker_id = target;
+    const { data, error } = await user.rpc("queue_set_build", rpcArgs);
     if (error) throw new Error(error.message);
     const jobId = typeof data === "string" ? data : null;
     if (!jobId) throw new Error("the build was queued but no job id came back");
@@ -232,6 +238,7 @@ export async function runBuiltSetTool(user: any, name: string, args: Record<stri
       name: set.name,
       plan_revision: set.plan_revision,
       preview,
+      target_worker_id: target,
       status: "queued",
       cost_usd: 0,
       next: "The Studio worker builds it. Read the result with set_plan_get (set_id), the job with avt_job_status (job_id).",

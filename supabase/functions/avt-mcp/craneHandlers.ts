@@ -1,6 +1,7 @@
 // This shot's crane. No preset library. $0. The Mac Studio worker runs the job.
 import { CLOSE_UP_NOTE, appliedMove, cameraSummary, jobInputs, parseCrane, queueErrors, setWarning, subjectNote, withCarriedEntry, withInsideSet } from "../_shared/crane/move.ts";
 import { gateJob, parseSkillSchema, type SkillPin } from "../_shared/skillGate.ts";
+import { blenderWorkerIdOf } from "../_shared/blenderTarget.ts";
 
 export const CRANE_TOOLS = [
   {
@@ -112,6 +113,7 @@ export const CRANE_TOOLS = [
         project_id: { type: "string" },
         shot_id: { type: "string" },
         quick_check: { type: "boolean", description: "Optional. Off unless set. When true, paints one frame out of four instead of every frame." },
+        target_worker_id: { type: "string", description: "Optional. Pin the preview to this worker id (AVT_WORKER_ID). Left out, the project default is used when one is set." },
       },
       required: ["project_id", "shot_id"],
     },
@@ -122,7 +124,11 @@ export const CRANE_TOOLS = [
       "Queue a full silent crane render of this shot's saved move on the Mac Studio. One frame step. Picture size is whatever the shot saved, including past 200 percent. $0. Does not spend.",
     inputSchema: {
       type: "object",
-      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      properties: {
+        project_id: { type: "string" },
+        shot_id: { type: "string" },
+        target_worker_id: { type: "string", description: "Optional. Pin the render to this worker id (AVT_WORKER_ID). Left out, the project default is used when one is set." },
+      },
       required: ["project_id", "shot_id"],
     },
   },
@@ -223,13 +229,16 @@ export async function runCraneTool(user: any, name: string, args: Record<string,
     const inputs = jobInputs(move, { preview, quickCheck: preview && args.quick_check === true });
     const refusal = await craneRefusal(user, projectId, id, inputs as Record<string, unknown>);
     if (refusal) throw new Error(refusal);
-    const { data, error } = await user.rpc("queue_blender_job", {
+    const target = blenderWorkerIdOf(args.target_worker_id);
+    const rpcArgs: Record<string, unknown> = {
       p_project_id: projectId,
       p_shot_id: id,
       p_method_id: "meditate-crane",
       p_preflight: { acknowledged: true, expectedUsd: 0, preview, note: CLOSE_UP_NOTE },
       p_inputs: inputs,
-    });
+    };
+    if (target) rpcArgs.p_target_worker_id = target;
+    const { data, error } = await user.rpc("queue_blender_job", rpcArgs);
     if (error) throw new Error(error.message);
     return { job_id: data, preview, cost_usd: 0, shot_id: id, note: CLOSE_UP_NOTE, set_warning: setWarning(move), subject_note: subjectNote(move), camera_note: cameraSummary(move) };
   }

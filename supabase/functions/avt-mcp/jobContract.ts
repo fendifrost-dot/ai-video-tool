@@ -4,6 +4,7 @@ import { gateJob, parseSkillSchema, taskForCall, type SkillPin } from "../_share
 import { assetsToFetch, evictionPlan, isProtected, type CacheEntry } from "../_shared/workerCache.ts";
 import { planNativeJob } from "../_shared/nativeJobs.ts";
 import { planPutback } from "../_shared/putback.ts";
+import { blenderWorkerIdOf } from "../_shared/blenderTarget.ts";
 
 export const JOB_KINDS = ["edit", "vfx", "qc", "blender", "beat_cut", "putback", "lens_look", "cinetic"] as const;
 export type JobKind = (typeof JOB_KINDS)[number];
@@ -26,6 +27,7 @@ export function planJobSubmit(args: Record<string, unknown>, deps: unknown, mani
   effect_preset_id: string | null;
   input_asset_ids: string[];
   assigned_worker: string | null;
+  target_worker_id: string | null;
   settings: Record<string, unknown>;
   compatibility: { ok: boolean; missing: { name: string; constraint: string; installed: string | null }[] } | null;
 }> {
@@ -55,6 +57,12 @@ export function planJobSubmit(args: Record<string, unknown>, deps: unknown, mani
     const native = planNativeJob(args.job_kind, (args.settings as Record<string, unknown>) ?? {}, inputs as string[]);
     if (!native.ok) return fail(native.error);
   }
+  let target_worker_id: string | null = null;
+  try {
+    target_worker_id = blenderWorkerIdOf(args.target_worker_id);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "target_worker_id must be a worker id");
+  }
   let compatibility = null;
   if (deps !== undefined && deps !== null) {
     const parsed = parseDependencies(deps);
@@ -74,6 +82,7 @@ export function planJobSubmit(args: Record<string, unknown>, deps: unknown, mani
       effect_preset_id,
       input_asset_ids: inputs as string[],
       assigned_worker: typeof args.assigned_worker === "string" ? args.assigned_worker : null,
+      target_worker_id,
       settings: (args.settings as Record<string, unknown>) ?? {},
       compatibility,
     },
@@ -158,6 +167,7 @@ export const JOB_TOOL_DEFS = [
         effect_preset_id: { type: "string" },
         input_asset_ids: { type: "array", items: { type: "string" } },
         assigned_worker: { type: "string" },
+        target_worker_id: { type: "string", description: "Optional. Pin a Blender job to this worker id (AVT_WORKER_ID). Left out, the project default is used when one is set." },
         settings: { type: "object" },
         dry_run: { type: "boolean", description: "default true" },
       },

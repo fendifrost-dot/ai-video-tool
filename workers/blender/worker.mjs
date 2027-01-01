@@ -506,7 +506,9 @@ export async function pollOnce({
 } = {}) {
   if (!root) throw new Error("AVT_MEDITATE_ROOT is not set");
   const blenderBin = blender || resolveBlenderBin();
-  // `can` says what this worker's code understands, so AVT never hands a job to a worker that would ignore part of it
+  // `can` says what this worker's code understands, so AVT never hands a job to a worker that would ignore part of it.
+  // workerId is AVT_WORKER_ID (gcp-l4-blender on the L4 VM, mac-studio-blender on the Studio). A job pinned to one
+  // worker is handed only to the claim that sends that id. A claim with no id never takes a pinned job.
   const claim = await api({ action: "claim", workerId, kinds: ["blender"], can: WORKER_CAN });
   if (!claim.render) return null;
   const render = claim.render;
@@ -886,6 +888,7 @@ async function main() {
     if (!res.ok || data.ok === false) throw new Error(`api ${body.action} ${res.status} ${data.error ?? ""}`.trim());
     return data;
   };
+  // The id AVT matches a pinned job against. Set AVT_WORKER_ID on each host (gcp-l4-blender, mac-studio-blender).
   const workerId = process.env.AVT_WORKER_ID || `blender-${hostname()}`;
   const once = process.argv.includes("--once");
   // Between jobs nothing is in flight, so the sweep can hold every job folder to its age alone.

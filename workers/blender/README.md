@@ -26,6 +26,8 @@ export AVT_FFMPEG="$(command -v ffmpeg)"
 export AVT_WORKER_API="https://qoyxgnkvjukovkrvdaiq.supabase.co/functions/v1/edit-render-worker-api"
 export AVT_WORKER_SECRET="$(sed -n 's/^AVT_WORKER_SECRET=//p' ~/.secrets/avt_render_worker_mac.env)"
 export AVT_WORKER_ID="mac-studio-blender"
+# The L4 VM sets AVT_WORKER_ID="gcp-l4-blender". A job with target_worker_id is handed only to the
+# worker whose claim sends that id. A worker that sends no id never takes a pinned job.
 
 if [ -n "${AVT_BLENDER:-}" ]; then "$AVT_BLENDER" --version; else echo "AVT_BLENDER unset; the worker picks the highest Blender*.app"; fi
 "$AVT_BLENDER_PYTHON" -c 'import numpy, cv2; print("python ok")'
@@ -595,7 +597,8 @@ like a file name (`.mp4`, `.png`, `.json`, `.blend`). A plan
 that does not pass comes back as plain sentences that name each field. Every save raises `plan_revision` by one.
 
 **Build it** (`queue_set_build`, or "Build" on the Setup page). The job row names the set, the plan revision and
-"preview or not", and nothing else.
+"preview or not", and nothing else. Optional `target_worker_id` pins the job to the worker whose claim sends that
+id (`AVT_WORKER_ID`). Left out, the set's `default_blender_worker` is used, then the project's.
 
 1. At the claim `edit-render-worker-api` reads the plan from the set's own row, checks it again, and hands it over with
    one signed upload link per file. A plan saved again since the job was queued stops the job with the reason. For

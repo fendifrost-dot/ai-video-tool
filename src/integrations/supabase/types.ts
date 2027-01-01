@@ -453,6 +453,7 @@ export type Database = {
           blend_path: string | null
           built_revision: number | null
           created_at: string
+          default_blender_worker: string | null
           error: string | null
           id: string
           last_job_id: string | null
@@ -471,6 +472,7 @@ export type Database = {
           blend_path?: string | null
           built_revision?: number | null
           created_at?: string
+          default_blender_worker?: string | null
           error?: string | null
           id?: string
           last_job_id?: string | null
@@ -488,6 +490,7 @@ export type Database = {
           blend_path?: string | null
           built_revision?: number | null
           created_at?: string
+          default_blender_worker?: string | null
           error?: string | null
           id?: string
           last_job_id?: string | null
@@ -1100,6 +1103,7 @@ export type Database = {
           skill_version_id: string | null
           started_at: string | null
           status: string
+          target_worker_id: string | null
           updated_at: string
           user_id: string
           worker_id: string | null
@@ -1135,6 +1139,7 @@ export type Database = {
           skill_version_id?: string | null
           started_at?: string | null
           status?: string
+          target_worker_id?: string | null
           updated_at?: string
           user_id: string
           worker_id?: string | null
@@ -1169,6 +1174,7 @@ export type Database = {
           skill_version_id?: string | null
           started_at?: string | null
           status?: string
+          target_worker_id?: string | null
           updated_at?: string
           user_id?: string
           worker_id?: string | null
@@ -5049,6 +5055,7 @@ export type Database = {
           color_palette: string[]
           created_at: string
           creative_exemplars: string[]
+          default_blender_worker: string | null
           genre: string | null
           id: string
           lyrics: string | null
@@ -5073,6 +5080,7 @@ export type Database = {
           color_palette?: string[]
           created_at?: string
           creative_exemplars?: string[]
+          default_blender_worker?: string | null
           genre?: string | null
           id?: string
           lyrics?: string | null
@@ -5096,6 +5104,7 @@ export type Database = {
           color_palette?: string[]
           created_at?: string
           creative_exemplars?: string[]
+          default_blender_worker?: string | null
           genre?: string | null
           id?: string
           lyrics?: string | null
@@ -5544,7 +5553,7 @@ export type Database = {
         }
       }
       claim_edit_render_kinds: {
-        Args: { p_kinds: string[]; p_owner: string; p_worker: string }
+        Args: { p_claim_id?: string | null; p_kinds: string[]; p_owner: string; p_worker: string }
         Returns: {
           assigned_worker: string | null
           attempts: number
@@ -5695,6 +5704,7 @@ export type Database = {
           p_preflight: Json
           p_project_id: string
           p_shot_id: string
+          p_target_worker_id?: string | null
         }
         Returns: string
       }
@@ -5707,7 +5717,7 @@ export type Database = {
         Returns: string
       }
       queue_mask_in: {
-        Args: { p_guide_id: string; p_options?: Json; p_plate_asset_id: string }
+        Args: { p_guide_id: string; p_options?: Json; p_plate_asset_id: string; p_target_worker_id?: string | null }
         Returns: string
       }
       queue_putback_job: {
@@ -5720,10 +5730,10 @@ export type Database = {
         Returns: string
       }
       queue_set_build: {
-        Args: { p_preview?: boolean; p_set_id: string }
+        Args: { p_preview?: boolean; p_set_id: string; p_target_worker_id?: string | null }
         Returns: string
       }
-      queue_shot_guide: { Args: { p_guide_id: string }; Returns: string }
+      queue_shot_guide: { Args: { p_guide_id: string; p_target_worker_id?: string | null }; Returns: string }
       queue_subject_3d_build: {
         Args: {
           p_front_asset_id: string
@@ -5823,6 +5833,10 @@ export type Database = {
           p_shot_id: string
           p_skill_version_id: string
         }
+        Returns: string
+      }
+      set_default_blender_worker: {
+        Args: { p_project_id: string; p_set_id?: string | null; p_worker_id: string | null }
         Returns: string
       }
       save_built_set_plan: {
