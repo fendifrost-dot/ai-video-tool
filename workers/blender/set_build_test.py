@@ -2474,5 +2474,92 @@ class ProjectsAPlateOntoAWall(unittest.TestCase):
         self._corners_land(160, 120)
 
 
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class ProjectsThroughACutterHole(unittest.TestCase):
+    """A backdrop card whose centre is behind a wall still shows the plate where a hole reveals it."""
+
+    CARD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee4"
+
+    def test_card_centre_occluded_edges_visible_through_hole(self):
+        folder = tempfile.mkdtemp(prefix="avt-project-hole-")
+        try:
+            image = os.path.join(folder, "plate.png")
+            _png(image, 160, 90, lambda x, y: (220, 30, 30))
+            plan = {
+                "version": 1,
+                "name": "Card behind a hole",
+                "materials": {
+                    "plaster": {"kind": "plain", "colour": [0.72, 0.68, 0.62], "roughness": 0.9},
+                    "haze": {"kind": "plain", "colour": [0.7, 0.8, 0.9]},
+                },
+                "cameras": [{"name": "plate", "at": [0, -4, 1.5], "rotate": [90, 0, 0], "focal": 35, "sensor": 36}],
+                "objects": [
+                    {
+                        "name": "break_wall",
+                        "kind": "box",
+                        "size": [4.0, 0.2, 3.0],
+                        "at": [0, 0, 0],
+                        "material": "plaster",
+                        # hole offset from the card centre: the centre ray hits the wall, the hole shows the card
+                        "cutters": [{"kind": "box", "at": [1.15, 0, 1.5], "size": [0.9, 0.5, 1.0]}],
+                    },
+                    {
+                        "name": "backdrop",
+                        "kind": "box",
+                        "size": [3.2, 0.04, 2.4],
+                        "at": [0, 1.2, 0.3],
+                        "material": "plaster",
+                        "project": {"camera": "plate", "asset_id": self.CARD},
+                    },
+                ],
+                "sky": {"sun": {"elevation": 40, "azimuth": 180, "strength": 0.2, "angle": 5}, "strength": 0.3, "colour": [0.5, 0.55, 0.6], "horizon_colour": [0.6, 0.62, 0.65]},
+                "ground": {"level": -0.05, "radius": 200, "material": "plaster", "horizon_material": "haze", "horizon_top": 20},
+                "views": [{"name": "front", "at": [1.15, -4, 1.5], "look_at": [1.15, 1.2, 1.5], "focal": 50, "frame": [160, 90]}],
+            }
+            plan_file = os.path.join(folder, "plan.json")
+            with open(plan_file, "w") as fh:
+                json.dump(plan, fh)
+            textures = os.path.join(folder, "textures.json")
+            with open(textures, "w") as fh:
+                json.dump({f"asset:{self.CARD}": image}, fh)
+            out = os.path.join(folder, "out")
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", plan_file, "--out", out, "--textures", textures, "--pct", "100", "--samples", "8"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2500:] + ran.stdout[-800:])
+            # the hole is off to the right of the card centre; look through it
+            _w, _h, front = _read_png(os.path.join(out, "view_front.png"))
+            plate = [
+                front(x, y)
+                for y in range(20, 70)
+                for x in range(40, 120)
+                if all(abs(a - b) <= 40 for a, b in zip(front(x, y), (220, 30, 30)))
+            ]
+            self.assertGreater(len(plate), 8, "the plate is not seen through the hole: the card was treated as hidden")
+            grey = [
+                front(x, y)
+                for y in range(20, 70)
+                for x in range(40, 120)
+                if all(abs(c - 204) <= 12 for c in front(x, y))
+            ]
+            self.assertEqual(grey, [], f"light grey showed through the hole: {grey[:3]}")
+            # the card was not marked wholly hidden: its visibility attribute has a seen face
+            probe = os.path.join(folder, "vis.json")
+            script = os.path.join(folder, "vis.py")
+            with open(script, "w") as fh:
+                fh.write(
+                    "import bpy, json, sys\n"
+                    "card = next(o for o in bpy.data.objects if o.get('set_node') == 'backdrop')\n"
+                    "attr = card.data.attributes.get('project_vis')\n"
+                    "vals = [attr.data[i].value for i in range(len(card.data.polygons))] if attr else []\n"
+                    "json.dump({'vis': vals}, open(sys.argv[sys.argv.index('--')+1], 'w'))\n"
+                )
+            probed = run_blender([os.path.join(out, "set.blend"), "-P", script, "--", probe])
+            self.assertEqual(probed.returncode, 0, probed.stderr[-1500:])
+            with open(probe) as fh:
+                vis = json.load(fh)["vis"]
+            self.assertTrue(any(v > 0.5 for v in vis), f"the backdrop card was marked hidden on every face: {vis}")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()
