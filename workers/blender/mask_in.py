@@ -122,6 +122,13 @@ def run(args):
     if not 1 <= args.samples <= 64:
         raise ValueError("--samples must be between 1 and 64")
     person = the_card(guide)
+    # a card that names a mark takes its place and facing from the set plan the claim handed, when it handed one
+    plan = args.plan if getattr(args, "plan", None) else None
+    if person.get("mark") and plan:
+        guide = SG.resolve_marks(guide, SG.read_json(plan, "the set plan") if isinstance(plan, str) else plan)
+        person = the_card(guide)
+    elif person.get("mark") and person.get("at") is None:
+        raise ValueError(f'{person.get("name")}: it names mark "{person["mark"]}" and the mask-in was handed no set plan to read it from')
     track = GG.camera_track(guide)
     os.makedirs(args.out, exist_ok=True)
 

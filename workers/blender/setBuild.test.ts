@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { SET_BUILD_SIZES, setBuildCommand, setBuildScriptPath } from "./allowlist.mjs";
-import { BLEND_MAX_BYTES, ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, TEXTURES_TIMEOUT_MS, TEXTURE_MAX_BYTES, buildReason, fetchTexture, pictureSize, pixelWeight, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
+import { BLEND_MAX_BYTES, ORBIT_FPS, SET_BUILD_CAN, SET_BUILD_METHOD, SET_IMAGES_CAN, SET_TEXTURES_CAN, TEXTURES_TIMEOUT_MS, TEXTURE_MAX_BYTES, buildReason, fetchTexture, pictureSize, pixelWeight, readSetReport, runSetBuild, setBuildInputs } from "./setBuild.mjs";
 import { LIMITS } from "./setPlan.mjs";
 import { WORKER_CAN, pollOnce, silentReviewArgv } from "./worker.mjs";
 import * as edge from "../../supabase/functions/_shared/builtSet.ts";
@@ -295,7 +295,12 @@ describe("a set build's texture files on the worker", () => {
 
   it("needs a signed link on this project's Storage for every file the plan names", () => {
     expect(setBuildInputs(texturedClaim(), HOST)).toMatchObject({ ok: true, textures: signed });
-    expect(setBuildInputs(claimOf(), HOST)).toMatchObject({ ok: true, textures: [] });
+    expect(setBuildInputs(claimOf(), HOST)).toMatchObject({ ok: true, textures: [], images: [] });
+    const WALL = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1";
+    const pictured = { ...plan, materials: { ...(plan as unknown as { materials: Record<string, unknown> }).materials, wall: { kind: "image", asset_id: WALL } } };
+    const imageLink = { assetId: WALL, path: `${U}/other/wall.jpg`, signedUrl: link(`${U}/other/wall.jpg`) };
+    expect(setBuildInputs({ ...claimOf({ plan: pictured }), images: [imageLink] }, HOST)).toMatchObject({ ok: true, images: [{ path: `asset:${WALL}`, assetId: WALL }] });
+    expect(setBuildInputs(claimOf({ plan: pictured }), HOST)).toMatchObject({ ok: false, error: expect.stringMatching(/did not sign image asset/) });
     const missing = `the claim did not sign texture file ${at("paving_nor_gl.png")} for this build. Check the file is in the project's folder in AVT, then build again from Setup.`;
     expect(setBuildInputs(texturedClaim([signed[0]]), HOST)).toEqual({ ok: false, error: missing });
     expect(setBuildInputs({ ...claimOf({ plan: textured }) }, HOST)).toMatchObject({ ok: false });
@@ -638,7 +643,9 @@ describe("the worker and AVT agree", () => {
     expect(SET_BUILD_METHOD).toBe(edge.SET_BUILD_METHOD);
     expect(SET_BUILD_CAN).toBe(edge.SET_BUILD_CAN);
     expect(SET_TEXTURES_CAN).toBe(edge.SET_TEXTURES_CAN);
+    expect(SET_IMAGES_CAN).toBe(edge.SET_IMAGES_CAN);
     expect(WORKER_CAN).toContain(SET_TEXTURES_CAN);
+    expect(WORKER_CAN).toContain(SET_IMAGES_CAN);
     expect(TEXTURE_MAX_BYTES).toBe(edge.TEXTURE_MAX_BYTES);
     expect(BLEND_MAX_BYTES).toBe(edge.BLEND_MAX_BYTES);
     expect(ORBIT_FPS).toBe(edge.ORBIT_FPS);

@@ -37,7 +37,7 @@ import { planCommands, reliefScriptPath } from "./allowlist.mjs";
 import { TAKE_SYNC_METHOD, inputCacheDir, runTakeSync } from "./takeSync.mjs";
 import { dirBytes, markKept, removeJobDir, sweepLimits, sweepScratch } from "./scratchCleanup.mjs";
 import { SUBJECT_3D_METHOD, runSubject3dBuild } from "./subject3d.mjs";
-import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
+import { SET_BUILD_CAN, SET_BUILD_METHOD, SET_IMAGES_CAN, SET_TEXTURES_CAN, runSetBuild } from "./setBuild.mjs";
 import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, SHOT_GUIDE_PROPS_CAN, runShotGuide } from "./shotGuideJob.mjs";
 import { MASK_IN_CAN, MASK_IN_METHOD, runMaskIn } from "./maskInJob.mjs";
 import { TAKE_MATTE_CAN, TAKE_MATTE_METHOD, runTakeMatte } from "./takeMatte.mjs";
@@ -382,7 +382,7 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // carries props, or a mask-in through such a guide, only to a worker that says so.
 // "take_matte": this worker has takeMatte.mjs and take_matte.py. AVT hands a take matte only to a worker that says so.
 // "clip_retime": this worker has clipRetime.mjs. AVT hands a clip retime only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_PROPS_CAN, TAKE_MATTE_CAN, CLIP_RETIME_CAN];
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SET_IMAGES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_PROPS_CAN, TAKE_MATTE_CAN, CLIP_RETIME_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;

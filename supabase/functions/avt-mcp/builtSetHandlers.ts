@@ -6,7 +6,8 @@
 // set_light_get and set_light_save read and store the set's light record (built_sets.light_match, through the owner's
 // door, SQL set_light_save): the numbers a mask-in that asks to match the scene takes when the render gives none.
 // The record is not part of the plan: saving it changes no plan, no revision and no build.
-import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, TEXTURE_BUCKET, texturePaths, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
+import { LIMITS, MATERIAL_KINDS, OBJECT_KINDS, PLAN_VERSION, TEXTURE_BUCKET, imageAssetIds, planMarks, texturePaths, validatePlan, voidVerdict } from "../_shared/setPlan.ts";
+import { imagePathOwnedBy } from "../_shared/builtSet.ts";
 import { MASK_IN_LIGHT_FIELDS, MASK_IN_LIGHT_KEYS, MASK_IN_MATCH_NOT_MEASURED, maskInLightOf } from "../_shared/maskIn.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,7 +18,7 @@ export const BUILT_SET_TOOLS = [
   {
     name: "set_plan_save",
     description:
-      `Store the plan of a built set: a set modelled as real geometry from a stored plan. $0. Nothing is built or rendered by this call. The plan is JSON, format version ${PLAN_VERSION}, in metres with Z up: materials (kinds ${MATERIAL_KINDS.join(", ")}), objects (kinds ${OBJECT_KINDS.join(", ")}), sky (a sun, and two colours or kind "physical"; optionally sky.haze {start, full, strength, colour}: objects fade toward one colour with distance from the camera (the plan's colour, or with none the sky's at the horizon averaged all the way round), which is not fog and has no height or shadows; and sky.sun.glow {size in degrees, strength, colour}: the bright sky round the sun as the camera sees it, which lights nothing and shows no disc), an optional look (film, contrast, exposure, bounce), ground, views (named camera positions, each rendered as a check still) and orbits (a camera circling a point, rendered as a check clip). A paving with irregular (0 to 1) is laid as hand-laid stones in a pattern of its own in place of cut flags: stepped courses with some stones two courses deep, straight sides, cut and broken corners, and joint as the narrowest a joint gets. Each stone counts as 4 flags toward the limits, and the thickness has to be above irregular x 0.004; joint_depth is how far the joint's filling lies under the paving's top. None of these three is on unless the plan names it. The whole format, every field and its default, is in workers/blender/README.md under "A built set". The plan is checked here before it is stored; a plan that does not pass comes back with plain sentences that name each field at fault, and nothing is stored. Leave set_id out to make a new set; give it to save a new revision of that set's plan (plan_revision goes up by one, and the set reads "draft" until it is built again). A plan cannot be saved while that set is being built. A pbr material is drawn from picture files: it names base_colour and, optionally, roughness_map, normal (an OpenGL normal map) and displacement (a height picture that only shades the surface, as a bump: it moves no geometry, so an edge or a silhouette stays flat), each a JPEG or PNG in the ${TEXTURE_BUCKET} bucket, written in the plan as its path there with no bucket name: <your user id>/<project_id>/textures/<name>.jpg, in letters, digits and _ . / + - only (no space, no bracket). A picture's alpha is not read. Its scale is the metres one repeat of the picture covers; tint multiplies the picture and bump (0 to 2) sets how strong the relief is. Upload the files first (avt_upload_asset, bucket ${TEXTURE_BUCKET}). A build reads only files in this project's own folder, at most ${LIMITS.textures} files a plan, ${Math.round(LIMITS.textureBytes / (1024 * 1024))} MB each and ${Math.round(LIMITS.textureBytesTotal / (1024 * 1024))} MB together, and ${LIMITS.textureSide} pixels on a picture's longer side (a PNG of 16 bits a channel counts four times toward a build's pixel total), and a file that is missing or is not a picture fails the build by name: no flat colour stands in. A pbr material that names no file is drawn as its flat colour and the report says so. Kind mesh (a GLB file) is accepted by the format and not loaded by the build yet: the build report says which objects it left out. Then queue_set_build.`,
+      `Store the plan of a built set: a set modelled as real geometry from a stored plan. $0. Nothing is built or rendered by this call. The plan is JSON, format version ${PLAN_VERSION}, in metres with Z up: materials (kinds ${MATERIAL_KINDS.join(", ")}), objects (kinds ${OBJECT_KINDS.join(", ")}), sky (a sun, and two colours or kind "physical"; optionally sky.haze {start, full, strength, colour}: objects fade toward one colour with distance from the camera (the plan's colour, or with none the sky's at the horizon averaged all the way round), which is not fog and has no height or shadows; and sky.sun.glow {size in degrees, strength, colour}: the bright sky round the sun as the camera sees it, which lights nothing and shows no disc), an optional look (film, contrast, exposure, bounce), ground, views (named camera positions, each rendered as a check still) and orbits (a camera circling a point, rendered as a check clip). Optional cameras (named projectors: at, rotate, focal, sensor) for camera projection, and optional marks (named seat or subject markers: at, facing) that a shot guide or a mask-in can read. A piece or a group may carry project {camera, asset_id} (the picture projected from that camera; faces the camera cannot see keep the piece's own material), cutters (box, cylinder or sphere shapes subtracted from the piece) and cut_outline {points, through, depth} (a polygon cut through the piece, so a jagged hole is one wall with a hole). An image material names a project asset id as its base colour, with mapping uv, box or planar, scale, offset and rotation, and optionally roughness_asset_id and normal_from_image. The asset must be a picture this account owns; its storage path may sit outside this project's folder. A paving with irregular (0 to 1) is laid as hand-laid stones in a pattern of its own in place of cut flags: stepped courses with some stones two courses deep, straight sides, cut and broken corners, and joint as the narrowest a joint gets. Each stone counts as 4 flags toward the limits, and the thickness has to be above irregular x 0.004; joint_depth is how far the joint's filling lies under the paving's top. None of these three is on unless the plan names it. The whole format, every field and its default, is in workers/blender/README.md under "A built set". The plan is checked here before it is stored; a plan that does not pass comes back with plain sentences that name each field at fault, and nothing is stored. Leave set_id out to make a new set; give it to save a new revision of that set's plan (plan_revision goes up by one, and the set reads "draft" until it is built again). A plan cannot be saved while that set is being built. A pbr material is drawn from picture files: it names base_colour and, optionally, roughness_map, normal (an OpenGL normal map) and displacement (a height picture that only shades the surface, as a bump: it moves no geometry, so an edge or a silhouette stays flat), each a JPEG or PNG in the ${TEXTURE_BUCKET} bucket, written in the plan as its path there with no bucket name: <your user id>/<project_id>/textures/<name>.jpg, in letters, digits and _ . / + - only (no space, no bracket). A picture's alpha is not read. Its scale is the metres one repeat of the picture covers; tint multiplies the picture and bump (0 to 2) sets how strong the relief is. Upload the files first (avt_upload_asset, bucket ${TEXTURE_BUCKET}). A build reads only files in this project's own folder, at most ${LIMITS.textures} files a plan, ${Math.round(LIMITS.textureBytes / (1024 * 1024))} MB each and ${Math.round(LIMITS.textureBytesTotal / (1024 * 1024))} MB together, and ${LIMITS.textureSide} pixels on a picture's longer side (a PNG of 16 bits a channel counts four times toward a build's pixel total), and a file that is missing or is not a picture fails the build by name: no flat colour stands in. A pbr material that names no file is drawn as its flat colour and the report says so. Kind mesh (a GLB file) is accepted by the format and not loaded by the build yet: the build report says which objects it left out. Then queue_set_build.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -143,6 +144,7 @@ function setOut(row: Row, job: Row | null, withPlan: boolean) {
     updated_at: row.updated_at,
     job: job ? { job_id: job.id, status: job.status, progress: job.progress ?? null, error: job.error ?? null } : row.last_job_id ? { job_id: row.last_job_id, status: null, progress: null, error: null } : null,
     ...(withPlan ? { plan: row.plan ?? null } : {}),
+    marks: planMarks(row.plan),
     note,
   };
 }
@@ -170,6 +172,29 @@ export async function runBuiltSetTool(user: any, name: string, args: Record<stri
     const elsewhere = texturePaths(plan).filter((path) => path.split("/")[1] !== projectId);
     if (elsewhere.length > 0) {
       throw new Error(`The plan was not stored. Texture file ${elsewhere[0]} is not in this project's folder: a build reads only files written <your user id>/${projectId}/... in the ${TEXTURE_BUCKET} bucket.`);
+    }
+    const imageIds = imageAssetIds(plan);
+    if (imageIds.length > 0) {
+      const project = await user.from("video_projects").select("id, user_id").eq("id", projectId).maybeSingle();
+      if (project.error) throw new Error(project.error.message);
+      const ownerId = typeof project.data?.user_id === "string" ? project.data.user_id : "";
+      let query = user.from("project_assets").select("id, user_id, asset_type, file_url").in("id", imageIds);
+      if (ownerId) query = query.eq("user_id", ownerId);
+      const assets = await query;
+      if (assets.error) throw new Error(assets.error.message);
+      const rowOf = new Map<string, Row>(((assets.data ?? []) as Row[]).map((a) => [String(a.id).toLowerCase(), a]));
+      for (const id of imageIds) {
+        const row = rowOf.get(id);
+        if (!row) throw new Error(`The plan was not stored. Image asset ${id} was not found. Name a picture asset this account owns.`);
+        if (ownerId && row.user_id !== ownerId) throw new Error(`The plan was not stored. Image asset ${id} is not this account's.`);
+        if (!imagePathOwnedBy(row.file_url, String(row.user_id ?? ownerId))) {
+          throw new Error(`The plan was not stored. Image asset ${id} is not a JPEG or PNG in this account's Storage folder.`);
+        }
+        const kind = String(row.asset_type ?? "");
+        if (kind === "audio" || kind === "reference_video" || kind.endsWith("_video")) {
+          throw new Error(`The plan was not stored. Image asset ${id} is not a picture.`);
+        }
+      }
     }
     const { data, error } = await user.rpc("save_built_set_plan", { p_project_id: projectId, p_set_id: setId, p_name: setName, p_plan: plan });
     if (error) throw new Error(error.message);

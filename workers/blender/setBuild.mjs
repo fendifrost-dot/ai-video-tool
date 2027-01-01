@@ -24,7 +24,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { setBuildCommand } from "./allowlist.mjs";
-import { LIMITS, texturePaths, textureUses, validatePlan } from "./setPlan.mjs";
+import { LIMITS, imageAssetIds, texturePaths, textureUses, validatePlan } from "./setPlan.mjs";
 import { buildEnv, lastReason, readBuildResult, readProgressLine, uploadUrlOk } from "./subject3d.mjs";
 import { repoRoot, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 
@@ -33,6 +33,8 @@ export const SET_BUILD_METHOD = "set-build";
 export const SET_BUILD_CAN = "set_build";
 /** Said in `can` too: this worker downloads a plan's texture files. AVT hands a textured plan to no other. */
 export const SET_TEXTURES_CAN = "set_textures";
+/** Said in `can` too: this worker downloads a plan's image assets. AVT hands such a plan to no other. */
+export const SET_IMAGES_CAN = "set_images";
 export const SET_BUILD_TIMEOUT_MS = 90 * 60 * 1000;
 export const TEXTURE_MAX_BYTES = LIMITS.textureBytes;
 export const TEXTURE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -87,7 +89,15 @@ export function setBuildInputs(claim, storageHost = null) {
     if (!signedUrlOk(url, storageHost)) return { ok: false, error: `the claim did not sign texture file ${path} for this build. Check the file is in the project's folder in AVT, then build again from Setup.` };
     textures.push({ path, signedUrl: url });
   }
-  return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits }, textures };
+  const signedImages = new Map((Array.isArray(claim?.images) ? claim.images : []).filter(isRecord).map((t) => [String(t.assetId ?? "").toLowerCase(), t]));
+  const images = [];
+  for (const id of imageAssetIds(set.plan)) {
+    const row = signedImages.get(id);
+    const url = row && signedUrlOk(row.signedUrl, storageHost) ? row.signedUrl : null;
+    if (!url) return { ok: false, error: `the claim did not sign image asset ${id} for this build. Check the picture is this account's, then build again from Setup.` };
+    images.push({ path: `asset:${id}`, signedUrl: url, assetId: id });
+  }
+  return { ok: true, plan: set.plan, preview: set.preview !== false, name: plain(set.name, 80), counts: checked.counts, uploads: { blend, report, views, orbits }, textures, images };
 }
 
 const megabytes = (bytes) => `${Math.round(bytes / (1024 * 1024))} MB`;
@@ -348,8 +358,9 @@ export async function runSetBuild(
   // the texture files first: a file that is missing stops the job here, before a long build
   let texturesFile = null;
   const fetched = [];
-  if (handed.textures.length > 0) {
-    await say("progress", { detail: `fetching ${handed.textures.length} texture ${handed.textures.length === 1 ? "file" : "files"}`, progress: 0.01 });
+  const downloads = [...handed.textures, ...(handed.images ?? [])];
+  if (downloads.length > 0) {
+    await say("progress", { detail: `fetching ${downloads.length} texture ${downloads.length === 1 ? "file" : "files"}`, progress: 0.01 });
     const dir = join(root, "textures");
     mkdirSync(dir, { recursive: true });
     const local = {};
@@ -359,8 +370,8 @@ export async function runSetBuild(
     let pixelsAll = 0;
     // a file used as colour and as data is two pictures in Blender, each packed with the file: it counts twice
     const packs = new Map(textureUses(handed.plan).map((use) => [use.path, use.packs]));
-    for (let i = 0; i < handed.textures.length; i++) {
-      const texture = handed.textures[i];
+    for (let i = 0; i < downloads.length; i++) {
+      const texture = downloads[i];
       const got = await fetchTexture(texture, dir, i + 1, { fetchImpl, deadlineAt, allMs: texturesTimeoutMs });
       const times = packs.get(texture.path) ?? 1;
       bytesAll += got.bytes * times;

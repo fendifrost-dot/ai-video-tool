@@ -10,13 +10,15 @@
 // database; the worker's own words are only counts, and those are checked here. What the counts mean is worked
 // out here from the numbers (setPlan.ts voidVerdict), never taken from the worker. No network. Used by
 // edit-render-worker-api and tested in builtSet.test.ts.
-import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, textureBudget as weighTextures, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
+import { LIMITS, TEXTURE_BUCKET, TEXTURE_FIELDS, TEXTURE_TYPES, imageAssetIds, storagePathOk, textureBudget as weighTextures, textureOwnedBy, texturePathOk, texturePaths, validatePlan, voidVerdict } from "./setPlan.ts";
 
 export const SET_BUILD_METHOD = "set-build";
 /** What a worker says in `can` when its code knows this job. An older worker is not handed one. */
 export const SET_BUILD_CAN = "set_build";
 /** What a worker says in `can` when it downloads a plan's texture files. A plan that names one goes to no other. */
 export const SET_TEXTURES_CAN = "set_textures";
+/** What a worker says in `can` when it downloads a plan's image assets (kind image, camera projection). */
+export const SET_IMAGES_CAN = "set_images";
 export { TEXTURE_BUCKET };
 /** The most one texture file may weigh. The worker stops a download that passes it. */
 export const TEXTURE_MAX_BYTES: number = LIMITS.textureBytes;
@@ -140,12 +142,81 @@ export function setTextureFiles(plan: Rec, owner: { userId: string; projectId: s
   return { ok: true, paths };
 }
 
+/**
+ * Whether a stored path is a picture this user's build may read. The path has to sit in the user's own folder
+ * (`<user id>/...`) and end as a JPEG or PNG. It does not have to sit in this project's folder: an image asset
+ * owned by the same user may live under another of that user's projects. Another user's folder is refused.
+ */
+export function imagePathOwnedBy(path: unknown, userId: string): boolean {
+  if (!storagePathOk(path) || typeof userId !== "string" || !userId) return false;
+  const parts = String(path).split("/");
+  if (parts.length < 2 || parts[0] !== userId || parts.includes(".")) return false;
+  const lowerPath = String(path).toLowerCase();
+  return (TEXTURE_TYPES as string[]).some((ending) => lowerPath.endsWith(ending) && lowerPath.length > ending.length && !lowerPath.endsWith(`/${ending}`));
+}
+
+export type ImageAssetRow = {
+  id?: unknown;
+  user_id?: unknown;
+  project_id?: unknown;
+  asset_type?: unknown;
+  file_url?: unknown;
+  metadata_json?: unknown;
+};
+
+/**
+ * The image assets this job's worker may read: every id the plan names, each owned by the job's user, each a
+ * picture. The storage path may sit outside this project's folder. Ownership is checked on the row's user_id
+ * and again on the path's first folder. `rows` are the project_assets rows looked up by those ids with the
+ * job's user as a filter. Nothing is signed here.
+ */
+export function setImageAssets(
+  plan: Rec,
+  rows: ImageAssetRow[] | null | undefined,
+  owner: { userId: string; projectId: string },
+  bucketOf: (row: { asset_type: string | null; metadata_json: unknown }) => string,
+): { ok: true; assets: { assetId: string; path: string; bucket: string; key: string }[] } | Fail {
+  const ids = imageAssetIds(plan);
+  if (ids.length + texturePaths(plan).length > LIMITS.textures) {
+    return { ok: false, error: `the plan names ${texturePaths(plan).length} texture files and ${ids.length} image assets; ${LIMITS.textures} is the most one build reads` };
+  }
+  const rowOf = (id: string) => (rows ?? []).find((r) => typeof r?.id === "string" && lower(r.id) === id) ?? null;
+  const assets: { assetId: string; path: string; bucket: string; key: string }[] = [];
+  for (const id of ids) {
+    const row = rowOf(id);
+    if (!row || typeof row.id !== "string") return { ok: false, error: `image asset ${id} was not found. Name a picture asset this account owns, save the plan and build again.` };
+    if (row.user_id !== owner.userId) return { ok: false, error: `image asset ${id} is not this account's. A build reads only pictures this user owns.` };
+    const path = typeof row.file_url === "string" ? row.file_url : "";
+    if (!imagePathOwnedBy(path, owner.userId)) {
+      return { ok: false, error: `image asset ${id} is not a JPEG or PNG in this account's Storage folder. Upload the picture, name that asset in the plan, save it and build again.` };
+    }
+    const assetType = typeof row.asset_type === "string" ? row.asset_type : "";
+    if (assetType === "audio" || assetType === "reference_video" || assetType.endsWith("_video")) {
+      return { ok: false, error: `image asset ${id} is not a picture. An image material and a camera projection each name a still.` };
+    }
+    const bucket = bucketOf({ asset_type: assetType || null, metadata_json: row.metadata_json ?? null });
+    if (bucket !== TEXTURE_BUCKET && bucket !== "project-references") {
+      return { ok: false, error: `image asset ${id} is in a bucket a set build is not handed (${bucket}). Put the picture in project-references.` };
+    }
+    assets.push({ assetId: id, path, bucket, key: `asset:${id}` });
+  }
+  return { ok: true, assets };
+}
+
 /** The plan's materials that are drawn from picture files, by name: a pbr material that names a base_colour. */
 export function texturedMaterials(plan: Rec): { name: string; scale: number; files: Record<string, string> }[] {
   const out: { name: string; scale: number; files: Record<string, string> }[] = [];
   for (const [name, raw] of Object.entries(recordOf(plan.materials) ?? {})) {
     const mat = recordOf(raw);
-    if (!mat || mat.kind !== "pbr" || typeof mat.base_colour !== "string") continue;
+    if (!mat || (mat.kind !== "pbr" && mat.kind !== "image")) continue;
+    if (mat.kind === "image") {
+      if (typeof mat.asset_id !== "string") continue;
+      const files: Record<string, string> = { asset_id: String(mat.asset_id).toLowerCase() };
+      if (typeof mat.roughness_asset_id === "string") files.roughness_asset_id = mat.roughness_asset_id.toLowerCase();
+      out.push({ name, scale: typeof mat.scale === "number" ? mat.scale : 1, files });
+      continue;
+    }
+    if (typeof mat.base_colour !== "string") continue;
     const files: Record<string, string> = {};
     for (const key of TEXTURE_FIELDS as string[]) if (typeof mat[key] === "string") files[key] = mat[key] as string;
     out.push({ name, scale: typeof mat.scale === "number" ? mat.scale : 1, files });
@@ -344,6 +415,15 @@ export function acceptSetBuild(raw: unknown, plan: Rec): { ok: true; value: SetB
       return { ok: false, error: `the build's report does not give texture file ${path} with its size and sha256. Update the worker on the Studio (pull and restart), then build the set again.` };
     }
     textureFiles.push({ path, bytes: file.bytes, sha256: file.sha256, width: whole(row.width, 1, LIMITS.textureSide) ? row.width : null, height: whole(row.height, 1, LIMITS.textureSide) ? row.height : null, loads: row.loads === 2 ? 2 : 1 });
+  }
+  for (const id of imageAssetIds(plan)) {
+    const key = `asset:${id}`;
+    const row = readFiles.get(key);
+    const file = row ? fileOf(row, `image asset ${id}`, LIMITS.textureBytes) : null;
+    if (!row || !file || !file.ok) {
+      return { ok: false, error: `the build's report does not give image asset ${id} with its size and sha256. Update the worker on the Studio (pull and restart), then build the set again.` };
+    }
+    textureFiles.push({ path: key, bytes: file.bytes, sha256: file.sha256, width: whole(row.width, 1, LIMITS.textureSide) ? row.width : null, height: whole(row.height, 1, LIMITS.textureSide) ? row.height : null, loads: row.loads === 2 ? 2 : 1 });
   }
 
   // kept as given where it is only a record for a person (the scene's counts, the engine, the checks); the

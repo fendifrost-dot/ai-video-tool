@@ -171,7 +171,7 @@ function readCamera(camera, frames, r) {
   if (keys && looks > 0 && turns > 0) r.fail("camera.keys", `mix the two ways to aim: ${looks} look at a point and ${turns} give a heading. Every key of one move aims the same way`);
 }
 
-const PERSON_COMMON = ["name", "kind", "heading", "note"];
+const PERSON_COMMON = ["name", "kind", "heading", "note", "mark"];
 const PERSON_FIELDS = {
   stand_in: ["at", "path", "pose", "height", "colour"],
   take_card: ["at", "height", "take_asset_id", "matte_asset_id", "start_frame", "count", "anchor", "face_width"],
@@ -184,6 +184,7 @@ function readPerson(person, where, frames, r) {
   r.keys(person, where, [...PERSON_COMMON, ...PERSON_FIELDS[person.kind]]);
   r.text(person.note, `${where}.note`, GUIDE_LIMITS.noteChars);
   r.optional(person.heading, `${where}.heading`, { min: -36000, max: 36000 });
+  if (person.mark !== undefined && (typeof person.mark !== "string" || !NAME.test(person.mark))) r.fail(`${where}.mark`, "must be the name of a mark on the set's plan");
   if (person.kind === "stand_in") {
     if (person.pose !== undefined && !STAND_IN_POSES.includes(person.pose)) r.fail(`${where}.pose`, `must be one of ${STAND_IN_POSES.join(", ")}`);
     r.optional(person.height, `${where}.height`, { min: GUIDE_LIMITS.height[0], max: GUIDE_LIMITS.height[1] });
@@ -201,10 +202,12 @@ function readPerson(person, where, frames, r) {
       }
       return path;
     }
-    r.list(person.at, `${where}.at`, 3);
+    if (person.at === undefined && person.mark === undefined) r.fail(`${where}.at`, "is missing: give a place, a path, or a mark of the set's plan");
+    else if (person.at !== undefined) r.list(person.at, `${where}.at`, 3);
     return person;
   }
-  r.list(person.at, `${where}.at`, 3);
+  if (person.at === undefined && person.mark === undefined) r.fail(`${where}.at`, "is missing: give a place or a mark of the set's plan");
+  else if (person.at !== undefined) r.list(person.at, `${where}.at`, 3);
   r.number(person.height, `${where}.height`, { min: GUIDE_LIMITS.cardHeight[0], max: GUIDE_LIMITS.cardHeight[1] });
   // The take and its matte are assets of the project, named by id. A guide names no folder, file or link: the
   // worker is handed each file by AVT when it claims the job, after AVT has checked whose it is.
