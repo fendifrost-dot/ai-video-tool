@@ -5541,6 +5541,7 @@ export type Database = {
           skill_version_id: string | null
           started_at: string | null
           status: string
+          target_worker_id: string | null
           updated_at: string
           user_id: string
           worker_id: string | null
@@ -5553,7 +5554,12 @@ export type Database = {
         }
       }
       claim_edit_render_kinds: {
-        Args: { p_claim_id?: string | null; p_kinds: string[]; p_owner: string; p_worker: string }
+        Args: {
+          p_claim_id?: string
+          p_kinds: string[]
+          p_owner: string
+          p_worker: string
+        }
         Returns: {
           assigned_worker: string | null
           attempts: number
@@ -5584,6 +5590,7 @@ export type Database = {
           skill_version_id: string | null
           started_at: string | null
           status: string
+          target_worker_id: string | null
           updated_at: string
           user_id: string
           worker_id: string | null
@@ -5694,6 +5701,7 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      normalize_blender_worker_id: { Args: { p_id: string }; Returns: string }
       publish_effect_preset: { Args: { p_preset_id: string }; Returns: Json }
       publish_skill_version: { Args: { p_version_id: string }; Returns: Json }
       putback_job: { Args: { p_id: string }; Returns: Json }
@@ -5704,7 +5712,7 @@ export type Database = {
           p_preflight: Json
           p_project_id: string
           p_shot_id: string
-          p_target_worker_id?: string | null
+          p_target_worker_id?: string
         }
         Returns: string
       }
@@ -5717,7 +5725,12 @@ export type Database = {
         Returns: string
       }
       queue_mask_in: {
-        Args: { p_guide_id: string; p_options?: Json; p_plate_asset_id: string; p_target_worker_id?: string | null }
+        Args: {
+          p_guide_id: string
+          p_options?: Json
+          p_plate_asset_id: string
+          p_target_worker_id?: string
+        }
         Returns: string
       }
       queue_putback_job: {
@@ -5730,10 +5743,17 @@ export type Database = {
         Returns: string
       }
       queue_set_build: {
-        Args: { p_preview?: boolean; p_set_id: string; p_target_worker_id?: string | null }
+        Args: {
+          p_preview?: boolean
+          p_set_id: string
+          p_target_worker_id?: string
+        }
         Returns: string
       }
-      queue_shot_guide: { Args: { p_guide_id: string; p_target_worker_id?: string | null }; Returns: string }
+      queue_shot_guide: {
+        Args: { p_guide_id: string; p_target_worker_id?: string }
+        Returns: string
+      }
       queue_subject_3d_build: {
         Args: {
           p_front_asset_id: string
@@ -5835,8 +5855,13 @@ export type Database = {
         }
         Returns: string
       }
-      set_default_blender_worker: {
-        Args: { p_project_id: string; p_set_id?: string | null; p_worker_id: string | null }
+      resolve_blender_target: {
+        Args: {
+          p_explicit: string
+          p_guide_id?: string
+          p_project_id: string
+          p_set_id: string
+        }
         Returns: string
       }
       save_built_set_plan: {
@@ -5855,6 +5880,10 @@ export type Database = {
           p_project_id: string
           p_spec: Json
         }
+        Returns: string
+      }
+      set_default_blender_worker: {
+        Args: { p_project_id: string; p_set_id?: string; p_worker_id: string }
         Returns: string
       }
       set_light_save: {
