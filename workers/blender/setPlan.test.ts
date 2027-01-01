@@ -289,7 +289,7 @@ describe("a bad plan is refused in plain words that name the field", () => {
   it("passes a small plan and changes nothing in it", () => {
     const plan = small();
     const before = JSON.stringify(plan);
-    expect(worker.validatePlan(plan)).toEqual({ ok: true, errors: [], counts: { objects: 1, instances: 1, materials: 2, textures: 0, views: 0, orbits: 0, orbitFrames: 0 } });
+    expect(worker.validatePlan(plan)).toEqual({ ok: true, errors: [], counts: { objects: 1, instances: 1, materials: 2, textures: 0, images: 0, views: 0, orbits: 0, orbitFrames: 0 } });
     expect(JSON.stringify(plan)).toBe(before);
   });
 
@@ -621,6 +621,49 @@ describe("what a build's report means is worked out from its counts", () => {
     expect(pictured.complete).toBe(true);
     expect(pictured.words).toMatch(/2 materials are drawn from picture files: paving, wall\.$/);
     expect(got.words).toMatch(/1 object was not built: rock \(a mesh file is not loaded yet\)\./);
+  });
+
+  it("keeps a plan with none of the new fields, and takes image materials, projection, cuts and marks", () => {
+    expect(worker.validatePlan(fixture()).ok).toBe(true);
+    expect(edge.validatePlan(fixture())).toEqual(worker.validatePlan(fixture()));
+    expect(worker.validatePlan(small()).ok).toBe(true);
+    const WALL = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1";
+    const ROUGH = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2";
+    const PLATE = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee3";
+    const pictured = {
+      ...small(),
+      materials: {
+        ...small().materials,
+        wall: { kind: "image", asset_id: WALL, mapping: "box", scale: 2, offset: [0.1, 0], rotation: 15, roughness: 0.8, roughness_asset_id: ROUGH, normal_from_image: 0.4, colour: [0.6, 0.55, 0.5] },
+      },
+      cameras: [{ name: "plate", at: [0, -6, 1.6], rotate: [90, 0, 0], focal: 35, sensor: 36 }],
+      marks: [{ name: "seat_a", at: [1.2, 0.4, 0], facing: 180 }],
+      objects: [
+        {
+          name: "wall",
+          kind: "box",
+          size: [4, 0.3, 3],
+          material: "wall",
+          project: { camera: "plate", asset_id: PLATE },
+          cutters: [{ kind: "box", at: [0, 0, 1.2], size: [0.8, 0.5, 1.4] }],
+          cut_outline: { points: [[-0.4, 0.4], [0.5, 0.3], [0.3, 1.6], [-0.5, 1.5]], through: "y" },
+        },
+      ],
+    };
+    const got = worker.validatePlan(pictured);
+    expect(got.errors).toEqual([]);
+    expect(got.counts.images).toBe(3);
+    expect(worker.imageAssetIds(pictured)).toEqual([WALL, ROUGH, PLATE]);
+    expect(edge.validatePlan(pictured)).toEqual(got);
+    expect(worker.markOf(pictured, "seat_a")).toMatchObject({ at: [1.2, 0.4, 0], facing: 180 });
+    expect(errorsOf({ ...pictured, materials: { ...pictured.materials, wall: { kind: "image" } } })).toMatch(/materials\.wall\.asset_id is missing/);
+    expect(errorsOf({ ...pictured, materials: { ...pictured.materials, wall: { kind: "image", asset_id: WALL, mapping: "sphere" } } })).toMatch(/mapping must be one of uv, box, planar/);
+    expect(errorsOf({ ...pictured, cameras: [{ name: "plate", at: [0, -6, 1.6], rotate: [90, 0, 0] }] })).toMatch(/cameras\[0\] "plate"\.focal is missing/);
+    expect(errorsOf({ ...pictured, objects: [{ ...pictured.objects[0], project: { camera: "missing", asset_id: PLATE } }] })).toMatch(/project\.camera names a camera the plan does not have/);
+    expect(errorsOf({ ...pictured, marks: [{ name: "seat_a", at: [0, 0, 0] }] })).toMatch(/marks\[0\] "seat_a"\.facing is missing/);
+    expect(errorsOf({ ...pictured, objects: [{ ...pictured.objects[0], cutters: [{ kind: "box", size: [1, 1, 1] }, { kind: "cone", radius: 1 }] }] })).toMatch(/cutters\[1\]\.kind must be one of box, cylinder, sphere/);
+    expect(errorsOf({ ...pictured, objects: [{ ...pictured.objects[0], cut_outline: { points: [[0, 0], [1, 0], [0, 1]] } }] })).toMatch(/cut_outline\.through is missing/);
+    expect(errorsOf({ ...small(), objects: [{ name: "block", kind: "box", size: [1, 1, 1], material: "stone", project: { camera: "plate", asset_id: PLATE } }] })).toMatch(/project\.camera names a camera the plan does not have/);
   });
 
   it("does not call a set complete when nothing was measured or a count is missing", () => {

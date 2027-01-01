@@ -187,7 +187,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["a pose it does not know", guide({ people: [stand({ pose: "kneeling" })] }), /^people\[0\]\.pose must be one of standing, seated_cross_legged, lying$/],
     ["a stand-in taller than any", guide({ people: [stand({ height: 3.1 })] }), /^people\[0\]\.height must be between 0\.3 and 3$/],
     ["a colour past 1", guide({ people: [stand({ colour: [0.5, 1.5, 0] })] }), /^people\[0\]\.colour\[1\] must be between 0 and 1$/],
-    ["a stand-in with no place", guide({ people: [stand({ at: undefined })] }), /^people\[0\]\.at is missing$/],
+    ["a stand-in with no place", guide({ people: [stand({ at: undefined })] }), /^people\[0\]\.at is missing: give a place, a path, or a mark of the set's plan$/],
     ["a place and a path", guide({ people: [stand({ path: [{ frame: 1, at: [0, 0, 0] }, { frame: 2, at: [1, 0, 0] }] })] }), /^people\[0\] gives both at and path/],
     ["a path of one key", guide({ people: [{ name: "w", kind: "stand_in", path: [{ frame: 1, at: [0, 0, 0] }] }] }), /^people\[0\]\.path must have 2 to 120 keys, not 1$/],
     ["a path key with no place", guide({ people: [{ name: "w", kind: "stand_in", path: [{ frame: 1 }, { frame: 2, at: [1, 0, 0] }] }] }), /^people\[0\]\.path\[0\]\.at is missing$/],
@@ -198,7 +198,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
     ["a take that is a path, not an id", guide({ people: [card({ take_asset_id: "meditate/B1/take.mp4" })] }), /^people\[0\]\.take_asset_id must be the id \(a uuid\) of a video asset of this project$/],
     ["a matte that is a link", guide({ people: [card({ matte_asset_id: "https://example.test/matte.mp4" })] }), /^people\[0\]\.matte_asset_id must be the id \(a uuid\) of a video asset of this project$/],
     ["a matte that is the take", guide({ people: [card({ matte_asset_id: TAKE.toUpperCase() })] }), /^people\[0\]\.matte_asset_id is the take itself: the matte is a second video, the take's matte as a grey picture, frame for frame$/],
-    ["a folder of frames on a drive", guide({ people: [card({ frames_dir: "meditate/B1/fg" })] }), /^people\[0\]\.frames_dir is not a field of the guide here\. The fields are: name, kind, heading, note, at, height, take_asset_id, matte_asset_id, start_frame, count, anchor, face_width$/],
+    ["a folder of frames on a drive", guide({ people: [card({ frames_dir: "meditate/B1/fg" })] }), /^people\[0\]\.frames_dir is not a field of the guide here\. The fields are: name, kind, heading, note, mark, at, height, take_asset_id, matte_asset_id, start_frame, count, anchor, face_width$/],
     ["the old name of the first frame", guide({ people: [card({ start: 5 })] }), /^people\[0\]\.start is not a field of the guide here/],
     ["a card with no first frame", guide({ people: [card({ start_frame: undefined })] }), /^people\[0\]\.start_frame is missing$/],
     ["a card that starts at 0", guide({ people: [card({ start_frame: 0 })] }), /^people\[0\]\.start_frame must be between 1 and 99999$/],
@@ -239,7 +239,7 @@ describe("a guide that does not pass is refused in plain sentences that name the
     expect(errorsOf(guide(camera([key()], { depth_of_field: true })))).toMatch(/^camera\.depth_of_field is not a field/);
     expect(errorsOf(guide(camera([key({ roll: 3 })])))).toMatch(/^camera\.keys\[0\]\.roll is not a field/);
     expect(errorsOf(guide(camera([key()], { shake: { amplitude: 1, speed: 2 } })))).toMatch(/^camera\.shake\.speed is not a field/);
-    expect(errorsOf(guide({ people: [stand({ take_asset_id: TAKE })] }))).toMatch(/^people\[0\]\.take_asset_id is not a field of the guide here\. The fields are: name, kind, heading, note, at, path, pose, height, colour$/);
+    expect(errorsOf(guide({ people: [stand({ take_asset_id: TAKE })] }))).toMatch(/^people\[0\]\.take_asset_id is not a field of the guide here\. The fields are: name, kind, heading, note, mark, at, path, pose, height, colour$/);
     expect(errorsOf(guide({ people: [card({ pose: "standing" })] }))).toMatch(/^people\[0\]\.pose is not a field/);
     expect(errorsOf(guide({ people: [card({ relight: true })] }))).toMatch(/^people\[0\]\.relight is not a field/);
     const moving = { name: "w", kind: "stand_in", path: [{ frame: 1, at: [0, 0, 0], pose: "x" }, { frame: 2, at: [1, 0, 0] }] };

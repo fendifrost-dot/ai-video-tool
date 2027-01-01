@@ -8,6 +8,7 @@
 // shape is checked at the save; the names are held to the plan when the render is claimed (the save reads the
 // set's id, name and revision, not its plan). Nothing is left out unless a guide names it.
 import { GUIDE_DEFAULT_SIZE, GUIDE_FPS, GUIDE_INTERPOLATIONS, GUIDE_LIMITS, GUIDE_SIZES, GUIDE_VERSION, STAND_IN_POSES, guideVerdict, leaveOutOf, takeCardsOf, validateGuide } from "../_shared/shotGuide.ts";
+import { markOf, planMarks } from "../_shared/setPlan.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "../_shared/subject3d.ts";
 
 /** The asset types a take card's take and matte may be: the project's video assets (shotGuideJob.ts GUIDE_TAKE_TYPES). */
@@ -178,11 +179,22 @@ export async function runShotGuideTool(user: any, name: string, args: Record<str
     // Said here so it is not first heard from a failed render. What a render may read is decided again by the SQL
     // door and when the worker claims the job, on the job's own user and project; this is only the early word.
     const named = guide.set as Row;
-    const set = await user.from("built_sets").select("id, name, plan_revision").eq("id", named.id).eq("project_id", projectId).maybeSingle();
+    const people = Array.isArray(guide.people) ? (guide.people as Row[]) : [];
+    const needsMarks = people.some((person) => typeof person.mark === "string" && person.mark);
+    const set = await user.from("built_sets").select(needsMarks ? "id, name, plan_revision, plan" : "id, name, plan_revision").eq("id", named.id).eq("project_id", projectId).maybeSingle();
     if (set.error) throw new Error(set.error.message);
     if (!set.data) throw new Error("The guide was not stored. Its built set (set.id) was not found in this project.");
     if (set.data.plan_revision !== named.plan_revision) {
       throw new Error(`The guide was not stored. It says plan_revision ${String(named.plan_revision)} and the set's plan is at revision ${String(set.data.plan_revision)}. Read the plan as it is now (set_plan_get), check the move against it, and save the guide with that revision.`);
+    }
+    if (needsMarks) {
+      for (const person of people) {
+        if (typeof person.mark !== "string" || !person.mark) continue;
+        const mark = markOf(set.data.plan, person.mark);
+        if (!mark) throw new Error(`The guide was not stored. ${String(person.name)} names mark "${person.mark}", which is not a mark of this set's plan.`);
+        if (person.at === undefined && Array.isArray(mark.at)) person.at = mark.at;
+        if (person.heading === undefined && typeof mark.facing === "number") person.heading = mark.facing;
+      }
     }
     const shot = await user.from("shots").select("id").eq("id", guide.shot_id).eq("project_id", projectId).maybeSingle();
     if (shot.error) throw new Error(shot.error.message);

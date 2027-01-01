@@ -396,6 +396,269 @@ def pbr_surface(n, bsdf, name, spec, pictures):
     return base, normal, rough is not None, files
 
 
+def asset_key(asset_id):
+    """The key the worker writes for a downloaded project image asset."""
+    return f"asset:{str(asset_id).lower()}"
+
+
+def image_surface(n, bsdf, name, spec, pictures):
+    """A surface from a project image asset: mapping uv, box or planar, with scale, offset and rotation.
+    Optional roughness from a second asset, and a bump taken from the colour picture (normal_from_image)."""
+    mapping = spec.get("mapping") or "box"
+    size = float(spec.get("scale", 1.0))
+    offset = spec.get("offset") or (0.0, 0.0)
+    rotation = math.radians(float(spec.get("rotation", 0.0)))
+    files = {}
+    colour_id = spec["asset_id"]
+    image = pictures.load(name, "asset_id", asset_key(colour_id), False)
+    files["asset_id"] = asset_key(colour_id)
+
+    coords = n.new("ShaderNodeTexCoord")
+    mapping_node = n.new("ShaderNodeMapping", name="image mapping")
+    mapping_node.inputs["Scale"].default_value = (1.0 / max(size, 1e-6), 1.0 / max(size, 1e-6), 1.0 / max(size, 1e-6))
+    mapping_node.inputs["Location"].default_value = (float(offset[0]), float(offset[1]), 0.0)
+    mapping_node.inputs["Rotation"].default_value = (0.0, 0.0, rotation)
+    if mapping == "uv":
+        n.tree.links.new(coords.outputs["UV"], mapping_node.inputs["Vector"])
+        projection = "FLAT"
+    elif mapping == "planar":
+        n.tree.links.new(coords.outputs["Object"], mapping_node.inputs["Vector"])
+        projection = "FLAT"
+    else:
+        n.tree.links.new(coords.outputs["Object"], mapping_node.inputs["Vector"])
+        projection = "BOX"
+    node = n.new("ShaderNodeTexImage", name="picture asset_id", image=image, projection=projection, projection_blend=BOX_BLEND if projection == "BOX" else 0.0, extension="REPEAT")
+    n.tree.links.new(mapping_node.outputs["Vector"], node.inputs["Vector"])
+    base = node.outputs["Color"]
+
+    has_rough = False
+    if spec.get("roughness_asset_id"):
+        rid = spec["roughness_asset_id"]
+        rough_image = pictures.load(name, "roughness_asset_id", asset_key(rid), True)
+        files["roughness_asset_id"] = asset_key(rid)
+        rough_node = n.new("ShaderNodeTexImage", name="picture roughness_asset_id", image=rough_image, projection=projection, projection_blend=BOX_BLEND if projection == "BOX" else 0.0, extension="REPEAT")
+        n.tree.links.new(mapping_node.outputs["Vector"], rough_node.inputs["Vector"])
+        n.tree.links.new(rough_node.outputs["Color"], bsdf.inputs["Roughness"])
+        has_rough = True
+
+    normal = None
+    strength = float(spec.get("normal_from_image", 0.0))
+    if strength > 0:
+        bump = n.new("ShaderNodeBump", name="normal from image")
+        n.tree.links.new(base, bump.inputs["Height"])
+        bump.inputs["Strength"].default_value = min(1.0, strength)
+        bump.inputs["Distance"].default_value = HEIGHT_METRES * size * strength
+        normal = bump.outputs["Normal"]
+    return base, normal, has_rough, files
+
+
+def ensure_uvs(obj):
+    """Give a mesh a UV map when an image material asks for uv mapping and the mesh has none."""
+    mesh = obj.data
+    if mesh.uv_layers:
+        return
+    mesh.uv_layers.new(name="UVMap")
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    try:
+        bpy.ops.uv.cube_project(cube_size=1.0)
+    except Exception:
+        bpy.ops.uv.smart_project()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    obj.select_set(False)
+
+
+def cutter_mesh(cutter):
+    kind = cutter["kind"]
+    if kind == "box":
+        return new_mesh("cutter", *G.box_mesh(cutter["size"], 0.0), None)
+    if kind == "cylinder":
+        verts, faces = G.cylinder_mesh(cutter["radius"], cutter["height"], 24, None)
+        return new_mesh("cutter", verts, faces, None, smooth=True)
+    return new_mesh("cutter", *G.sphere_mesh(cutter["radius"], 16), None, smooth=True)
+
+
+def outline_mesh(outline):
+    """A prism of the polygon, cut through the piece along `through`."""
+    points = outline["points"]
+    through = outline.get("through") or "y"
+    depth = float(outline.get("depth") or 1000.0)
+    axis = {"x": 0, "y": 1, "z": 2}[through]
+    half = depth / 2.0
+    verts = []
+    for ring in (-half, half):
+        for p in points:
+            v = [0.0, 0.0, 0.0]
+            if through == "y":
+                v[0], v[1], v[2] = float(p[0]), ring, float(p[1])
+            elif through == "x":
+                v[0], v[1], v[2] = ring, float(p[0]), float(p[1])
+            else:
+                v[0], v[1], v[2] = float(p[0]), float(p[1]), ring
+            verts.append(tuple(v))
+    n = len(points)
+    faces = [tuple(range(n)), tuple(range(2 * n - 1, n - 1, -1))]
+    for i in range(n):
+        j = (i + 1) % n
+        faces.append((i, j, n + j, n + i))
+    return new_mesh("outline", verts, faces, None)
+
+
+def apply_boolean(target, cutter_obj, name):
+    """Subtract cutter_obj from target and apply the modifier. The cutter is removed afterwards."""
+    bpy.context.view_layer.objects.active = target
+    target.select_set(True)
+    mod = target.modifiers.new(name=name, type="BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter_obj
+    if hasattr(mod, "solver"):
+        try:
+            mod.solver = "EXACT"
+        except TypeError:
+            pass
+    try:
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"{target.get('set_node')}: the boolean cut did not apply ({e})") from e
+    target.select_set(False)
+    bpy.data.objects.remove(cutter_obj, do_unlink=True)
+
+
+def place_cutter(cutter, parent):
+    mesh = cutter_mesh(cutter)
+    obj = bpy.data.objects.new("cutter", mesh)
+    at = cutter.get("at") or (0.0, 0.0, 0.0)
+    rot = cutter.get("rotate") or (0.0, 0.0, 0.0)
+    local = Matrix.Translation([float(v) for v in at]) @ Euler([math.radians(float(v)) for v in rot], "XYZ").to_matrix().to_4x4()
+    obj.matrix_world = parent @ local
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def apply_cuts(objects, node, parent):
+    """Cut holes in the placed meshes of one piece: cutter solids, then a polygon outline."""
+    cutters = node.get("cutters") or []
+    outline = node.get("cut_outline")
+    if not cutters and not outline:
+        return
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        for i, cutter in enumerate(cutters):
+            apply_boolean(obj, place_cutter(cutter, parent), f"cut{i}")
+        if outline:
+            mesh = outline_mesh(outline)
+            cutter_obj = bpy.data.objects.new("outline", mesh)
+            cutter_obj.matrix_world = parent
+            bpy.context.scene.collection.objects.link(cutter_obj)
+            apply_boolean(obj, cutter_obj, "outline")
+
+
+def projection_camera_matrix(cam):
+    at = cam["at"]
+    rot = cam["rotate"]
+    return Matrix.Translation([float(v) for v in at]) @ Euler([math.radians(float(v)) for v in rot], "XYZ").to_matrix().to_4x4()
+
+
+def place_projection_cameras(plan):
+    """Projection cameras as camera objects, not rendered as check stills."""
+    placed = {}
+    for cam in plan.get("cameras") or []:
+        data = bpy.data.cameras.new(f"project_{cam['name']}")
+        data.lens = float(cam["focal"])
+        data.sensor_width = float(cam.get("sensor") or 36.0)
+        obj = bpy.data.objects.new(f"project_{cam['name']}", data)
+        obj.matrix_world = projection_camera_matrix(cam)
+        obj.hide_render = True
+        bpy.context.scene.collection.objects.link(obj)
+        placed[cam["name"]] = obj
+    return placed
+
+
+def apply_projection(obj, camera, image, fallback_material):
+    """Project `image` from `camera` onto `obj`. Faces the camera cannot see keep `fallback_material`."""
+    ensure_uvs(obj)
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    mod = obj.modifiers.new(name="project", type="UV_PROJECT")
+    mod.uv_layer = obj.data.uv_layers.active.name if obj.data.uv_layers else ""
+    if hasattr(mod, "projectors") and len(mod.projectors) > 0:
+        mod.projectors[0].object = camera
+    elif hasattr(mod, "projector"):
+        try:
+            mod.projector = camera
+        except Exception:
+            pass
+    try:
+        mod.aspect_x = 1.0
+        mod.aspect_y = 1.0
+    except Exception:
+        pass
+    try:
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+    except Exception:
+        # leave the modifier if apply fails: the UVs still follow the camera while it is in the scene
+        pass
+    obj.select_set(False)
+
+    # mix: projected picture where the face looks toward the camera and the UV is inside the plate; else fallback
+    mat = bpy.data.materials.new(f"{obj.name}_project")
+    n = use_nodes(mat)
+    out = n.new("ShaderNodeOutputMaterial")
+    mix = n.new("ShaderNodeMixShader", name="project mix")
+    projected = n.new("ShaderNodeBsdfPrincipled", name="projected")
+    tex = n.new("ShaderNodeTexImage", name="projected picture", image=image, extension="CLIP")
+    n.tree.links.new(tex.outputs["Color"], projected.inputs["Base Color"])
+    fallback = n.new("ShaderNodeBsdfPrincipled", name="fallback")
+    if fallback_material and fallback_material.use_nodes:
+        src = fallback_material.node_tree.nodes.get("Principled BSDF")
+        if src:
+            fallback.inputs["Base Color"].default_value = src.inputs["Base Color"].default_value
+            fallback.inputs["Roughness"].default_value = src.inputs["Roughness"].default_value
+    geometry = n.new("ShaderNodeNewGeometry")
+    loc = camera.matrix_world.translation
+    combine = n.new("ShaderNodeCombineXYZ")
+    combine.inputs[0].default_value = loc.x
+    combine.inputs[1].default_value = loc.y
+    combine.inputs[2].default_value = loc.z
+    delta = n.vmath("SUBTRACT", combine.outputs[0], geometry.outputs["Position"])
+    toward = n.vmath("NORMALIZE", delta)
+    facing = n.vmath("DOT_PRODUCT", toward, geometry.outputs["Normal"])
+    seen = n.math("GREATER_THAN", facing, 0.05)
+    uv = n.new("ShaderNodeTexCoord").outputs["UV"]
+    sep = n.new("ShaderNodeSeparateXYZ")
+    n.tree.links.new(uv, sep.inputs[0])
+    inside_u = n.math("MULTIPLY", n.math("GREATER_THAN", sep.outputs["X"], 0.0), n.math("LESS_THAN", sep.outputs["X"], 1.0))
+    inside_v = n.math("MULTIPLY", n.math("GREATER_THAN", sep.outputs["Y"], 0.0), n.math("LESS_THAN", sep.outputs["Y"], 1.0))
+    inside = n.math("MULTIPLY", inside_u, inside_v)
+    factor = n.math("MULTIPLY", seen, inside)
+    n.put(mix.inputs[0], factor)
+    n.tree.links.new(fallback.outputs[0], mix.inputs[1])
+    n.tree.links.new(projected.outputs[0], mix.inputs[2])
+    n.tree.links.new(mix.outputs[0], out.inputs["Surface"])
+    if obj.data.materials:
+        obj.data.materials[0] = mat
+    else:
+        obj.data.materials.append(mat)
+
+
+def place_marks(plan, collection):
+    """Named empties a guide or a mask-in can read: position and facing."""
+    rows = []
+    for mark in plan.get("marks") or []:
+        empty = bpy.data.objects.new(f"mark_{mark['name']}", None)
+        empty.empty_display_type = "ARROWS"
+        empty.empty_display_size = 0.4
+        empty.location = [float(v) for v in mark["at"]]
+        empty.rotation_euler = (0.0, 0.0, math.radians(float(mark["facing"])))
+        empty["set_mark"] = mark["name"]
+        collection.objects.link(empty)
+        rows.append({"name": mark["name"], "at": [float(v) for v in mark["at"]], "facing": float(mark["facing"])})
+    return rows
+
+
 def sun_direction(sun):
     """The way to the sun from anywhere in the set, as a unit vector."""
     elevation, azimuth = math.radians(float(sun["elevation"])), math.radians(float(sun["azimuth"]))
@@ -649,6 +912,14 @@ def make_material(name, spec, flat, pictures=None, textured=None, air=None):
                 rough = None
             if textured is not None:
                 textured.append({"name": name, "scale": float(spec.get("scale", 1.0)), "files": files})
+    elif kind == "image":
+        if spec.get("asset_id") is None:
+            raise ValueError(f"material {name}: an image material names a project asset id")
+        base, normal, has_rough, files = image_surface(n, bsdf, name, spec, pictures if pictures is not None else Pictures())
+        if has_rough:
+            rough = None
+        if textured is not None:
+            textured.append({"name": name, "scale": float(spec.get("scale", 1.0)), "files": files})
     else:
         raise ValueError(f'material {name}: the build does not know the kind "{kind}"')
 
@@ -699,6 +970,7 @@ class SetBuilder:
         self.textured_materials = []
         self.pictures = pictures if pictures is not None else Pictures()
         self.skipped = []
+        self.marks = []
         self.parts = {}          # one node's meshes, made once however often it is repeated
         self.used = {}
         self.collection = bpy.data.collections.new("Set")
@@ -803,6 +1075,18 @@ class SetBuilder:
         self.parts[key] = parts
         return parts
 
+    def meshes_of(self, node_name):
+        return [obj for obj in self.collection.objects if obj.get("set_node") == node_name and obj.type == "MESH"]
+
+    def descendants(self, node):
+        names = [node.get("name")]
+        if node.get("kind") == "group":
+            for child in node.get("children") or []:
+                names.extend(self.descendants(child))
+        elif node.get("kind") == "repeat" and isinstance(node.get("child"), dict):
+            names.extend(self.descendants(node["child"]))
+        return names
+
     def build(self, node, parent, top=None):
         name = node.get("name")
         top = top or name
@@ -818,7 +1102,16 @@ class SetBuilder:
                     self.build(node["child"], here @ Matrix.Translation(place), top)
             else:
                 for suffix, mesh, inside in self.parts_of(node):
-                    self.place(node, top, suffix, mesh, here @ inside, "pennant" if suffix.startswith(".p") else None)
+                    placed = self.place(node, top, suffix, mesh, here @ inside, "pennant" if suffix.startswith(".p") else None)
+                    mat_name = node.get("material")
+                    spec = (self.plan.get("materials") or {}).get(mat_name) if mat_name else None
+                    if isinstance(spec, dict) and spec.get("kind") == "image" and (spec.get("mapping") or "box") == "uv":
+                        ensure_uvs(placed)
+            if node.get("cutters") or node.get("cut_outline"):
+                targets = []
+                for piece in self.descendants(node):
+                    targets.extend(self.meshes_of(piece))
+                apply_cuts(targets, node, here)
         except KeyError as e:
             raise ValueError(f"{name}: the plan does not give {e.args[0]}") from e
         except (TypeError, IndexError) as e:
@@ -1395,7 +1688,43 @@ def build_set(plan, pictures, out, progress=say):
         progress(0.04 + 0.1 * (i + 1) / len(top_level), f'{node.get("name")} built')
     builder.ground(plan["ground"])
     build_sky(plan["sky"])
+    cameras = place_projection_cameras(plan)
+    apply_plan_projections(plan, builder, cameras)
+    builder.marks = place_marks(plan, builder.collection)
     return builder, hazed
+
+
+def walk_nodes(nodes):
+    for node in nodes or []:
+        if not isinstance(node, dict):
+            continue
+        yield node
+        if node.get("kind") == "group":
+            yield from walk_nodes(node.get("children"))
+        elif node.get("kind") == "repeat" and isinstance(node.get("child"), dict):
+            yield from walk_nodes([node["child"]])
+
+
+def apply_plan_projections(plan, builder, cameras):
+    """Project each named picture from its plan camera onto the pieces that ask for it."""
+    pictures = builder.pictures
+    for node in walk_nodes(plan.get("objects")):
+        project = node.get("project")
+        if not isinstance(project, dict):
+            continue
+        camera = cameras.get(project.get("camera"))
+        if camera is None:
+            raise ValueError(f'{node.get("name")}: project.camera names a camera the plan does not have')
+        image = pictures.load(node.get("name"), "project", asset_key(project["asset_id"]), False)
+        fallback = None
+        mat_name = node.get("material")
+        if mat_name and mat_name in builder.materials:
+            fallback = builder.materials[mat_name]
+        targets = []
+        for piece in builder.descendants(node):
+            targets.extend(builder.meshes_of(piece))
+        for obj in targets:
+            apply_projection(obj, camera, image, fallback)
 
 
 def run(args):
@@ -1451,6 +1780,7 @@ def run(args):
         "skipped": builder.skipped,
         "flat_materials": builder.flat_materials,
         "textured_materials": builder.textured_materials,
+        "marks": getattr(builder, "marks", []),
         "textures": sorted(builder.pictures.read.values(), key=lambda t: t["path"]),
         "texture_loads": sum(t["loads"] for t in builder.pictures.read.values()),
         "texture_bytes_packed": builder.pictures.bytes,

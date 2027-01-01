@@ -424,6 +424,8 @@ def person_track(person, frames):
     heading = _number(person.get("heading", 0.0), f"{name}: heading", -36000.0, 36000.0)
     path = person.get("path")
     if path is None:
+        if person.get("at") is None and person.get("mark"):
+            raise ValueError(f"{name}: it names mark \"{person['mark']}\" and was not given that mark's place. The guide reads the set plan's marks before it is drawn")
         place = _point(person.get("at"), f"{name}: at")
         return [(place[0], place[1], place[2], heading)] * frames
     if person.get("at") is not None:

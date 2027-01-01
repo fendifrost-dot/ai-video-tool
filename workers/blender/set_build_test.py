@@ -2076,5 +2076,108 @@ class APlanThatAsksForNoneOfThemRendersAsItDidBefore(unittest.TestCase):
             self.assertGreater(float(cv2.imread(os.path.join(self.out[(name, 'now')], frames[0])).std()), 10.0)
 
 
+def _tiny_png(path, rgb=(180, 40, 40)):
+    """A 2 by 2 PNG, written with no picture library: enough for the build to load."""
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    raw = b"".join(b"\x00" + bytes(rgb) * 2 for _ in range(2))
+    ihdr = struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class BuildsImageCutsProjectionAndMarks(unittest.TestCase):
+    """A plan that asks for the new fields builds; a plan that asks for none of them still builds as before."""
+
+    def test_a_wall_with_a_hole_an_image_a_projection_and_a_mark(self):
+        folder = tempfile.mkdtemp(prefix="avt-set-image-test-")
+        try:
+            picture = os.path.join(folder, "wall.png")
+            _tiny_png(picture)
+            wall = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1"
+            plate = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee2"
+            plan = {
+                "version": 1,
+                "name": "A wall with a hole",
+                "materials": {
+                    "plain": {"kind": "plain", "colour": [0.5, 0.5, 0.5]},
+                    "photo": {"kind": "image", "asset_id": wall, "mapping": "box", "scale": 1, "colour": [0.6, 0.5, 0.4]},
+                    "haze": {"kind": "plain", "colour": [0.7, 0.8, 0.9]},
+                },
+                "cameras": [{"name": "plate", "at": [0, -4, 1.5], "rotate": [90, 0, 0], "focal": 35, "sensor": 36}],
+                "marks": [{"name": "seat_a", "at": [0.4, 0.2, 0], "facing": 180}],
+                "objects": [{
+                    "name": "wall",
+                    "kind": "box",
+                    "size": [3, 0.3, 2.4],
+                    "material": "photo",
+                    "cutters": [{"kind": "box", "at": [0, 0, 1.1], "size": [0.7, 0.5, 1.2]}],
+                    "project": {"camera": "plate", "asset_id": plate},
+                }],
+                "sky": {"sun": {"elevation": 45, "azimuth": 200, "strength": 4, "angle": 4}, "strength": 1, "colour": [0.4, 0.5, 0.7], "horizon_colour": [0.7, 0.75, 0.8]},
+                "ground": {"level": -0.1, "radius": 200, "material": "plain", "horizon_material": "haze", "horizon_top": 20},
+                "views": [{"name": "front", "at": [0, -5, 1.5], "look_at": [0, 0, 1.2], "focal": 35, "frame": [64, 64]}],
+            }
+            plan_file = os.path.join(folder, "plan.json")
+            with open(plan_file, "w") as fh:
+                json.dump(plan, fh)
+            textures = os.path.join(folder, "textures.json")
+            with open(textures, "w") as fh:
+                json.dump({f"asset:{wall}": picture, f"asset:{plate}": picture}, fh)
+            out = os.path.join(folder, "out")
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", plan_file, "--out", out, "--textures", textures, "--pct", "50", "--samples", "4"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:] + ran.stdout[-1000:])
+            with open(os.path.join(out, "report.json")) as fh:
+                report = json.load(fh)
+            self.assertEqual(report["marks"], [{"name": "seat_a", "at": [0.4, 0.2, 0.0], "facing": 180.0}])
+            self.assertTrue(any(row.get("path") == f"asset:{wall}" for row in report["textures"]))
+            self.assertTrue(any(row.get("path") == f"asset:{plate}" for row in report["textures"]))
+            self.assertGreater(report["scene"]["objects"], 0)
+            # the hole: the wall's mesh has more faces than a plain box of 6
+            probe = os.path.join(folder, "probe.json")
+            script = os.path.join(folder, "probe.py")
+            with open(script, "w") as fh:
+                fh.write("import bpy, json, sys\n"
+                         "wall = next(o for o in bpy.data.objects if o.get('set_node') == 'wall')\n"
+                         "mark = bpy.data.objects.get('mark_seat_a')\n"
+                         "json.dump({'faces': len(wall.data.polygons), 'mark': None if mark is None else [round(v, 4) for v in mark.location]}, open(sys.argv[sys.argv.index('--')+1], 'w'))\n")
+            probed = run_blender([os.path.join(out, "set.blend"), "-P", script, "--", probe])
+            self.assertEqual(probed.returncode, 0, probed.stderr[-1500:])
+            with open(probe) as fh:
+                got = json.load(fh)
+            self.assertGreater(got["faces"], 6)
+            self.assertEqual(got["mark"], [0.4, 0.2, 0.0])
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_a_plan_with_none_of_the_new_fields_still_builds(self):
+        folder = tempfile.mkdtemp(prefix="avt-set-plain-test-")
+        try:
+            plan = {
+                "version": 1,
+                "name": "A small set",
+                "materials": {"stone": {"kind": "stone_flags", "colour": [0.5, 0.5, 0.5]}, "haze": {"kind": "plain", "colour": [0.7, 0.8, 0.9]}},
+                "objects": [{"name": "block", "kind": "box", "size": [1, 1, 1], "material": "stone"}],
+                "sky": {"sun": {"elevation": 45, "azimuth": 258, "strength": 4, "angle": 4}, "strength": 1, "colour": [0.4, 0.5, 0.7], "horizon_colour": [0.7, 0.75, 0.8]},
+                "ground": {"level": -1, "radius": 500, "material": "stone", "horizon_material": "haze", "horizon_top": 20},
+            }
+            plan_file = os.path.join(folder, "plan.json")
+            with open(plan_file, "w") as fh:
+                json.dump(plan, fh)
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", plan_file, "--out", folder, "--no-render"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+            with open(os.path.join(folder, "report.json")) as fh:
+                report = json.load(fh)
+            self.assertEqual(report.get("marks"), [])
+            self.assertGreaterEqual(report["scene"]["objects"], 1)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

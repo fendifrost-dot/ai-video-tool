@@ -654,6 +654,8 @@ top) are for people; the build does not read them.
 | `ground` | What lies under and beyond the set, so no view looks into nothing. |
 | `views` | Optional. Up to 12 named cameras. Each is rendered as a check still. |
 | `orbits` | Optional. Up to 4 cameras that circle a point, 960 frames in all. Each is rendered as a check clip. |
+| `cameras` | Optional. Up to 12 named projectors: `at`, `rotate`, `focal` (mm), `sensor` (mm, default 36). A piece projects a picture from one of these. They are not check stills. |
+| `marks` | Optional. Up to 32 named seat or subject markers: `at` [x, y, z] and `facing` (degrees about Z). A shot guide person or a mask-in take card may name a `mark` and take its place and facing from it. `set_plan_get` returns them. |
 
 Names (of materials, objects, views and orbits) are 1 to 40 letters, digits, dots, dashes or underscores. Every object
 has its own name; a view's or orbit's name is the name of its picture.
@@ -672,6 +674,7 @@ metres, default 1), `seed` (default 0). All but `pbr` are made of Blender's own 
 | `metal` | `metallic` (1) | Metal. |
 | `plain` | `metallic` (0), `emission` (0) | One flat colour. Added beyond the seven asked for: joints, window glass, haze. |
 | `pbr` | `base_colour`, `roughness_map`, `normal`, `displacement` (Storage paths), `tint` (white), `bump` (1) | A surface from picture files: a scanned texture. See "Texture files" below. With no `base_colour` it is drawn as its flat `colour` and the report lists it under `flat_materials`. |
+| `image` | `asset_id` (a project image asset), `mapping` (`uv`, `box` or `planar`; default `box`), `offset` ([u, v], default [0, 0]), `rotation` (degrees, default 0), `roughness_asset_id`, `normal_from_image` (0 to 2, default 0) | A photograph laid on as base colour. The worker downloads the asset. `scale` is the metres one repeat covers. Optional roughness from a second asset, and a bump taken from the colour picture. The asset must be owned by the same user; its storage path may sit outside this project's folder. |
 
 **Texture files (`pbr`).** A `pbr` material is drawn from picture files, for example a scanned texture set from Poly
 Haven:
@@ -798,7 +801,7 @@ their own position; a box is centred on X and Y; a sphere is centred on its posi
 
 | `kind` | Fields (default) | What it builds |
 |---|---|---|
-| `box` | `size` [x, y, z], `material`, `bevel` (0) | A box. |
+| `box` | `size` [x, y, z], `material`, `bevel` (0), optional `project`, `cutters`, `cut_outline` | A box. `project` `{camera, asset_id}` textures it by projecting that picture from the named plan camera; faces the camera cannot see keep the piece's own material. `cutters` are box, cylinder or sphere shapes subtracted from it. `cut_outline` `{points, through, depth}` cuts a polygon through it, so a jagged hole is one wall with a hole. The same three fields sit on a cylinder, sphere, lathe, extrude or group. |
 | `cylinder` | `radius`, `height`, `material`, `radius_top`, `segments` (24) | A cylinder or a cone frustum. |
 | `sphere` | `radius`, `material`, `segments` (24) | A sphere. |
 | `lathe` | `profile` (2 to 64 points [radius, z], bottom to top), `material`, `segments` (24) | A profile turned about Z: a finial, a dome, a hillside. |

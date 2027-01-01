@@ -61,6 +61,11 @@ export const LIMITS = {
   textureSide: 16384,
   texturePixelsTotal: 64 * 4096 * 4096,
   textureScale: [0.01, 1000],
+  cameras: 12,
+  marks: 32,
+  cutters: 8,
+  cutOutlinePoints: 64,
+  imageOffset: 1000,
 };
 
 /** The one bucket a plan's texture files are read from. A plan names a path inside it, never the bucket. */
@@ -70,11 +75,20 @@ export const TEXTURE_TYPES = [".jpg", ".jpeg", ".png"];
 /** The four files a pbr material can name. base_colour is the picture; the other three are data. */
 export const TEXTURE_FIELDS = ["base_colour", "roughness_map", "normal", "displacement"];
 
-export const MATERIAL_KINDS = ["stone_flags", "whitewash", "aged_wood", "painted_wood", "cloth", "rock_snow", "metal", "plain", "pbr"];
+export const MATERIAL_KINDS = ["stone_flags", "whitewash", "aged_wood", "painted_wood", "cloth", "rock_snow", "metal", "plain", "pbr", "image"];
 export const OBJECT_KINDS = ["box", "cylinder", "sphere", "lathe", "extrude", "paving", "repeat", "flagline", "terrain", "mesh", "group"];
 export const REPEAT_ENDS = ["both", "none", "start", "end"];
+/** How an image material lays its picture on a piece. */
+export const IMAGE_MAPPINGS = ["uv", "box", "planar"];
+/** Cutter solids a piece may subtract, so a hole is one wall with a hole. */
+export const CUTTER_KINDS = ["box", "cylinder", "sphere"];
+/** The axis a polygon outline is cut through. */
+export const CUT_AXES = ["x", "y", "z"];
+/** Pieces that may carry a camera projection, cutters or a cut outline. */
+export const CUT_KINDS = ["box", "cylinder", "sphere", "lathe", "extrude", "group"];
 
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** A path inside AVT's Storage: no scheme, no host, no "..", no leading slash. */
 const STORAGE_PATH = /^[A-Za-z0-9][A-Za-z0-9_./+-]{0,239}$/;
 
@@ -140,7 +154,13 @@ const MATERIAL_FIELDS = {
   metal: ["metallic"],
   plain: ["metallic", "emission"],
   pbr: [...TEXTURE_FIELDS, "tint", "bump"],
+  image: ["asset_id", "mapping", "offset", "rotation", "roughness_asset_id", "normal_from_image"],
 };
+
+/** A project asset id: a uuid. Pure. */
+export function assetIdOk(id) {
+  return typeof id === "string" && UUID.test(id);
+}
 
 function readMaterial(mat, where, r) {
   if (!isRecord(mat)) return r.fail(where, "must be a record with a kind");
@@ -168,6 +188,15 @@ function readMaterial(mat, where, r) {
     r.colour(mat.tint, `${where}.tint`);
     r.optional(mat.bump, `${where}.bump`, { min: 0, max: 2 });
   }
+  if (mat.kind === "image") {
+    if (!assetIdOk(mat.asset_id)) r.fail(`${where}.asset_id`, mat.asset_id === undefined ? "is missing: name the project asset id of the picture" : "must be the id (a uuid) of a project image asset");
+    if (mat.mapping !== undefined && !IMAGE_MAPPINGS.includes(mat.mapping)) r.fail(`${where}.mapping`, `must be one of ${IMAGE_MAPPINGS.join(", ")}`);
+    if (strictNumber(mat.scale) !== null && mat.scale > 0 && (mat.scale < LIMITS.textureScale[0] || mat.scale > LIMITS.textureScale[1])) r.fail(`${where}.scale`, `must be between ${LIMITS.textureScale[0]} and ${LIMITS.textureScale[1]} for an image material: the metres one repeat of the picture covers`);
+    r.optionalList(mat.offset, `${where}.offset`, 2, { min: -LIMITS.imageOffset, max: LIMITS.imageOffset });
+    r.optional(mat.rotation, `${where}.rotation`, { min: -360, max: 360 });
+    if (mat.roughness_asset_id !== undefined && !assetIdOk(mat.roughness_asset_id)) r.fail(`${where}.roughness_asset_id`, "must be the id (a uuid) of a project image asset");
+    r.optional(mat.normal_from_image, `${where}.normal_from_image`, { min: 0, max: 2 });
+  }
   return mat;
 }
 
@@ -194,6 +223,46 @@ export function texturePaths(plan) {
   }
   // each is a string (texturePathOk); written so that a type check of the edge's copy reads string[]
   return [...seen].map(String);
+}
+
+/**
+ * Every project image asset a plan names, each once, lower case, in the plan's own order. Image materials
+ * (asset_id, roughness_asset_id) and camera projections (project.asset_id). Pure: reads only the plan.
+ * An id that is not a uuid is left out; validatePlan is what refuses it.
+ */
+export function imageAssetIds(plan) {
+  const seen = new Set();
+  const add = (id) => {
+    if (assetIdOk(id)) seen.add(String(id).toLowerCase());
+  };
+  const materials = isRecord(plan?.materials) ? plan.materials : {};
+  for (const mat of Object.values(materials)) {
+    if (!isRecord(mat) || mat.kind !== "image") continue;
+    add(mat.asset_id);
+    add(mat.roughness_asset_id);
+  }
+  const walk = (nodes) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (!isRecord(node)) continue;
+      if (isRecord(node.project)) add(node.project.asset_id);
+      if (node.kind === "group") walk(node.children);
+      if (node.kind === "repeat" && isRecord(node.child)) walk([node.child]);
+    }
+  };
+  walk(plan?.objects);
+  return [...seen];
+}
+
+/** The plan's named marks, as stored. Pure. */
+export function planMarks(plan) {
+  return Array.isArray(plan?.marks) ? plan.marks.filter((m) => isRecord(m)) : [];
+}
+
+/** One named mark of a plan, or null. Pure. */
+export function markOf(plan, name) {
+  if (typeof name !== "string") return null;
+  return planMarks(plan).find((m) => m.name === name) ?? null;
 }
 
 /**
@@ -305,19 +374,65 @@ export function repeatCount(from, to, { count, spacing, ends = "both" } = {}) {
 }
 
 const NODE_COMMON = ["name", "kind", "at", "rotate", "scale", "note"];
+/** Optional on a piece or a group: camera projection, cutter solids, a polygon cut through. */
+const PIECE_EXTRA = ["project", "cutters", "cut_outline"];
 const NODE_FIELDS = {
-  box: ["material", "size", "bevel"],
-  cylinder: ["material", "radius", "height", "radius_top", "segments"],
-  sphere: ["material", "radius", "segments"],
-  lathe: ["material", "profile", "segments"],
-  extrude: ["material", "footprint", "height"],
+  box: ["material", "size", "bevel", ...PIECE_EXTRA],
+  cylinder: ["material", "radius", "height", "radius_top", "segments", ...PIECE_EXTRA],
+  sphere: ["material", "radius", "segments", ...PIECE_EXTRA],
+  lathe: ["material", "profile", "segments", ...PIECE_EXTRA],
+  extrude: ["material", "footprint", "height", ...PIECE_EXTRA],
   paving: ["material", "region", "flag", "joint", "thickness", "height_jitter", "bevel", "seed", "angle", "joint_material", "irregular", "joint_depth"],
   repeat: ["child", "from", "to", "count", "spacing", "ends"],
   flagline: ["from", "to", "sag", "pennants", "pennant", "colours", "line_material", "line_radius"],
   terrain: ["material", "distance", "height", "arc", "centre", "seed", "ridge", "segments"],
   mesh: ["path"],
-  group: ["children"],
+  group: ["children", ...PIECE_EXTRA],
 };
+
+function readProject(project, where, r, cameras) {
+  if (!isRecord(project)) return r.fail(where, "must be a record with a camera and an asset_id");
+  r.keys(project, where, ["camera", "asset_id"]);
+  const camera = r.name(project.camera, `${where}.camera`);
+  if (camera && cameras && !cameras.has(camera)) r.fail(`${where}.camera`, `names a camera the plan does not have: ${JSON.stringify(camera)}`);
+  if (!assetIdOk(project.asset_id)) r.fail(`${where}.asset_id`, project.asset_id === undefined ? "is missing: name the project asset id of the picture to project" : "must be the id (a uuid) of a project image asset");
+}
+
+function readCutter(cutter, where, r) {
+  if (!isRecord(cutter)) return r.fail(where, "must be a record with a kind");
+  if (!CUTTER_KINDS.includes(cutter.kind)) return r.fail(`${where}.kind`, `must be one of ${CUTTER_KINDS.join(", ")}`);
+  r.keys(cutter, where, cutter.kind === "box" ? ["kind", "at", "rotate", "size"] : cutter.kind === "cylinder" ? ["kind", "at", "rotate", "radius", "height"] : ["kind", "at", "radius"]);
+  r.optionalList(cutter.at, `${where}.at`, 3);
+  r.optionalList(cutter.rotate, `${where}.rotate`, 3, { min: -360, max: 360 });
+  if (cutter.kind === "box") r.list(cutter.size, `${where}.size`, 3, { above: 0 });
+  else {
+    r.number(cutter.radius, `${where}.radius`, { above: 0 });
+    if (cutter.kind === "cylinder") r.number(cutter.height, `${where}.height`, { above: 0 });
+  }
+}
+
+function readCutOutline(outline, where, r) {
+  if (!isRecord(outline)) return r.fail(where, "must be a record with points and the axis it is cut through");
+  r.keys(outline, where, ["points", "through", "depth"]);
+  if (outline.through !== undefined && !CUT_AXES.includes(outline.through)) r.fail(`${where}.through`, `must be one of ${CUT_AXES.join(", ")}`);
+  const through = CUT_AXES.includes(outline.through) ? outline.through : "y";
+  if (outline.through === undefined) r.fail(`${where}.through`, `is missing: the axis the outline is cut through (${CUT_AXES.join(", ")})`);
+  const width = 2;
+  const points = r.points(outline.points, `${where}.points`, width, { min: 3, max: LIMITS.cutOutlinePoints });
+  if (points && Math.abs(signedArea(points)) < 1e-9) r.fail(`${where}.points`, "has no area: its points are in one line");
+  r.optional(outline.depth, `${where}.depth`, { above: 0 });
+  return through;
+}
+
+function readPieceExtras(node, label, r, cameras) {
+  if (node.project !== undefined) readProject(node.project, `${label}.project`, r, cameras);
+  if (node.cutters !== undefined) {
+    if (!Array.isArray(node.cutters) || node.cutters.length < 1) r.fail(`${label}.cutters`, `must list 1 to ${LIMITS.cutters} cutter shapes`);
+    else if (node.cutters.length > LIMITS.cutters) r.fail(`${label}.cutters`, `lists ${node.cutters.length} cutters; ${LIMITS.cutters} is the most one piece takes`);
+    else node.cutters.forEach((cutter, i) => readCutter(cutter, `${label}.cutters[${i}]`, r));
+  }
+  if (node.cut_outline !== undefined) readCutOutline(node.cut_outline, `${label}.cut_outline`, r);
+}
 
 /** The most flag places the layout walks for one paving: its box in the courses' own axes, cut into the smallest flags. */
 export function pavingCells(region, flag, angle = 0) {
@@ -485,6 +600,7 @@ function readNode(node, where, ctx, depth) {
       });
     }
   }
+  if (CUT_KINDS.includes(kind)) readPieceExtras(node, label, r, state.cameras);
   return instances;
 }
 
@@ -557,7 +673,7 @@ function readCamera(view, where, r, names, isOrbit) {
 export function validatePlan(plan) {
   const errors = [];
   const r = makeReader(errors);
-  const counts = { objects: 0, instances: 0, materials: 0, textures: 0, views: 0, orbits: 0, orbitFrames: 0 };
+  const counts = { objects: 0, instances: 0, materials: 0, textures: 0, images: 0, views: 0, orbits: 0, orbitFrames: 0 };
   if (!isRecord(plan)) return { ok: false, errors: ["The plan must be a JSON record: { \"version\": 1, \"name\": ..., \"materials\": ..., \"objects\": ..., \"sky\": ..., \"ground\": ... }."], counts };
   let chars = 0;
   try {
@@ -566,7 +682,7 @@ export function validatePlan(plan) {
     return { ok: false, errors: ["The plan cannot be written as JSON."], counts };
   }
   if (chars > LIMITS.planChars) return { ok: false, errors: [`The plan is ${chars} characters; ${LIMITS.planChars} is the most a plan may be. Use a repeat for things that recur.`], counts };
-  r.keys(plan, "plan", ["version", "name", "notes", "materials", "objects", "sky", "look", "views", "orbits", "ground"]);
+  r.keys(plan, "plan", ["version", "name", "notes", "materials", "objects", "sky", "look", "views", "orbits", "ground", "cameras", "marks"]);
   if (plan.version !== PLAN_VERSION) r.fail("version", `must be ${PLAN_VERSION}: this is the only plan format the build reads`);
   if (typeof plan.name !== "string" || plan.name.trim().length < 1 || plan.name.length > 80) r.fail("name", "must be 1 to 80 characters");
   if (plan.notes !== undefined) {
@@ -592,7 +708,51 @@ export function validatePlan(plan) {
     if (counts.textures > LIMITS.textures) r.fail("materials", `name ${counts.textures} texture files; ${LIMITS.textures} is the most one build reads. Let materials share a file, or texture fewer materials`);
   }
 
-  const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0, buildable: 0 };
+  const cameras = new Set();
+  if (plan.cameras !== undefined) {
+    if (!Array.isArray(plan.cameras) || plan.cameras.length > LIMITS.cameras) r.fail("cameras", `must be a list of at most ${LIMITS.cameras} cameras`);
+    else {
+      plan.cameras.forEach((cam, i) => {
+        const where = `cameras[${i}]`;
+        if (!isRecord(cam)) return r.fail(where, "must be a record with a name");
+        const label = typeof cam.name === "string" && NAME.test(cam.name) ? `${where} "${cam.name}"` : where;
+        const name = r.name(cam.name, `${where}.name`);
+        if (name) {
+          if (cameras.has(name)) r.fail(`${where}.name`, `"${name}" is used by another camera. Every projection camera needs its own name`);
+          cameras.add(name);
+        }
+        r.keys(cam, label, ["name", "at", "rotate", "focal", "sensor", "note"]);
+        r.list(cam.at, `${label}.at`, 3);
+        r.list(cam.rotate, `${label}.rotate`, 3, { min: -360, max: 360 });
+        r.number(cam.focal, `${label}.focal`, { min: 1, max: 40000 });
+        r.optional(cam.sensor, `${label}.sensor`, { min: 1, max: 100 });
+        if (cam.note !== undefined && (typeof cam.note !== "string" || cam.note.length > 200)) r.fail(`${label}.note`, "must be text of 200 characters or fewer");
+      });
+    }
+  }
+
+  const markNames = new Set();
+  if (plan.marks !== undefined) {
+    if (!Array.isArray(plan.marks) || plan.marks.length > LIMITS.marks) r.fail("marks", `must be a list of at most ${LIMITS.marks} marks`);
+    else {
+      plan.marks.forEach((mark, i) => {
+        const where = `marks[${i}]`;
+        if (!isRecord(mark)) return r.fail(where, "must be a record with a name");
+        const label = typeof mark.name === "string" && NAME.test(mark.name) ? `${where} "${mark.name}"` : where;
+        const name = r.name(mark.name, `${where}.name`);
+        if (name) {
+          if (markNames.has(name)) r.fail(`${where}.name`, `"${name}" is used by another mark. Every mark needs its own name`);
+          markNames.add(name);
+        }
+        r.keys(mark, label, ["name", "at", "facing", "note"]);
+        r.list(mark.at, `${label}.at`, 3);
+        r.number(mark.facing, `${label}.facing`, { min: -360, max: 360 });
+        if (mark.note !== undefined && (typeof mark.note !== "string" || mark.note.length > 200)) r.fail(`${label}.note`, "must be text of 200 characters or fewer");
+      });
+    }
+  }
+
+  const state = { names: new Set(), materials, nodes: 0, flags: 0, terrainCells: 0, buildable: 0, cameras };
   if (!Array.isArray(plan.objects) || plan.objects.length < 1) r.fail("objects", "must list at least one object");
   else {
     let instances = 0;
@@ -606,7 +766,11 @@ export function validatePlan(plan) {
     if (state.buildable < 1 && errors.length === 0) r.fail("objects", "build nothing: a mesh is not loaded yet, so the plan needs at least one object of another kind");
     if (!(state.flags <= LIMITS.flagsTotal)) r.fail("objects", `lay about ${Math.round(state.flags)} flags in all once every repeat is counted; ${LIMITS.flagsTotal} is the most one set takes. Use larger flags, or do not repeat a paving`);
     if (!(state.terrainCells <= LIMITS.terrainCellsTotal)) r.fail("objects", `ask for ${state.terrainCells} terrain cells in all; ${LIMITS.terrainCellsTotal} is the most one set takes. Use fewer terrains or coarser segments`);
+    const images = imageAssetIds(plan);
+    counts.images = images.length;
+    if (images.length > 0 && images.length + counts.textures > LIMITS.textures) r.fail("materials", `name ${counts.textures} texture files and ${images.length} image assets; ${LIMITS.textures} is the most one build reads. Let materials share a file, or texture fewer materials`);
   }
+  if (counts.images === 0) counts.images = imageAssetIds(plan).length;
 
   if (plan.look !== undefined) {
     // how the frames are developed and lit beyond the sun: nothing here changes what is built or what is counted

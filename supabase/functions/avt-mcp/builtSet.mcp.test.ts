@@ -158,6 +158,21 @@ describe("built set mcp tools", () => {
     await expect(runBuiltSetTool(user, "set_plan_save", { ...base, plan: pbr("https:") })).rejects.toThrow(/base_colour must be a path inside AVT's Storage/);
     expect(user.calls).toEqual([]);
     expect((await runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_plan_save", { ...base, plan: pbr(PID) })).counts).toMatchObject({ textures: 1 });
+    const WALL = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1";
+    const pictured = { ...plan, materials: { ...(plan.materials as Row), wall: { kind: "image", asset_id: WALL, mapping: "planar" } }, marks: [{ name: "seat_a", at: [0, 0, 0], facing: 90 }] };
+    await expect(runBuiltSetTool(fakeUser({ built_sets: [setRow] }), "set_plan_save", { ...base, plan: pictured })).rejects.toThrow(/Image asset .* was not found/);
+    const owned = fakeUser({
+      built_sets: [setRow],
+      video_projects: [{ id: PID, user_id: UID }],
+      project_assets: [{ id: WALL, user_id: UID, asset_type: "reference_image", file_url: `${UID}/99999999-8888-4777-8666-555555555555/walls/wall.jpg` }],
+    });
+    expect((await runBuiltSetTool(owned, "set_plan_save", { ...base, plan: pictured })).counts).toMatchObject({ images: 1 });
+    const stranger = fakeUser({
+      built_sets: [setRow],
+      video_projects: [{ id: PID, user_id: UID }],
+      project_assets: [{ id: WALL, user_id: "11111111-2222-4333-8444-555555555555", asset_type: "reference_image", file_url: `11111111-2222-4333-8444-555555555555/${PID}/wall.jpg` }],
+    });
+    await expect(runBuiltSetTool(stranger, "set_plan_save", { ...base, plan: pictured })).rejects.toThrow(/was not found/);
     const refused = fakeUser({}, { data: null, error: { message: "This set is being built. Wait for the build to finish, then save the plan." } });
     await expect(runBuiltSetTool(refused, "set_plan_save", base)).rejects.toThrow(/This set is being built/);
   });
@@ -188,7 +203,7 @@ describe("built set mcp tools", () => {
     });
     const out = (await runBuiltSetTool(user, "set_plan_get", { project_id: PID })) as { project_id: string; sets: Row[] };
     expect(out.sets.map((s) => s.id)).toEqual([SET, OLDER]);
-    expect(Object.keys(out.sets[0]).sort()).toEqual(["build", "built_revision", "created_at", "error", "id", "job", "name", "note", "plan_revision", "status", "updated_at"]);
+    expect(Object.keys(out.sets[0]).sort()).toEqual(["build", "built_revision", "created_at", "error", "id", "job", "marks", "name", "note", "plan_revision", "status", "updated_at"]);
     expect(out.sets[0]).toMatchObject({
       name: "Meditate terrace",
       status: "incomplete",

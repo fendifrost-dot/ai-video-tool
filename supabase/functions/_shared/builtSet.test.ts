@@ -14,6 +14,7 @@ import {
   setBuildPaths,
   setBuildSummary,
   setMatchesJob,
+  setImageAssets,
   setTextureFiles,
   textureBudget,
   texturedMaterials,
@@ -149,6 +150,19 @@ describe("a set build reads only its own project's texture files", () => {
     // the job's user and project are the job row's: with none, nothing is anyone's
     expect(setTextureFiles(textured({ base_colour: at("ok.jpg") }), { userId: "", projectId: PID }).ok).toBe(false);
     expect(setTextureFiles(textured({ base_colour: at("ok.jpg") }), { userId: UID, projectId: "" }).ok).toBe(false);
+  });
+
+  it("reads an image asset this user owns even when its path is outside this project's folder", () => {
+    const WALL = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1";
+    const pictured = { ...plan, materials: { ...(plan.materials as Record<string, unknown>), wall: { kind: "image", asset_id: WALL } } };
+    const bucketOf = () => "project-references";
+    const row = { id: WALL, user_id: UID, project_id: OTHER_PROJECT, asset_type: "reference_image", file_url: at("wall.jpg", UID, OTHER_PROJECT) };
+    expect(setImageAssets(pictured, [row], owner, bucketOf)).toEqual({ ok: true, assets: [{ assetId: WALL, path: at("wall.jpg", UID, OTHER_PROJECT), bucket: "project-references", key: `asset:${WALL}` }] });
+    expect(setImageAssets(plan, [], owner, bucketOf)).toEqual({ ok: true, assets: [] });
+    expect(setImageAssets(pictured, [{ ...row, user_id: OTHER_USER }], owner, bucketOf).ok).toBe(false);
+    expect(setImageAssets(pictured, [{ ...row, file_url: at("wall.jpg", OTHER_USER, PID) }], owner, bucketOf).ok).toBe(false);
+    expect(setImageAssets(pictured, [{ ...row, asset_type: "reference_video" }], owner, bucketOf).ok).toBe(false);
+    expect(setImageAssets(pictured, [], owner, bucketOf).ok).toBe(false);
   });
 
   it("weighs a plan's texture files before a link is signed, as the scene file will pack them", () => {

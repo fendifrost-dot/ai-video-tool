@@ -159,6 +159,7 @@ import {
   ORBIT_FPS,
   SET_BUILD_CAN,
   SET_BUILD_METHOD,
+  SET_IMAGES_CAN,
   SET_TEXTURES_CAN,
   TEXTURE_BUCKET,
   TEXTURE_MAX_BYTES,
@@ -168,10 +169,12 @@ import {
   setBuildJob,
   setBuildPaths,
   setBuildSummary,
+  setImageAssets,
   setMatchesJob,
   setTextureFiles,
   textureBudget,
 } from "../_shared/builtSet.ts";
+import { imageAssetIds } from "../_shared/setPlan.ts";
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -710,6 +713,24 @@ serve(async (req) => {
       if (wanted.paths.length > 0 && !(Array.isArray(body.can) && body.can.includes(SET_TEXTURES_CAN))) {
         return await stop("This set's plan names texture files and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then build the set again.");
       }
+      // IMAGE ASSETS. An image material or a camera projection names a project asset by id. The row is read
+      // with this job's user; the path may sit outside this project's folder when the same user owns it.
+      const imageIds = imageAssetIds(bound.plan);
+      if (imageIds.length > 0 && !(Array.isArray(body.can) && body.can.includes(SET_IMAGES_CAN))) {
+        return await stop("This set's plan names image assets and the Studio worker is older than that. Update the worker on the Studio (pull and restart), then build the set again.");
+      }
+      let imageRows: Record<string, unknown>[] = [];
+      if (imageIds.length > 0) {
+        const { data: foundImages, error: imageErr } = await db
+          .from("project_assets")
+          .select("id, user_id, project_id, asset_type, file_url, metadata_json")
+          .eq("user_id", row.user_id)
+          .in("id", imageIds);
+        if (imageErr) return await stop(`the plan's image assets could not be read (${imageErr.message}). Build the set again.`);
+        imageRows = (foundImages ?? []) as Record<string, unknown>[];
+      }
+      const imagesWanted = setImageAssets(bound.plan, imageRows, { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }));
+      if (!imagesWanted.ok) return await stop(imagesWanted.error);
       // What the files weigh, from Storage's own record of each, before a link is signed and so before anything
       // is downloaded: every file is packed into set.blend, and a build that ends in a scene file AVT cannot
       // take is stopped here, not after the whole build (textureBudget; the worker counts again as it reads).
@@ -735,6 +756,21 @@ serve(async (req) => {
           return await stop(`texture file ${path} was not found in the ${TEXTURE_BUCKET} bucket. Put the file in the project's folder at that path, then build the set again.`);
         }
         textures.push({ path, signedUrl: data.signedUrl });
+      }
+      const images: { assetId: string; path: string; signedUrl: string }[] = [];
+      for (const asset of imagesWanted.assets) {
+        const cut = asset.path.lastIndexOf("/");
+        const name = asset.path.slice(cut + 1);
+        const { data: listed, error: listErr } = await db.storage.from(asset.bucket).list(asset.path.slice(0, cut), { search: name, limit: 1000 });
+        if (listErr) return await stop(`image asset ${asset.assetId} could not be looked up in Storage (${listErr.message}). Build the set again.`);
+        const found = Array.isArray(listed) ? listed.find((o: { name: string }) => o.name === name) : null;
+        if (!found) return await stop(`image asset ${asset.assetId} was not found in Storage. Upload the picture again, then build the set again.`);
+        const bytes = Number(found.metadata?.size ?? found.metadata?.contentLength ?? NaN);
+        if (!Number.isInteger(bytes) || bytes < 1) return await stop(`image asset ${asset.assetId} has no size in Storage. Upload it again, then build the set again.`);
+        if (bytes > TEXTURE_MAX_BYTES) return await stop(`image asset ${asset.assetId} is ${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB; ${Math.round(TEXTURE_MAX_BYTES / (1024 * 1024))} MB is the most a texture file may be. Use a smaller picture, then build the set again.`);
+        const { data, error } = await db.storage.from(asset.bucket).createSignedUrl(asset.path, SIGN_TTL_SECONDS);
+        if (error || !data?.signedUrl) return await stop(`image asset ${asset.assetId} was not found in Storage. Upload the picture again, then build the set again.`);
+        images.push({ assetId: asset.assetId, path: asset.path, signedUrl: data.signedUrl });
       }
       const paths = setBuildPaths(row.user_id, jobProject, named.setId, row.id, bound.plan);
       const sign = async (path: string) => {
@@ -773,6 +809,7 @@ serve(async (req) => {
         set: { id: named.setId, name: bound.name, plan: bound.plan, planRevision: named.planRevision, preview: named.preview },
         uploads: { blend: blendUp, report: reportUp, views: viewUps, orbits: orbitUps },
         textures,
+        images,
         textureMaxBytes: TEXTURE_MAX_BYTES,
       });
     }

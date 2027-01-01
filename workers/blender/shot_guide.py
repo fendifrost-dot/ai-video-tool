@@ -86,9 +86,51 @@ def flat_plan(plan):
         if isinstance(spec, dict) and any(spec.get(field) is not None for field in S.TEXTURE_FIELDS):
             spec = {k: v for k, v in spec.items() if k not in S.TEXTURE_FIELDS}
             left_out.append(name)
+        elif isinstance(spec, dict) and spec.get("kind") == "image":
+            spec = {k: v for k, v in spec.items() if k not in ("asset_id", "mapping", "offset", "rotation", "roughness_asset_id", "normal_from_image")}
+            spec["kind"] = "plain"
+            left_out.append(name)
         materials[name] = spec
     out["materials"] = materials
+    # a guide draws no projected picture: the piece keeps its own material
+    def strip_project(nodes):
+        cleaned = []
+        for node in nodes or []:
+            if not isinstance(node, dict):
+                cleaned.append(node)
+                continue
+            node = dict(node)
+            node.pop("project", None)
+            if node.get("kind") == "group":
+                node["children"] = strip_project(node.get("children"))
+            elif node.get("kind") == "repeat" and isinstance(node.get("child"), dict):
+                node["child"] = strip_project([node["child"]])[0]
+            cleaned.append(node)
+        return cleaned
+    out["objects"] = strip_project(plan.get("objects"))
     return out, sorted(left_out)
+
+
+def resolve_marks(guide, plan):
+    """Fill a person's at and heading from a named mark of the set plan, when the person names one."""
+    marks = {m["name"]: m for m in (plan.get("marks") or []) if isinstance(m, dict) and isinstance(m.get("name"), str)}
+    people = []
+    for person in guide.get("people") or []:
+        if not isinstance(person, dict) or not person.get("mark"):
+            people.append(person)
+            continue
+        mark = marks.get(person["mark"])
+        if mark is None:
+            raise ValueError(f'{person.get("name")}: mark "{person["mark"]}" is not a mark of this set\'s plan')
+        filled = dict(person)
+        if filled.get("at") is None and filled.get("path") is None:
+            filled["at"] = list(mark["at"])
+        if filled.get("heading") is None:
+            filled["heading"] = float(mark["facing"])
+        people.append(filled)
+    out = dict(guide)
+    out["people"] = people
+    return out
 
 
 # ---- people ---------------------------------------------------------------------------------
@@ -450,6 +492,7 @@ def run(args):
         raise ValueError("the list of take folders is not a record of name to folder")
     nodes, instances = S.check_whole_plan(plan)
     frames, _count = GG.check_guide(guide)
+    guide = resolve_marks(guide, plan)
     # the set as this guide draws it: the plan, less the top-level objects the guide leaves out (none unless it asks)
     set_plan, left_objects = GG.plan_without(plan, GG.leave_out_of(guide))
     width, height = GG.size_of(guide)
