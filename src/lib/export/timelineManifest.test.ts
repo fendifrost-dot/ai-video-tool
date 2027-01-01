@@ -18,6 +18,7 @@ function project(): VideoProject {
     visual_style: "noir",
     color_palette: [],
     creative_exemplars: [],
+    default_blender_worker: null,
     aspect_ratio: "9:16",
     wardrobe_notes: null,
     lyrics: null,

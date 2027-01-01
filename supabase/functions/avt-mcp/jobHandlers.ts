@@ -114,6 +114,7 @@ async function submit(ctx: Ctx, args: Record<string, unknown>) {
       skill_version_id: plan.value.skill_version_id,
       effect_preset_id: plan.value.effect_preset_id,
       assigned_worker: plan.value.assigned_worker,
+      target_worker_id: plan.value.target_worker_id,
       input_asset_ids: plan.value.input_asset_ids,
       settings: plan.value.settings,
       progress: 0,

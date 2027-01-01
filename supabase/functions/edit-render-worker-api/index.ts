@@ -2,8 +2,10 @@
 //
 // The narrow door for the durable edit-render worker (workers/edit-render). The worker host holds only a
 // worker secret, never the service-role key. Actions:
-//   claim    → `kinds` (default ["edit"]) says which job kinds this worker can run. For the edit queue alone the
-//              claim is exactly as before. A PUT-BACK job (job_kind "putback": scripts/edit/body_only_swap.py run
+//   claim    → `kinds` (default ["edit"]) says which job kinds this worker can run. `workerId` is the id the
+//              worker sends (AVT_WORKER_ID). A job with target_worker_id is handed only to the claim whose
+//              workerId matches; a claim that sends no id never takes a targeted job. Untargeted jobs as before.
+//              For the edit queue alone the claim is exactly as before. A PUT-BACK job (job_kind "putback": scripts/edit/body_only_swap.py run
 //              unchanged by the worker, _shared/putback.ts) is handed only when (1) its settings are a known preset
 //              and nothing else, (2) its user is the owner of the worker that asks, and (3) its two input assets
 //              belong to that same user and project; the two files are signed here. Anything else fails the row.
@@ -68,6 +70,7 @@ import {
 import { acceptNativeReport, isNativeKind, locateNativeInput, nativeOutputPath, planNativeJob } from "../_shared/nativeJobs.ts";
 import { acceptPutbackRecord, claimKinds, isWholeFrameDress, planPutback, putbackInputItems, putbackNote, putbackOutputPath, swapBinding } from "../_shared/putback.ts";
 import { sameWorkerStillOwns } from "../_shared/renderClaim.ts";
+import { claimWorkerIdOf, workerMayClaim } from "../_shared/blenderTarget.ts";
 import { acceptSyncMeasurement, isTakeSync, storeSync, syncInputOf, takeSyncAssets, type SyncInput } from "../_shared/takeSync.ts";
 import {
   TAKE_MATTE_CAN,
@@ -232,6 +235,8 @@ serve(async (req) => {
   }
   // the worker row's own id is in the name a claimed job carries: two workers with one label are not one worker
   const workerId = `${worker.label}:${worker.id}:${String(body.workerId ?? "").slice(0, 80)}`;
+  // the id the worker itself sent (AVT_WORKER_ID). Empty when an older worker sent none: that claim never takes a targeted job
+  const claimId = claimWorkerIdOf(body.workerId);
 
   const failRow = async (id: string, why: string) => {
     await db.from("edit_renders").update({ status: "failed", error: why.slice(0, 2000), finished_at: new Date().toISOString() }).eq("id", id);
@@ -325,7 +330,10 @@ serve(async (req) => {
     // with an owner on record the claim itself takes only that user's rows (another user's row never leaves the
     // queue through this worker). Before SQL 20261120100000 that function is not there: the old claim is used and
     // the row is checked below.
-    let claimed = ownerId ? await db.rpc("claim_edit_render_kinds", { p_worker: workerId, p_kinds: kinds, p_owner: ownerId }) : null;
+    let claimed = ownerId ? await db.rpc("claim_edit_render_kinds", { p_worker: workerId, p_kinds: kinds, p_owner: ownerId, p_claim_id: claimId || null }) : null;
+    if (claimed?.error && /p_claim_id|claim_edit_render_kinds/.test(claimed.error.message ?? "") && /p_claim_id|could not find|does not exist|schema cache/i.test(claimed.error.message ?? "")) {
+      claimed = ownerId ? await db.rpc("claim_edit_render_kinds", { p_worker: workerId, p_kinds: kinds, p_owner: ownerId }) : null;
+    }
     if (!claimed || (claimed.error && /claim_edit_render_kinds/.test(claimed.error.message ?? ""))) {
       if (kinds.includes("edit")) claimed = await db.rpc("claim_edit_render", { p_worker: workerId });
       else return json(200, { ok: true, render: null, note: "the by-kind claim is not installed" });
@@ -334,6 +342,13 @@ serve(async (req) => {
     if (error) return json(500, { ok: false, error: "claim_failed", message: error.message });
     const row = Array.isArray(rows) ? rows[0] : null;
     if (!row) return json(200, { ok: true, render: null });
+    // Defense if this function is live before the claim SQL is: put a targeted job back rather than fail it
+    // on an older worker. A claim that sent no id never keeps a targeted job.
+    const rowSettings = row.settings && typeof row.settings === "object" && !Array.isArray(row.settings) ? row.settings as Record<string, unknown> : null;
+    if (!workerMayClaim(row.target_worker_id ?? rowSettings?.target_worker_id, claimId)) {
+      await db.from("edit_renders").update({ status: "queued", worker_id: null, claimed_at: null, heartbeat_at: null, started_at: null, error: null }).eq("id", row.id);
+      return json(200, { ok: true, render: null, note: "this job is pinned to another worker" });
+    }
     if (!serves(row.user_id)) {
       await failRow(row.id, "this worker does not run jobs for this account");
       if (isSubject3dBuild(row)) await failSubject(row, "this worker does not run jobs for this account");

@@ -49,6 +49,7 @@ import {
   validateMaskInOptions,
 } from "../_shared/maskIn.ts";
 import { MASK_IN_LIMIT, PLATE_TYPES } from "../_shared/maskInJob.ts";
+import { blenderWorkerIdOf } from "../_shared/blenderTarget.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LIST_MAX = 20;
@@ -159,6 +160,7 @@ export const MASK_IN_TOOLS = [
           type: "object",
           description: `Optional. { frame_map: ${PLATE_FRAME_MAPS.map((m) => `"${m}"`).join(" | ")} (only for a plate that is not ${MASK_IN_FPS} fps), take_frame_map: "index" (only for a take that is not ${MASK_IN_FPS} fps), finish: { ${Object.keys(MASK_IN_FINISH).join(", ")} }, matte_shapes: [{ op: "cut" | "add", polygon: [[x, y], ...], feather, frames: [first, last] }] (at most ${MASK_IN_SHAPES.most}; not tracked), relight: { normal_asset_id, base_colour_asset_id, crop_x, crop_y, take_focal_px, and optionally camera_frame, self_shade, head_box, ratio, face_level, saturation, bounce, rim, rim_px, sky_colour, sun_colour, bounce_colour }, match: true | false (take what is not given from the set's light record), occluder: { matte_asset_id, feather, dilate } (a grey matte video of the PLATE made by the take-matte job, white where an object of the plate stands in front of him; drawn over him; a test), note: text up to ${MASK_IN_LIMITS.noteChars} characters }. An unknown field is refused.`,
         },
+        target_worker_id: { type: "string", description: "Optional. Pin the mask-in to this worker id (AVT_WORKER_ID), for example gcp-l4-blender. Left out, the set or project default is used when one is set." },
       },
       required: ["project_id", "guide_id", "plate_asset_id"],
     },
@@ -329,7 +331,10 @@ export async function runMaskInTool(user: any, name: string, args: Record<string
     if (!plate.data) throw new Error(`The mask-in was not queued. The plate (plate_asset_id ${lower(plateId)}) was not found in this project. A plate is a video asset of this project: add the file to the project (avt_upload_asset, avt_file_asset), then name its id.`);
     const type = String((plate.data as Row).asset_type ?? "");
     if (!PLATE_TYPES.includes(type)) throw new Error(`The mask-in was not queued. The plate (plate_asset_id ${lower(plateId)}) is not a video asset (it is ${type || "an asset with no type"}). A plate is a video asset of this project.`);
-    const { data, error } = await user.rpc("queue_mask_in", { p_guide_id: guideId, p_plate_asset_id: plateId, p_options: recordOf(args.options) ?? {} });
+    const target = blenderWorkerIdOf(args.target_worker_id);
+    const rpcArgs: Record<string, unknown> = { p_guide_id: guideId, p_plate_asset_id: plateId, p_options: recordOf(args.options) ?? {} };
+    if (target) rpcArgs.p_target_worker_id = target;
+    const { data, error } = await user.rpc("queue_mask_in", rpcArgs);
     if (error) throw new Error(error.message);
     const jobId = typeof data === "string" ? data : null;
     if (!jobId) throw new Error("the mask-in was queued but no job id came back");

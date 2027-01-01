@@ -10,6 +10,7 @@
 import { GUIDE_DEFAULT_SIZE, GUIDE_FPS, GUIDE_INTERPOLATIONS, GUIDE_LIMITS, GUIDE_SIZES, GUIDE_VERSION, STAND_IN_POSES, guideVerdict, leaveOutOf, takeCardsOf, validateGuide } from "../_shared/shotGuide.ts";
 import { markOf, planMarks } from "../_shared/setPlan.ts";
 import { SUBJECT_3D_TAKE_TYPES } from "../_shared/subject3d.ts";
+import { blenderWorkerIdOf } from "../_shared/blenderTarget.ts";
 
 /** The asset types a take card's take and matte may be: the project's video assets (shotGuideJob.ts GUIDE_TAKE_TYPES). */
 const TAKE_TYPES: readonly string[] = SUBJECT_3D_TAKE_TYPES;
@@ -60,6 +61,7 @@ export const SHOT_GUIDE_TOOLS = [
       properties: {
         project_id: { type: "string" },
         guide_id: { type: "string", description: "The guide to render, from shot_guide_save or shot_guide_get." },
+        target_worker_id: { type: "string", description: "Optional. Pin the render to this worker id (AVT_WORKER_ID), for example gcp-l4-blender. Left out, the set or project default is used when one is set." },
       },
       required: ["project_id", "guide_id"],
     },
@@ -246,7 +248,10 @@ export async function runShotGuideTool(user: any, name: string, args: Record<str
     if (found.error) throw new Error(found.error.message);
     const guide = (found.data ?? null) as Row | null;
     if (!guide) throw new Error("shot guide not found in this project");
-    const { data, error } = await user.rpc("queue_shot_guide", { p_guide_id: guideId });
+    const target = blenderWorkerIdOf(args.target_worker_id);
+    const rpcArgs: Record<string, unknown> = { p_guide_id: guideId };
+    if (target) rpcArgs.p_target_worker_id = target;
+    const { data, error } = await user.rpc("queue_shot_guide", rpcArgs);
     if (error) throw new Error(error.message);
     const jobId = typeof data === "string" ? data : null;
     if (!jobId) throw new Error("the render was queued but no job id came back");
