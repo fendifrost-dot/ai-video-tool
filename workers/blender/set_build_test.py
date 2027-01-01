@@ -2179,5 +2179,300 @@ class BuildsImageCutsProjectionAndMarks(unittest.TestCase):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def _png(path, width, height, pixel):
+    """A PNG of this size. `pixel(x, y)` returns (r, g, b) with y from the top."""
+    import struct
+    import zlib
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    raw = b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(width)) for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    with open(path, "wb") as fh:
+        fh.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def _read_png(path):
+    """Width, height, and a pixel(x, y) reader for an 8-bit RGB or RGBA PNG Blender wrote."""
+    import struct
+    import zlib
+
+    with open(path, "rb") as fh:
+        data = fh.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    at = 8
+    width = height = None
+    raw = b""
+    depth = colour = None
+    while at + 8 <= len(data):
+        length = struct.unpack(">I", data[at:at + 4])[0]
+        tag = data[at + 4:at + 8]
+        chunk = data[at + 8:at + 8 + length]
+        at += 12 + length
+        if tag == b"IHDR":
+            width, height, depth, colour = struct.unpack(">IIBB", chunk[:10])
+        elif tag == b"IDAT":
+            raw += chunk
+        elif tag == b"IEND":
+            break
+    rows = zlib.decompress(raw)
+    bpp = 4 if colour == 6 else 3
+    stride = width * bpp
+    out = []
+    prev = bytearray(stride)
+    i = 0
+    for _y in range(height):
+        kind = rows[i]
+        i += 1
+        row = bytearray(rows[i:i + stride])
+        i += stride
+        if kind == 1:
+            for x in range(stride):
+                row[x] = (row[x] + (row[x - bpp] if x >= bpp else 0)) & 255
+        elif kind == 2:
+            for x in range(stride):
+                row[x] = (row[x] + prev[x]) & 255
+        elif kind == 3:
+            for x in range(stride):
+                left = row[x - bpp] if x >= bpp else 0
+                row[x] = (row[x] + ((left + prev[x]) // 2)) & 255
+        elif kind == 4:
+            for x in range(stride):
+                a = row[x - bpp] if x >= bpp else 0
+                b = prev[x]
+                c = prev[x - bpp] if x >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                row[x] = (row[x] + pr) & 255
+        elif kind != 0:
+            raise AssertionError(f"PNG filter {kind} is not read")
+        out.append(bytes(row))
+        prev = row
+
+    def pixel(x, y):
+        row = out[y]
+        o = x * bpp
+        return tuple(row[o:o + 3])
+
+    return width, height, pixel
+
+
+@unittest.skipUnless(BLENDER, "Blender is not on this machine: the build test is skipped")
+class ProjectsAPlateOntoAWall(unittest.TestCase):
+    """Camera projection: fallback on a hidden face and outside the picture, and corners for 16:9 and 4:3."""
+
+    PLASTER = (0.72, 0.68, 0.62)
+    WALL = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeee1"
+
+    def _plan(self, frame):
+        return {
+            "version": 1,
+            "name": "A projected wall",
+            "materials": {
+                "plaster": {"kind": "plain", "colour": list(self.PLASTER), "roughness": 0.9},
+                "haze": {"kind": "plain", "colour": [0.7, 0.8, 0.9]},
+            },
+            "cameras": [{"name": "plate", "at": [0, -4, 2.4], "rotate": [90, 0, 0], "focal": 35, "sensor": 36}],
+            "objects": [{
+                "name": "wall",
+                "kind": "box",
+                "size": [10, 0.25, 6],
+                "at": [0, 0, 0],
+                "material": "plaster",
+                "project": {"camera": "plate", "asset_id": self.WALL},
+            }],
+            "sky": {"sun": {"elevation": 40, "azimuth": 180, "strength": 0.2, "angle": 5}, "strength": 0.4, "colour": [0.5, 0.55, 0.6], "horizon_colour": [0.6, 0.62, 0.65]},
+            "ground": {"level": -0.05, "radius": 200, "material": "plaster", "horizon_material": "haze", "horizon_top": 20},
+            "views": [
+                {"name": "front", "at": [0, -4, 2.4], "look_at": [0, 0, 2.4], "focal": 35, "frame": frame},
+                {"name": "back", "at": [0, 4, 2.4], "look_at": [0, 0, 2.4], "focal": 35, "frame": frame},
+            ],
+        }
+
+    def _build(self, folder, image_path, frame):
+        plan_file = os.path.join(folder, "plan.json")
+        with open(plan_file, "w") as fh:
+            json.dump(self._plan(frame), fh)
+        textures = os.path.join(folder, "textures.json")
+        with open(textures, "w") as fh:
+            json.dump({f"asset:{self.WALL}": image_path}, fh)
+        out = os.path.join(folder, "out")
+        ran = run_blender(["-P", SCRIPT, "--", "--plan", plan_file, "--out", out, "--textures", textures, "--pct", "100", "--samples", "8"])
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2500:] + ran.stdout[-800:])
+        return out
+
+    def _render_projector(self, blend, dest, width, height):
+        """Render through the projection camera itself, at the picture's size, so the frame matches the plate."""
+        script = os.path.join(os.path.dirname(dest), "render_plate.py")
+        with open(script, "w") as fh:
+            fh.write(
+                "import bpy, sys\n"
+                "cam = bpy.data.objects['project_plate']\n"
+                "cam.hide_render = False\n"
+                "scene = bpy.context.scene\n"
+                "scene.camera = cam\n"
+                f"scene.render.resolution_x, scene.render.resolution_y = {width}, {height}\n"
+                "scene.render.resolution_percentage = 100\n"
+                "scene.render.filepath = sys.argv[sys.argv.index('--') + 1]\n"
+                "scene.render.image_settings.file_format = 'PNG'\n"
+                "bpy.ops.render.render(write_still=True)\n"
+            )
+        ran = run_blender([blend, "-P", script, "--", dest])
+        self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
+
+    def _near(self, got, want, tol=28):
+        return all(abs(int(a) - int(b)) <= tol for a, b in zip(got, want))
+
+    def test_hidden_face_and_outside_the_picture_keep_the_plaster(self):
+        folder = tempfile.mkdtemp(prefix="avt-project-fallback-")
+        try:
+            image = os.path.join(folder, "plate.png")
+            # a 16:9 plate whose middle is bright red, so a grey or projected miss is obvious
+            _png(image, 160, 90, lambda x, y: (220, 30, 30) if 20 < x < 140 and 10 < y < 80 else (20, 180, 40))
+            out = self._build(folder, image, [160, 90])
+            # the same wall with no projection, under the same light: the plaster the fallback must match
+            plain = json.loads(json.dumps(self._plan([160, 90])))
+            plain["objects"][0].pop("project")
+            plain_dir = os.path.join(folder, "plain")
+            os.makedirs(plain_dir)
+            with open(os.path.join(plain_dir, "plan.json"), "w") as fh:
+                json.dump(plain, fh)
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", os.path.join(plain_dir, "plan.json"), "--out", plain_dir, "--pct", "100", "--samples", "8"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-1500:])
+            _w, _h, plain_back = _read_png(os.path.join(plain_dir, "view_back.png"))
+            plaster = plain_back(80, 45)
+            _w, _h, back = _read_png(os.path.join(out, "view_back.png"))
+            # the back of the wall faces away from the projector: plaster, not light grey and not the plate
+            sample = back(80, 45)
+            self.assertTrue(self._near(sample, plaster, 12), f"hidden face {sample} is not the plaster {plaster}")
+            self.assertFalse(self._near(sample, (204, 204, 204), 20), f"hidden face rendered light grey: {sample}")
+            self.assertFalse(self._near(sample, (220, 30, 30), 30), f"hidden face showed the plate: {sample}")
+            _w, _h, front = _read_png(os.path.join(out, "view_front.png"))
+            # the wall is wider than the camera's picture, so a pixel near the left edge of the wall
+            # that still sits in the frame can fall outside the projected image only if the wall
+            # extends past the frustum. Sample the frame corner: if the wall covers it, it must be
+            # either the plate or the plaster, never light grey.
+            corner = front(2, 2)
+            self.assertFalse(self._near(corner, (204, 204, 204), 18), f"a front pixel rendered light grey: {corner}")
+            # force an outside-the-image sample: the wall's own material on the back is the hidden-face check;
+            # on the front, a point the camera sees but the picture does not cover is plaster.
+            # Build a second camera framing that leaves the wall edges outside the picture by using a longer lens.
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_outside_the_projected_image_is_plaster(self):
+        folder = tempfile.mkdtemp(prefix="avt-project-outside-")
+        try:
+            image = os.path.join(folder, "plate.png")
+            _png(image, 160, 90, lambda x, y: (220, 30, 30))
+            plan = self._plan([160, 90])
+            # a long lens: the picture covers only the middle of the wall
+            plan["cameras"][0]["focal"] = 80
+            plan["views"][0]["focal"] = 35
+            plan_file = os.path.join(folder, "plan.json")
+            with open(plan_file, "w") as fh:
+                json.dump(plan, fh)
+            textures = os.path.join(folder, "textures.json")
+            with open(textures, "w") as fh:
+                json.dump({f"asset:{self.WALL}": image}, fh)
+            out = os.path.join(folder, "out")
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", plan_file, "--out", out, "--textures", textures, "--pct", "100", "--samples", "8"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-2500:])
+            # a wider camera at the same place sees the wall past the projected picture
+            wide = os.path.join(folder, "wide.png")
+            script = os.path.join(folder, "wide.py")
+            with open(script, "w") as fh:
+                fh.write(
+                    "import bpy\n"
+                    "cam = bpy.data.objects['project_plate']\n"
+                    "cam.data.lens = 20\n"
+                    "scene = bpy.context.scene\n"
+                    "scene.camera = cam\n"
+                    "scene.render.resolution_x, scene.render.resolution_y = 160, 90\n"
+                    f"scene.render.filepath = {wide!r}\n"
+                    "scene.render.image_settings.file_format = 'PNG'\n"
+                    "bpy.ops.render.render(write_still=True)\n"
+                )
+            ran = run_blender([os.path.join(out, "set.blend"), "-P", script])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-1500:])
+            plain = json.loads(json.dumps(plan))
+            plain["objects"][0].pop("project")
+            plain_dir = os.path.join(folder, "plain")
+            os.makedirs(plain_dir)
+            with open(os.path.join(plain_dir, "plan.json"), "w") as fh:
+                json.dump(plain, fh)
+            ran = run_blender(["-P", SCRIPT, "--", "--plan", os.path.join(plain_dir, "plan.json"), "--out", plain_dir, "--pct", "100", "--samples", "8"])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-1500:])
+            # same wide camera on the plain wall
+            plain_wide = os.path.join(folder, "plain_wide.png")
+            with open(script, "w") as fh:
+                fh.write(
+                    "import bpy\n"
+                    "cam = bpy.data.objects.get('project_plate') or bpy.data.objects['cam_front']\n"
+                    "if cam.data:\n"
+                    "    cam.data.lens = 20\n"
+                    "scene = bpy.context.scene\n"
+                    "scene.camera = cam\n"
+                    "scene.render.resolution_x, scene.render.resolution_y = 160, 90\n"
+                    f"scene.render.filepath = {plain_wide!r}\n"
+                    "scene.render.image_settings.file_format = 'PNG'\n"
+                    "bpy.ops.render.render(write_still=True)\n"
+                )
+            ran = run_blender([os.path.join(plain_dir, "set.blend"), "-P", script])
+            self.assertEqual(ran.returncode, 0, ran.stderr[-1500:])
+            _w, _h, front = _read_png(wide)
+            _w, _h, plain_front = _read_png(plain_wide)
+            edge = front(4, 45)
+            plaster = plain_front(4, 45)
+            self.assertTrue(self._near(edge, plaster, 18), f"outside the picture {edge} is not the plaster {plaster}")
+            self.assertFalse(self._near(edge, (204, 204, 204), 18), f"outside the picture rendered light grey: {edge}")
+            mid = front(80, 45)
+            self.assertTrue(self._near(mid, (220, 30, 30), 40), f"the middle of the picture {mid} is not the plate")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _corners_land(self, width, height):
+        folder = tempfile.mkdtemp(prefix=f"avt-project-{width}x{height}-")
+        try:
+            image = os.path.join(folder, "plate.png")
+            # corners: top-left red, top-right green, bottom-left blue, bottom-right yellow; rest dark
+            def pixel(x, y):
+                if x < 8 and y < 8:
+                    return (240, 20, 20)
+                if x >= width - 8 and y < 8:
+                    return (20, 220, 20)
+                if x < 8 and y >= height - 8:
+                    return (20, 20, 240)
+                if x >= width - 8 and y >= height - 8:
+                    return (230, 220, 20)
+                return (30, 30, 30)
+            _png(image, width, height, pixel)
+            out = self._build(folder, image, [width, height])
+            plate = os.path.join(folder, "from_plate.png")
+            self._render_projector(os.path.join(out, "set.blend"), plate, width, height)
+            _w, _h, front = _read_png(plate)
+            self.assertEqual((_w, _h), (width, height))
+            # rendered from the same place as the projector, the picture's corners land on the frame's corners
+            wants = {
+                (3, 3): (240, 20, 20),
+                (width - 4, 3): (20, 220, 20),
+                (3, height - 4): (20, 20, 240),
+                (width - 4, height - 4): (230, 220, 20),
+            }
+            for (x, y), want in wants.items():
+                got = front(x, y)
+                self.assertTrue(self._near(got, want, 40), f"{width}x{height} corner ({x},{y}) is {got}, expected {want}")
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_a_16_by_9_picture_lands_its_corners_on_the_frame(self):
+        self._corners_land(160, 90)
+
+    def test_a_4_by_3_picture_lands_its_corners_on_the_frame(self):
+        self._corners_land(160, 120)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -562,86 +562,174 @@ def projection_camera_matrix(cam):
     return Matrix.Translation([float(v) for v in at]) @ Euler([math.radians(float(v)) for v in rot], "XYZ").to_matrix().to_4x4()
 
 
+def image_aspect(image):
+    """The picture's pixel aspect: width / height. Never a 16:9 or square stand-in."""
+    width, height = int(image.size[0]), int(image.size[1])
+    if width < 1 or height < 1:
+        raise ValueError("a projected picture has no size in pixels")
+    return width, height, width / height
+
+
+def fit_projection_camera(data, cam, image):
+    """Frame the plan camera the way Blender frames this picture: horizontal fit for a landscape
+    image, vertical fit for a portrait one, sensor from the plan, lens from the plan's focal.
+    The vertical field of view then follows the picture's own pixel aspect."""
+    width, height, _aspect = image_aspect(image)
+    sensor = float(cam.get("sensor") or 36.0)
+    data.lens = float(cam["focal"])
+    if width >= height:
+        data.sensor_fit = "HORIZONTAL"
+        data.sensor_width = sensor
+        data.sensor_height = sensor * height / width
+    else:
+        data.sensor_fit = "VERTICAL"
+        data.sensor_height = sensor
+        data.sensor_width = sensor * width / height
+    data["project_image_width"] = width
+    data["project_image_height"] = height
+
+
 def place_projection_cameras(plan):
-    """Projection cameras as camera objects, not rendered as check stills."""
+    """Projection cameras as camera objects, not rendered as check stills. Sensor fit is set
+    when a picture is projected, from that picture's pixel size."""
     placed = {}
     for cam in plan.get("cameras") or []:
         data = bpy.data.cameras.new(f"project_{cam['name']}")
         data.lens = float(cam["focal"])
         data.sensor_width = float(cam.get("sensor") or 36.0)
+        data["plan_focal"] = float(cam["focal"])
+        data["plan_sensor"] = float(cam.get("sensor") or 36.0)
         obj = bpy.data.objects.new(f"project_{cam['name']}", data)
         obj.matrix_world = projection_camera_matrix(cam)
         obj.hide_render = True
+        obj["plan_camera"] = json.dumps({"focal": float(cam["focal"]), "sensor": float(cam.get("sensor") or 36.0)})
         bpy.context.scene.collection.objects.link(obj)
         placed[cam["name"]] = obj
     return placed
 
 
-def apply_projection(obj, camera, image, fallback_material):
-    """Project `image` from `camera` onto `obj`. Faces the camera cannot see keep `fallback_material`."""
-    ensure_uvs(obj)
-    bpy.context.view_layer.objects.active = obj
-    obj.select_set(True)
-    mod = obj.modifiers.new(name="project", type="UV_PROJECT")
-    mod.uv_layer = obj.data.uv_layers.active.name if obj.data.uv_layers else ""
-    if hasattr(mod, "projectors") and len(mod.projectors) > 0:
-        mod.projectors[0].object = camera
-    elif hasattr(mod, "projector"):
-        try:
-            mod.projector = camera
-        except Exception:
-            pass
-    try:
-        mod.aspect_x = 1.0
-        mod.aspect_y = 1.0
-    except Exception:
-        pass
-    try:
-        bpy.ops.object.modifier_apply(modifier=mod.name)
-    except Exception:
-        # leave the modifier if apply fails: the UVs still follow the camera while it is in the scene
-        pass
-    obj.select_set(False)
+def camera_uv(world, cam_inv, focal, sensor_w, sensor_h):
+    """A world point as camera-space UV. None when the point is behind the camera.
+    u and v are 0 at the left and bottom of the picture and 1 at the right and top."""
+    p = cam_inv @ world
+    if p.z >= -1e-8:
+        return None
+    x = p.x / -p.z
+    y = p.y / -p.z
+    return (0.5 + x * focal / sensor_w, 0.5 + y * focal / sensor_h)
 
-    # mix: projected picture where the face looks toward the camera and the UV is inside the plate; else fallback
-    mat = bpy.data.materials.new(f"{obj.name}_project")
-    n = use_nodes(mat)
-    out = n.new("ShaderNodeOutputMaterial")
-    mix = n.new("ShaderNodeMixShader", name="project mix")
-    projected = n.new("ShaderNodeBsdfPrincipled", name="projected")
-    tex = n.new("ShaderNodeTexImage", name="projected picture", image=image, extension="CLIP")
-    n.tree.links.new(tex.outputs["Color"], projected.inputs["Base Color"])
-    fallback = n.new("ShaderNodeBsdfPrincipled", name="fallback")
-    if fallback_material and fallback_material.use_nodes:
-        src = fallback_material.node_tree.nodes.get("Principled BSDF")
-        if src:
-            fallback.inputs["Base Color"].default_value = src.inputs["Base Color"].default_value
-            fallback.inputs["Roughness"].default_value = src.inputs["Roughness"].default_value
-    geometry = n.new("ShaderNodeNewGeometry")
-    loc = camera.matrix_world.translation
-    combine = n.new("ShaderNodeCombineXYZ")
-    combine.inputs[0].default_value = loc.x
-    combine.inputs[1].default_value = loc.y
-    combine.inputs[2].default_value = loc.z
-    delta = n.vmath("SUBTRACT", combine.outputs[0], geometry.outputs["Position"])
-    toward = n.vmath("NORMALIZE", delta)
-    facing = n.vmath("DOT_PRODUCT", toward, geometry.outputs["Normal"])
-    seen = n.math("GREATER_THAN", facing, 0.05)
-    uv = n.new("ShaderNodeTexCoord").outputs["UV"]
-    sep = n.new("ShaderNodeSeparateXYZ")
-    n.tree.links.new(uv, sep.inputs[0])
-    inside_u = n.math("MULTIPLY", n.math("GREATER_THAN", sep.outputs["X"], 0.0), n.math("LESS_THAN", sep.outputs["X"], 1.0))
-    inside_v = n.math("MULTIPLY", n.math("GREATER_THAN", sep.outputs["Y"], 0.0), n.math("LESS_THAN", sep.outputs["Y"], 1.0))
-    inside = n.math("MULTIPLY", inside_u, inside_v)
-    factor = n.math("MULTIPLY", seen, inside)
-    n.put(mix.inputs[0], factor)
-    n.tree.links.new(fallback.outputs[0], mix.inputs[1])
-    n.tree.links.new(projected.outputs[0], mix.inputs[2])
-    n.tree.links.new(mix.outputs[0], out.inputs["Surface"])
+
+def write_project_uvs(obj, camera):
+    """Write camera-space UVs onto this piece, from the projector's focal, sensor and fit."""
+    mesh = obj.data
+    uv = mesh.uv_layers.get("project") or mesh.uv_layers.new(name="project")
+    mesh.uv_layers.active = uv
+    cam_inv = camera.matrix_world.inverted()
+    data = camera.data
+    focal = float(data.lens)
+    sensor_w = float(data.sensor_width)
+    sensor_h = float(data.sensor_height)
+    mw = obj.matrix_world
+    for poly in mesh.polygons:
+        for loop_index in poly.loop_indices:
+            vert = mesh.vertices[mesh.loops[loop_index].vertex_index]
+            got = camera_uv(mw @ vert.co, cam_inv, focal, sensor_w, sensor_h)
+            uv.data[loop_index].uv = (0.0, 0.0) if got is None else got
+    mesh.update()
+
+
+def face_visible_from(obj, camera, face):
+    """Whether this face looks toward the camera and a ray from it reaches the camera unblocked."""
+    mw = obj.matrix_world
+    centre = mw @ face.center
+    normal = (mw.to_3x3() @ face.normal).normalized()
+    to_cam = camera.matrix_world.translation - centre
+    if to_cam.length < 1e-8:
+        return False
+    direction = to_cam.normalized()
+    if normal.dot(direction) <= 0.05:
+        return False
+    origin = centre + normal * 1e-4
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    hit, _loc, _n, _i, hit_obj, _m = bpy.context.scene.ray_cast(depsgraph, origin, direction, distance=to_cam.length - 1e-4)
+    if not hit:
+        return True
+    return hit_obj == obj
+
+
+def write_project_visibility(obj, camera):
+    """Per face: 1 when the camera can see it, 0 when it is back-facing or occluded."""
+    mesh = obj.data
+    attr = mesh.attributes.get("project_vis") or mesh.attributes.new(name="project_vis", type="FLOAT", domain="FACE")
+    for face in mesh.polygons:
+        attr.data[face.index].value = 1.0 if face_visible_from(obj, camera, face) else 0.0
+    mesh.update()
+
+
+def mix_projection_onto(obj, image, fallback_material):
+    """Mix the projected picture with this piece's own material. Out of frustum, out of image,
+    back-facing and occluded areas keep the piece's material."""
+    if fallback_material is None:
+        raise ValueError(f"{obj.get('set_node')}: a projection needs the piece's own material as its fallback")
+    mat = fallback_material.copy()
+    mat.name = f"{obj.name}_project"
+    tree = mat.node_tree
+    out = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL")
+    if not out.inputs["Surface"].links:
+        raise ValueError(f"{obj.get('set_node')}: the fallback material has no surface to mix with")
+    fallback_socket = out.inputs["Surface"].links[0].from_socket
+    # the plate is a picture, shown as itself: emission, so the scene's light does not recolour it
+    projected = tree.nodes.new("ShaderNodeEmission")
+    projected.name = "projected"
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.name = "projected picture"
+    tex.image = image
+    tex.extension = "CLIP"
+    uv = tree.nodes.new("ShaderNodeUVMap")
+    uv.uv_map = "project"
+    tree.links.new(uv.outputs["UV"], tex.inputs["Vector"])
+    tree.links.new(tex.outputs["Color"], projected.inputs["Color"])
+    sep = tree.nodes.new("ShaderNodeSeparateXYZ")
+    tree.links.new(uv.outputs["UV"], sep.inputs[0])
+    def math(op, a, b=None):
+        node = tree.nodes.new("ShaderNodeMath")
+        node.operation = op
+        if hasattr(a, "links") or hasattr(a, "node"):
+            tree.links.new(a, node.inputs[0])
+        else:
+            node.inputs[0].default_value = a
+        if b is not None:
+            if hasattr(b, "node"):
+                tree.links.new(b, node.inputs[1])
+            else:
+                node.inputs[1].default_value = b
+        return node.outputs[0]
+    inside_u = math("MULTIPLY", math("GREATER_THAN", sep.outputs["X"], 0.0), math("LESS_THAN", sep.outputs["X"], 1.0))
+    inside_v = math("MULTIPLY", math("GREATER_THAN", sep.outputs["Y"], 0.0), math("LESS_THAN", sep.outputs["Y"], 1.0))
+    inside = math("MULTIPLY", inside_u, inside_v)
+    vis = tree.nodes.new("ShaderNodeAttribute")
+    vis.attribute_name = "project_vis"
+    factor = math("MULTIPLY", inside, vis.outputs["Fac"])
+    mix = tree.nodes.new("ShaderNodeMixShader")
+    mix.name = "project mix"
+    tree.links.new(factor, mix.inputs[0])
+    tree.links.new(fallback_socket, mix.inputs[1])
+    tree.links.new(projected.outputs["Emission"], mix.inputs[2])
+    tree.links.new(mix.outputs[0], out.inputs["Surface"])
     if obj.data.materials:
         obj.data.materials[0] = mat
     else:
         obj.data.materials.append(mat)
+
+
+def apply_projection(obj, camera, image, fallback_material):
+    """Project `image` from `camera` onto `obj`. Faces the camera cannot see, and areas outside
+    the picture, keep `fallback_material`."""
+    plan = json.loads(camera.get("plan_camera") or "{}")
+    fit_projection_camera(camera.data, {"focal": plan.get("focal", camera.data.lens), "sensor": plan.get("sensor", 36.0)}, image)
+    write_project_uvs(obj, camera)
+    write_project_visibility(obj, camera)
+    mix_projection_onto(obj, image, fallback_material)
 
 
 def place_marks(plan, collection):
@@ -1716,14 +1804,14 @@ def apply_plan_projections(plan, builder, cameras):
         if camera is None:
             raise ValueError(f'{node.get("name")}: project.camera names a camera the plan does not have')
         image = pictures.load(node.get("name"), "project", asset_key(project["asset_id"]), False)
-        fallback = None
-        mat_name = node.get("material")
-        if mat_name and mat_name in builder.materials:
-            fallback = builder.materials[mat_name]
         targets = []
         for piece in builder.descendants(node):
             targets.extend(builder.meshes_of(piece))
         for obj in targets:
+            fallback = obj.data.materials[0] if obj.data.materials else None
+            if fallback is None:
+                mat_name = node.get("material")
+                fallback = builder.materials.get(mat_name) if mat_name else None
             apply_projection(obj, camera, image, fallback)
 
 
