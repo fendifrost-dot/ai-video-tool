@@ -150,7 +150,7 @@ export const TABLE_NOTES: Record<string, string> = {
   skill_method_audits: "a second agent's comparison of a skill draft to the recorded job settings. The author cannot write this. Read only here; avt_skill_audit_record writes it",
   skill_method_approvals: "Fendi's approval of one audited skill version, or a designated approver quoting his words. The author cannot write this. A designated approver may approve a version they audited",
   provider_jobs: "every generation job: status, request/response payloads, cost, result_asset_id",
-  generation_model_choices: "the model Fendi confirmed for a project or a shot, with his words and the time, or an in-app confirm by the owner. Read only here; avt_model_choice_record writes it. A paid generation is refused until the call uses one of these.",
+  generation_model_choices: "the model Fendi confirmed for a project, a shot, or one cut of a shot, with his words and the time, or an in-app confirm by the owner. A row may name section, cut_key, backup_model and status (active, hold, superseded). Read only here; avt_model_choice_record writes it. A paid generation is refused until the call uses one of these. A shot with per-cut rows needs cut_key.",
   shot_specs: "derived per-cut shot spec. Rebuilt on avt_shot_spec_get from the shot list, continuity, sets, guides, treatment, rules, notes, skills and owner corrections. Read only here. Generation must pass id and spec_hash.",
   shot_spec_corrections: "owner corrections on a derived shot spec. Later timestamps win. Written by avt_shot_spec_correct.",
   shot_spec_reviews: "pass/fail of a render against a shot spec checklist. Written by avt_shot_spec_check. A take cannot be approved without a passing row.",
@@ -1349,16 +1349,21 @@ export const TOOLS = [
   },
   {
     name: "avt_model_choice_get",
-    description: "The models Fendi has confirmed for a project, and for one shot when shot_id is sent. Read only. $0. Also lists the models AVT can call today. That list is not an approval: a paid call is allowed only when its model is one of the confirmed rows. If choices is empty, ask Fendi which model to use before any generation. Do not pick one and send it.",
+    description: "The models Fendi has confirmed for a project, and for one shot when shot_id is sent. Pass cut_key and section to narrow to one cut. Read only. $0. Also lists the models AVT can call today. That list is not an approval: a paid call is allowed only when its model is one of the confirmed rows. A shot with per-cut choices needs cut_key on the paid call. A backup_model is not approved to run until it has its own record. A hold refuses that cut. If choices is empty, ask Fendi which model to use before any generation. Do not pick one and send it.",
     inputSchema: {
       type: "object",
-      properties: { project_id: { type: "string" }, shot_id: { type: "string" } },
+      properties: {
+        project_id: { type: "string" },
+        shot_id: { type: "string" },
+        cut_key: { type: "string" },
+        section: { type: "string" },
+      },
       required: ["project_id"],
     },
   },
   {
     name: "avt_model_choice_record",
-    description: "Record the model Fendi chose for a project, or for one shot. An agent can do this only with fendi_words (his exact words) and instructed_at (when he said them). An agent cannot confirm on its own say-so. Fendi confirms in the app without this tool. model is the id the paid call will send (veo-3.1-generate-001, veo-3.1-fast-generate-001, gemini-nano-banana-2.1, seedance-2.5-reference, …). job_kind is still or motion, or omit it to cover every call that uses this model. supersede true retires the other active choice for the same project, shot and job_kind. Does not generate. $0. Audited by the row itself.",
+    description: "Record the model Fendi chose for a project, one shot, or one cut of a shot. An agent can do this only with fendi_words (his exact words) and instructed_at (when he said them). An agent cannot confirm on its own say-so. Fendi confirms in the app without this tool. model is the id the paid call will send (veo-3.1-generate-001, veo-3.1-fast-generate-001, gemini-nano-banana-2.1, seedance-2.5-reference, …). job_kind is still or motion, or omit it to cover every call that uses this model. section, cut_key, cut_version and backup_model are optional. status is active or hold; hold refuses a paid call for that cut. A backup is not approved to run until it is recorded as its own row. supersede true retires the other current choice for the same project, shot, cut_key and job_kind. Does not generate. $0. Audited by the row itself.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1369,6 +1374,11 @@ export const TOOLS = [
         fendi_words: { type: "string" },
         instructed_at: { type: "string", description: "ISO time he named the model." },
         supersede: { type: "boolean" },
+        section: { type: "string" },
+        cut_key: { type: "string" },
+        cut_version: { type: "string" },
+        backup_model: { type: "string" },
+        status: { type: "string", description: "active or hold. Omit for active." },
       },
       required: ["project_id", "model", "fendi_words", "instructed_at"],
     },

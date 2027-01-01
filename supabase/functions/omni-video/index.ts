@@ -39,6 +39,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
 import {
   blockUnconfirmedModel,
+  cutKeyFromBody,
   decideModelChoice,
   loadActiveModelChoices,
 } from "../_shared/modelChoice.ts";
@@ -323,6 +324,7 @@ Deno.serve(async (req) => {
     jobKind: "motion" as const,
     dryRun: false,
     estimatedUsd: plan.estimatedUsd,
+    cutKey: cutKeyFromBody(raw as Record<string, unknown>),
   };
 
   {

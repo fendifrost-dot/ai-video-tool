@@ -34,7 +34,7 @@ import { callerMayReadAny, refusalResponse } from "../_shared/storageAccess.ts";
 import { composeConstraintsFirst, lookSpecificationText, orderLookReferences, resolveReferencePolicy, type ReferencePolicy } from "../_shared/lookReferences.ts";
 import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callControlCenter, controlCenterConfig, type ControlCenterConfig } from "../_shared/controlCenterClient.ts";
-import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockUnconfirmedModel, cutKeyFromBody } from "../_shared/modelChoice.ts";
 import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { buildRunwayVideoEditRequest } from "./contract.ts";
 
@@ -450,6 +450,7 @@ async function handleRequest(req: Request): Promise<Response> {
       jobKind: "motion",
       dryRun: false,
       estimatedUsd: estimatedCostUsd,
+      cutKey: cutKeyFromBody(body as unknown as Record<string, unknown>),
     });
     if (blocked) return json(blocked.status, blocked.body);
   }
