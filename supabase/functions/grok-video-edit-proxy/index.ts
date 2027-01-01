@@ -17,7 +17,7 @@ import {
   redactSignedUrls,
 } from "../_shared/grokVideoEditRequest.ts";
 import { resolveXaiApiKey, xaiKeyMissingMessage } from "../_shared/xaiApiKey.ts";
-import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockUnconfirmedModel, cutKeyFromBody } from "../_shared/modelChoice.ts";
 import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
@@ -435,6 +435,7 @@ serve(async (req) => {
       jobKind: "motion",
       dryRun: false,
       estimatedUsd: plan.estimatedCostUsd,
+      cutKey: cutKeyFromBody(body as unknown as Record<string, unknown>),
     });
     if (blocked) return json(blocked.status, blocked.body);
   }

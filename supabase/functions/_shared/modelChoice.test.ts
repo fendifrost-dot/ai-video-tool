@@ -24,6 +24,7 @@ function call(over: Partial<GenerationCall> = {}): GenerationCall {
     jobKind: "motion",
     dryRun: false,
     estimatedUsd: 4,
+    cutKey: null,
     ...over,
   };
 }
@@ -81,6 +82,27 @@ describe("the model is confirmed per job, not hard-wired", () => {
     expect(recorded.ok).toBe(true);
     const owner = planModelChoiceRecord({ actor: "owner", model: "gemini-nano-banana-2.1", jobKind: "still", fendiWords: null, instructedAt: null });
     expect(owner.ok).toBe(true);
+    const cut = planModelChoiceRecord({
+      actor: "agent",
+      model: "seedance-2.5-reference",
+      jobKind: "motion",
+      fendiWords: "Use Seedance on cut 02.",
+      instructedAt: "2027-01-01T08:07:00Z",
+      shotId: shot,
+      cutKey: "02",
+      section: "Verse 1",
+      backupModel: "kling-4.0-i2v",
+      status: "active",
+    });
+    expect(cut.ok).toBe(true);
+    expect(planModelChoiceRecord({
+      actor: "agent",
+      model: "seedance-2.5-reference",
+      jobKind: "motion",
+      fendiWords: "Use Seedance on cut 02.",
+      instructedAt: "2027-01-01T08:07:00Z",
+      cutKey: "02",
+    }).ok).toBe(false);
   });
 
   it("reads the model and the project off a provider proxy body, and skips a poll", () => {
@@ -94,6 +116,7 @@ describe("the model is confirmed per job, not hard-wired", () => {
     expect(parsed.projectId).toBe(project);
     expect(parsed.shotId).toBe(shot);
     expect(generationCallIsGated(generationCallFromProxy("video-providers-job-result", {}))).toBe(false);
+    expect(generationCallFromProxy("video-providers-higgsfield-model", { cut_key: "02" }).cutKey).toBe("02");
   });
 
   it("reads a confirmation from the thenable a supabase query builder returns", async () => {
@@ -131,6 +154,60 @@ describe("the model is confirmed per job, not hard-wired", () => {
     };
     expect(await blockUnconfirmedModel(db, call({ dryRun: true }))).toBeNull();
     expect(queried).toBe(false);
+  });
+
+  it("on a shot with per-cut choices, the named cut's primary passes and a different model is refused", () => {
+    const rows: GenerationModelChoice[] = [
+      { shot_id: shot, model: "seedance-2.5-reference", job_kind: "motion", cut_key: "02", backup_model: "kling-4.0-i2v", status: "active" },
+      { shot_id: shot, model: "kling-4.0-i2v", job_kind: "motion", cut_key: "04", backup_model: "seedance-2.5-reference", status: "active" },
+    ];
+    expect(decideModelChoice(rows, call({ shotId: shot, cutKey: "02", model: "seedance-2.5-reference" })).ok).toBe(true);
+    expect(decideModelChoice(rows, call({ shotId: shot, cutKey: "2", model: "seedance-2.5-reference" })).ok).toBe(true);
+    const wrong = decideModelChoice(rows, call({ shotId: shot, cutKey: "02", model: "kling-4.0-i2v" }));
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) {
+      expect(wrong.detail).toContain("kling-4.0-i2v");
+      expect(wrong.detail).toContain("backup");
+      expect(wrong.detail).toContain("not approved");
+    }
+  });
+
+  it("refuses a held cut, and refuses a paid call with no cut_key on a per-cut shot", () => {
+    const rows: GenerationModelChoice[] = [
+      { shot_id: shot, model: "seedance-2.5-reference", job_kind: "motion", cut_key: "02", status: "active" },
+      { shot_id: shot, model: "seedance2_5", job_kind: "motion", cut_key: "03", backup_model: "seedance-2.5-reference", status: "hold" },
+    ];
+    const held = decideModelChoice(rows, call({ shotId: shot, cutKey: "03", model: "seedance2_5" }));
+    expect(held.ok).toBe(false);
+    if (!held.ok) expect(held.detail).toMatch(/hold/i);
+    const missing = decideModelChoice(rows, call({ shotId: shot, model: "seedance-2.5-reference" }));
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) {
+      expect(missing.detail).toContain("cut_key");
+      expect(missing.detail).toContain("Nothing was sent");
+    }
+  });
+
+  it("lets a backup pass only after that backup has its own record for the cut", () => {
+    const primary: GenerationModelChoice = {
+      shot_id: shot, model: "seedance-2.5-reference", job_kind: "motion", cut_key: "05", backup_model: "kling-4.0-i2v", status: "active",
+    };
+    expect(decideModelChoice([primary], call({ shotId: shot, cutKey: "05", model: "kling-4.0-i2v" })).ok).toBe(false);
+    const approved = decideModelChoice(
+      [primary, { shot_id: shot, model: "kling-4.0-i2v", job_kind: "motion", cut_key: "05", status: "active" }],
+      call({ shotId: shot, cutKey: "05", model: "kling-4.0-i2v" }),
+    );
+    expect(approved.ok).toBe(true);
+  });
+
+  it("leaves a shot with no per-cut choices on the earlier shot-level rule", () => {
+    const rows: GenerationModelChoice[] = [
+      { shot_id: shot, model: "veo-3.1-generate-001", job_kind: "motion" },
+      { shot_id: shot, model: "kling-4.0-i2v", job_kind: "motion" },
+    ];
+    expect(decideModelChoice(rows, call({ shotId: shot, model: "kling-4.0-i2v" })).ok).toBe(true);
+    expect(decideModelChoice(rows, call({ shotId: shot, model: "seedance-2.5-reference" })).ok).toBe(false);
+    expect(decideModelChoice(rows, call({ shotId: shot })).ok).toBe(true);
   });
 
   it("offers every generation model AVT has, and does not mark one of them approved", () => {

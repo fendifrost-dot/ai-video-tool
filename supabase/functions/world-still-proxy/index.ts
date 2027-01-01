@@ -41,7 +41,7 @@ import { getProviderCapability } from "../_shared/providerCapabilities.ts";
 import { callXaiImageEditsDetailed } from "../_shared/xaiImageEdits.ts";
 import { boundedInt, normalizeResolution, parseReferenceRequest, planStillRequest, redactSigned, resolveReferences, STILL_RESOLUTIONS, type ResolvedReference } from "../_shared/stillReferences.ts";
 import { GEMINI_MODEL, geminiPlan, geminiStill, recoverGeminiJob, unsupportedNanoAlias, validateGeminiRequest } from "./gemini.ts";
-import { blockUnconfirmedModel } from "../_shared/modelChoice.ts";
+import { blockUnconfirmedModel, cutKeyFromBody } from "../_shared/modelChoice.ts";
 import { blockWithoutCurrentSpec, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 
 const corsHeaders = {
@@ -257,6 +257,7 @@ serve(async (req) => {
         jobKind: "still",
         dryRun: false,
         estimatedUsd: estimatedCostUsd,
+        cutKey: cutKeyFromBody(body as unknown as Record<string, unknown>),
       });
       if (blocked) return json(blocked.status, blocked.body);
     }
@@ -277,6 +278,7 @@ serve(async (req) => {
       jobKind: "still",
       dryRun: false,
       estimatedUsd: estimatedCostUsd,
+      cutKey: cutKeyFromBody(body as unknown as Record<string, unknown>),
     });
     if (blocked) return json(blocked.status, blocked.body);
   }

@@ -65,6 +65,11 @@ export type GenerationModelChoice = {
   shot_id: string | null;
   model: string;
   job_kind: string | null;
+  section?: string | null;
+  cut_key?: string | null;
+  cut_version?: string | null;
+  backup_model?: string | null;
+  status?: string | null;
 };
 
 export type GenerationCall = {
@@ -75,6 +80,7 @@ export type GenerationCall = {
   jobKind: string | null;
   dryRun: boolean;
   estimatedUsd: number | null;
+  cutKey?: string | null;
 };
 
 export function generationCallIsGated(call: Pick<GenerationCall, "endpoint" | "dryRun" | "estimatedUsd">): boolean {
@@ -89,6 +95,16 @@ function text(value: unknown): string | null {
   return trimmed.length ? trimmed : null;
 }
 
+export function cutKeyFromBody(body: Record<string, unknown> | null): string | null {
+  const source = body ?? {};
+  const named = text(source.cut_key) ?? text(source.cutKey) ?? text(source.avt_cut_key);
+  if (named) return named;
+  if (typeof source.cut_number === "number" && Number.isFinite(source.cut_number)) {
+    return String(source.cut_number);
+  }
+  return text(source.cut_number);
+}
+
 export function generationCallFromProxy(endpoint: string, inner: Record<string, unknown> | null): GenerationCall {
   const body = inner ?? {};
   return {
@@ -101,6 +117,7 @@ export function generationCallFromProxy(endpoint: string, inner: Record<string, 
     // A caller-supplied cost cap is not a $0 call. Only dryRun, a real $0 estimate
     // passed by the function itself, or an endpoint that does not generate skips the check.
     estimatedUsd: null,
+    cutKey: cutKeyFromBody(body),
   };
 }
 
@@ -122,6 +139,35 @@ function kindMatches(row: GenerationModelChoice, jobKind: string | null): boolea
   return row.job_kind === jobKind;
 }
 
+function choiceStatus(row: GenerationModelChoice): string {
+  const status = (row.status ?? "active").trim().toLowerCase();
+  return status || "active";
+}
+
+function isCurrentChoice(row: GenerationModelChoice): boolean {
+  const status = choiceStatus(row);
+  return status === "active" || status === "hold";
+}
+
+/** "02" and "2" name the same cut. Other labels compare trimmed and case-sensitive. */
+export function normalizeCutKey(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (/^\d+$/.test(trimmed)) return String(Number(trimmed));
+  return trimmed;
+}
+
+function cutKeysMatch(rowKey: string | null | undefined, callKey: string | null | undefined): boolean {
+  const left = normalizeCutKey(rowKey ?? null);
+  const right = normalizeCutKey(callKey ?? null);
+  return left != null && right != null && left === right;
+}
+
+function shotHasPerCutChoices(rows: readonly GenerationModelChoice[], shotId: string, jobKind: string | null): boolean {
+  return rows.some((row) => row.shot_id === shotId && kindMatches(row, jobKind) && isCurrentChoice(row) && normalizeCutKey(row.cut_key) != null);
+}
+
 /** Shot rows for this kind win. Otherwise the project rows for this kind. A shot row for another kind does not hide the project row. */
 export function applicableChoices(
   rows: readonly GenerationModelChoice[],
@@ -129,18 +175,66 @@ export function applicableChoices(
   jobKind: string | null,
 ): { scope: "shot" | "project"; rows: GenerationModelChoice[] } | null {
   if (shotId) {
-    const shotRows = rows.filter((row) => row.shot_id === shotId && kindMatches(row, jobKind));
+    const shotRows = rows.filter((row) => row.shot_id === shotId && kindMatches(row, jobKind) && isCurrentChoice(row));
     if (shotRows.length) return { scope: "shot", rows: shotRows };
   }
-  const projectRows = rows.filter((row) => row.shot_id == null && kindMatches(row, jobKind));
+  const projectRows = rows.filter((row) => row.shot_id == null && kindMatches(row, jobKind) && isCurrentChoice(row));
   if (projectRows.length) return { scope: "project", rows: projectRows };
   return null;
 }
 
 function describe(rows: readonly GenerationModelChoice[]): string {
   return rows
-    .map((row) => `${row.shot_id ? "shot" : "project"} ${row.job_kind ?? "any"} ${row.model}`)
+    .map((row) => {
+      const cut = normalizeCutKey(row.cut_key) ? ` cut ${row.cut_key}` : "";
+      return `${row.shot_id ? "shot" : "project"}${cut} ${row.job_kind ?? "any"} ${row.model || "(no model)"}`;
+    })
     .join("; ");
+}
+
+function decidePerCutChoice(
+  shotRows: readonly GenerationModelChoice[],
+  call: GenerationCall,
+): { ok: true; matched: string } | { ok: false; detail: string } {
+  const cutKey = normalizeCutKey(call.cutKey ?? null);
+  if (!cutKey) {
+    return {
+      ok: false,
+      detail: "This shot has a confirmed model per cut. Name cut_key on the paid call. A call with no cut_key is refused. Nothing was sent.",
+    };
+  }
+  const cutRows = shotRows.filter((row) => cutKeysMatch(row.cut_key, call.cutKey));
+  if (!cutRows.length) {
+    return {
+      ok: false,
+      detail: `No model is confirmed for cut ${call.cutKey} on this shot. Ask Fendi which model to use for that cut, record his words and the time, and send cut_key. Nothing was sent.`,
+    };
+  }
+  if (cutRows.some((row) => choiceStatus(row) === "hold")) {
+    return {
+      ok: false,
+      detail: `Cut ${call.cutKey} is on hold. A paid call for that cut is refused until Fendi takes it off hold. Nothing was sent.`,
+    };
+  }
+  const active = cutRows.filter((row) => choiceStatus(row) === "active" && row.model);
+  const primary = active.find((row) => modelsMatch(row.model, call.model!));
+  if (primary) return { ok: true, matched: primary.model };
+
+  const backupNamed = active.find((row) => row.backup_model && modelsMatch(row.backup_model, call.model!));
+  if (backupNamed?.backup_model) {
+    const backupRecord = active.find((row) => modelsMatch(row.model, backupNamed.backup_model!));
+    if (backupRecord) return { ok: true, matched: backupRecord.model };
+    return {
+      ok: false,
+      detail: `This call uses ${call.model}. That model is recorded as the backup for cut ${call.cutKey}, and the backup is not approved to run until it has its own confirmed record for that cut. Nothing was sent.`,
+    };
+  }
+
+  const names = [...new Set(active.map((row) => row.model).filter(Boolean))].join(", ");
+  return {
+    ok: false,
+    detail: `This call uses ${call.model}. Fendi confirmed ${names || "no model"} for cut ${call.cutKey} on this shot. Ask him before using a different model. Nothing was sent.`,
+  };
 }
 
 export function decideModelChoice(
@@ -159,14 +253,18 @@ export function decideModelChoice(
       detail: "This paid call does not name a model. Ask Fendi which model to use and send that model. Nothing was sent.",
     };
   }
+  if (call.shotId && shotHasPerCutChoices(rows, call.shotId, call.jobKind)) {
+    const shotRows = rows.filter((row) => row.shot_id === call.shotId && kindMatches(row, call.jobKind) && isCurrentChoice(row));
+    return decidePerCutChoice(shotRows, call);
+  }
   const applicable = applicableChoices(rows, call.shotId, call.jobKind);
   if (!applicable) {
     const extra = rows.length ? ` Already confirmed: ${describe(rows)}.` : "";
     return { ok: false, detail: `${ASK_FENDI_MODEL}${extra}` };
   }
-  const match = applicable.rows.find((row) => modelsMatch(row.model, call.model!));
+  const match = applicable.rows.find((row) => choiceStatus(row) === "active" && row.model && modelsMatch(row.model, call.model!));
   if (!match) {
-    const names = [...new Set(applicable.rows.map((row) => row.model))].join(", ");
+    const names = [...new Set(applicable.rows.map((row) => row.model).filter(Boolean))].join(", ");
     return {
       ok: false,
       detail: `This call uses ${call.model}. Fendi confirmed ${names} for this ${applicable.scope}. Ask him before using a different model. Nothing was sent.`,
@@ -177,6 +275,8 @@ export function decideModelChoice(
 
 const MODEL_RE = /^[A-Za-z0-9._:+/-]{1,120}$/;
 const KIND_RE = /^[a-z0-9_-]{1,40}$/;
+const CUT_RE = /^[A-Za-z0-9._-]{1,40}$/;
+const STATUSES = new Set(["active", "hold"]);
 
 export function planModelChoiceRecord(input: {
   actor: "owner" | "agent";
@@ -184,9 +284,35 @@ export function planModelChoiceRecord(input: {
   jobKind: unknown;
   fendiWords: unknown;
   instructedAt: unknown;
-}): { ok: true; model: string; jobKind: string | null; fendiWords: string | null; instructedAt: string | null } | { ok: false; error: string } {
+  section?: unknown;
+  cutKey?: unknown;
+  cutVersion?: unknown;
+  backupModel?: unknown;
+  status?: unknown;
+  shotId?: unknown;
+}): {
+  ok: true;
+  model: string | null;
+  jobKind: string | null;
+  fendiWords: string | null;
+  instructedAt: string | null;
+  section: string | null;
+  cutKey: string | null;
+  cutVersion: string | null;
+  backupModel: string | null;
+  status: "active" | "hold";
+} | { ok: false; error: string } {
+  const statusRaw = text(input.status) ?? "active";
+  const status = statusRaw.toLowerCase();
+  if (!STATUSES.has(status)) {
+    return { ok: false, error: "status is active or hold" };
+  }
   const model = text(input.model);
-  if (!model || !MODEL_RE.test(model)) {
+  if (status === "hold") {
+    if (model && !MODEL_RE.test(model)) {
+      return { ok: false, error: "model is the id the generation call will send, such as veo-3.1-generate-001 or gemini-nano-banana-2.1" };
+    }
+  } else if (!model || !MODEL_RE.test(model)) {
     return { ok: false, error: "model is the id the generation call will send, such as veo-3.1-generate-001 or gemini-nano-banana-2.1" };
   }
   let jobKind: string | null = null;
@@ -196,8 +322,38 @@ export function planModelChoiceRecord(input: {
       return { ok: false, error: "job_kind is a short label such as still or motion, or omit it to cover every kind of call that uses this model" };
     }
   }
+  const section = text(input.section);
+  if (section && section.length > 80) {
+    return { ok: false, error: "section is at most 80 characters" };
+  }
+  const cutKey = text(input.cutKey);
+  if (cutKey && !CUT_RE.test(cutKey)) {
+    return { ok: false, error: "cut_key is a short cut label such as 02" };
+  }
+  if (cutKey && !text(input.shotId)) {
+    return { ok: false, error: "cut_key needs shot_id" };
+  }
+  const cutVersion = text(input.cutVersion);
+  if (cutVersion && cutVersion.length > 40) {
+    return { ok: false, error: "cut_version is at most 40 characters" };
+  }
+  const backupModel = text(input.backupModel);
+  if (backupModel && !MODEL_RE.test(backupModel)) {
+    return { ok: false, error: "backup_model is the id a later call would send, or omit it" };
+  }
   const words = text(input.fendiWords);
   const when = text(input.instructedAt);
+  const planned = {
+    model: model,
+    jobKind,
+    fendiWords: words,
+    instructedAt: when,
+    section,
+    cutKey,
+    cutVersion,
+    backupModel,
+    status: status as "active" | "hold",
+  };
   if (input.actor === "agent") {
     if (!words || words.length < 8) {
       return { ok: false, error: "An agent records a model only with Fendi's words. Ask him, then send those words and the time he said them. An agent cannot confirm on its own." };
@@ -205,12 +361,12 @@ export function planModelChoiceRecord(input: {
     if (!when || Number.isNaN(Date.parse(when))) {
       return { ok: false, error: "An agent records a model only with the time Fendi said which model to use (instructed_at, ISO time)." };
     }
-    return { ok: true, model, jobKind, fendiWords: words, instructedAt: when };
+    return { ok: true, ...planned, fendiWords: words, instructedAt: when };
   }
   if (when && Number.isNaN(Date.parse(when))) {
     return { ok: false, error: "instructed_at must be an ISO time" };
   }
-  return { ok: true, model, jobKind, fendiWords: words, instructedAt: when };
+  return { ok: true, ...planned };
 }
 
 /**
@@ -234,7 +390,7 @@ function readActiveChoices(db: ChoiceQuery, projectId: string): ChoiceRows {
     };
   };
   return query
-    .select("id, shot_id, model, job_kind")
+    .select("id, shot_id, model, job_kind, section, cut_key, cut_version, backup_model, status")
     .eq("project_id", projectId)
     .is("superseded_at", null);
 }
@@ -249,14 +405,30 @@ export async function loadActiveModelChoices(
   return {
     ok: true,
     rows: rows.map((row) => {
-      const item = row as { id?: unknown; shot_id?: unknown; model?: unknown; job_kind?: unknown };
+      const item = row as {
+        id?: unknown;
+        shot_id?: unknown;
+        model?: unknown;
+        job_kind?: unknown;
+        section?: unknown;
+        cut_key?: unknown;
+        cut_version?: unknown;
+        backup_model?: unknown;
+        status?: unknown;
+      };
+      const status = typeof item.status === "string" && item.status.trim() ? item.status.trim() : "active";
       return {
         id: typeof item.id === "string" ? item.id : undefined,
         shot_id: typeof item.shot_id === "string" ? item.shot_id : null,
         model: typeof item.model === "string" ? item.model : "",
         job_kind: typeof item.job_kind === "string" ? item.job_kind : null,
+        section: typeof item.section === "string" ? item.section : null,
+        cut_key: typeof item.cut_key === "string" ? item.cut_key : null,
+        cut_version: typeof item.cut_version === "string" ? item.cut_version : null,
+        backup_model: typeof item.backup_model === "string" ? item.backup_model : null,
+        status,
       };
-    }).filter((row) => row.model.length > 0),
+    }).filter((row) => row.status !== "superseded" && (row.model.length > 0 || row.status === "hold")),
   };
 }
 

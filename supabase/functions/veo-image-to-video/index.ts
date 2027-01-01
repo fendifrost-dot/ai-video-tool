@@ -26,7 +26,7 @@
 // VERTEX_VEO_OUTPUT_URI. VERTEX_AI_LOCATION defaults to us-central1.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.4";
-import { blockUnconfirmedModel, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
+import { blockUnconfirmedModel, cutKeyFromBody, decideModelChoice, loadActiveModelChoices } from "../_shared/modelChoice.ts";
 import { blockWithoutCurrentSpec, specFieldsFromBody, specGateCallFromBody } from "../_shared/shotSpecGate.ts";
 import { readVertexEnv } from "../_shared/vertexVeo.ts";
 import { fetchStartFrame, submitVertexVideo } from "../_shared/vertexVeoClient.ts";
@@ -133,6 +133,7 @@ Deno.serve(async (req) => {
     jobKind: "motion" as const,
     dryRun: false,
     estimatedUsd: plan.estimatedUsd,
+    cutKey: cutKeyFromBody(raw as unknown as Record<string, unknown>),
   };
 
   {
