@@ -32,6 +32,7 @@ import { CRANE_TOOL_NAMES, runCraneTool } from "./craneHandlers.ts";
 import { TAKE_SYNC_TOOL_NAMES, runTakeSyncTool } from "./takeSyncHandlers.ts";
 import { TAKE_MATTE_TOOL_NAMES, runTakeMatteTool } from "./takeMatteHandlers.ts";
 import { CLIP_RETIME_TOOL_NAMES, runClipRetimeTool } from "./clipRetimeHandlers.ts";
+import { HEADLESS_RENDER_TOOL_NAMES, runHeadlessRenderTool } from "./headlessRenderHandlers.ts";
 import { SUBJECT_3D_TOOL_NAMES, runSubject3dTool } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
@@ -696,6 +697,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
   if ((CLIP_RETIME_TOOL_NAMES as readonly string[]).includes(name)) {
     try {
       return toolText(await runClipRetimeTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if ((HEADLESS_RENDER_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runHeadlessRenderTool(ctx.user, name, args));
     } catch (e) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }

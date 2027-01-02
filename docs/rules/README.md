@@ -22,6 +22,7 @@ methods page; `avt_project_rules_get`).
 | How specific is a generation prompt? When do we stop rolling? | [`TIMED_PROMPT_SPEC.md`](TIMED_PROMPT_SPEC.md) | A timed spec: lens, camera position, each move and body beat with its seconds, every key prop in frame from the first frame. After 3 to 5 failed rolls, build the scene in Blender as the guide. |
 | A generated shot fails partway. Do we keep rolling one continuous shot, or join a same-angle continuation? | [`CUT_TO_A_NEW_ANGLE.md`](CUT_TO_A_NEW_ANGLE.md) | Neither. Keep the good stretch, cut to a new camera angle built in Blender and generated as the continuation; speed ramps move the cut to a clean break point. |
 | Can a generated public place be empty around the lead? | [`POPULATED_REAL_SCENES.md`](POPULATED_REAL_SCENES.md) | No. Fill it with the people really there, each with their own action. CMEW cold open: a nervous white student among Black commuters, homeless people, a mentally ill rider, elders, health care and blue-collar workers. |
+| Where does a Blender render run? | [`CLOUD_BLENDER.md`](CLOUD_BLENDER.md) | On the Google Cloud L4 worker `gcp-l4-blender`, through `avt-cloud-render` or the AVT queue. Never the Mac's Blender. |
 
 ## Adding a rule
 

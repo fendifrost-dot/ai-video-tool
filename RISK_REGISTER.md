@@ -839,6 +839,15 @@ Last reviewed: **2026-09-16** (Lane D2 reconstruct video QA PASS 15/15 on 720×1
 - **Residual:** not run live. Two hosts that share one worker secret are still distinguished only by the id each sends.
 - **DoD:** migration `20270101210000_blender_target_worker.sql` applied through Lovable; `edit-render-worker-api` and `avt-mcp` redeployed; gcp-l4-blender restarted if its process was started before this worker change; a CMEW set build queued with target `gcp-l4-blender` is taken by that worker and not by mac-studio-blender.
 
+## WORKER-HEADLESS-1 — A Mac-side Blender render runs on gcp-l4-blender
+
+- **Severity:** Medium · **Confidence:** Confirmed (design) · **Status:** Open (SQL not applied; edge not redeployed; not run live) · **Owner:** Platform (AVT) · **Opened:** 2027-01-02
+- **Class:** C (orchestration, storage: uploaded files signed for a worker, a zip filed from its result).
+- **Summary:** method `headless-render` (SQL `queue_headless_render`, MCP `queue_headless_render`) takes uploaded project files and a structured Blender request. The job is pinned to `gcp-l4-blender` by default. The Mac command `avt-cloud-render` uploads, waits and pulls the zip back. A PATH shim sends `blender -b` to that command. Existing allowlisted methods are unchanged.
+- **Mitigations:** the job row cannot carry a command, a host path or a shell string. Files are signed only from the job's own user's folder for the job's own project. The worker builds argv itself, starts Blender with `--factory-startup` and `--disable-autoexec`, and strips the worker secret from Blender's environment. A worker that does not list `headless_render` in `can` fails the job in words. There is no local fallback.
+- **Residual:** a Python script the owner uploaded runs inside Blender on the L4 VM. That is the owner's own file, the same trust as any other owner upload. Not run live.
+- **DoD:** migration `20270102040000_queue_headless_render.sql` applied through Lovable; `avt-mcp` and `edit-render-worker-api` redeployed; gcp-l4-blender pulled and restarted; Mac install of `avt-cloud-render`; one tiny `--test` cube render whose PNG lands back on the Mac.
+
 ## WORKER-GUIDE-1 — A shot's camera move and blocking is rendered on the worker from a spec stored in AVT
 
 - **Severity:** Low · **Confidence:** Confirmed (design) · **Status:** Open (not yet run live; SQL not applied) · **Owner:** Platform (AVT) · **Opened:** 2026-12-10

@@ -1,0 +1,228 @@
+#!/usr/bin/env node
+// Mac-side cloud Blender render. Uploads the job to AVT, pins it to gcp-l4-blender, waits, and
+// writes the outputs into the same local folder a local Blender render would have used.
+// There is no silent local fallback.
+
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseBlenderArgv } from "../../workers/blender/headlessArgv.mjs";
+import { findCredential, findProjectId } from "./credentials.mjs";
+import { createMcpClient } from "./mcpClient.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const WORKER = process.env.AVT_CLOUD_RENDER_WORKER || "gcp-l4-blender";
+const PROJECT_TITLE = "Cloud Blender scratch";
+
+function die(message, code = 1) {
+  console.error(`avt-cloud-render: ${message}`);
+  process.exit(code);
+}
+
+function sha256File(path) {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+function usage() {
+  return `Usage:
+  avt-cloud-render -- blender -b scene.blend -o //out/frame_ -f 1
+  avt-cloud-render -- blender -b -P script.py -- --out out
+  avt-cloud-render avt set-build --project <id> --set <id>
+  avt-cloud-render avt shot-guide --project <id> --guide <id>
+  avt-cloud-render --test
+  avt-cloud-render wait <job_id> --out <folder>
+
+All renders go to ${WORKER}. AVT_BLENDER_LOCAL is ignored here: this command never runs the Mac's Blender.`;
+}
+
+async function clientFromEnv() {
+  const found = findCredential();
+  if (!found) die("no AVT machine credential. Create one in AVT Settings → Machine credentials and put AVT_BATCH_SECRET in ~/.config/avt/cloud-render.env. This command does not use an Anthropic key.");
+  return createMcpClient({ secret: found.secret });
+}
+
+async function resolveProject(mcp, explicit) {
+  if (explicit) return explicit;
+  const saved = findProjectId();
+  if (saved) return saved;
+  const who = await mcp.call("avt_whoami", {});
+  const rows = await mcp.call("avt_select", { table: "video_projects", columns: "id,title", filters: [{ column: "title", op: "eq", value: PROJECT_TITLE }], limit: 5 });
+  const list = Array.isArray(rows) ? rows : rows?.rows ?? [];
+  if (list[0]?.id) return list[0].id;
+  const inserted = await mcp.call("avt_insert", { table: "video_projects", rows: [{ user_id: who.user_id, title: PROJECT_TITLE, notes: "Scratch project for Mac cloud Blender renders." }] });
+  const made = Array.isArray(inserted) ? inserted[0] : inserted?.rows?.[0] ?? inserted;
+  if (!made?.id) die("could not find or create the Cloud Blender scratch project");
+  return made.id;
+}
+
+async function uploadOne(mcp, { userId, projectId, path, name }) {
+  if (!existsSync(path)) die(`file not found: ${path}`);
+  const bytes = readFileSync(path);
+  const sha = sha256File(path);
+  const objectPath = `${userId}/${projectId}/cloud-render/${Date.now()}_${name}`;
+  const signed = await mcp.call("avt_upload_asset", { mode: "signed_url", bucket: "project-references", path: objectPath, upsert: true });
+  const put = await fetch(signed.signed_url, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/octet-stream",
+      "x-upsert": "true",
+      ...(signed.token ? { authorization: `Bearer ${signed.token}` } : {}),
+    },
+    body: bytes,
+  });
+  if (!put.ok) die(`upload of ${name} failed: HTTP ${put.status}`);
+  await mcp.call("avt_upload_asset", { mode: "finalize", bucket: "project-references", path: objectPath, expected_sha256: sha, expected_bytes: bytes.length });
+  const inserted = await mcp.call("avt_insert", {
+    table: "project_assets",
+    rows: [{
+      user_id: userId,
+      project_id: projectId,
+      asset_type: "other",
+      file_url: objectPath,
+      source_tool: "manual",
+      approval_status: "pending",
+      footage_role: "reference",
+      sha256: sha,
+      size_bytes: bytes.length,
+      metadata_json: { bucket: "project-references", sha256: sha, file_size_bytes: bytes.length, original_filename: name, derived_from: { method: "headless-render" } },
+      notes: `Cloud Blender input ${name}`,
+    }],
+  });
+  const row = Array.isArray(inserted) ? inserted[0] : inserted?.rows?.[0] ?? inserted;
+  if (!row?.id) die(`could not file ${name} in the project`);
+  return { asset_id: row.id, name, sha256: sha };
+}
+
+async function waitForJob(mcp, jobId, timeoutMs) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const status = await mcp.call("avt_job_status", { job_id: jobId });
+    if (status.status === "complete") return status;
+    if (status.status === "failed") die(`cloud render failed: ${status.error || "no reason given"}. There is no local fallback.`);
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+  die(`cloud render ${jobId} did not finish in time. There is no local fallback.`);
+}
+
+function unzipTo(zipPath, outDir) {
+  mkdirSync(outDir, { recursive: true });
+  const unzip = spawnSync("unzip", ["-o", zipPath, "-d", outDir], { encoding: "utf8" });
+  if (unzip.status === 0) return;
+  const py = spawnSync("python3", ["-c", "import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])", zipPath, outDir], { encoding: "utf8" });
+  if (py.status !== 0) die(`could not unpack the cloud render: ${unzip.stderr || py.stderr || "unzip failed"}`);
+}
+
+async function pullJob(mcp, jobId, outDir) {
+  const job = await mcp.call("get_headless_render", { job_id: jobId });
+  if (job.status !== "complete") die(`job ${jobId} is ${job.status}${job.error ? `: ${job.error}` : ""}`);
+  if (!job.output_bucket || !job.output_path) die("the finished job has no output zip");
+  const signed = await mcp.call("avt_signed_url", { bucket: job.output_bucket, path: job.output_path, expires_in: 3600 });
+  const res = await fetch(signed.url);
+  if (!res.ok) die(`could not download the output zip: HTTP ${res.status}`);
+  const zipPath = join(outDir, ".avt-cloud-render.zip");
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(zipPath, Buffer.from(await res.arrayBuffer()));
+  unzipTo(zipPath, outDir);
+  return job;
+}
+
+function localOutputDir(parsed, cwd) {
+  if (parsed.outputLocal) {
+    const raw = String(parsed.outputLocal).replace(/^\/\//, "");
+    const abs = resolve(cwd, raw);
+    return abs.endsWith("/") ? abs : dirname(abs);
+  }
+  return resolve(cwd, "out");
+}
+
+async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } = {}) {
+  const parsed = parseBlenderArgv(argv, { exists: existsSync });
+  if (!parsed.ok) die(parsed.error);
+  for (const file of parsed.files) {
+    if (!existsSync(file.path)) die(`file not found: ${file.path}`);
+  }
+  const who = await mcp.call("avt_whoami", {});
+  const project = await resolveProject(mcp, projectId);
+  const files = [];
+  for (const file of parsed.files) {
+    const uploaded = await uploadOne(mcp, { userId: who.user_id, projectId: project, path: resolve(cwd, file.path), name: file.name });
+    files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
+  }
+  const queued = await mcp.call("queue_headless_render", {
+    project_id: project,
+    files,
+    blender: parsed.blender,
+    script_args: parsed.script_args,
+    target_worker_id: WORKER,
+  });
+  if (!queued?.job_id) die(`queue failed: ${JSON.stringify(queued)}`);
+  console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
+  await waitForJob(mcp, queued.job_id, 90 * 60 * 1000);
+  const outDir = localOutputDir(parsed, cwd);
+  await pullJob(mcp, queued.job_id, outDir);
+  console.error(`avt-cloud-render: wrote outputs to ${outDir}`);
+  return { job_id: queued.job_id, outDir };
+}
+
+async function runAvt(mcp, args) {
+  const kind = args[0];
+  const flag = (name) => {
+    const i = args.indexOf(name);
+    return i >= 0 ? args[i + 1] : null;
+  };
+  const project = flag("--project");
+  if (kind === "set-build") {
+    const setId = flag("--set");
+    if (!project || !setId) die("avt set-build needs --project and --set");
+    const queued = await mcp.call("queue_set_build", { project_id: project, set_id: setId, preview: !args.includes("--full"), target_worker_id: WORKER });
+    console.error(`avt-cloud-render: queued set build ${queued.job_id ?? queued} on ${WORKER}`);
+    return queued;
+  }
+  if (kind === "shot-guide") {
+    const guide = flag("--guide");
+    if (!project || !guide) die("avt shot-guide needs --project and --guide");
+    const queued = await mcp.call("queue_shot_guide", { project_id: project, guide_id: guide, target_worker_id: WORKER });
+    console.error(`avt-cloud-render: queued shot guide ${queued.job_id ?? queued} on ${WORKER}`);
+    return queued;
+  }
+  die(`unknown avt job ${kind}`);
+}
+
+async function runTest(mcp) {
+  const script = join(HERE, "tiny_cube.py");
+  const outDir = resolve(process.cwd(), "out");
+  mkdirSync(outDir, { recursive: true });
+  return runHeadless(mcp, ["blender", "-b", "-P", script, "--", "--out", "out/cube"], { cwd: process.cwd() });
+}
+
+async function main(argv = process.argv.slice(2)) {
+  if (argv.includes("-h") || argv.includes("--help") || argv.length === 0) {
+    console.log(usage());
+    return;
+  }
+  if (process.env.AVT_BLENDER_LOCAL === "1") {
+    die("AVT_BLENDER_LOCAL=1 is the shim escape hatch for the real Mac Blender. avt-cloud-render itself never runs local Blender.");
+  }
+  const mcp = await clientFromEnv();
+  if (argv[0] === "--test") return runTest(mcp);
+  if (argv[0] === "wait") {
+    const jobId = argv[1];
+    const out = argv.includes("--out") ? argv[argv.indexOf("--out") + 1] : "out";
+    if (!jobId) die("wait needs a job id");
+    await waitForJob(mcp, jobId, 90 * 60 * 1000);
+    await pullJob(mcp, jobId, resolve(out));
+    return;
+  }
+  if (argv[0] === "avt") return runAvt(mcp, argv.slice(1));
+  const blenderArgs = argv[0] === "--" ? argv.slice(1) : argv[0] === "blender" ? argv : ["blender", ...argv];
+  return runHeadless(mcp, blenderArgs);
+}
+
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main().catch((error) => die(error instanceof Error ? error.message : String(error)));
+}
+
+export { main, parseBlenderArgv, localOutputDir };

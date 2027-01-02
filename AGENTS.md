@@ -25,6 +25,7 @@ Pre-flight before code, SQL, or a deploy: [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT
 | Deploy or SQL | [`docs/AGENT_BOOTSTRAP.md`](docs/AGENT_BOOTSTRAP.md) and [`.deployment/manifest.yml`](.deployment/manifest.yml) |
 | A handoff | [`docs/_templates/HANDOFF_TEMPLATE.md`](docs/_templates/HANDOFF_TEMPLATE.md) |
 | Disk, machines, media | [`docs/_shared/DISK_RULES.md`](docs/_shared/DISK_RULES.md) |
+| A Blender render | [`docs/rules/CLOUD_BLENDER.md`](docs/rules/CLOUD_BLENDER.md). `avt-cloud-render` / `queue_headless_render`, worker `gcp-l4-blender`. Never the Mac's Blender. |
 | Grok lanes (billing and surfaces) | [`docs/_shared/GROK_LANES.md`](docs/_shared/GROK_LANES.md) |
 | What may ship, his likeness, wardrobe | [`docs/_shared/HARD_RULES.md`](docs/_shared/HARD_RULES.md) |
 | One of his standing rules, on one page (lip sync, ...) | [`docs/rules/README.md`](docs/rules/README.md). A project saved with them shows them in AVT: its Approved methods page, `avt_project_rules_get`. |

@@ -28,6 +28,9 @@ export AVT_WORKER_SECRET="$(sed -n 's/^AVT_WORKER_SECRET=//p' ~/.secrets/avt_ren
 export AVT_WORKER_ID="mac-studio-blender"
 # The L4 VM sets AVT_WORKER_ID="gcp-l4-blender". A job with target_worker_id is handed only to the
 # worker whose claim sends that id. A worker that sends no id never takes a pinned job.
+# Mac-side renders use avt-cloud-render, which pins headless jobs to gcp-l4-blender.
+# See docs/rules/CLOUD_BLENDER.md. A headless-render job (queue_headless_render) is handed only to a
+# worker whose claim lists headless_render in can. After this change, pull and restart gcp-l4-blender.
 
 if [ -n "${AVT_BLENDER:-}" ]; then "$AVT_BLENDER" --version; else echo "AVT_BLENDER unset; the worker picks the highest Blender*.app"; fi
 "$AVT_BLENDER_PYTHON" -c 'import numpy, cv2; print("python ok")'
