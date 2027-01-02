@@ -24,7 +24,6 @@ BIN="$HOME_DIR/.local/bin"
 SHIM_DIR="$HOME_DIR/.avt/bin"
 CONF_DIR="$HOME_DIR/.config/avt"
 CONF="$CONF_DIR/cloud-render.env"
-REPO_LINK="$HOME_DIR/Projects/ai-video-tool"
 
 mkdir -p "$BIN" "$SHIM_DIR" "$CONF_DIR"
 
@@ -80,6 +79,7 @@ if [ -z "$PROFILE" ]; then
   PROFILE="$HOME_DIR/.zprofile"
   touch "$PROFILE"
 fi
+# shellcheck disable=SC2016
 LINE='export PATH="$HOME/.avt/bin:$HOME/.local/bin:$PATH"'
 if ! grep -Fqs "$LINE" "$PROFILE"; then
   printf '\n# AVT cloud Blender: headless blender goes to gcp-l4-blender\n%s\n' "$LINE" >> "$PROFILE"
@@ -93,8 +93,8 @@ echo "  $CONF"
 echo "Open a new shell so PATH puts $SHIM_DIR first."
 echo
 
-# shellcheck disable=SC1090
 set -a
+# shellcheck disable=SC1090
 source "$CONF"
 set +a
 
@@ -131,24 +131,18 @@ fi
 echo "Running the tiny cloud test render (gcp-l4-blender). This does not use the Mac's Blender."
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/avt-cloud-render-test.XXXXXX")"
 cd "$WORKDIR"
-# About 12 minutes. An older installer polled a canceled job with no limit.
+# About 12 minutes. The sleep starts inside the watchdog so that subshell owns it.
+# shellcheck source=scripts/cloud-render/install-watchdog.sh disable=SC1091
+source "$ROOT/scripts/cloud-render/install-watchdog.sh"
 "$BIN/avt-cloud-render" --test &
 test_pid=$!
-sleep 720 &
-sleep_pid=$!
-(
-  wait "$sleep_pid"
-  kill -TERM "$test_pid" 2>/dev/null || true
-) &
-watch_pid=$!
+start_install_watchdog "$test_pid" 720
+watch_pid=$INSTALL_WATCH_PID
 set +e
 wait "$test_pid"
 test_status=$?
 set -e
-kill "$sleep_pid" 2>/dev/null || true
-kill "$watch_pid" 2>/dev/null || true
-wait "$sleep_pid" 2>/dev/null || true
-wait "$watch_pid" 2>/dev/null || true
+stop_install_watchdog "$watch_pid"
 if [ "$test_status" -ne 0 ]; then
   echo "The cloud test render failed or passed 12 minutes. Read the error above." >&2
   exit 1
