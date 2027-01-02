@@ -8,7 +8,7 @@ export const HEADLESS_RENDER_TOOLS = [
   {
     name: "queue_headless_render",
     description:
-      "Queue a headless Blender render of files already uploaded to this project, as a job for the Google Cloud L4 worker gcp-l4-blender. $0, no generation, no paid call. files is a list of {asset_id, name, role} where role is blend, script or extra. blender may name engine, format, frame, frame_start, frame_end, animation and output_name. script_args are the strings after --. The job row cannot carry a command, a host path or a shell string. target_worker_id defaults to gcp-l4-blender. Read the job with avt_job_status and avt_job_outputs. There is no local fallback.",
+      "Queue a headless Blender render of files already uploaded to this project, as a job for the Google Cloud L4 worker gcp-l4-blender. If that VM is stopped, this starts cmew-blender-l4 and waits for the worker heartbeat before the job is queued. $0, no generation, no paid call. files is a list of {asset_id, name, role} where role is blend, script or extra. blender may name engine, format, frame, frame_start, frame_end, animation and output_name. script_args are the strings after --. The job row cannot carry a command, a host path or a shell string. target_worker_id defaults to gcp-l4-blender. Read the job with avt_job_status and avt_job_outputs. There is no local fallback.",
     inputSchema: {
       type: "object",
       properties: {

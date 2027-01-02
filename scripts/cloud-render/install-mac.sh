@@ -119,6 +119,15 @@ source "$CONF"
 set +a
 chmod 600 "$CONF"
 
+if [ -n "$REAL_BLENDER" ]; then
+  version_out="$("$SHIM_DIR/blender" --version 2>&1 || true)"
+  if ! printf '%s\n' "$version_out" | grep -q 'Blender'; then
+    echo "blender --version did not print a Blender version. The shim is not ready." >&2
+    exit 1
+  fi
+  echo "Shim version check: $(printf '%s\n' "$version_out" | head -n 1)"
+fi
+
 echo "Running the tiny cloud test render (gcp-l4-blender). This does not use the Mac's Blender."
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/avt-cloud-render-test.XXXXXX")"
 cd "$WORKDIR"

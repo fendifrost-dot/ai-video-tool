@@ -48,6 +48,10 @@ If the installer cannot find a working credential, then:
 
 That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./out`. It does not start the Mac's Blender.
 
+## L4 VM
+
+`queue_headless_render` starts `cmew-blender-l4` when that VM is stopped, waits for the worker heartbeat, then queues the job. `avt-cloud-render` prints that status. The edge function `avt-mcp` needs the secret `AVT_RENDER_LAUNCHER_JSON` (the `avt-render-launcher` service account). Claude does not start the VM by hand.
+
 ## Deploy
 
 1. Lovable SQL editor on project `qoyxgnkvjukovkrvdaiq`: run `supabase/migrations/20270102050000_machine_pairing_codes.sql`.
