@@ -419,6 +419,7 @@ export type Database = {
           note: string | null
           owner_user_id: string
           revoked_at: string | null
+          scope: string | null
           secret_sha256: string
         }
         ComputedFields: never
@@ -432,6 +433,7 @@ export type Database = {
           note?: string | null
           owner_user_id: string
           revoked_at?: string | null
+          scope?: string | null
           secret_sha256: string
         }
         Update: {
@@ -444,6 +446,7 @@ export type Database = {
           note?: string | null
           owner_user_id?: string
           revoked_at?: string | null
+          scope?: string | null
           secret_sha256?: string
         }
         Relationships: []
@@ -1984,6 +1987,54 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "mcp_upload_events_credential_id_fkey"
+            columns: ["credential_id"]
+            isOneToOne: false
+            referencedRelation: "batch_credentials"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      machine_pairing_codes: {
+        Row: {
+          code_sha256: string
+          created_at: string
+          created_by_credential_id: string | null
+          credential_id: string | null
+          expires_at: string
+          id: string
+          owner_user_id: string
+          used_at: string | null
+        }
+        Insert: {
+          code_sha256: string
+          created_at?: string
+          created_by_credential_id?: string | null
+          credential_id?: string | null
+          expires_at: string
+          id?: string
+          owner_user_id: string
+          used_at?: string | null
+        }
+        Update: {
+          code_sha256?: string
+          created_at?: string
+          created_by_credential_id?: string | null
+          credential_id?: string | null
+          expires_at?: string
+          id?: string
+          owner_user_id?: string
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "machine_pairing_codes_created_by_credential_id_fkey"
+            columns: ["created_by_credential_id"]
+            isOneToOne: false
+            referencedRelation: "batch_credentials"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "machine_pairing_codes_credential_id_fkey"
             columns: ["credential_id"]
             isOneToOne: false
             referencedRelation: "batch_credentials"
@@ -5723,6 +5774,10 @@ export type Database = {
           p_source_asset_id: string
         }
         Returns: string
+      }
+      create_machine_pairing_code: {
+        Args: { p_code_sha256: string; p_credential_id?: string }
+        Returns: Json
       }
       queue_headless_render: {
         Args: { p_job: Json; p_project_id: string; p_target_worker_id?: string }

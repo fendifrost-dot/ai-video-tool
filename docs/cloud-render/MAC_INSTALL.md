@@ -25,7 +25,16 @@ git pull origin main
 bash scripts/cloud-render/install-mac.sh
 ```
 
-The installer looks for the AVT MCP credential in the environment, `cloud-render.env`, `~/.claude.json` (top-level `mcpServers` and each `projects.<path>.mcpServers`), `~/.claude/settings.json`, and `.mcp.json` under `~/Projects/*`. It reads the URL, `Authorization` / `x-api-key` / `x-batch-secret` headers, and the server env block, checks the candidate with `avt_whoami`, and writes it to `cloud-render.env` at mode 600. It never prints the secret.
+The Mac has no stored AVT MCP secret. Provisioning is a pairing code, not a login:
+
+1. An agent that already has AVT MCP calls `create_machine_pairing_code`. The answer is a 10-minute, single-use code, not a long-lived secret.
+2. On the Mac:
+
+```bash
+bash scripts/cloud-render/install-mac.sh --pair CODE
+```
+
+The installer exchanges the code, writes `AVT_BATCH_SECRET` to `cloud-render.env` at mode 600, and runs a self-check. It never prints the secret. The minted credential is labelled `mac-studio-cloud-render` and can only use the headless-render path.
 
 If the installer cannot find a working credential, then:
 
@@ -39,9 +48,11 @@ If the installer cannot find a working credential, then:
 
 That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./out`. It does not start the Mac's Blender.
 
-## After this fix is on main
+## Deploy
 
-No SQL and no edge redeploy. The broken file is the Mac CLI.
+1. Lovable SQL editor on project `qoyxgnkvjukovkrvdaiq`: run `supabase/migrations/20270102050000_machine_pairing_codes.sql`.
+2. Lovable → Edge Functions → redeploy `avt-mcp` and deploy `cloud-render-pair`. Publish does not redeploy them.
+3. Then the Mac pairing commands above.
 
 ```bash
 cd /Users/workhard/Projects/ai-video-tool

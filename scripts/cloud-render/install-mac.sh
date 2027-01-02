@@ -9,6 +9,15 @@ if [ "$(uname -s)" != "Darwin" ]; then
   exit 2
 fi
 
+PAIR_CODE=""
+if [ "${1:-}" = "--pair" ]; then
+  PAIR_CODE="${2:-}"
+  if [ -z "$PAIR_CODE" ]; then
+    echo "install-mac.sh --pair needs the pairing code from create_machine_pairing_code." >&2
+    exit 2
+  fi
+fi
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 HOME_DIR="${HOME:-/Users/workhard}"
 BIN="$HOME_DIR/.local/bin"
@@ -89,10 +98,20 @@ set -a
 source "$CONF"
 set +a
 
-echo "Checking the AVT machine credential. The secret is not printed."
-if ! "$NODE" "$ROOT/scripts/cloud-render/write-credential.mjs"; then
-  echo "Could not store a working AVT credential. The secret was not printed." >&2
-  exit 1
+if [ -n "$PAIR_CODE" ]; then
+  echo "Pairing this Mac. The pairing code and the credential are not printed."
+  if ! "$NODE" "$ROOT/scripts/cloud-render/pair-mac.mjs" "$PAIR_CODE"; then
+    echo "Pairing failed. The secret was not printed." >&2
+    exit 1
+  fi
+else
+  echo "Checking the AVT machine credential. The secret is not printed."
+  if ! "$NODE" "$ROOT/scripts/cloud-render/write-credential.mjs"; then
+    echo "No working credential on this Mac. Create a pairing code with create_machine_pairing_code, then run:"
+    echo "  bash scripts/cloud-render/install-mac.sh --pair CODE"
+    echo "The secret is not printed."
+    exit 0
+  fi
 fi
 set -a
 # shellcheck disable=SC1090

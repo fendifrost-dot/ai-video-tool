@@ -33,6 +33,8 @@ import { TAKE_SYNC_TOOL_NAMES, runTakeSyncTool } from "./takeSyncHandlers.ts";
 import { TAKE_MATTE_TOOL_NAMES, runTakeMatteTool } from "./takeMatteHandlers.ts";
 import { CLIP_RETIME_TOOL_NAMES, runClipRetimeTool } from "./clipRetimeHandlers.ts";
 import { HEADLESS_RENDER_TOOL_NAMES, runHeadlessRenderTool } from "./headlessRenderHandlers.ts";
+import { PAIRING_TOOL_NAMES, runPairingTool } from "./pairingHandlers.ts";
+import { headlessScopeRefusal } from "../_shared/machinePairing.ts";
 import { SUBJECT_3D_TOOL_NAMES, runSubject3dTool } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOL_NAMES, runShotGuideTool } from "./shotGuideHandlers.ts";
@@ -473,6 +475,9 @@ async function callFunction(ctx: Ctx, args: Record<string, unknown>) {
 }
 
 async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
+  const { data: credScope } = await ctx.user.from("batch_credentials").select("scope").eq("id", ctx.session.credentialId).maybeSingle();
+  const scopeRefusal = headlessScopeRefusal(typeof credScope?.scope === "string" ? credScope.scope : null, name, args);
+  if (scopeRefusal) throw new ToolError(scopeRefusal);
   switch (name) {
     case "avt_whoami": {
       const { data: cred } = await ctx.user.from("batch_credentials").select("id, label, created_at, expires_at").eq("id", ctx.session.credentialId).maybeSingle();
@@ -697,6 +702,13 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
   if ((CLIP_RETIME_TOOL_NAMES as readonly string[]).includes(name)) {
     try {
       return toolText(await runClipRetimeTool(ctx.user, name, args));
+    } catch (e) {
+      throw new ToolError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  if ((PAIRING_TOOL_NAMES as readonly string[]).includes(name)) {
+    try {
+      return toolText(await runPairingTool(ctx.user, ctx.session.credentialId));
     } catch (e) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }

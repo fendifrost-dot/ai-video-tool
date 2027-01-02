@@ -130,6 +130,12 @@ describe("blender shim", () => {
     const gui = spawnSync("bash", [shim], { encoding: "utf8", env: { ...process.env, AVT_BLENDER_LOCAL: "" } });
     expect(gui.status).toBe(2);
     expect(gui.stderr).toMatch(/gcp-l4-blender/);
+    const versionBin = join(dir, "real-blender");
+    writeFileSync(versionBin, "#!/bin/bash\necho BLENDER \"$@\"\n");
+    chmodSync(versionBin, 0o755);
+    const version = spawnSync("bash", [shim, "--version"], { encoding: "utf8", env: { ...process.env, AVT_BLENDER_REAL: versionBin, AVT_BLENDER_LOCAL: "" } });
+    expect(version.status).toBe(0);
+    expect(version.stdout).toMatch(/BLENDER --version/);
     const missing = spawnSync("bash", [shim, "-b", "scene.blend"], { encoding: "utf8", env: { ...process.env, AVT_CLOUD_RENDER: "", PATH: "/usr/bin", AVT_BLENDER_LOCAL: "", AVT_BLENDER_REAL: "" } });
     expect(missing.status).toBe(2);
     expect(missing.stderr).toMatch(/could not start|AVT_BLENDER_REAL/);
