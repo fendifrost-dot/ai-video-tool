@@ -108,3 +108,15 @@ Fendi's direction (25 Dec): a failing shot cuts to a new camera angle built in B
   - Total 450 credits (list about 25 cents each).
 - Local, $0: 00 kept rear walk (frames 336-412 of a copy of the locked intro), 14 three white frames and fade.
 - Files in the local review folder, prompts beside each. Effects (pulse, reverse, dip, ramp, blur) are for the edit. Not judged. Locked intro, sequence `5c1f7a2e`, CO-03, CO-04 roll 5 and the CO-03S bump cut untouched.
+
+## 2026-12-28 night CT: memory flashes 15 to 18, trauma scenes on the Runway API
+
+- Gemini app on his plan (Works Mac Studio Chrome, $0): flash 15 v1 (roll 2 kept), 16 v1 (roll 4 kept), 17 v1 (roll 1); flash 17 v2 rolls 1 and 2 (both rejected, kept as fallbacks). The Gemini redo was stopped on his order.
+- Runway API via AVT proxy-provider-call -> Control Center video-providers-runway-generate:
+  - Flash 18 POV gun: seedance2_5 i2v 720p 5 s, job 4478b79f / Runway b4ac4c28, 150 credits, kept.
+  - Flash 15 v2 and 17 v3 with his face in the start frame: 4 sends blocked at input moderation (INPUT_PREPROCESSING.SAFETY.THIRD_PARTY), 0 credits.
+  - Flash 15 v2 from a face-free crop: seedance2_5 720p 5 s, job f6b40d90 / Runway d5140dcf, 150 credits, saved (he stays upright; reads as the paramedic's urgency more than his own).
+  - Flash 17 v3: refused for credits on seedance2_5 720p 5 s, 480p 5 s and 480p 4 s; rendered on seedance2_5_flash 854:480 5 s, job 98a169b9 / Runway b7ca5cf0, 65 credits, saved.
+  - Model choices recorded from the chat order: seedance2_5_flash (2580cb3f), gen4_turbo (0173fa23).
+  - Flash 15 second roll: refused for credits on seedance2_5_flash 480p; not sent elsewhere. Fewer than 65 Runway credits remain. Nothing bought.
+- Not judged. Bump, locked intro, flashes 04, 07, 12, 13, 16, 18 untouched; review cut not assembled.
