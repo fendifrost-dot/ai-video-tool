@@ -33,6 +33,7 @@ export const HEADLESS_RENDER_SCOPE_TOOLS = new Set([
   "avt_job_status",
   "queue_headless_render",
   "get_headless_render",
+  "avt_job_cancel",
 ]);
 
 export const HEADLESS_RENDER_SCOPE_TABLES = new Set(["video_projects", "project_assets", "edit_renders"]);

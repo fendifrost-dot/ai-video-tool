@@ -23,6 +23,17 @@ export function workerIdFromClaim(workerId: unknown): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
+/** Reuse VERTEX_SERVICE_ACCOUNT_JSON only when it is already the launcher account. */
+export function launcherKeyFromVertex(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as { client_email?: string };
+    return parsed.client_email === L4_LAUNCHER_EMAIL ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseLauncherKey(raw: string | undefined): ServiceAccountKey {
   if (!raw) throw new Error("AVT_RENDER_LAUNCHER_JSON is not set, so the stopped L4 VM cannot be started.");
   let parsed: { client_email?: unknown; private_key?: unknown };

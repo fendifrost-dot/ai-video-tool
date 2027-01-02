@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { heartbeatFresh, parseLauncherKey, workerIdFromClaim } from "./l4Wake.ts";
+import { heartbeatFresh, launcherKeyFromVertex, parseLauncherKey, workerIdFromClaim } from "./l4Wake.ts";
 
 describe("L4 wake", () => {
   it("treats a recent heartbeat as fresh and reads the worker id from a claim", () => {
@@ -12,5 +12,7 @@ describe("L4 wake", () => {
   it("refuses a launcher key that is not avt-render-launcher", () => {
     expect(() => parseLauncherKey(undefined)).toThrow(/not set/);
     expect(() => parseLauncherKey(JSON.stringify({ client_email: "other@example.com", private_key: "k" }))).toThrow(/avt-render-launcher/);
+    expect(launcherKeyFromVertex(JSON.stringify({ client_email: "other@example.com" }))).toBeUndefined();
+    expect(launcherKeyFromVertex(JSON.stringify({ client_email: "avt-render-launcher@avt-render.iam.gserviceaccount.com" }))).toContain("avt-render-launcher");
   });
 });
