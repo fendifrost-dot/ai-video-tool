@@ -22,6 +22,11 @@ if they aren't stored with the action."
 - Renders and processing run as **AVT jobs on the registered worker** (`queue_crane_preview`, `queue_crane_render`,
   `avt_job_submit`, the shot screen). An agent does not launch Blender, ffmpeg or a scratch script on the Studio
   itself to make a picture.
+- **All Blender rendering goes to the Google Cloud L4 worker `gcp-l4-blender`.** On the Mac Studio the command is
+  `avt-cloud-render` (also `cloud-blender`). A headless `blender -b ...` call is the same path when the shim is first
+  on PATH. AVT set builds, shot guides, crane jobs and mask-ins are queued with `target_worker_id` `gcp-l4-blender`.
+  Never run the Mac's Blender for a render. There is no silent local fallback. True local use is only
+  `AVT_BLENDER_LOCAL=1`, off by default. One page: [`docs/rules/CLOUD_BLENDER.md`](../rules/CLOUD_BLENDER.md).
 - A tool AVT lacks is **built into AVT**: a PR on `main`, merge, Lovable Publish and edge redeploy, Studio pull and
   worker restart. Then it is used through AVT. Code in this repo is how AVT grows; a one-off outside it is not.
 - Exceptions only in his words. Standing ones: stills and video made on his Gemini or Grok **subscription in the

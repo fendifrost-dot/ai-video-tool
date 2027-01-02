@@ -42,6 +42,7 @@ import { SHOT_GUIDE_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_METHOD, SHOT_GUIDE
 import { MASK_IN_CAN, MASK_IN_METHOD, runMaskIn } from "./maskInJob.mjs";
 import { TAKE_MATTE_CAN, TAKE_MATTE_METHOD, runTakeMatte } from "./takeMatte.mjs";
 import { CLIP_RETIME_CAN, CLIP_RETIME_METHOD, runClipRetime } from "./clipRetime.mjs";
+import { HEADLESS_RENDER_CAN, HEADLESS_RENDER_METHOD, runHeadlessRender } from "./headlessRender.mjs";
 import { SONG_COPY_FILE, SONG_COPY_METHOD, fetchSong, makeSongCopy, plainWhy, runMux, songCopyDetail } from "./songCopy.mjs";
 
 export function tailLines(text, count = 30) {
@@ -382,7 +383,7 @@ async function measureSubject(python, root, rel, spawnImpl, range = {}) {
 // carries props, or a mask-in through such a guide, only to a worker that says so.
 // "take_matte": this worker has takeMatte.mjs and take_matte.py. AVT hands a take matte only to a worker that says so.
 // "clip_retime": this worker has clipRetime.mjs. AVT hands a clip retime only to a worker that says so.
-export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SET_IMAGES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_PROPS_CAN, TAKE_MATTE_CAN, CLIP_RETIME_CAN];
+export const WORKER_CAN = ["subject3d", "finish", "song_copy", "camera", SET_BUILD_CAN, SET_TEXTURES_CAN, SET_IMAGES_CAN, SHOT_GUIDE_CAN, MASK_IN_CAN, SHOT_GUIDE_LEAVE_OUT_CAN, SHOT_GUIDE_PROPS_CAN, TAKE_MATTE_CAN, CLIP_RETIME_CAN, HEADLESS_RENDER_CAN];
 
 /** The mux has two minutes and the copy is a few MB to upload. Past this the job completes with its silent file. */
 export const SONG_COPY_DEADLINE_MS = 6 * 60 * 1000;
@@ -500,6 +501,7 @@ export async function pollOnce({
   maskIn = runMaskIn,
   takeMatte = runTakeMatte,
   clipRetime = runClipRetime,
+  headlessRender = runHeadlessRender,
   songFor = fetchSong,
   songCopyOf = songReviewCopy,
   songCopyDeadlineMs = SONG_COPY_DEADLINE_MS,
@@ -589,6 +591,25 @@ export async function pollOnce({
         clearInterval(beat);
         const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
         await say("done", { progress: 1, detail: typeof done?.words === "string" ? done.words.slice(0, 600) : "retime filed" });
+        return { id: render.id, ok: true };
+      } finally {
+        dropWorkDir();
+      }
+    }
+    // A headless render of uploaded files. Blender runs on this worker; the Mac CLI pulls the zip back.
+    if (methodId === HEADLESS_RENDER_METHOD) {
+      try {
+        const body = await headlessRender(claim, {
+          say,
+          spawnImpl,
+          blender: blenderBin,
+          python,
+          workDir,
+          uploadFile: uploadFile ? (url, file, contentType) => uploadFile(url, file, undefined, undefined, contentType) : null,
+        });
+        clearInterval(beat);
+        const done = await api({ action: "complete", workerId, renderId: render.id, ...body });
+        await say("done", { progress: 1, detail: typeof done?.words === "string" ? done.words.slice(0, 600) : "headless render filed" });
         return { id: render.id, ok: true };
       } finally {
         dropWorkDir();

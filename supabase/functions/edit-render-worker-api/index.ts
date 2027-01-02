@@ -100,6 +100,14 @@ import {
   retimeStillFrames,
   sourceRowSha256,
 } from "../_shared/clipRetime.ts";
+import {
+  HEADLESS_RENDER_CAN,
+  acceptHeadlessRender,
+  headlessInputOf,
+  headlessRenderJob,
+  headlessRenderPaths,
+  isHeadlessRender,
+} from "../_shared/headlessRender.ts";
 import { jobAsksCamera, jobAsksFinish } from "../_shared/crane/move.ts";
 import { fileSongCopy, isCraneJob, songForClaim } from "../_shared/craneSong.ts";
 import {
@@ -601,6 +609,56 @@ serve(async (req) => {
         inputs: [{ ...located.input, role: "source", signedUrl: signedOne.signedUrl }],
         options: named.options,
         uploads: { clip: clipUp, stills: stillUps },
+      });
+    }
+
+    // A headless render (SQL queue_headless_render) names uploaded files and a structured Blender request.
+    // Each file is read again from its row, must sit in this project's folder, and is signed for this claim.
+    if (isHeadlessRender(row)) {
+      const jobProject = (row.project_id as string) || "";
+      const stop = async (why: string) => {
+        await failRow(row.id, why);
+        return json(200, { ok: true, render: null, skipped: row.id });
+      };
+      if (!(Array.isArray(body.can) && body.can.includes(HEADLESS_RENDER_CAN))) {
+        return await stop("This job is a headless Blender render and the worker is older than that. Pull and restart gcp-l4-blender, then queue the render again.");
+      }
+      if (!(await ownsProject(row.user_id, jobProject))) return await stop("the job names a project that is not its user's");
+      const named = headlessRenderJob(row.settings);
+      if (!named.ok) return await stop(named.error);
+      const ids = named.job.files.map((file) => file.asset_id);
+      const { data: assets, error: assetsErr } = await db
+        .from("project_assets")
+        .select("id,user_id,project_id,asset_type,file_url,sha256,size_bytes,metadata_json")
+        .in("id", ids)
+        .eq("user_id", row.user_id)
+        .eq("project_id", jobProject);
+      if (assetsErr) return await stop(`the files could not be read (${assetsErr.message}). Queue the render again.`);
+      const rowOf = (id: string) => ((assets ?? []) as Record<string, unknown>[]).find((a) => typeof a.id === "string" && a.id.toLowerCase() === id.toLowerCase()) ?? null;
+      const inputs = [];
+      for (const file of named.job.files) {
+        const located = headlessInputOf(file, rowOf(file.asset_id), { userId: row.user_id, projectId: jobProject }, (r) => bucketOfStoredAsset(r as { asset_type: string | null; metadata_json: unknown }), EDIT_MEDIA_BUCKETS);
+        if (!located.ok) return await stop(located.error);
+        const { data: signedOne } = await db.storage.from(located.input.bucket).createSignedUrl(located.input.path, SIGN_TTL_SECONDS);
+        if (!signedOne?.signedUrl) return await stop(`the file ${file.name} could not be signed: it may not be in Storage`);
+        inputs.push({ ...located.input, signedUrl: signedOne.signedUrl });
+      }
+      const paths = headlessRenderPaths(row.user_id, jobProject, row.id);
+      const sign = async (path: string) => {
+        const { data, error } = await db.storage.from(OUTPUT_BUCKET).createSignedUploadUrl(path, { upsert: true });
+        return !error && data ? { path, signedUrl: data.signedUrl, token: data.token } : null;
+      };
+      const zipUp = await sign(paths.zip);
+      if (!zipUp) return await stop("the output zip upload could not be signed. Queue the render again.");
+      const logUp = await sign(paths.log);
+      if (!logUp) return await stop("the log upload could not be signed. Queue the render again.");
+      return json(200, {
+        ok: true,
+        render: row,
+        upload: null,
+        inputs,
+        job: named.job,
+        uploads: { zip: zipUp, log: logUp },
       });
     }
 
@@ -1552,6 +1610,81 @@ serve(async (req) => {
       })
       .eq("id", renderId);
     return json(error ? 500 : 200, { ok: !error, retimeAssetId: clipAsset.id, assetIds, words: summary });
+  }
+
+  // A headless render finishes with a zip of the output folder and a log. The zip is filed as a project asset.
+  if (body.action === "complete" && isHeadlessRender(row)) {
+    const jobProject = (row.project_id as string) || "";
+    const refuse = async (why: string) => {
+      await failRow(renderId, `Failed. ${why}`);
+      return json(400, { ok: false, error: "headless_not_accepted", message: why });
+    };
+    if (!serves(row.user_id) || !(await ownsProject(row.user_id, jobProject))) {
+      await failRow(renderId, "this worker does not run jobs for this account or project");
+      return json(403, { ok: false, error: "not_this_workers_job" });
+    }
+    const named = headlessRenderJob(row.settings);
+    if (!named.ok) return await refuse(named.error);
+    if (body.headless === undefined || body.headless === null) return await refuse("the worker sent no headless render");
+    const accepted = acceptHeadlessRender(body.headless);
+    if (!accepted.ok) return await refuse(accepted.error);
+    const result = accepted.value;
+    const paths = headlessRenderPaths(row.user_id, jobProject, row.id);
+    const storedBytes = async (path: string): Promise<number | null> => {
+      try {
+        const { data: check, error: checkErr } = await db.storage.from(OUTPUT_BUCKET).createSignedUrl(path, 60);
+        if (checkErr || !check) return null;
+        const head = await fetch(check.signedUrl, { headers: { Range: "bytes=0-0" }, signal: AbortSignal.timeout(15_000) });
+        const total = head.ok ? totalBytesOf(head.status, head.headers.get("content-range"), head.headers.get("content-length")) : null;
+        await head.body?.cancel().catch(() => {});
+        return total;
+      } catch {
+        return null;
+      }
+    };
+    const zipBytes = await storedBytes(paths.zip);
+    if (zipBytes !== result.zip.bytes) return await refuse(`the zip in Storage is ${zipBytes === null ? "missing or of unknown size" : `${zipBytes} bytes`}; the worker said ${result.zip.bytes}`);
+    if (result.log) {
+      const logBytes = await storedBytes(paths.log);
+      if (logBytes !== result.log.bytes) return await refuse("the log in Storage is missing or of a different size");
+    }
+    const { data: existing } = await db.from("project_assets").select("id").eq("project_id", jobProject).eq("user_id", row.user_id).eq("file_url", paths.zip).order("created_at", { ascending: true }).limit(1);
+    let assetId = Array.isArray(existing) && typeof existing[0]?.id === "string" ? existing[0].id as string : null;
+    if (!assetId) {
+      const { data: asset, error: assetErr } = await db.from("project_assets").insert({
+        project_id: jobProject,
+        user_id: row.user_id,
+        asset_type: "other",
+        footage_role: "reference",
+        origin: "edit",
+        file_url: paths.zip,
+        sha256: result.zip.sha256,
+        size_bytes: result.zip.bytes,
+        notes: `Headless Blender render on the cloud worker ($0, not selected). Files: ${result.files.slice(0, 20).join(", ")}`,
+        metadata_json: { bucket: OUTPUT_BUCKET, sha256: result.zip.sha256, bytes: result.zip.bytes, method_id: "headless-render", edit_render_id: row.id, files: result.files, cost_usd: 0 },
+      }).select("id").single();
+      if (assetErr || !asset) return json(500, { ok: false, error: "asset_failed", message: assetErr?.message ?? "no asset row came back" });
+      assetId = asset.id as string;
+    }
+    const summary = `headless render: ${result.files.length} files, ${result.zip.bytes} bytes, ${result.seconds} s`;
+    const previous = String(row.log_text ?? "");
+    const { error } = await db
+      .from("edit_renders")
+      .update({
+        status: "complete",
+        progress: 1,
+        output_bucket: OUTPUT_BUCKET,
+        output_path: paths.zip,
+        output_asset_id: assetId,
+        output_asset_ids: [assetId],
+        duration_seconds: result.seconds,
+        log_text: `${previous}${previous ? "\n" : ""}${summary}`.slice(-8000),
+        settings: { ...((row.settings as Record<string, unknown> | null) ?? {}), result: { zip_asset_id: assetId, zip_sha256: result.zip.sha256, zip_bytes: result.zip.bytes, files: result.files, seconds: result.seconds, log_path: result.log ? paths.log : null } },
+        finished_at: new Date().toISOString(),
+        error: null,
+      })
+      .eq("id", renderId);
+    return json(error ? 500 : 200, { ok: !error, zipAssetId: assetId, words: summary });
   }
 
   // A front-view relief build finishes with a profile and one file, the report sheet. The subject and its takes are the

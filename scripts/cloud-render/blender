@@ -1,0 +1,37 @@
+#!/bin/bash
+# PATH shim named "blender". Headless renders go to avt-cloud-render (gcp-l4-blender).
+# There is no silent local fallback. True local use: AVT_BLENDER_LOCAL=1
+set -euo pipefail
+
+need_cloud=0
+for arg in "$@"; do
+  if [ "$arg" = "-b" ] || [ "$arg" = "--background" ]; then
+    need_cloud=1
+    break
+  fi
+done
+
+if [ "${AVT_BLENDER_LOCAL:-}" = "1" ]; then
+  real="${AVT_BLENDER_REAL:-}"
+  if [ -z "$real" ]; then
+    echo "blender shim: AVT_BLENDER_LOCAL=1 but AVT_BLENDER_REAL is not set. Run the install script." >&2
+    exit 2
+  fi
+  exec "$real" "$@"
+fi
+
+if [ "$need_cloud" -eq 1 ]; then
+  cmd="${AVT_CLOUD_RENDER:-}"
+  if [ -z "$cmd" ]; then
+    if command -v avt-cloud-render >/dev/null 2>&1; then
+      cmd="$(command -v avt-cloud-render)"
+    else
+      echo "blender shim: headless Blender is routed to the Google Cloud L4 worker, and avt-cloud-render is not on PATH. Run scripts/cloud-render/install-mac.sh. There is no local fallback." >&2
+      exit 2
+    fi
+  fi
+  exec "$cmd" -- blender "$@"
+fi
+
+echo "blender shim: this Mac does not open the Blender GUI for agent work. Pass -b to render on gcp-l4-blender, or set AVT_BLENDER_LOCAL=1 to use the Mac's Blender on purpose." >&2
+exit 2
