@@ -268,7 +268,7 @@ describe("blender shim", () => {
     expect(missing.stderr).toMatch(/could not start|AVT_BLENDER_REAL/);
   });
 
-  it("falls back to local Blender with a loud warning when the cloud CLI cannot start", () => {
+  it("stops with the error and never runs local Blender when the cloud CLI cannot start", () => {
     const dir = mkdtempSync(join(tmpdir(), "avt-shim-fallback-"));
     const cloud = join(dir, "cloud");
     const real = join(dir, "real-blender");
@@ -277,13 +277,18 @@ describe("blender shim", () => {
     chmodSync(cloud, 0o755);
     chmodSync(real, 0o755);
     const shim = join(process.cwd(), "scripts/cloud-render/blender");
-    const fell = spawnSync("bash", [shim, "-b", "scene.blend", "-f", "1"], {
+    const stopped = spawnSync("bash", [shim, "-b", "scene.blend", "-f", "1"], {
       encoding: "utf8",
       env: { ...process.env, AVT_CLOUD_RENDER: cloud, AVT_BLENDER_REAL: real, AVT_BLENDER_LOCAL: "" },
     });
-    expect(fell.status).toBe(0);
-    expect(fell.stdout).toMatch(/LOCAL -b scene.blend -f 1/);
-    expect(fell.stderr).toMatch(/WARNING: falling back to the Mac's Blender/);
+    expect(stopped.status).toBe(2);
+    expect(stopped.stdout).not.toMatch(/LOCAL/);
+    expect(stopped.stderr).toMatch(/no local fallback/);
+  });
+
+  it("has no local-Blender fallback in the cloud command", () => {
+    const src = readFileSync(join(process.cwd(), "scripts/cloud-render/avt-cloud-render.mjs"), "utf8");
+    expect(src).not.toMatch(/AVT_BLENDER_REAL|spawnSync\(real/);
   });
 
   it("does not fall back when the cloud render itself fails", () => {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # PATH shim named "blender". Headless renders go to avt-cloud-render (gcp-l4-blender).
-# A render failure does not fall back. A syntax or startup failure of the cloud CLI
-# falls back to the Mac's Blender with a loud warning, so a broken CLI cannot block the work.
+# Nothing falls back to the Mac's Blender: a cloud CLI that fails, or cannot start, stops with its error
+# (CLAUDE.md, "Blender renders").
 # True local use on purpose: AVT_BLENDER_LOCAL=1
 set -uo pipefail
 
@@ -44,17 +44,10 @@ if [ "$#" -eq 1 ]; then
   esac
 fi
 
-run_local() {
-  local reason="$1"
-  shift
-  if [ -z "$real" ] || [ ! -x "$real" ]; then
-    echo "blender shim: $reason" >&2
-    echo "blender shim: the Mac Blender path AVT_BLENDER_REAL is not set, so there is nothing to fall back to. Run scripts/cloud-render/install-mac.sh." >&2
-    exit 2
-  fi
-  echo "blender shim: WARNING: $reason" >&2
-  echo "blender shim: WARNING: falling back to the Mac's Blender at $real. This is not the cloud render path. Fix avt-cloud-render and re-run." >&2
-  exec "$real" "$@"
+stop_no_fallback() {
+  echo "blender shim: $1" >&2
+  echo "blender shim: nothing was rendered on the Mac. There is no local fallback; fix avt-cloud-render and re-run." >&2
+  exit 2
 }
 
 if [ "${AVT_BLENDER_LOCAL:-}" = "1" ]; then
@@ -71,7 +64,7 @@ if [ "$need_cloud" -eq 1 ]; then
     if command -v avt-cloud-render >/dev/null 2>&1; then
       cmd="$(command -v avt-cloud-render)"
     else
-      run_local "avt-cloud-render is not on PATH, so the cloud CLI could not start." "$@"
+      stop_no_fallback "avt-cloud-render is not on PATH, so the cloud CLI could not start."
     fi
   fi
   err="$(mktemp "${TMPDIR:-/tmp}/avt-cloud-render-shim.XXXXXX")"
@@ -86,7 +79,7 @@ if [ "$need_cloud" -eq 1 ]; then
   fi
   if [ "$status" -eq 126 ] || [ "$status" -eq 127 ] || grep -Eq 'SyntaxError|Unexpected token|Cannot find module|ERR_MODULE_NOT_FOUND|ERR_INVALID_MODULE' "$err"; then
     rm -f "$err"
-    run_local "avt-cloud-render failed to start (exit $status)." "$@"
+    stop_no_fallback "avt-cloud-render failed to start (exit $status)."
   fi
   rm -f "$err"
   exit "$status"

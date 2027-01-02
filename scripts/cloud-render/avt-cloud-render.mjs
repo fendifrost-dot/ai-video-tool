@@ -217,7 +217,7 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     if (!queued?.job_id) throw new Error(`queue failed: ${JSON.stringify(queued)}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await runLocalFallback(argv, message);
+    await stopWithoutFallback(message);
   }
   if (queued.worker_wake) console.error(`avt-cloud-render: ${queued.worker_wake}`);
   console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
@@ -225,7 +225,7 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     await waitForJob(mcp, queued.job_id, 90 * 60 * 1000, { wakeStarted });
   } catch (error) {
     if (error && error.code === "L4_UNAVAILABLE") {
-      await runLocalFallback(argv, error.message);
+      await stopWithoutFallback(error.message);
     }
     throw error;
   }
@@ -236,19 +236,15 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
   return { job_id: queued.job_id, outDir };
 }
 
-async function runLocalFallback(argv, reason) {
+// There is no local fallback (CLAUDE.md, "Blender renders"): a cloud failure stops with its error.
+// True local use is only AVT_BLENDER_LOCAL=1 on the shim, set by Fendi.
+async function stopWithoutFallback(reason) {
   try {
     await deleteCreatedFallbacks();
   } catch (error) {
     console.error(`avt-cloud-render: fallback cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const real = process.env.AVT_BLENDER_REAL;
-  console.error(`avt-cloud-render: WARNING: ${reason}`);
-  console.error("avt-cloud-render: WARNING: falling back to the Mac's Blender. This is not the cloud render path.");
-  if (!real) die("no L4 worker started, and AVT_BLENDER_REAL is not set for the local fallback");
-  const args = argv[0] === "blender" ? argv.slice(1) : argv;
-  const ran = spawnSync(real, args, { stdio: "inherit" });
-  process.exit(ran.status ?? 1);
+  die(`cloud render failed, nothing was rendered on the Mac: ${reason}`);
 }
 
 async function runAvt(mcp, args) {
@@ -298,14 +294,7 @@ async function main(argv = process.argv.slice(2)) {
     mcp = await clientFromEnv();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (argv[0] === "--test") {
-      await runLocalFallback(["blender", "-b", "-F", "PNG", "-P", join(HERE, "tiny_cube.py"), "--", "--out", "out/cube"], message);
-    }
-    if (argv[0] !== "wait" && argv[0] !== "avt") {
-      const blenderArgs = argv[0] === "--" ? argv.slice(1) : argv[0] === "blender" ? argv : ["blender", ...argv];
-      await runLocalFallback(blenderArgs, message);
-    }
-    throw error;
+    await stopWithoutFallback(message);
   }
   if (argv[0] === "--test") return runTest(mcp);
   if (argv[0] === "wait") {
