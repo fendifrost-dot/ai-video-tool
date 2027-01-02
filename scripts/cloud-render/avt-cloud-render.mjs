@@ -42,7 +42,7 @@ All renders go to ${WORKER}. AVT_BLENDER_LOCAL is ignored here: this command nev
 
 async function clientFromEnv() {
   const candidates = credentialCandidates();
-  if (!candidates.length) die("no AVT machine credential. Run scripts/cloud-render/install-mac.sh so it can copy the Claude AVT MCP credential into ~/.config/avt/cloud-render.env. This command does not use an Anthropic key.");
+  if (!candidates.length) throw new Error("no AVT machine credential. Run scripts/cloud-render/install-mac.sh so it can copy the Claude AVT MCP credential into ~/.config/avt/cloud-render.env. This command does not use an Anthropic key.");
   let last = "AVT rejected every candidate credential";
   for (const candidate of candidates) {
     try {
@@ -53,7 +53,7 @@ async function clientFromEnv() {
       last = error instanceof Error ? error.message : String(error);
     }
   }
-  die(`the AVT machine credential was rejected (${last}). The secret was not printed.`);
+  throw new Error(`the AVT machine credential was rejected (${last}). The secret was not printed.`);
 }
 
 async function resolveProject(mcp, explicit) {
@@ -66,12 +66,12 @@ async function resolveProject(mcp, explicit) {
   if (list[0]?.id) return list[0].id;
   const inserted = await mcp.call("avt_insert", { table: "video_projects", rows: [{ user_id: who.user_id, title: PROJECT_TITLE, notes: "Scratch project for Mac cloud Blender renders." }] });
   const made = Array.isArray(inserted) ? inserted[0] : inserted?.rows?.[0] ?? inserted;
-  if (!made?.id) die("could not find or create the Cloud Blender scratch project");
+  if (!made?.id) throw new Error("could not find or create the Cloud Blender scratch project");
   return made.id;
 }
 
 async function uploadOne(mcp, { userId, projectId, path, name }) {
-  if (!existsSync(path)) die(`file not found: ${path}`);
+  if (!existsSync(path)) throw new Error(`file not found: ${path}`);
   const bytes = readFileSync(path);
   const sha = sha256File(path);
   const objectPath = `${userId}/${projectId}/cloud-render/${Date.now()}_${name}`;
@@ -85,7 +85,7 @@ async function uploadOne(mcp, { userId, projectId, path, name }) {
     },
     body: bytes,
   });
-  if (!put.ok) die(`upload of ${name} failed: HTTP ${put.status}`);
+  if (!put.ok) throw new Error(`upload of ${name} failed: HTTP ${put.status}`);
   await mcp.call("avt_upload_asset", { mode: "finalize", bucket: "project-references", path: objectPath, expected_sha256: sha, expected_bytes: bytes.length });
   const inserted = await mcp.call("avt_insert", {
     table: "project_assets",
@@ -104,7 +104,7 @@ async function uploadOne(mcp, { userId, projectId, path, name }) {
     }],
   });
   const row = Array.isArray(inserted) ? inserted[0] : inserted?.rows?.[0] ?? inserted;
-  if (!row?.id) die(`could not file ${name} in the project`);
+  if (!row?.id) throw new Error(`could not file ${name} in the project`);
   return { asset_id: row.id, name, sha256: sha };
 }
 
@@ -176,50 +176,49 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
   for (const file of parsed.files) {
     if (!existsSync(file.path)) die(`file not found: ${file.path}`);
   }
-  const who = await mcp.call("avt_whoami", {});
-  const project = await resolveProject(mcp, projectId);
-  const files = [];
-  for (const file of parsed.files) {
-    const uploaded = await uploadOne(mcp, { userId: who.user_id, projectId: project, path: resolve(cwd, file.path), name: file.name });
-    files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
-  }
-  const wakeStarted = Date.now();
-  const wakeBudget = new AbortController();
-  const wakeTimer = setTimeout(() => wakeBudget.abort(new Error("no L4 worker started within 10 minutes")), 10 * 60 * 1000);
-  console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
-  try {
-    await wakeL4({ signal: wakeBudget.signal, budgetMs: 10 * 60 * 1000 });
-  } catch (error) {
-    if (error && error.code === "L4_UNAVAILABLE") {
-      clearTimeout(wakeTimer);
-      await runLocalFallback(argv, error.message || "no L4 worker started within 10 minutes");
-    }
-    throw error;
-  } finally {
-    clearTimeout(wakeTimer);
-  }
-  if (Date.now() - wakeStarted > 10 * 60 * 1000) {
-    await runLocalFallback(argv, "no L4 worker started within 10 minutes");
-  }
   let queued = null;
-  for (let attempt = 0; attempt < 8; attempt++) {
-    try {
-      queued = await mcp.call("queue_headless_render", {
-        project_id: project,
-        files,
-        blender: parsed.blender,
-        script_args: parsed.script_args,
-        target_worker_id: WORKER,
-      });
-      break;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (!/booting|heartbeat/i.test(message) || attempt === 7) throw error;
-      console.error(`avt-cloud-render: ${WORKER} is still booting; waiting`);
-      await new Promise((r) => setTimeout(r, 15000));
+  const wakeStarted = Date.now();
+  try {
+    const who = await mcp.call("avt_whoami", {});
+    const project = await resolveProject(mcp, projectId);
+    const files = [];
+    for (const file of parsed.files) {
+      const uploaded = await uploadOne(mcp, { userId: who.user_id, projectId: project, path: resolve(cwd, file.path), name: file.name });
+      files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
     }
+    const wakeBudget = new AbortController();
+    const wakeTimer = setTimeout(() => wakeBudget.abort(new Error("no L4 worker started within 10 minutes")), 10 * 60 * 1000);
+    console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
+    let woke;
+    try {
+      woke = await wakeL4({ signal: wakeBudget.signal, budgetMs: 10 * 60 * 1000 });
+    } finally {
+      clearTimeout(wakeTimer);
+    }
+    if (!woke?.ok) throw new Error(`L4 wake failed (${woke?.reason || "unknown"})`);
+    if (Date.now() - wakeStarted > 10 * 60 * 1000) throw new Error("no L4 worker started within 10 minutes");
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        queued = await mcp.call("queue_headless_render", {
+          project_id: project,
+          files,
+          blender: parsed.blender,
+          script_args: parsed.script_args,
+          target_worker_id: WORKER,
+        });
+        break;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/booting|heartbeat/i.test(message) || attempt === 7) throw error;
+        console.error(`avt-cloud-render: ${WORKER} is still booting; waiting`);
+        await new Promise((r) => setTimeout(r, 15000));
+      }
+    }
+    if (!queued?.job_id) throw new Error(`queue failed: ${JSON.stringify(queued)}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await runLocalFallback(argv, message);
   }
-  if (!queued?.job_id) die(`queue failed: ${JSON.stringify(queued)}`);
   if (queued.worker_wake) console.error(`avt-cloud-render: ${queued.worker_wake}`);
   console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
   try {
@@ -238,7 +237,11 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
 }
 
 async function runLocalFallback(argv, reason) {
-  await deleteCreatedFallbacks();
+  try {
+    await deleteCreatedFallbacks();
+  } catch (error) {
+    console.error(`avt-cloud-render: fallback cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const real = process.env.AVT_BLENDER_REAL;
   console.error(`avt-cloud-render: WARNING: ${reason}`);
   console.error("avt-cloud-render: WARNING: falling back to the Mac's Blender. This is not the cloud render path.");
@@ -290,7 +293,20 @@ async function main(argv = process.argv.slice(2)) {
   if (process.env.AVT_BLENDER_LOCAL === "1") {
     die("AVT_BLENDER_LOCAL=1 is the shim escape hatch for the real Mac Blender. avt-cloud-render itself never runs local Blender.");
   }
-  const mcp = await clientFromEnv();
+  let mcp;
+  try {
+    mcp = await clientFromEnv();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (argv[0] === "--test") {
+      await runLocalFallback(["blender", "-b", "-F", "PNG", "-P", join(HERE, "tiny_cube.py"), "--", "--out", "out/cube"], message);
+    }
+    if (argv[0] !== "wait" && argv[0] !== "avt") {
+      const blenderArgs = argv[0] === "--" ? argv.slice(1) : argv[0] === "blender" ? argv : ["blender", ...argv];
+      await runLocalFallback(blenderArgs, message);
+    }
+    throw error;
+  }
   if (argv[0] === "--test") return runTest(mcp);
   if (argv[0] === "wait") {
     const jobId = argv[1];
