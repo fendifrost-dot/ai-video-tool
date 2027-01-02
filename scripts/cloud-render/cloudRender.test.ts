@@ -185,6 +185,12 @@ describe("credentials and MCP answers", () => {
     expect(await res.text()).toBe("ok");
   });
 
+  it("runs the installer watchdog shellcheck and behavior test", () => {
+    const ran = spawnSync("bash", [join(process.cwd(), "scripts/cloud-render/install-watchdog.test.sh")], { encoding: "utf8" });
+    expect(ran.status, ran.stderr || ran.stdout).toBe(0);
+    expect(ran.stdout).toMatch(/installer watchdog test passed/);
+  });
+
   it("parses the cloud CLI and prints help", () => {
     const cli = join(process.cwd(), "scripts/cloud-render/avt-cloud-render.mjs");
     const checked = spawnSync("node", ["--check", cli], { encoding: "utf8" });
