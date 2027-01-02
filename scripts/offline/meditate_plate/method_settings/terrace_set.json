@@ -1,0 +1,9 @@
+{
+  "near_grey": 14.0,
+  "floor_tolerance": 0.16,
+  "relief_step_px": 3,
+  "floor_step_px": 6,
+  "depth_jump": 1.1,
+  "far_m": 300.0,
+  "eevee_samples": 16
+}

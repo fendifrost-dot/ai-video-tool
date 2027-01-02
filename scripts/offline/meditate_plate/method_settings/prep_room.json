@@ -1,0 +1,6 @@
+{
+  "ecc_iterations": 300,
+  "ecc_eps": 1e-07,
+  "ecc_gauss": 5,
+  "exclude_grow_kernel": 29
+}

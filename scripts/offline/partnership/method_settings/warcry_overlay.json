@@ -1,0 +1,24 @@
+{
+  "width": 1920,
+  "height": 1080,
+  "fps": 24,
+  "matte_erode_px": 3,
+  "matte_feather_sigma": 1.2,
+  "matte_floor": 0.04,
+  "matte_span": 0.92,
+  "burst_frames": 13,
+  "zoom_out_from": 1.8,
+  "noise_seed": 22,
+  "ragged_amount": 0.1,
+  "rim_gain": 0.45,
+  "flash_gain": 0.9,
+  "sheet_gain": 0.3,
+  "glow_bgr": [
+    255,
+    240,
+    226
+  ],
+  "crf": 12,
+  "preset": "medium",
+  "pix_fmt": "yuv420p"
+}

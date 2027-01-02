@@ -1,0 +1,40 @@
+{
+  "method": "tpeople_build",
+  "note": "Boxes are for the 6547 plate. The video name is a placeholder; set empty_frames to frames with nobody at the racks. The original also re-pointed a Studio symlink layers_6547_<tag>; the port does not.",
+  "free_settings": {
+    "tag": "t4r1",
+    "video": "plates/t4r1.mp4",
+    "empty_frames": "1-10",
+    "bare_frames": null,
+    "card": "bare",
+    "seat": false,
+    "usm": 0,
+    "first": 1,
+    "last": 24,
+    "out_dir": "out/t4r1",
+    "registration": "terrace/t4r1/regP.json",
+    "locked_plate_dir": "terrace/layers_6547_t3/plate",
+    "locked_far_dir": "terrace/layers_6547_c16/far",
+    "static_layers_dir": "terrace/layers_6547_c16",
+    "full_racks_card": "terrace/weapons_6547c/racks_rgba.png",
+    "bare_racks_card": "terrace/t3/racks_bare_rgba.png",
+    "tone_floor_top_row": 2620,
+    "shadow_allow_box": [
+      1150,
+      1420,
+      0,
+      900
+    ],
+    "exposure_floor_box": [
+      1620,
+      1900,
+      100,
+      980
+    ],
+    "seat_box": [
+      2800,
+      200,
+      1900
+    ]
+  }
+}

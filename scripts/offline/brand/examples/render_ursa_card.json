@@ -1,0 +1,9 @@
+{
+  "method": "render_ursa_card",
+  "note": "Run: render_ursa_card.py all|preview [fmt]|fmt <fmt>|check --shot <this file> --work <avt_work root>. fmt also needs free_settings.audio (hit_audio.wav of an earlier run). Env URSA_SCALE=2 doubles every size.",
+  "free_settings": {
+    "logo": "brand/ursa_hause/ursa_hause_logo.png",
+    "out_dir": "out/ursa_card_v1",
+    "preview_frames": null
+  }
+}

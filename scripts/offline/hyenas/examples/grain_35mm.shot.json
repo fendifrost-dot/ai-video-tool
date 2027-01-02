@@ -1,0 +1,10 @@
+{
+  "method": "grain_35mm",
+  "note": "One pass, last, over the whole edit.",
+  "free_settings": {
+    "input": "edit/hyenas_full_edit_prores422hq.mov",
+    "output": "out/hyenas_full_edit_grain.mp4",
+    "codec": "h264",
+    "audio": true
+  }
+}

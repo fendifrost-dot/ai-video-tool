@@ -1,0 +1,44 @@
+{
+  "method": "stone_follow",
+  "note": "c16 move and patches. scene_dir is a placeholder for the 4K scene pass.",
+  "free_settings": {
+    "scene_dir": "him/scene4k_c16",
+    "frames": 192,
+    "camera": {
+      "f": 1564.45,
+      "cx": 540.0,
+      "cy": 926.0,
+      "h": 1.0
+    },
+    "move": {
+      "rise": 0.3,
+      "push": 0.22,
+      "side": 0.05,
+      "tilt": -6.0,
+      "pan": 0.6,
+      "frames": 192
+    },
+    "stone_points": [
+      [
+        "lit stone left of the pillow",
+        170.0,
+        1575.0
+      ],
+      [
+        "stone at the pillow's foot, middle",
+        500.0,
+        1612.0
+      ],
+      [
+        "lit stone right of the pillow",
+        860.0,
+        1585.0
+      ],
+      [
+        "stone 0.5 m in front",
+        520.0,
+        1760.0
+      ]
+    ]
+  }
+}

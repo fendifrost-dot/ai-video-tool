@@ -1,0 +1,27 @@
+{
+  "close_kernel": 13,
+  "close_blur": 1.2,
+  "temporal_median_frames": 3,
+  "edge_blur": 0.8,
+  "alpha_lo": 0.42,
+  "alpha_span": 0.5,
+  "core_alpha": 0.97,
+  "edge_band_px": 7,
+  "matte_crf": 8,
+  "fill_crf": 12,
+  "test_crf": 15,
+  "fps": 24,
+  "gain_bgr": [
+    0.86,
+    0.88,
+    0.93
+  ],
+  "black_lift": 25,
+  "contrast": 1.1,
+  "shadow_blur": 9,
+  "shadow_opacity": 0.62,
+  "shadow_squash": 0.3,
+  "shadow_skew": 0.34,
+  "grain_sigma": 3.5,
+  "grain_seed": 1
+}

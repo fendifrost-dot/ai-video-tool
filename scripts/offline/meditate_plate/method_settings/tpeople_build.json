@@ -1,0 +1,8 @@
+{
+  "person_threshold": 26,
+  "person_grow_threshold": 14,
+  "person_min_area_px": 500,
+  "flutter_std": 14,
+  "locked_frames": 192,
+  "jpeg_quality": 96
+}

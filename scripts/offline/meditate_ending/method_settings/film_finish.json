@@ -1,0 +1,9 @@
+{
+  "strength": 1.0,
+  "grain": 0.055,
+  "halation": 0.35,
+  "weave": 0.8,
+  "flicker": 0.012,
+  "seed": 7,
+  "crf": 15
+}

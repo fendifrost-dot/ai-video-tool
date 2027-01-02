@@ -1,0 +1,21 @@
+{
+  "method": "apply_grade_placed",
+  "note": "Chain step 7. pillow_dust_foot_npy was the 2 Dec final fix pass only.",
+  "free_settings": {
+    "ratio_dir": "integrate/rel",
+    "placed_dir": "him/static_fg",
+    "take_to_placed_H": "relight_sunB/take_to_placed_H.npy",
+    "out_dir": "out/static_fg_d1",
+    "first": 1,
+    "last": 192,
+    "crop": [
+      436,
+      1400,
+      1152,
+      2048
+    ],
+    "cushion_top_row": 2800,
+    "no_light": false,
+    "pillow_dust_foot_npy": null
+  }
+}

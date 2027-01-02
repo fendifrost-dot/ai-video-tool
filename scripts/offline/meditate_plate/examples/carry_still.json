@@ -1,0 +1,46 @@
+{
+  "method": "carry_still",
+  "note": "Monk boxes are for the 6547 still. reg_dir name is a placeholder.",
+  "free_settings": {
+    "reg_dir": "him/plate_vid2_reg",
+    "out_dir": "out/plate_carried",
+    "first": 1,
+    "last": 192,
+    "still": "terrace/weapons_6547c/plate_weapons.jpg",
+    "boxes": [
+      [
+        0,
+        1850,
+        820,
+        2670
+      ],
+      [
+        760,
+        1850,
+        1200,
+        2330
+      ],
+      [
+        1060,
+        1850,
+        1460,
+        2330
+      ],
+      [
+        1330,
+        1850,
+        1760,
+        2330
+      ],
+      [
+        1820,
+        1900,
+        2160,
+        2700
+      ]
+    ],
+    "only_frames": null,
+    "sheet": null,
+    "segmenter_model": "models/selfie_multiclass_256x256.tflite"
+  }
+}

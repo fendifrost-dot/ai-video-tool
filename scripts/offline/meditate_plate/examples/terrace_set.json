@@ -1,0 +1,36 @@
+{
+  "method": "terrace_set",
+  "note": "Picture names are placeholders. Move is the script default, not an approved shot.",
+  "free_settings": {
+    "plate": "terrace/plate.jpg",
+    "depth": "terrace/depth.jpg",
+    "clean_far": "terrace/clean_far.jpg",
+    "out_dir": "out/set",
+    "frames": 96,
+    "pct": 25,
+    "only_frame": 1,
+    "layers_dir": null,
+    "card": null,
+    "card_distance_m": 6.03,
+    "noseq": false,
+    "debug_npy": null,
+    "camera": {
+      "f": 1564.45,
+      "cx": 540.0,
+      "cy": 926.0,
+      "h": 1.0
+    },
+    "camera_position": [
+      -0.056,
+      2.63,
+      1.0
+    ],
+    "move": {
+      "rise": 0.45,
+      "push": 0.5,
+      "side": 0.2,
+      "tilt": -3.0,
+      "pan": 0.0
+    }
+  }
+}

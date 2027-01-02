@@ -1,0 +1,155 @@
+{
+ "method": "rap_6550",
+ "camera": "6550",
+ "fps": 24,
+ "frame": [
+  2160,
+  3840
+ ],
+ "song_offset_frames": 303,
+ "beeble_crop": [
+  460,
+  700,
+  1536,
+  2048
+ ],
+ "matte": {
+  "blur": 1.2,
+  "gate_box": [
+   350,
+   2200,
+   2000,
+   2700
+  ]
+ },
+ "decorate": {
+  "crop": [
+   350,
+   2200,
+   2000,
+   2700
+  ],
+  "v_lo": 36.0,
+  "v_hi": 56.0,
+  "edit_threshold": 30,
+  "close_px": 25,
+  "grow_px": 9,
+  "edge_blur": 1.2
+ },
+ "register_pillow": {
+  "crop": [
+   300,
+   1500,
+   2160,
+   3100
+  ],
+  "sift_features": 6000,
+  "ratio": 0.7,
+  "ransac_px": 2.0
+ },
+ "register_plate": {
+  "sift_features": 8000,
+  "ratio": 0.7,
+  "ransac_px": 2.5,
+  "drift_window": [
+   600,
+   300,
+   1080,
+   1100
+  ]
+ },
+ "lut_fit": {
+  "size": 33,
+  "frames": [
+   1,
+   39,
+   2
+  ],
+  "spread_sigma": 1.5,
+  "confidence": 0.01
+ },
+ "comp": {
+  "scene_gain_bgr": [
+   0.679,
+   0.724,
+   0.701
+  ],
+  "exposure": 0.87,
+  "shadow": 0.45,
+  "shadow_falloff_px": 70.0,
+  "shadow_blur_px": 18,
+  "crf": 16
+ },
+ "title_card": {
+  "font": "/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf",
+  "ink_bgr": [
+   16,
+   14,
+   13
+  ],
+  "paper_bgr": [
+   226,
+   234,
+   238
+  ],
+  "size": [
+   720,
+   1280
+  ]
+ },
+ "perfmatch": {
+  "levers": {
+   "plate_gain_trim": 1.03,
+   "plate_gain_BGR": [
+    1.415,
+    1.359,
+    1.441
+   ],
+   "sky_gain_BGR": [
+    1.081,
+    1.011,
+    0.961
+   ],
+   "robe_chroma": 1.3,
+   "robe_luma_gain": 1.12,
+   "red_chroma": 1.11,
+   "cushion_luma": 1.18,
+   "near_sigma": 0.3,
+   "sky_sigma": 0.7,
+   "skin_da": -0.8,
+   "skin_db": 0.4,
+   "skin_contrast": 1.06,
+   "skin_spec": 0.8,
+   "wrap": 0.03,
+   "contact": 0.3,
+   "cast": 0.16
+  },
+  "fg_gain_rgb": [
+   1.18,
+   1.19,
+   1.03
+  ],
+  "below_gain_rgb": [
+   0.95,
+   0.96,
+   0.94
+  ],
+  "black_point": 8.0,
+  "head_band": 0.22,
+  "face_gain": 0.95,
+  "sky_ramp_rows": [
+   0.2,
+   0.36
+  ],
+  "grain_amp": 0.18,
+  "grain_seed": 1000,
+  "targets_from_Y2": {
+   "face_rgb": [
+    77,
+    56,
+    36
+   ],
+   "darkest5": 4
+  }
+ }
+}

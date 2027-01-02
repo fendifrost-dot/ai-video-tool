@@ -1,0 +1,38 @@
+{
+  "method": "build_b3_grade",
+  "note": "Relative to the Meditate work root (the Studio avt_work/meditate_2026-11-26). grades: name, first, last clip frame, key top row, hue turn deg, chroma gain, lightness gain.",
+  "free_settings": {
+    "in_npy": "ending_b3/work/A_ungraded.npy",
+    "out_npy": "out/A_graded.npy",
+    "out_report_json": "out/A_grade_report.json",
+    "grades": [
+      [
+        "X1 hit 1",
+        80,
+        111,
+        780,
+        8.0,
+        0.8,
+        0.65
+      ],
+      [
+        "Y1 walk",
+        444,
+        458,
+        700,
+        26.0,
+        1.1,
+        1.0
+      ],
+      [
+        "Y1 seated wide",
+        459,
+        471,
+        700,
+        14.0,
+        1.05,
+        1.4
+      ]
+    ]
+  }
+}

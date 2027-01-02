@@ -1,0 +1,24 @@
+{
+  "method": "lightpass_v3",
+  "note": "flares_px: the original read them from shots_cfg.json, which is not on the T7. The pair here is a PLACEHOLDER: set the two flare centres of the plate.",
+  "free_settings": {
+    "shot": "v35.72",
+    "mode": "compare",
+    "frame": 20,
+    "in_final": "in/hyenas_perf_v35.72_final.mp4",
+    "in_plate": "in/hyenas_perf_v35.72_plate.mp4",
+    "in_matte": "in/hyenas_perf_v35.72_matte.mp4",
+    "v2_params": "work/v35.72_lightpass_v2_params.json",
+    "flares_px": [
+      [
+        120,
+        900
+      ],
+      [
+        960,
+        900
+      ]
+    ],
+    "out_dir": "out/lightpass_v3_v35.72"
+  }
+}

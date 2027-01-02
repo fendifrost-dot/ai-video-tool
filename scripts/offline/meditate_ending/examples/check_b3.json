@@ -1,0 +1,50 @@
+{
+  "method": "check_b3",
+  "note": "Relative to the Meditate work root (the Studio avt_work/meditate_2026-11-26).",
+  "free_settings": {
+    "new_video": "ending_b3/out/ending_b3_d2.mp4",
+    "locked_video": "renders_perfmatch_2026-12-04/ending_graded_v4_zoomout_continuous.mp4",
+    "sources_json": "ending_b3/work/A_sources.json",
+    "clips": {
+      "ZF": "zf/dl_reroll1/ZF_reroll1_6463ab97.mp4",
+      "H1": "fight_gen/h1/dl_try2/H1_try2_2e23ad4d.mp4",
+      "H2": "fight_gen/h2/dl_chain1/H2_chain1_2404713f.mp4",
+      "H3": "fight_gen/h3/dl_chain2/H3_chain2_d149dcbc.mp4",
+      "H4": "fight_gen/h4/dl_chain1/H4_chain1_6c8a302c.mp4",
+      "H5": "fight_gen/h5/dl_chain1/H5_chain1_745ce17e.mp4",
+      "H6": "fight_gen/h6/dl_chain1/H6_chain1_694dcc36.mp4",
+      "H7": "fight_gen/h7/dl_chain1/H7_chain1_5bbe3f1e.mp4",
+      "HW2": "ending_b3/hw2/dl_reroll1/HW2_reroll1_dedd8cd4.mp4"
+    },
+    "total_frames": 531,
+    "locked_from_frame": 472,
+    "boundaries": [
+      53,
+      80,
+      112,
+      165,
+      217,
+      269,
+      322,
+      354,
+      374,
+      444,
+      459,
+      472
+    ],
+    "colour_sample_range": [
+      5,
+      440
+    ],
+    "graded_span": [
+      80,
+      111
+    ],
+    "locked_ref": [
+      94,
+      "H1",
+      43
+    ],
+    "out_report_json": "out/ending_b3_d2_checks.json"
+  }
+}

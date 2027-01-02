@@ -1,0 +1,15 @@
+{
+  "method": "rack_from_video",
+  "note": "The video name is a placeholder; src_dir holds regP.json and racks_seq/.",
+  "free_settings": {
+    "video": "plates/t4r1.mp4",
+    "src_dir": "terrace/t4r1",
+    "out_dir": "out/racks_video",
+    "first": 70,
+    "last": 72,
+    "shift": "0,0",
+    "empty_frames": "1-10",
+    "locked_plate_frame": "terrace/layers_6547_t3/plate/p_0001.jpg",
+    "shadow_mult": "out/t4r1sh/rack_shadow_mult.png"
+  }
+}
