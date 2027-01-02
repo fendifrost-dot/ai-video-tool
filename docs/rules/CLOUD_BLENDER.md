@@ -21,7 +21,7 @@ avt-cloud-render --test
 
 The command uploads the files, queues the job on `gcp-l4-blender`, waits, and writes the outputs into the same local folder a local render would have used. A failure is an error. It does not start the Mac's Blender.
 
-When the shim is first on PATH, `blender -b ...` is that same command. `AVT_BLENDER_LOCAL=1` is the only way to reach the Mac's Blender, and it is off by default.
+When the shim is first on PATH, `blender -b ...` is that same command. `AVT_BLENDER_LOCAL=1` reaches the Mac's Blender on purpose, and it is off by default. If the cloud CLI cannot start because of a syntax or startup error, the shim runs the Mac's Blender only after a loud warning. A render failure does not fall back.
 
 ## Install on the Mac Studio
 

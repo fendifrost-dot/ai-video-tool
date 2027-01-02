@@ -221,7 +221,6 @@ async function runTest(mcp) {
   if (!png) die("the test render finished but no cube PNG came back");
   return result;
 }
-}
 
 async function main(argv = process.argv.slice(2)) {
   if (argv.includes("-h") || argv.includes("--help") || argv.length === 0) {

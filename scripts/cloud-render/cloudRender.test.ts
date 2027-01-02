@@ -72,6 +72,45 @@ describe("credentials and MCP answers", () => {
     expect(findCredential({ env: {}, home })).toEqual({ secret: "c".repeat(64), source: join(home, ".claude.json") });
   });
 
+  it("reads the AVT secret from a project mcpServers header and a repo .mcp.json env block", () => {
+    const home = mkdtempSync(join(tmpdir(), "avt-claude-proj-"));
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({
+      projects: {
+        "/Users/workhard/Projects/ai-video-tool": {
+          mcpServers: {
+            avt: {
+              url: "https://example.supabase.co/functions/v1/avt-mcp",
+              headers: { "x-api-key": "d".repeat(64) },
+            },
+          },
+        },
+      },
+    }));
+    expect(findCredential({ env: {}, home })?.secret).toBe("d".repeat(64));
+
+    const home2 = mkdtempSync(join(tmpdir(), "avt-mcpjson-"));
+    const repo = join(home2, "Projects", "ai-video-tool");
+    spawnSync("mkdir", ["-p", repo]);
+    writeFileSync(join(repo, ".mcp.json"), JSON.stringify({
+      mcpServers: {
+        avt: {
+          url: "https://example.supabase.co/functions/v1/avt-mcp",
+          env: { AVT_BATCH_SECRET: "e".repeat(64) },
+        },
+      },
+    }));
+    expect(findCredential({ env: {}, home: home2 })).toEqual({ secret: "e".repeat(64), source: join(repo, ".mcp.json") });
+  });
+
+  it("parses the cloud CLI and prints help", () => {
+    const cli = join(process.cwd(), "scripts/cloud-render/avt-cloud-render.mjs");
+    const checked = spawnSync("node", ["--check", cli], { encoding: "utf8" });
+    expect(checked.status).toBe(0);
+    const help = spawnSync("node", [cli, "--help"], { encoding: "utf8" });
+    expect(help.status).toBe(0);
+    expect(help.stdout).toMatch(/avt-cloud-render --test/);
+  });
+
   it("reads a tool error in words", () => {
     expect(parseToolResult({ result: { content: [{ type: "text", text: JSON.stringify({ job_id: "j1" }) }] } })).toEqual({ job_id: "j1" });
     expect(() => parseToolResult({ result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: "nope" }) }] } })).toThrow(/nope/);
@@ -91,8 +130,44 @@ describe("blender shim", () => {
     const gui = spawnSync("bash", [shim], { encoding: "utf8", env: { ...process.env, AVT_BLENDER_LOCAL: "" } });
     expect(gui.status).toBe(2);
     expect(gui.stderr).toMatch(/gcp-l4-blender/);
-    const missing = spawnSync("bash", [shim, "-b", "scene.blend"], { encoding: "utf8", env: { ...process.env, AVT_CLOUD_RENDER: "", PATH: "/usr/bin", AVT_BLENDER_LOCAL: "" } });
+    const missing = spawnSync("bash", [shim, "-b", "scene.blend"], { encoding: "utf8", env: { ...process.env, AVT_CLOUD_RENDER: "", PATH: "/usr/bin", AVT_BLENDER_LOCAL: "", AVT_BLENDER_REAL: "" } });
     expect(missing.status).toBe(2);
-    expect(missing.stderr).toMatch(/no local fallback/);
+    expect(missing.stderr).toMatch(/could not start|AVT_BLENDER_REAL/);
+  });
+
+  it("falls back to local Blender with a loud warning when the cloud CLI cannot start", () => {
+    const dir = mkdtempSync(join(tmpdir(), "avt-shim-fallback-"));
+    const cloud = join(dir, "cloud");
+    const real = join(dir, "real-blender");
+    writeFileSync(cloud, "#!/bin/bash\necho 'SyntaxError: Unexpected token }' >&2\nexit 1\n");
+    writeFileSync(real, "#!/bin/bash\necho LOCAL \"$@\"\n");
+    chmodSync(cloud, 0o755);
+    chmodSync(real, 0o755);
+    const shim = join(process.cwd(), "scripts/cloud-render/blender");
+    const fell = spawnSync("bash", [shim, "-b", "scene.blend", "-f", "1"], {
+      encoding: "utf8",
+      env: { ...process.env, AVT_CLOUD_RENDER: cloud, AVT_BLENDER_REAL: real, AVT_BLENDER_LOCAL: "" },
+    });
+    expect(fell.status).toBe(0);
+    expect(fell.stdout).toMatch(/LOCAL -b scene.blend -f 1/);
+    expect(fell.stderr).toMatch(/WARNING: falling back to the Mac's Blender/);
+  });
+
+  it("does not fall back when the cloud render itself fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "avt-shim-render-"));
+    const cloud = join(dir, "cloud");
+    const real = join(dir, "real-blender");
+    writeFileSync(cloud, "#!/bin/bash\necho 'avt-cloud-render: cloud render failed: boom' >&2\nexit 1\n");
+    writeFileSync(real, "#!/bin/bash\necho LOCAL \"$@\"\n");
+    chmodSync(cloud, 0o755);
+    chmodSync(real, 0o755);
+    const shim = join(process.cwd(), "scripts/cloud-render/blender");
+    const failed = spawnSync("bash", [shim, "-b", "scene.blend"], {
+      encoding: "utf8",
+      env: { ...process.env, AVT_CLOUD_RENDER: cloud, AVT_BLENDER_REAL: real, AVT_BLENDER_LOCAL: "" },
+    });
+    expect(failed.status).toBe(1);
+    expect(failed.stdout).not.toMatch(/LOCAL/);
+    expect(failed.stderr).toMatch(/cloud render failed/);
   });
 });

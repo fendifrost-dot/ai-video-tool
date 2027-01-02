@@ -25,7 +25,7 @@ git pull origin main
 bash scripts/cloud-render/install-mac.sh
 ```
 
-The installer copies the AVT MCP credential Claude already uses into `cloud-render.env` (mode 600) after checking it with `avt_whoami`. It never prints the secret. No Settings click is required when that MCP credential is already on the Mac.
+The installer looks for the AVT MCP credential in the environment, `cloud-render.env`, `~/.claude.json` (top-level `mcpServers` and each `projects.<path>.mcpServers`), `~/.claude/settings.json`, and `.mcp.json` under `~/Projects/*`. It reads the URL, `Authorization` / `x-api-key` / `x-batch-secret` headers, and the server env block, checks the candidate with `avt_whoami`, and writes it to `cloud-render.env` at mode 600. It never prints the secret.
 
 If the installer cannot find a working credential, then:
 
@@ -39,14 +39,18 @@ If the installer cannot find a working credential, then:
 
 That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./out`. It does not start the Mac's Blender.
 
-## Deploy before the first live render
+## After this fix is on main
 
-1. Merge the PR.
-2. Lovable SQL editor on project `qoyxgnkvjukovkrvdaiq`: run `supabase/migrations/20270102040000_queue_headless_render.sql`. Not the Supabase CLI.
-3. Lovable → Edge Functions → redeploy `avt-mcp` and `edit-render-worker-api`. Publish does not redeploy them.
-4. On the L4 VM, pull this repo and restart the Blender worker (`AVT_WORKER_ID=gcp-l4-blender`). The zip fix lives in the worker.
-5. Redeploy `edit-render-worker-api` so an empty zip is refused.
-6. Then re-run the Mac install and `--test`.
+No SQL and no edge redeploy. The broken file is the Mac CLI.
+
+```bash
+cd /Users/workhard/Projects/ai-video-tool
+git pull origin main
+bash scripts/cloud-render/install-mac.sh
+/Users/workhard/.local/bin/avt-cloud-render --test
+```
+
+Re-running the installer recopies the shim. Until that pull, a syntax error in the cloud CLI makes the shim fall back to the Mac's Blender with a loud warning.
 
 Existing set-build, shot-guide, crane and mask-in jobs are unchanged. Pin them with `target_worker_id: gcp-l4-blender` as today.
 
