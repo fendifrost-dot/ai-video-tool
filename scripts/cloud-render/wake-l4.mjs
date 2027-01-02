@@ -3,7 +3,8 @@
 import { createSign } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { abortError, COMPUTE_TIMEOUT_MS, fetchIpv4 } from "./netPrefer.mjs";
 
 const PROJECT = "avt-render";
@@ -15,11 +16,10 @@ const LAUNCHER = "avt-render-launcher@avt-render.iam.gserviceaccount.com";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/compute";
 export const WAKE_BUDGET_MS = 10 * 60 * 1000;
-// Compute aggregatedList accepts `=` here. `eq` returned HTTP 200 with no instances.
-export const L4_INSTANCE_FILTER = `(name = "${PRIMARY}") OR (name = "gcp-l4-fb-.*")`;
+const FALLBACK_STARTUP = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fallback-self-delete.sh"), "utf8");
 
 export function isL4InstanceName(name) {
-  return name === PRIMARY || String(name ?? "").startsWith("gcp-l4-fb-");
+  return name === PRIMARY || /^gcp-l4-fb-/.test(String(name ?? ""));
 }
 
 const created = [];
@@ -136,11 +136,10 @@ async function compute(path, { method = "GET", body, token, signal, fetchImpl } 
 }
 
 export async function listL4Instances({ token, signal, fetchImpl } = {}) {
-  const filter = encodeURIComponent(L4_INSTANCE_FILTER);
   const found = [];
   let page = "";
   do {
-    const path = `/aggregated/instances?filter=${filter}${page ? `&pageToken=${encodeURIComponent(page)}` : ""}`;
+    const path = `/aggregated/instances${page ? `?pageToken=${encodeURIComponent(page)}` : ""}`;
     const res = await compute(path, { token, signal, fetchImpl });
     if (!res.ok) throw new Error(`Compute aggregatedList failed: ${res.message || res.status}`);
     const items = res.json.items && typeof res.json.items === "object" ? res.json.items : {};
@@ -167,6 +166,16 @@ async function waitOperation(op, { token, signal, fetchImpl, zone }) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
   }
   throw abortError(signal);
+}
+
+async function markFallbackDiskAutoDelete(name, zone, ctx) {
+  const described = await compute(`/zones/${zone}/instances/${name}`, ctx);
+  const disk = described.json.disks?.[0]?.deviceName;
+  if (!disk) return;
+  await compute(`/zones/${zone}/instances/${name}/setDiskAutoDelete?deviceName=${encodeURIComponent(disk)}&autoDelete=true`, {
+    method: "POST",
+    ...ctx,
+  });
 }
 
 async function startInstance(name, zone, ctx) {
@@ -266,13 +275,21 @@ export async function wakeL4({
       say(`avt-cloud-render: creating fallback L4 ${name} in ${zone}`);
       const made = await compute(`/zones/${zone}/instances`, {
         method: "POST",
-        body: { name, sourceMachineImage: `projects/${PROJECT}/global/machineImages/${IMAGE}` },
+        body: {
+          name,
+          sourceMachineImage: `projects/${PROJECT}/global/machineImages/${IMAGE}`,
+          labels: { "avt-fallback": "true" },
+          metadata: { items: [{ key: "startup-script", value: FALLBACK_STARTUP }] },
+        },
         ...ctx,
       });
       if (made.ok) {
         created.push({ name, zone });
         const done = await waitOperation(made.json, { ...ctx, zone });
-        if (done.ok) return { ok: true, status: "STARTING", fallback: name };
+        if (done.ok) {
+          await markFallbackDiskAutoDelete(name, zone, ctx);
+          return { ok: true, status: "STARTING", fallback: name };
+        }
         if (quota(done.message) || stockout(done.message)) continue;
         say(`avt-cloud-render: ${zone} create failed: ${done.message}`);
         continue;
