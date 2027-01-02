@@ -3,6 +3,8 @@
 // writes the outputs into the same local folder a local Blender render would have used.
 // There is no silent local fallback.
 
+import "./netPrefer.mjs";
+import { fetchIpv4 } from "./netPrefer.mjs";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -10,7 +12,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBlenderArgv } from "../../workers/blender/headlessArgv.mjs";
 import { credentialCandidates, findProjectId } from "./credentials.mjs";
-import { deleteIdleFallbacks, wakeL4 } from "./wake-l4.mjs";
+import { deleteCreatedFallbacks, deleteIdleFallbacks, wakeL4 } from "./wake-l4.mjs";
 import { createMcpClient } from "./mcpClient.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -74,7 +76,7 @@ async function uploadOne(mcp, { userId, projectId, path, name }) {
   const sha = sha256File(path);
   const objectPath = `${userId}/${projectId}/cloud-render/${Date.now()}_${name}`;
   const signed = await mcp.call("avt_upload_asset", { mode: "signed_url", bucket: "project-references", path: objectPath, upsert: true });
-  const put = await fetch(signed.signed_url, {
+  const put = await fetchIpv4(signed.signed_url, {
     method: "PUT",
     headers: {
       "content-type": "application/octet-stream",
@@ -106,13 +108,15 @@ async function uploadOne(mcp, { userId, projectId, path, name }) {
   return { asset_id: row.id, name, sha256: sha };
 }
 
-async function waitForJob(mcp, jobId, timeoutMs, { queuedLimitMs = 10 * 60 * 1000 } = {}) {
+async function waitForJob(mcp, jobId, timeoutMs, { queuedLimitMs = 10 * 60 * 1000, wakeStarted = Date.now() } = {}) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const status = await mcp.call("avt_job_status", { job_id: jobId });
     if (status.status === "complete") return status;
-    if (status.status === "failed") die(`cloud render failed: ${status.error || "no reason given"}. There is no local fallback.`);
-    if (status.status === "queued" && Date.now() - started > queuedLimitMs) {
+    if (status.status === "failed" || status.status === "canceled" || status.status === "cancelled") {
+      die(`cloud render ${status.status}: ${status.error || "no reason given"}. There is no local fallback.`);
+    }
+    if (status.status === "queued" && Date.now() - wakeStarted > queuedLimitMs) {
       await mcp.call("avt_job_cancel", { job_id: jobId });
       const error = new Error(`no L4 worker started within 10 minutes; cancelled ${jobId}`);
       error.code = "L4_UNAVAILABLE";
@@ -136,7 +140,7 @@ async function pullJob(mcp, jobId, outDir) {
   if (job.status !== "complete") die(`job ${jobId} is ${job.status}${job.error ? `: ${job.error}` : ""}`);
   if (!job.output_bucket || !job.output_path) die("the finished job has no output zip");
   const signed = await mcp.call("avt_signed_url", { bucket: job.output_bucket, path: job.output_path, expires_in: 3600 });
-  const res = await fetch(signed.url);
+  const res = await fetchIpv4(signed.url, {}, { timeoutMs: 60_000 });
   if (!res.ok) die(`could not download the output zip: HTTP ${res.status}`);
   const zipPath = join(outDir, ".avt-cloud-render.zip");
   mkdirSync(outDir, { recursive: true });
@@ -179,8 +183,12 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     const uploaded = await uploadOne(mcp, { userId: who.user_id, projectId: project, path: resolve(cwd, file.path), name: file.name });
     files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
   }
+  const wakeStarted = Date.now();
   console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
   wakeL4();
+  if (Date.now() - wakeStarted > 10 * 60 * 1000) {
+    runLocalFallback(argv, "no L4 worker started within 10 minutes");
+  }
   let queued = null;
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
@@ -203,7 +211,7 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
   if (queued.worker_wake) console.error(`avt-cloud-render: ${queued.worker_wake}`);
   console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
   try {
-    await waitForJob(mcp, queued.job_id, 90 * 60 * 1000);
+    await waitForJob(mcp, queued.job_id, 90 * 60 * 1000, { wakeStarted });
   } catch (error) {
     if (error && error.code === "L4_UNAVAILABLE") {
       runLocalFallback(argv, error.message);
@@ -218,6 +226,7 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
 }
 
 function runLocalFallback(argv, reason) {
+  deleteCreatedFallbacks();
   const real = process.env.AVT_BLENDER_REAL;
   console.error(`avt-cloud-render: WARNING: ${reason}`);
   console.error("avt-cloud-render: WARNING: falling back to the Mac's Blender. This is not the cloud render path.");
@@ -284,9 +293,29 @@ async function main(argv = process.argv.slice(2)) {
   return runHeadless(mcp, blenderArgs);
 }
 
+function cleanupCreated() {
+  try {
+    deleteCreatedFallbacks();
+  } catch (error) {
+    console.error(`avt-cloud-render: fallback cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  main().catch((error) => die(error instanceof Error ? error.message : String(error)));
+  process.on("exit", cleanupCreated);
+  process.on("SIGINT", () => {
+    cleanupCreated();
+    process.exit(130);
+  });
+  process.on("SIGTERM", () => {
+    cleanupCreated();
+    process.exit(143);
+  });
+  main().catch((error) => {
+    cleanupCreated();
+    die(error instanceof Error ? error.message : String(error));
+  });
 }
 
 export { main, parseBlenderArgv, localOutputDir };

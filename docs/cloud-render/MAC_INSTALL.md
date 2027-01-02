@@ -50,13 +50,14 @@ That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./
 
 ## L4 VM
 
-`avt-cloud-render` reads `cmew-blender-l4` with the Mac's existing `gcloud` launcher identity and starts it when it is stopped. A zone stockout creates one fallback L4 from machine image `cmew-blender-l4-image` in another zone, and idle fallbacks are deleted. The wake check uses only a `gcp-l4-blender` job heartbeat plus the Compute instance status, not the shared `box` worker. If no L4 starts within about 10 minutes, the queued job is cancelled and the render runs on the Mac's Blender after a loud warning. `VERTEX_SERVICE_ACCOUNT_JSON` is reused only when that key is already the `avt-render-launcher` account. No new secret is required on the Mac.
+`avt-cloud-render` reads `cmew-blender-l4` with the Mac's existing `gcloud` launcher identity and starts it when it is stopped. Network calls and `gcloud` prefer IPv4, with a timeout and retries, because IPv6 to Google and Supabase times out on the Studio. A running `gcp-l4-fb-*` fallback is reused before the primary VM is started. A zone stockout, or a `GPUS_ALL_REGIONS` quota error, looks for that fallback and otherwise creates one L4 from machine image `cmew-blender-l4-image`. A fallback this command created is deleted if the command fails or is interrupted, and idle fallbacks are deleted after a finished render. The wake check uses only a `gcp-l4-blender` job heartbeat plus the Compute instance status, not the shared `box` worker. The 10-minute local-fallback timer starts when the wake begins. If no L4 starts in that window, the queued job is cancelled and the render runs on the Mac's Blender after a loud warning. The installer test stops after about 12 minutes. `VERTEX_SERVICE_ACCOUNT_JSON` is reused only when that key is already the `avt-render-launcher` account. No new secret is required on the Mac.
 
 ## Deploy
 
-1. Lovable SQL editor on project `qoyxgnkvjukovkrvdaiq`: run `supabase/migrations/20270102050000_machine_pairing_codes.sql`.
-2. Lovable → Edge Functions → redeploy `avt-mcp` and deploy `cloud-render-pair`. Publish does not redeploy them.
-3. Then the Mac pairing commands above.
+This IPv4 and wake-timer change is Mac-side only. No SQL and no edge redeploy.
+
+1. On the Mac, pull `main` and re-run `bash scripts/cloud-render/install-mac.sh`. The installer test is capped at about 12 minutes.
+2. If an older installer is still polling a canceled job, stop that process. The new command treats a canceled job as finished.
 
 ```bash
 cd /Users/workhard/Projects/ai-video-tool

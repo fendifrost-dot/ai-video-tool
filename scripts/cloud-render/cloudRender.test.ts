@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { findCredential } from "./credentials.mjs";
+import { fetchIpv4 } from "./netPrefer.mjs";
 import { parseToolResult } from "./mcpClient.mjs";
 import { headlessBlenderCommand, parseBlenderArgv, validateHeadlessJob } from "../../workers/blender/headlessArgv.mjs";
 import * as edge from "../../supabase/functions/_shared/headlessRender.ts";
@@ -100,6 +101,20 @@ describe("credentials and MCP answers", () => {
       },
     }));
     expect(findCredential({ env: {}, home: home2 })).toEqual({ secret: "e".repeat(64), source: join(repo, ".mcp.json") });
+  });
+
+  it("retries a failed fetch and prefers the IPv4 helper", async () => {
+    let calls = 0;
+    const res = await fetchIpv4("https://example.invalid", {}, {
+      retries: 2,
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("fetch failed");
+        return new Response("ok");
+      },
+    });
+    expect(calls).toBe(2);
+    expect(await res.text()).toBe("ok");
   });
 
   it("parses the cloud CLI and prints help", () => {
