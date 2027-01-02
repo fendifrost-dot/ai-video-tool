@@ -131,8 +131,22 @@ fi
 echo "Running the tiny cloud test render (gcp-l4-blender). This does not use the Mac's Blender."
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/avt-cloud-render-test.XXXXXX")"
 cd "$WORKDIR"
-if ! "$BIN/avt-cloud-render" --test; then
-  echo "The cloud test render failed. There is no local fallback. Read the error above." >&2
+# About 12 minutes. An older installer polled a canceled job with no limit.
+"$BIN/avt-cloud-render" --test &
+test_pid=$!
+(
+  sleep 720
+  kill -TERM "$test_pid" 2>/dev/null || true
+) &
+watch_pid=$!
+set +e
+wait "$test_pid"
+test_status=$?
+set -e
+kill "$watch_pid" 2>/dev/null || true
+wait "$watch_pid" 2>/dev/null || true
+if [ "$test_status" -ne 0 ]; then
+  echo "The cloud test render failed or passed 12 minutes. Read the error above." >&2
   exit 1
 fi
 if [ ! -f "$WORKDIR/out/cube.png" ] && [ ! -f "$WORKDIR/out/cube0001.png" ] && ! ls "$WORKDIR/out"/cube*.png >/dev/null 2>&1; then

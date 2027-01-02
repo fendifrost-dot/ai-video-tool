@@ -3,6 +3,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { fetchIpv4 } from "./netPrefer.mjs";
 import { createMcpClient } from "./mcpClient.mjs";
 
 const PAIR_URL = process.env.AVT_CLOUD_RENDER_PAIR_URL || "https://qoyxgnkvjukovkrvdaiq.supabase.co/functions/v1/cloud-render-pair";
@@ -24,7 +25,7 @@ if (!code.trim()) {
   process.exit(2);
 }
 
-const res = await fetch(PAIR_URL, {
+const res = await fetchIpv4(PAIR_URL, {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ code }),

@@ -1,4 +1,5 @@
 // AVT MCP client for the Mac cloud-render command. Machine credential only. No Anthropic key.
+import { fetchIpv4 } from "./netPrefer.mjs";
 
 export const DEFAULT_MCP_URL = "https://qoyxgnkvjukovkrvdaiq.supabase.co/functions/v1/avt-mcp";
 
@@ -26,7 +27,7 @@ export function parseToolResult(payload) {
   return result;
 }
 
-export function createMcpClient({ url = process.env.AVT_MCP_URL || DEFAULT_MCP_URL, secret, fetchImpl = fetch } = {}) {
+export function createMcpClient({ url = process.env.AVT_MCP_URL || DEFAULT_MCP_URL, secret, fetchImpl = fetchIpv4 } = {}) {
   if (!secret || !/^[0-9a-f]{64}$/.test(secret)) {
     throw new Error("AVT machine credential missing. Put the 64-character secret in AVT_BATCH_SECRET or ~/.config/avt/cloud-render.env. Create one in AVT Settings → Machine credentials.");
   }
