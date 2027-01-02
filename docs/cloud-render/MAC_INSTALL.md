@@ -50,7 +50,7 @@ That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./
 
 ## L4 VM
 
-`queue_headless_render` starts `cmew-blender-l4` when that VM is stopped, waits for the worker heartbeat, then queues the job. `avt-cloud-render` prints that status. The edge function `avt-mcp` needs the secret `AVT_RENDER_LAUNCHER_JSON` (the `avt-render-launcher` service account). Claude does not start the VM by hand.
+`avt-cloud-render` reads `cmew-blender-l4` with the Mac's existing `gcloud` launcher identity and starts it when it is stopped. A zone stockout creates one fallback L4 from machine image `cmew-blender-l4-image` in another zone, and idle fallbacks are deleted. The wake check uses only a `gcp-l4-blender` job heartbeat plus the Compute instance status, not the shared `box` worker. If no L4 starts within about 10 minutes, the queued job is cancelled and the render runs on the Mac's Blender after a loud warning. `VERTEX_SERVICE_ACCOUNT_JSON` is reused only when that key is already the `avt-render-launcher` account. No new secret is required on the Mac.
 
 ## Deploy
 

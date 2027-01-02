@@ -27,7 +27,9 @@ if they aren't stored with the action."
   on PATH. AVT set builds, shot guides, crane jobs and mask-ins are queued with `target_worker_id` `gcp-l4-blender`.
   Never run the Mac's Blender for a render. There is no silent local fallback. True local use is only
   `AVT_BLENDER_LOCAL=1`, off by default. If `avt-cloud-render` cannot start (a syntax or startup error), the
-  PATH shim may run the Mac's Blender only after a loud warning. A render failure does not fall back.
+  PATH shim may run the Mac's Blender only after a loud warning. If no L4 worker starts within
+  about 10 minutes, the cloud command cancels its queued job and runs that render on the Mac's
+  Blender after a loud warning. A finished cloud render failure does not fall back.
   One page: [`docs/rules/CLOUD_BLENDER.md`](../rules/CLOUD_BLENDER.md).
 - A tool AVT lacks is **built into AVT**: a PR on `main`, merge, Lovable Publish and edge redeploy, Studio pull and
   worker restart. Then it is used through AVT. Code in this repo is how AVT grows; a one-off outside it is not.

@@ -10,6 +10,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBlenderArgv } from "../../workers/blender/headlessArgv.mjs";
 import { credentialCandidates, findProjectId } from "./credentials.mjs";
+import { deleteIdleFallbacks, wakeL4 } from "./wake-l4.mjs";
 import { createMcpClient } from "./mcpClient.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -105,12 +106,18 @@ async function uploadOne(mcp, { userId, projectId, path, name }) {
   return { asset_id: row.id, name, sha256: sha };
 }
 
-async function waitForJob(mcp, jobId, timeoutMs) {
+async function waitForJob(mcp, jobId, timeoutMs, { queuedLimitMs = 10 * 60 * 1000 } = {}) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
     const status = await mcp.call("avt_job_status", { job_id: jobId });
     if (status.status === "complete") return status;
     if (status.status === "failed") die(`cloud render failed: ${status.error || "no reason given"}. There is no local fallback.`);
+    if (status.status === "queued" && Date.now() - started > queuedLimitMs) {
+      await mcp.call("avt_job_cancel", { job_id: jobId });
+      const error = new Error(`no L4 worker started within 10 minutes; cancelled ${jobId}`);
+      error.code = "L4_UNAVAILABLE";
+      throw error;
+    }
     await new Promise((r) => setTimeout(r, 3000));
   }
   die(`cloud render ${jobId} did not finish in time. There is no local fallback.`);
@@ -173,6 +180,7 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
   }
   console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
+  wakeL4();
   let queued = null;
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
@@ -194,11 +202,29 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
   if (!queued?.job_id) die(`queue failed: ${JSON.stringify(queued)}`);
   if (queued.worker_wake) console.error(`avt-cloud-render: ${queued.worker_wake}`);
   console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
-  await waitForJob(mcp, queued.job_id, 90 * 60 * 1000);
+  try {
+    await waitForJob(mcp, queued.job_id, 90 * 60 * 1000);
+  } catch (error) {
+    if (error && error.code === "L4_UNAVAILABLE") {
+      runLocalFallback(argv, error.message);
+    }
+    throw error;
+  }
   const outDir = localOutputDir(parsed, cwd);
   await pullJob(mcp, queued.job_id, outDir);
+  deleteIdleFallbacks();
   console.error(`avt-cloud-render: wrote outputs to ${outDir}`);
   return { job_id: queued.job_id, outDir };
+}
+
+function runLocalFallback(argv, reason) {
+  const real = process.env.AVT_BLENDER_REAL;
+  console.error(`avt-cloud-render: WARNING: ${reason}`);
+  console.error("avt-cloud-render: WARNING: falling back to the Mac's Blender. This is not the cloud render path.");
+  if (!real) die("no L4 worker started, and AVT_BLENDER_REAL is not set for the local fallback");
+  const args = argv[0] === "blender" ? argv.slice(1) : argv;
+  const ran = spawnSync(real, args, { stdio: "inherit" });
+  process.exit(ran.status ?? 1);
 }
 
 async function runAvt(mcp, args) {
