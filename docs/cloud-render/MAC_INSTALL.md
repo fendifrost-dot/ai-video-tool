@@ -25,12 +25,13 @@ git pull origin main
 bash scripts/cloud-render/install-mac.sh
 ```
 
-If the installer says the credential is missing:
+The installer copies the AVT MCP credential Claude already uses into `cloud-render.env` (mode 600) after checking it with `avt_whoami`. It never prints the secret. No Settings click is required when that MCP credential is already on the Mac.
 
-1. AVT → Settings → Machine credentials → create one (or reuse the one Claude already has).
-2. Put the 64-character secret in `/Users/workhard/.config/avt/cloud-render.env` as `AVT_BATCH_SECRET=...`.
-3. Open a new terminal so PATH picks up the shim.
-4. Run the tiny test:
+If the installer cannot find a working credential, then:
+
+1. Confirm Claude's AVT MCP config is present.
+2. Open a new terminal so PATH picks up the shim.
+3. Run the tiny test:
 
 ```bash
 /Users/workhard/.local/bin/avt-cloud-render --test
@@ -43,8 +44,9 @@ That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./
 1. Merge the PR.
 2. Lovable SQL editor on project `qoyxgnkvjukovkrvdaiq`: run `supabase/migrations/20270102040000_queue_headless_render.sql`. Not the Supabase CLI.
 3. Lovable → Edge Functions → redeploy `avt-mcp` and `edit-render-worker-api`. Publish does not redeploy them.
-4. On the L4 VM, pull this repo and restart the Blender worker (`AVT_WORKER_ID=gcp-l4-blender`). An old process does not list `headless_render` in `can`, and the claim fails the job in words.
-5. Then the Mac install and `--test`.
+4. On the L4 VM, pull this repo and restart the Blender worker (`AVT_WORKER_ID=gcp-l4-blender`). The zip fix lives in the worker.
+5. Redeploy `edit-render-worker-api` so an empty zip is refused.
+6. Then re-run the Mac install and `--test`.
 
 Existing set-build, shot-guide, crane and mask-in jobs are unchanged. Pin them with `target_worker_id: gcp-l4-blender` as today.
 

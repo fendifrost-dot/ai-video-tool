@@ -90,12 +90,17 @@ source "$CONF"
 set +a
 
 if [ -z "${AVT_BATCH_SECRET:-}" ]; then
-  echo "No AVT_BATCH_SECRET in $CONF yet."
-  echo "Create a machine credential in AVT Settings → Machine credentials, put the 64-character secret in that file, then run:"
-  echo "  $BIN/avt-cloud-render --test"
-  echo "This install does not need an Anthropic API key."
-  exit 0
+  echo "No AVT_BATCH_SECRET in $CONF yet. Looking for the AVT MCP credential Claude already uses."
+  if ! "$NODE" "$ROOT/scripts/cloud-render/write-credential.mjs"; then
+    echo "Could not store a working AVT credential. The secret was not printed." >&2
+    exit 1
+  fi
+  set -a
+  # shellcheck disable=SC1090
+  source "$CONF"
+  set +a
 fi
+chmod 600 "$CONF"
 
 echo "Running the tiny cloud test render (gcp-l4-blender). This does not use the Mac's Blender."
 WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/avt-cloud-render-test.XXXXXX")"

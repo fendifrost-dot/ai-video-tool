@@ -64,5 +64,7 @@ describe("headless render request", () => {
   it("accepts a worker zip record and refuses a missing hash", () => {
     expect(acceptHeadlessRender({ zip: { sha256: "b".repeat(64), bytes: 40 }, files: ["frame_0001.png"], seconds: 1.2 }).ok).toBe(true);
     expect(acceptHeadlessRender({ zip: { bytes: 40 }, files: ["frame_0001.png"], seconds: 1 }).ok).toBe(false);
+    expect(acceptHeadlessRender({ zip: { sha256: "b".repeat(64), bytes: 22 }, files: ["out.png"], seconds: 1 }).ok).toBe(false);
+    expect(acceptHeadlessRender({ zip: { sha256: "b".repeat(64), bytes: 40 }, files: ["notes.txt"], seconds: 1 }).ok).toBe(false);
   });
 });

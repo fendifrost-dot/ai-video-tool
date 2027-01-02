@@ -28,6 +28,9 @@ describe("cloud render argv", () => {
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     expect(parsed.script_args).toEqual(["--out", "out", "--tex", "in/tex.png"]);
+    const kept = parseBlenderArgv(["-b", "-P", "guide.py", "--", "--out", "out/cube"], { exists: (p) => p === "guide.py" });
+    expect(kept.ok).toBe(true);
+    if (kept.ok) expect(kept.script_args).toEqual(["--out", "out/cube"]);
   });
 
   it("builds worker argv from structured fields, never from a job-row command", () => {
@@ -58,6 +61,15 @@ describe("credentials and MCP answers", () => {
     writeFileSync(join(dir, "cloud-render.env"), `AVT_BATCH_SECRET=${"a".repeat(64)}\n`);
     expect(findCredential({ env: {}, home })).toEqual({ secret: "a".repeat(64), source: join(dir, "cloud-render.env") });
     expect(findCredential({ env: { ANTHROPIC_API_KEY: "sk-ant" }, home: mkdtempSync(join(tmpdir(), "avt-empty-")) })).toBeNull();
+  });
+
+  it("takes the AVT MCP secret from Claude config and ignores an unrelated hash", () => {
+    const home = mkdtempSync(join(tmpdir(), "avt-claude-"));
+    writeFileSync(join(home, ".claude.json"), JSON.stringify({
+      other: "b".repeat(64),
+      mcpServers: { avt: { url: `https://example.supabase.co/functions/v1/avt-mcp/${"c".repeat(64)}` } },
+    }));
+    expect(findCredential({ env: {}, home })).toEqual({ secret: "c".repeat(64), source: join(home, ".claude.json") });
   });
 
   it("reads a tool error in words", () => {

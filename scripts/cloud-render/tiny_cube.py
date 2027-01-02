@@ -3,10 +3,18 @@ import sys
 
 import bpy
 
+import os
+
 out = "out/cube"
 argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 if "--out" in argv:
     out = argv[argv.index("--out") + 1]
+# A bare "out" would write out.png beside the job folder, which the worker used to zip as empty.
+if out.rstrip("/").endswith("out") and not out.rstrip("/").endswith("out/cube"):
+    out = os.path.join(out.rstrip("/"), "cube")
+parent = os.path.dirname(out)
+if parent:
+    os.makedirs(parent, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
