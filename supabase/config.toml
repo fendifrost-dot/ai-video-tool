@@ -192,3 +192,6 @@ verify_jwt = true
 
 [functions.edit-render-worker-api]
 verify_jwt = false
+
+[functions.cloud-render-pair]
+verify_jwt = false

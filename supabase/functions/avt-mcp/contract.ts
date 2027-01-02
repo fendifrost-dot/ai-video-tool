@@ -10,6 +10,7 @@ import { TAKE_SYNC_TOOLS } from "./takeSyncHandlers.ts";
 import { TAKE_MATTE_TOOLS } from "./takeMatteHandlers.ts";
 import { CLIP_RETIME_TOOLS } from "./clipRetimeHandlers.ts";
 import { HEADLESS_RENDER_TOOLS } from "./headlessRenderHandlers.ts";
+import { PAIRING_TOOLS } from "./pairingHandlers.ts";
 import { SUBJECT_3D_TOOLS } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOLS } from "./builtSetHandlers.ts";
 import { SHOT_GUIDE_TOOLS } from "./shotGuideHandlers.ts";
@@ -106,7 +107,7 @@ export function toolText(value: unknown, isError = false) {
 // ---------------------------------------------------------------------------------------------------- tables
 
 /** Never reachable from the generic tools: credentials. */
-export const HIDDEN_TABLES = new Set(["batch_credentials", "batch_credential_mints"]);
+export const HIDDEN_TABLES = new Set(["batch_credentials", "batch_credential_mints", "machine_pairing_codes"]);
 /** Readable, never writable from the generic tools: server-side configuration. */
 export const READ_ONLY_TABLES = new Set([
   "provider_capabilities",
@@ -1412,6 +1413,7 @@ export const TOOLS = [
   ...TAKE_MATTE_TOOLS,
   ...CLIP_RETIME_TOOLS,
   ...HEADLESS_RENDER_TOOLS,
+  ...PAIRING_TOOLS,
   ...SUBJECT_3D_TOOLS,
   ...BUILT_SET_TOOLS,
   ...SHOT_GUIDE_TOOLS,
