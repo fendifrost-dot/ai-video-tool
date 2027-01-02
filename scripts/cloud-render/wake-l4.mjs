@@ -1,8 +1,7 @@
 // Wake cmew-blender-l4 through the Compute Engine REST API over IPv4.
 // gcloud runs Python with -S, so a sitecustomize IPv4 hook never loads and each call can hang on IPv6.
-import { spawn } from "node:child_process";
 import { createSign } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { abortError, COMPUTE_TIMEOUT_MS, fetchIpv4 } from "./netPrefer.mjs";
@@ -16,6 +15,12 @@ const LAUNCHER = "avt-render-launcher@avt-render.iam.gserviceaccount.com";
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/compute";
 export const WAKE_BUDGET_MS = 10 * 60 * 1000;
+// Compute aggregatedList accepts `=` here. `eq` returned HTTP 200 with no instances.
+export const L4_INSTANCE_FILTER = `(name = "${PRIMARY}") OR (name = "gcp-l4-fb-.*")`;
+
+export function isL4InstanceName(name) {
+  return name === PRIMARY || String(name ?? "").startsWith("gcp-l4-fb-");
+}
 
 const created = [];
 let cachedToken = null;
@@ -48,6 +53,16 @@ function readJson(path) {
 export function launcherKeyFromMac({ env = process.env, home = env.HOME || homedir() } = {}) {
   const candidates = [];
   if (env.AVT_RENDER_LAUNCHER_JSON) candidates.push(env.AVT_RENDER_LAUNCHER_JSON);
+  const legacyRoot = join(home, ".config/gcloud/legacy_credentials");
+  const legacy = [];
+  if (existsSync(legacyRoot)) {
+    for (const name of readdirSync(legacyRoot)) {
+      const parsed = readJson(join(legacyRoot, name, "adc.json"));
+      if (parsed) legacy.push(parsed);
+    }
+  }
+  legacy.sort((a, b) => Number(b.client_email === LAUNCHER) - Number(a.client_email === LAUNCHER));
+  for (const parsed of legacy) candidates.push(JSON.stringify(parsed));
   for (const path of [
     env.GOOGLE_APPLICATION_CREDENTIALS,
     join(home, ".config/avt/avt-render-launcher.json"),
@@ -89,53 +104,19 @@ function signJwt(account, nowMs = Date.now()) {
   return `${unsigned}.${signer.sign(account.private_key, "base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "")}`;
 }
 
-function gcloudToken({ timeoutMs = 8_000, signal } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawn("gcloud", ["auth", "print-access-token"], { stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    let err = "";
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("gcloud auth print-access-token timed out"));
-    }, timeoutMs);
-    const onAbort = () => {
-      child.kill("SIGKILL");
-      reject(abortError(signal));
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    child.stdout.on("data", (chunk) => { out += chunk; });
-    child.stderr.on("data", (chunk) => { err += chunk; });
-    child.on("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      const token = out.trim();
-      if (code === 0 && token) resolve(token);
-      else reject(new Error(err.trim().split("\n").pop() || "gcloud auth print-access-token failed"));
-    });
-  });
-}
-
 export async function accessToken({ signal, fetchImpl, key = launcherKeyFromMac() } = {}) {
   if (cachedToken && cachedToken.expMs - 60_000 > Date.now()) return cachedToken.token;
-  if (key) {
-    const assertion = signJwt(key);
-    const res = await fetchIpv4(TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${encodeURIComponent(assertion)}`,
-    }, { fetchImpl, timeoutMs: COMPUTE_TIMEOUT_MS, signal });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || typeof body.access_token !== "string") throw new Error("launcher token exchange failed");
-    cachedToken = { token: body.access_token, expMs: Date.now() + (Number(body.expires_in) || 3600) * 1000 };
-    return cachedToken.token;
-  }
-  const token = await gcloudToken({ signal });
-  cachedToken = { token, expMs: Date.now() + 45 * 60 * 1000 };
-  return token;
+  if (!key) throw new Error("no launcher service-account key on the Mac");
+  const assertion = signJwt(key);
+  const res = await fetchIpv4(TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${encodeURIComponent(assertion)}`,
+  }, { fetchImpl, timeoutMs: COMPUTE_TIMEOUT_MS, signal });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || typeof body.access_token !== "string") throw new Error("launcher token exchange failed");
+  cachedToken = { token: body.access_token, expMs: Date.now() + (Number(body.expires_in) || 3600) * 1000 };
+  return cachedToken.token;
 }
 
 async function compute(path, { method = "GET", body, token, signal, fetchImpl } = {}) {
@@ -155,7 +136,7 @@ async function compute(path, { method = "GET", body, token, signal, fetchImpl } 
 }
 
 export async function listL4Instances({ token, signal, fetchImpl } = {}) {
-  const filter = encodeURIComponent(`name eq "${PRIMARY}" OR name eq "gcp-l4-fb-.*"`);
+  const filter = encodeURIComponent(L4_INSTANCE_FILTER);
   const found = [];
   let page = "";
   do {
@@ -164,7 +145,9 @@ export async function listL4Instances({ token, signal, fetchImpl } = {}) {
     if (!res.ok) throw new Error(`Compute aggregatedList failed: ${res.message || res.status}`);
     const items = res.json.items && typeof res.json.items === "object" ? res.json.items : {};
     for (const scope of Object.values(items)) {
-      for (const instance of scope.instances ?? []) found.push(instance);
+      for (const instance of scope.instances ?? []) {
+        if (isL4InstanceName(instance.name)) found.push(instance);
+      }
     }
     page = res.json.nextPageToken || "";
   } while (page);
@@ -236,8 +219,7 @@ export async function wakeL4({
     let instances = await listL4Instances(ctx);
     const primary = instances.find((instance) => instance.name === PRIMARY);
     if (!primary) {
-      say(`avt-cloud-render: could not read ${PRIMARY} from the Compute API`);
-      return { ok: false, reason: "gcloud" };
+      throw new Error(`could not read ${PRIMARY} from the Compute API`);
     }
     say(`avt-cloud-render: ${PRIMARY} is ${primary.status}`);
     if (primary.status === "RUNNING") return { ok: true, status: "RUNNING" };

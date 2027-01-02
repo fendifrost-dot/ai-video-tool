@@ -1,12 +1,12 @@
 // @vitest-environment node
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { findCredential } from "./credentials.mjs";
 import { fetchIpv4 } from "./netPrefer.mjs";
-import { resetWakeState, wakeL4 } from "./wake-l4.mjs";
+import { L4_INSTANCE_FILTER, launcherKeyFromMac, listL4Instances, resetWakeState, wakeL4 } from "./wake-l4.mjs";
 import { parseToolResult } from "./mcpClient.mjs";
 import { headlessBlenderCommand, parseBlenderArgv, validateHeadlessJob } from "../../workers/blender/headlessArgv.mjs";
 import * as edge from "../../supabase/functions/_shared/headlessRender.ts";
@@ -102,6 +102,59 @@ describe("credentials and MCP answers", () => {
       },
     }));
     expect(findCredential({ env: {}, home: home2 })).toEqual({ secret: "e".repeat(64), source: join(repo, ".mcp.json") });
+  });
+
+  it("prefers the launcher key in gcloud legacy credentials and does not call gcloud", () => {
+    const home = mkdtempSync(join(tmpdir(), "avt-legacy-"));
+    const other = join(home, ".config/gcloud/legacy_credentials/other@example.com");
+    const launcher = join(home, ".config/gcloud/legacy_credentials/avt-render-launcher@avt-render.iam.gserviceaccount.com");
+    mkdirSync(other, { recursive: true });
+    mkdirSync(launcher, { recursive: true });
+    writeFileSync(join(other, "adc.json"), JSON.stringify({ client_email: "other@example.com", private_key: "other-key" }));
+    writeFileSync(join(launcher, "adc.json"), JSON.stringify({
+      client_email: "avt-render-launcher@avt-render.iam.gserviceaccount.com",
+      private_key: "launcher-key",
+    }));
+    expect(launcherKeyFromMac({ env: { HOME: home }, home })).toEqual({
+      client_email: "avt-render-launcher@avt-render.iam.gserviceaccount.com",
+      private_key: "launcher-key",
+    });
+    const wake = readFileSync(join(process.cwd(), "scripts/cloud-render/wake-l4.mjs"), "utf8");
+    expect(wake).not.toMatch(/print-access-token/);
+    expect(wake).not.toMatch(/spawn\(/);
+  });
+
+  it("uses the Compute filter that returns the L4 instances", async () => {
+    expect(L4_INSTANCE_FILTER).toBe('(name = "cmew-blender-l4") OR (name = "gcp-l4-fb-.*")');
+    const urls = [];
+    const instances = await listL4Instances({
+      token: "token",
+      fetchImpl: async (url) => {
+        urls.push(String(url));
+        return new Response(JSON.stringify({
+          items: {
+            "zones/us-central1-b": {
+              instances: [
+                { name: "cmew-blender-l4", status: "TERMINATED", zone: "https://www.googleapis.com/compute/v1/projects/avt-render/zones/us-central1-b" },
+                { name: "unrelated-vm", status: "RUNNING" },
+              ],
+            },
+          },
+        }), { status: 200 });
+      },
+    });
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain(`filter=${encodeURIComponent(L4_INSTANCE_FILTER)}`);
+    expect(instances.map((instance) => instance.name)).toEqual(["cmew-blender-l4"]);
+  });
+
+  it("treats a missing primary VM as a wake error", async () => {
+    resetWakeState();
+    await expect(wakeL4({
+      say: () => {},
+      token: "token",
+      fetchImpl: async () => new Response(JSON.stringify({ items: {} }), { status: 200 }),
+    })).rejects.toThrow(/could not read cmew-blender-l4/);
   });
 
   it("holds the wake wall clock when a request hangs like IPv6", async () => {

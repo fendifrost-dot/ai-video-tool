@@ -134,8 +134,10 @@ cd "$WORKDIR"
 # About 12 minutes. An older installer polled a canceled job with no limit.
 "$BIN/avt-cloud-render" --test &
 test_pid=$!
+sleep 720 &
+sleep_pid=$!
 (
-  sleep 720
+  wait "$sleep_pid"
   kill -TERM "$test_pid" 2>/dev/null || true
 ) &
 watch_pid=$!
@@ -143,7 +145,9 @@ set +e
 wait "$test_pid"
 test_status=$?
 set -e
+kill "$sleep_pid" 2>/dev/null || true
 kill "$watch_pid" 2>/dev/null || true
+wait "$sleep_pid" 2>/dev/null || true
 wait "$watch_pid" 2>/dev/null || true
 if [ "$test_status" -ne 0 ]; then
   echo "The cloud test render failed or passed 12 minutes. Read the error above." >&2
