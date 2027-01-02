@@ -5724,6 +5724,10 @@ export type Database = {
         }
         Returns: string
       }
+      queue_headless_render: {
+        Args: { p_job: Json; p_project_id: string; p_target_worker_id?: string }
+        Returns: string
+      }
       queue_mask_in: {
         Args: {
           p_guide_id: string
