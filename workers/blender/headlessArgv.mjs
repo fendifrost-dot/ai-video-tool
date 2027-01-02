@@ -225,7 +225,12 @@ export function parseBlenderArgv(argv, { exists = () => false } = {}) {
       continue;
     }
     if (arg.startsWith("/") || arg.startsWith("./") || arg.includes("/")) {
-      rewrittenArgs.push(arg.includes("out") ? "out" : (safeName(arg) ? `out/${safeName(arg)}` : "out"));
+      // Keep a relative output path such as out/cube. An absolute Mac path becomes a name under out/.
+      if (!arg.startsWith("/") && !arg.includes("..") && ARG.test(arg)) {
+        rewrittenArgs.push(arg.replace(/^\.\//, ""));
+        continue;
+      }
+      rewrittenArgs.push(safeName(arg) ? `out/${safeName(arg)}` : "out/frame");
       continue;
     }
     rewrittenArgs.push(arg);

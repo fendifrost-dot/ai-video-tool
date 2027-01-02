@@ -252,7 +252,7 @@ export function acceptHeadlessRender(raw: unknown): { ok: true; value: HeadlessR
   if (!isRecord(raw)) return { ok: false, error: "the worker sent no headless render" };
   const zip = isRecord(raw.zip) ? raw.zip : null;
   if (!zip || typeof zip.sha256 !== "string" || !SHA256.test(zip.sha256)) return { ok: false, error: "the worker did not say which zip it uploaded" };
-  if (!whole(zip.bytes, 1, HEADLESS_LIMITS.zipBytes)) return { ok: false, error: "the zip size is not a size a headless render may file" };
+  if (!whole(zip.bytes, 23, HEADLESS_LIMITS.zipBytes)) return { ok: false, error: "the output zip is empty" };
   let log: HeadlessResult["log"] = null;
   if (raw.log !== undefined && raw.log !== null) {
     if (!isRecord(raw.log) || typeof raw.log.sha256 !== "string" || !SHA256.test(raw.log.sha256) || !whole(raw.log.bytes, 1, HEADLESS_LIMITS.logBytes)) {
@@ -269,6 +269,9 @@ export function acceptHeadlessRender(raw: unknown): { ok: true; value: HeadlessR
       return { ok: false, error: "a packed file name is not a relative name" };
     }
     files.push(name);
+  }
+  if (!files.some((name) => /\.(png|jpe?g|exr|tif|tiff|bmp|mp4|blend)$/i.test(name))) {
+    return { ok: false, error: "the worker packed no picture, clip or scene file" };
   }
   const seconds = typeof raw.seconds === "number" && Number.isFinite(raw.seconds) && raw.seconds >= 0 && raw.seconds <= HEADLESS_LIMITS.timeoutSeconds + 120 ? raw.seconds : null;
   if (seconds === null) return { ok: false, error: "the worker did not say how long the render took" };

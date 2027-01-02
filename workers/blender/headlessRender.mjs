@@ -5,7 +5,7 @@
 
 import { spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { uploadUrlOk } from "./subject3d.mjs";
 import { fetchInput, inputCacheDir, signedUrlOk, storageHostOf } from "./takeSync.mjs";
 import { headlessBlenderCommand, HEADLESS_RENDER_CAN, HEADLESS_RENDER_METHOD, validateHeadlessJob } from "./headlessArgv.mjs";
@@ -163,18 +163,13 @@ export async function runHeadlessRender(claim, {
   const logText = `${ran.stdout}\n${ran.stderr}`.slice(-HEADLESS_LOG_KEEP);
   writeFileSync(join(workDir, "blender.log"), logText);
 
-  const packed = [];
-  walkFiles(outDir, "", packed);
-  if (!packed.length) {
-    // a script may write beside the inputs
-    walkFiles(workDir, "", packed);
-    packed.splice(0, packed.length, ...packed.filter((f) => f.rel !== "blender.log" && !f.rel.startsWith("in/") && f.rel !== "outputs.zip"));
-  }
+  const packed = collectHeadlessOutputs(workDir, outDir);
   if (!packed.length) throw new Error("Blender finished and wrote no output file");
+  if (!packed.some((f) => RENDER_FILE.test(f.rel))) throw new Error("Blender finished and wrote no picture, clip or scene file");
 
   const zipFile = join(workDir, "outputs.zip");
   await zipFolder(python, outDir, zipFile, spawnImpl);
-  if (!existsSync(zipFile) || statSync(zipFile).size < 1) throw new Error("the output zip was not written");
+  if (!existsSync(zipFile) || statSync(zipFile).size <= EMPTY_ZIP_BYTES) throw new Error("the output zip is empty");
   await say("upload", { detail: `${packed.length} files`, progress: 0.9 });
   const zipUp = await uploadFile(handed.zip.signedUrl, zipFile, "application/zip");
   if (!SHA256.test(String(zipUp?.sha256 ?? ""))) throw new Error("the zip upload did not say what it sent");
@@ -193,3 +188,25 @@ export async function runHeadlessRender(claim, {
 }
 
 const HEADLESS_LOG_KEEP = 200_000;
+/** An empty zip is 22 bytes. A real render zip is larger. */
+export const EMPTY_ZIP_BYTES = 22;
+const RENDER_FILE = /\.(png|jpe?g|exr|tif|tiff|bmp|mp4|blend)$/i;
+
+/** Gather every render file into outDir, including a script that wrote beside the job folder. */
+export function collectHeadlessOutputs(workDir, outDir, { readdir = readdirSync, copy = copyFileSync, mkdir = mkdirSync, exists = existsSync } = {}) {
+  const packed = [];
+  walkFiles(outDir, "", packed, readdir);
+  const stray = [];
+  walkFiles(workDir, "", stray, readdir);
+  for (const file of stray) {
+    if (file.rel === "blender.log" || file.rel === "outputs.zip" || file.rel.startsWith("in/") || file.rel.startsWith("out/")) continue;
+    if (!RENDER_FILE.test(file.rel)) continue;
+    const destRel = file.rel.includes("/") ? file.rel : file.rel;
+    const dest = join(outDir, destRel);
+    mkdir(dirname(dest), { recursive: true });
+    if (!exists(dest)) copy(file.path, dest);
+  }
+  packed.length = 0;
+  walkFiles(outDir, "", packed, readdir);
+  return packed;
+}

@@ -5,11 +5,11 @@
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseBlenderArgv } from "../../workers/blender/headlessArgv.mjs";
-import { findCredential, findProjectId } from "./credentials.mjs";
+import { credentialCandidates, findProjectId } from "./credentials.mjs";
 import { createMcpClient } from "./mcpClient.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -38,9 +38,19 @@ All renders go to ${WORKER}. AVT_BLENDER_LOCAL is ignored here: this command nev
 }
 
 async function clientFromEnv() {
-  const found = findCredential();
-  if (!found) die("no AVT machine credential. Create one in AVT Settings → Machine credentials and put AVT_BATCH_SECRET in ~/.config/avt/cloud-render.env. This command does not use an Anthropic key.");
-  return createMcpClient({ secret: found.secret });
+  const candidates = credentialCandidates();
+  if (!candidates.length) die("no AVT machine credential. Run scripts/cloud-render/install-mac.sh so it can copy the Claude AVT MCP credential into ~/.config/avt/cloud-render.env. This command does not use an Anthropic key.");
+  let last = "AVT rejected every candidate credential";
+  for (const candidate of candidates) {
+    try {
+      const mcp = createMcpClient({ secret: candidate.secret });
+      const who = await mcp.call("avt_whoami", {});
+      if (who?.user_id) return mcp;
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+  }
+  die(`the AVT machine credential was rejected (${last}). The secret was not printed.`);
 }
 
 async function resolveProject(mcp, explicit) {
@@ -125,6 +135,18 @@ async function pullJob(mcp, jobId, outDir) {
   mkdirSync(outDir, { recursive: true });
   writeFileSync(zipPath, Buffer.from(await res.arrayBuffer()));
   unzipTo(zipPath, outDir);
+  const names = [];
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else names.push(path);
+    }
+  };
+  walk(outDir);
+  if (!names.some((path) => /\.(png|jpe?g|exr|tif|tiff|bmp|mp4|blend)$/i.test(path))) {
+    die(`the cloud render zip was empty or had no picture. Job ${jobId}.`);
+  }
   return job;
 }
 
@@ -194,7 +216,11 @@ async function runTest(mcp) {
   const script = join(HERE, "tiny_cube.py");
   const outDir = resolve(process.cwd(), "out");
   mkdirSync(outDir, { recursive: true });
-  return runHeadless(mcp, ["blender", "-b", "-P", script, "--", "--out", "out/cube"], { cwd: process.cwd() });
+  const result = await runHeadless(mcp, ["blender", "-b", "-F", "PNG", "-P", script, "--", "--out", "out/cube"], { cwd: process.cwd() });
+  const png = ["out/cube.png", "out/cube0001.png"].map((rel) => resolve(process.cwd(), rel)).find((path) => existsSync(path));
+  if (!png) die("the test render finished but no cube PNG came back");
+  return result;
+}
 }
 
 async function main(argv = process.argv.slice(2)) {

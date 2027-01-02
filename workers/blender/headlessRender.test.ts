@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { HEADLESS_RENDER_CAN, HEADLESS_RENDER_METHOD, headlessInputs } from "./headlessRender.mjs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { HEADLESS_RENDER_CAN, HEADLESS_RENDER_METHOD, collectHeadlessOutputs, headlessInputs } from "./headlessRender.mjs";
 import { WORKER_CAN, pollOnce } from "./worker.mjs";
 
 const ASSET = "bc775d27-0379-4a6c-9f98-1968127790d4";
@@ -30,6 +33,15 @@ describe("headless render worker", () => {
     expect(WORKER_CAN).toContain(HEADLESS_RENDER_CAN);
     expect(headlessInputs(claimOf(), HOST)).toMatchObject({ ok: true });
     expect(headlessInputs(claimOf({ inputs: [{ role: "blend", assetId: ASSET, signedUrl: "https://evil.example/x" }] }), HOST)).toMatchObject({ ok: false });
+  });
+
+  it("copies a picture written beside the job folder into out, so the zip is not empty", () => {
+    const workDir = mkdtempSync(join(tmpdir(), "avt-headless-"));
+    const outDir = join(workDir, "out");
+    mkdirSync(outDir);
+    writeFileSync(join(workDir, "out.png"), "png-bytes");
+    const packed = collectHeadlessOutputs(workDir, outDir);
+    expect(packed.map((f) => f.rel)).toEqual(["out.png"]);
   });
 
   it("hands the job to headlessRender.mjs, completes it and clears its folder", async () => {
