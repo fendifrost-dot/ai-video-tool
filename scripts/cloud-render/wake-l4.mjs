@@ -17,6 +17,29 @@ const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPE = "https://www.googleapis.com/auth/compute";
 export const WAKE_BUDGET_MS = 10 * 60 * 1000;
 const FALLBACK_STARTUP = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fallback-self-delete.sh"), "utf8");
+export const FALLBACK_MAX_RUN_SECONDS = "14400";
+
+export function fallbackInsertBody(name, { attachLauncher = false } = {}) {
+  const body = {
+    name,
+    sourceMachineImage: `projects/${PROJECT}/global/machineImages/${IMAGE}`,
+    labels: { "avt-fallback": "true" },
+    scheduling: {
+      automaticRestart: false,
+      maxRunDuration: { seconds: FALLBACK_MAX_RUN_SECONDS },
+      instanceTerminationAction: "DELETE",
+    },
+    disks: [{ boot: true, autoDelete: true }],
+    metadata: { items: [{ key: "startup-script", value: FALLBACK_STARTUP }] },
+  };
+  if (attachLauncher) {
+    body.serviceAccounts = [{
+      email: LAUNCHER,
+      scopes: ["https://www.googleapis.com/auth/cloud-platform"],
+    }];
+  }
+  return body;
+}
 
 export function isL4InstanceName(name) {
   return name === PRIMARY || /^gcp-l4-fb-/.test(String(name ?? ""));
@@ -226,6 +249,8 @@ export async function wakeL4({
     const bearer = token ?? await accessToken({ signal: budget.signal, fetchImpl });
     const ctx = { token: bearer, signal: budget.signal, fetchImpl };
     let instances = await listL4Instances(ctx);
+    await deleteTerminatedFallbacks(instances, { ...ctx, say });
+    instances = await listL4Instances(ctx);
     const primary = instances.find((instance) => instance.name === PRIMARY);
     if (!primary) {
       throw new Error(`could not read ${PRIMARY} from the Compute API`);
@@ -273,16 +298,23 @@ export async function wakeL4({
         if (!stockout(started.message) && !quota(started.message)) continue;
       }
       say(`avt-cloud-render: creating fallback L4 ${name} in ${zone}`);
-      const made = await compute(`/zones/${zone}/instances`, {
+      let made = await compute(`/zones/${zone}/instances`, {
         method: "POST",
-        body: {
-          name,
-          sourceMachineImage: `projects/${PROJECT}/global/machineImages/${IMAGE}`,
-          labels: { "avt-fallback": "true" },
-          metadata: { items: [{ key: "startup-script", value: FALLBACK_STARTUP }] },
-        },
+        body: fallbackInsertBody(name, { attachLauncher: true }),
         ...ctx,
       });
+      if (!made.ok && /serviceAccountUser|permission|forbidden|does not have/i.test(made.message)) {
+        made = await compute(`/zones/${zone}/instances`, {
+          method: "POST",
+          body: fallbackInsertBody(name),
+          ...ctx,
+        });
+      }
+      if (!made.ok && /disk/i.test(made.message)) {
+        const body = fallbackInsertBody(name);
+        delete body.disks;
+        made = await compute(`/zones/${zone}/instances`, { method: "POST", body, ...ctx });
+      }
       if (made.ok) {
         created.push({ name, zone });
         const done = await waitOperation(made.json, { ...ctx, zone });
@@ -321,14 +353,38 @@ export async function wakeL4({
   }
 }
 
-async function deleteNamed(names, { say, fetchImpl, token } = {}) {
-  const bearer = token ?? await accessToken({ fetchImpl });
-  const instances = await listL4Instances({ token: bearer, fetchImpl });
+function diskRef(source) {
+  const match = /\/zones\/([^/]+)\/disks\/([^/]+)$/.exec(String(source ?? ""));
+  return match ? { zone: match[1], disk: match[2] } : null;
+}
+
+async function deleteFallback(instance, { say, token, signal, fetchImpl }) {
+  const zone = zoneOf(instance);
+  say(`avt-cloud-render: deleting fallback ${instance.name}`);
+  await compute(`/zones/${zone}/instances/${instance.name}`, { method: "DELETE", token, signal, fetchImpl });
+  for (const disk of instance.disks ?? []) {
+    if (disk.autoDelete) continue;
+    const ref = diskRef(disk.source);
+    if (!ref) continue;
+    say(`avt-cloud-render: deleting fallback disk ${ref.disk}`);
+    await compute(`/zones/${ref.zone}/disks/${ref.disk}`, { method: "DELETE", token, signal, fetchImpl });
+  }
+}
+
+async function deleteNamed(names, { say, fetchImpl, token, signal } = {}) {
+  const bearer = token ?? await accessToken({ fetchImpl, signal });
+  const instances = await listL4Instances({ token: bearer, fetchImpl, signal });
   for (const instance of instances) {
-    if (!names(instance.name)) continue;
-    const zone = zoneOf(instance);
-    say(`avt-cloud-render: deleting fallback ${instance.name}`);
-    await compute(`/zones/${zone}/instances/${instance.name}`, { method: "DELETE", token: bearer, fetchImpl });
+    if (!names(instance)) continue;
+    await deleteFallback(instance, { say, token: bearer, signal, fetchImpl });
+  }
+}
+
+async function deleteTerminatedFallbacks(instances, ctx) {
+  for (const instance of instances) {
+    if (!/^gcp-l4-fb-/.test(String(instance.name ?? ""))) continue;
+    if (instance.status !== "TERMINATED") continue;
+    await deleteFallback(instance, ctx);
   }
 }
 
@@ -336,12 +392,12 @@ export async function deleteCreatedFallbacks({ say = (line) => console.error(lin
   const names = new Set(created.map((item) => item.name));
   created.length = 0;
   if (!names.size) return;
-  await deleteNamed((name) => names.has(name), { say, fetchImpl, token });
+  await deleteNamed((instance) => names.has(instance.name), { say, fetchImpl, token });
 }
 
 export async function deleteIdleFallbacks({ say = (line) => console.error(line), fetchImpl, token } = {}) {
   created.length = 0;
-  await deleteNamed((name) => String(name).startsWith("gcp-l4-fb-"), { say, fetchImpl, token });
+  await deleteNamed((instance) => /^gcp-l4-fb-/.test(String(instance.name ?? "")), { say, fetchImpl, token });
 }
 
 export function resetWakeState() {

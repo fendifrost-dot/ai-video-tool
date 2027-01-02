@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { findCredential } from "./credentials.mjs";
 import { fetchIpv4 } from "./netPrefer.mjs";
-import { isL4InstanceName, launcherKeyFromMac, listL4Instances, resetWakeState, wakeL4 } from "./wake-l4.mjs";
+import { fallbackInsertBody, isL4InstanceName, launcherKeyFromMac, listL4Instances, resetWakeState, wakeL4 } from "./wake-l4.mjs";
 import { parseToolResult } from "./mcpClient.mjs";
 import { headlessBlenderCommand, parseBlenderArgv, validateHeadlessJob } from "../../workers/blender/headlessArgv.mjs";
 import * as edge from "../../supabase/functions/_shared/headlessRender.ts";
@@ -156,15 +156,26 @@ describe("credentials and MCP answers", () => {
     expect(instances.map((instance) => instance.name)).toEqual(["cmew-blender-l4", "gcp-l4-fb-us-central1-a"]);
   });
 
-  it("ships a fallback self-delete script that removes an idle fallback and its disk", () => {
+  it("builds a fallback insert body that GCE can delete without guest permissions", () => {
+    const body = fallbackInsertBody("gcp-l4-fb-us-central1-a");
+    expect(body.labels).toEqual({ "avt-fallback": "true" });
+    expect(body.scheduling.maxRunDuration).toEqual({ seconds: "14400" });
+    expect(body.scheduling.instanceTerminationAction).toBe("DELETE");
+    expect(body.disks).toEqual([{ boot: true, autoDelete: true }]);
+    expect(body.serviceAccounts).toBeUndefined();
+    const attached = fallbackInsertBody("gcp-l4-fb-us-central1-a", { attachLauncher: true });
+    expect(attached.serviceAccounts?.[0]?.email).toBe("avt-render-launcher@avt-render.iam.gserviceaccount.com");
+    expect(attached.serviceAccounts?.[0]?.scopes).toContain("https://www.googleapis.com/auth/cloud-platform");
+  });
+
+  it("shuts an idle fallback down instead of calling the Compute API from the guest", () => {
     const script = readFileSync(join(process.cwd(), "scripts/cloud-render/fallback-self-delete.sh"), "utf8");
     expect(script).toMatch(/gcp-l4-fb-\*/);
     expect(script).toMatch(/1800/);
-    expect(script).toMatch(/service-accounts\/default\/token/);
-    expect(script).toMatch(/setDiskAutoDelete/);
-    expect(script).toMatch(/method|DELETE| -X DELETE/);
+    expect(script).toMatch(/shutdown -h now/);
+    expect(script).not.toMatch(/service-accounts\/default\/token/);
     const wake = readFileSync(join(process.cwd(), "scripts/cloud-render/wake-l4.mjs"), "utf8");
-    expect(wake).toMatch(/avt-fallback/);
+    expect(wake).toMatch(/TERMINATED/);
     expect(wake).toMatch(/fallback-self-delete\.sh/);
   });
 
