@@ -6,7 +6,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { findCredential } from "./credentials.mjs";
 import { fetchIpv4 } from "./netPrefer.mjs";
-import { L4_INSTANCE_FILTER, launcherKeyFromMac, listL4Instances, resetWakeState, wakeL4 } from "./wake-l4.mjs";
+import { isL4InstanceName, launcherKeyFromMac, listL4Instances, resetWakeState, wakeL4 } from "./wake-l4.mjs";
 import { parseToolResult } from "./mcpClient.mjs";
 import { headlessBlenderCommand, parseBlenderArgv, validateHeadlessJob } from "../../workers/blender/headlessArgv.mjs";
 import * as edge from "../../supabase/functions/_shared/headlessRender.ts";
@@ -124,8 +124,10 @@ describe("credentials and MCP answers", () => {
     expect(wake).not.toMatch(/spawn\(/);
   });
 
-  it("uses the Compute filter that returns the L4 instances", async () => {
-    expect(L4_INSTANCE_FILTER).toBe('(name = "cmew-blender-l4") OR (name = "gcp-l4-fb-.*")');
+  it("lists every instance and keeps the primary and fallback names on the client", async () => {
+    expect(isL4InstanceName("cmew-blender-l4")).toBe(true);
+    expect(isL4InstanceName("gcp-l4-fb-us-central1-a")).toBe(true);
+    expect(isL4InstanceName("gcp-l4-fb")).toBe(false);
     const urls = [];
     const instances = await listL4Instances({
       token: "token",
@@ -139,13 +141,31 @@ describe("credentials and MCP answers", () => {
                 { name: "unrelated-vm", status: "RUNNING" },
               ],
             },
+            "zones/us-central1-a": {
+              instances: [
+                { name: "gcp-l4-fb-us-central1-a", status: "RUNNING", zone: "https://www.googleapis.com/compute/v1/projects/avt-render/zones/us-central1-a" },
+              ],
+            },
           },
         }), { status: 200 });
       },
     });
     expect(urls).toHaveLength(1);
-    expect(urls[0]).toContain(`filter=${encodeURIComponent(L4_INSTANCE_FILTER)}`);
-    expect(instances.map((instance) => instance.name)).toEqual(["cmew-blender-l4"]);
+    expect(urls[0]).toContain("/aggregated/instances");
+    expect(urls[0]).not.toContain("filter=");
+    expect(instances.map((instance) => instance.name)).toEqual(["cmew-blender-l4", "gcp-l4-fb-us-central1-a"]);
+  });
+
+  it("ships a fallback self-delete script that removes an idle fallback and its disk", () => {
+    const script = readFileSync(join(process.cwd(), "scripts/cloud-render/fallback-self-delete.sh"), "utf8");
+    expect(script).toMatch(/gcp-l4-fb-\*/);
+    expect(script).toMatch(/1800/);
+    expect(script).toMatch(/service-accounts\/default\/token/);
+    expect(script).toMatch(/setDiskAutoDelete/);
+    expect(script).toMatch(/method|DELETE| -X DELETE/);
+    const wake = readFileSync(join(process.cwd(), "scripts/cloud-render/wake-l4.mjs"), "utf8");
+    expect(wake).toMatch(/avt-fallback/);
+    expect(wake).toMatch(/fallback-self-delete\.sh/);
   });
 
   it("treats a missing primary VM as a wake error", async () => {
