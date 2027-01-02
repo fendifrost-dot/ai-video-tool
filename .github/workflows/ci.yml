@@ -38,6 +38,12 @@ jobs:
           node-version: '22'
           cache: npm
 
+      # A stray brace in avt-cloud-render.mjs passed CI and broke every Mac headless render (2 Jan 2027).
+      - name: Cloud render CLI parses and prints help
+        run: |
+          for f in scripts/cloud-render/*.mjs; do node --check "$f"; done
+          node scripts/cloud-render/avt-cloud-render.mjs --help
+
       # Lovable bundles a function folder plus _shared only. This does not need node_modules.
       - name: Edge imports stay in the function folder or _shared
         run: node scripts/check-edge-imports.mjs

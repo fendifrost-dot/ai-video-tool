@@ -1,7 +1,9 @@
 #!/bin/bash
 # PATH shim named "blender". Headless renders go to avt-cloud-render (gcp-l4-blender).
-# There is no silent local fallback. True local use: AVT_BLENDER_LOCAL=1
-set -euo pipefail
+# A render failure does not fall back. A syntax or startup failure of the cloud CLI
+# falls back to the Mac's Blender with a loud warning, so a broken CLI cannot block the work.
+# True local use on purpose: AVT_BLENDER_LOCAL=1
+set -uo pipefail
 
 need_cloud=0
 for arg in "$@"; do
@@ -11,8 +13,22 @@ for arg in "$@"; do
   fi
 done
 
+real="${AVT_BLENDER_REAL:-}"
+
+run_local() {
+  local reason="$1"
+  shift
+  if [ -z "$real" ] || [ ! -x "$real" ]; then
+    echo "blender shim: $reason" >&2
+    echo "blender shim: the Mac Blender path AVT_BLENDER_REAL is not set, so there is nothing to fall back to. Run scripts/cloud-render/install-mac.sh." >&2
+    exit 2
+  fi
+  echo "blender shim: WARNING: $reason" >&2
+  echo "blender shim: WARNING: falling back to the Mac's Blender at $real. This is not the cloud render path. Fix avt-cloud-render and re-run." >&2
+  exec "$real" "$@"
+}
+
 if [ "${AVT_BLENDER_LOCAL:-}" = "1" ]; then
-  real="${AVT_BLENDER_REAL:-}"
   if [ -z "$real" ]; then
     echo "blender shim: AVT_BLENDER_LOCAL=1 but AVT_BLENDER_REAL is not set. Run the install script." >&2
     exit 2
@@ -26,11 +42,25 @@ if [ "$need_cloud" -eq 1 ]; then
     if command -v avt-cloud-render >/dev/null 2>&1; then
       cmd="$(command -v avt-cloud-render)"
     else
-      echo "blender shim: headless Blender is routed to the Google Cloud L4 worker, and avt-cloud-render is not on PATH. Run scripts/cloud-render/install-mac.sh. There is no local fallback." >&2
-      exit 2
+      run_local "avt-cloud-render is not on PATH, so the cloud CLI could not start." "$@"
     fi
   fi
-  exec "$cmd" -- blender "$@"
+  err="$(mktemp "${TMPDIR:-/tmp}/avt-cloud-render-shim.XXXXXX")"
+  set +e
+  "$cmd" -- blender "$@" 2>"$err"
+  status=$?
+  set -e
+  cat "$err" >&2
+  if [ "$status" -eq 0 ]; then
+    rm -f "$err"
+    exit 0
+  fi
+  if [ "$status" -eq 126 ] || [ "$status" -eq 127 ] || grep -Eq 'SyntaxError|Unexpected token|Cannot find module|ERR_MODULE_NOT_FOUND|ERR_INVALID_MODULE' "$err"; then
+    rm -f "$err"
+    run_local "avt-cloud-render failed to start (exit $status)." "$@"
+  fi
+  rm -f "$err"
+  exit "$status"
 fi
 
 echo "blender shim: this Mac does not open the Blender GUI for agent work. Pass -b to render on gcp-l4-blender, or set AVT_BLENDER_LOCAL=1 to use the Mac's Blender on purpose." >&2

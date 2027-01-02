@@ -28,9 +28,9 @@ function writeSecret(secret) {
   chmodSync(conf, 0o600);
 }
 
-const candidates = credentialCandidates({ home });
+const candidates = credentialCandidates({ home, env: process.env });
 if (!candidates.length) {
-  console.error("write-credential: no AVT machine credential found in the environment, cloud-render.env, or Claude MCP config.");
+  console.error("write-credential: no AVT machine credential found in the environment, cloud-render.env, Claude MCP config (~/.claude.json, settings, or a repo .mcp.json).");
   process.exit(2);
 }
 for (const candidate of candidates) {

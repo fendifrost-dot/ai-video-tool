@@ -26,7 +26,9 @@ if they aren't stored with the action."
   `avt-cloud-render` (also `cloud-blender`). A headless `blender -b ...` call is the same path when the shim is first
   on PATH. AVT set builds, shot guides, crane jobs and mask-ins are queued with `target_worker_id` `gcp-l4-blender`.
   Never run the Mac's Blender for a render. There is no silent local fallback. True local use is only
-  `AVT_BLENDER_LOCAL=1`, off by default. One page: [`docs/rules/CLOUD_BLENDER.md`](../rules/CLOUD_BLENDER.md).
+  `AVT_BLENDER_LOCAL=1`, off by default. If `avt-cloud-render` cannot start (a syntax or startup error), the
+  PATH shim may run the Mac's Blender only after a loud warning. A render failure does not fall back.
+  One page: [`docs/rules/CLOUD_BLENDER.md`](../rules/CLOUD_BLENDER.md).
 - A tool AVT lacks is **built into AVT**: a PR on `main`, merge, Lovable Publish and edge redeploy, Studio pull and
   worker restart. Then it is used through AVT. Code in this repo is how AVT grows; a one-off outside it is not.
 - Exceptions only in his words. Standing ones: stills and video made on his Gemini or Grok **subscription in the

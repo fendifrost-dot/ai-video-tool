@@ -89,17 +89,15 @@ set -a
 source "$CONF"
 set +a
 
-if [ -z "${AVT_BATCH_SECRET:-}" ]; then
-  echo "No AVT_BATCH_SECRET in $CONF yet. Looking for the AVT MCP credential Claude already uses."
-  if ! "$NODE" "$ROOT/scripts/cloud-render/write-credential.mjs"; then
-    echo "Could not store a working AVT credential. The secret was not printed." >&2
-    exit 1
-  fi
-  set -a
-  # shellcheck disable=SC1090
-  source "$CONF"
-  set +a
+echo "Checking the AVT machine credential. The secret is not printed."
+if ! "$NODE" "$ROOT/scripts/cloud-render/write-credential.mjs"; then
+  echo "Could not store a working AVT credential. The secret was not printed." >&2
+  exit 1
 fi
+set -a
+# shellcheck disable=SC1090
+source "$CONF"
+set +a
 chmod 600 "$CONF"
 
 echo "Running the tiny cloud test render (gcp-l4-blender). This does not use the Mac's Blender."
