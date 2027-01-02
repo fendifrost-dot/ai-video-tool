@@ -34,6 +34,7 @@ import { TAKE_MATTE_TOOL_NAMES, runTakeMatteTool } from "./takeMatteHandlers.ts"
 import { CLIP_RETIME_TOOL_NAMES, runClipRetimeTool } from "./clipRetimeHandlers.ts";
 import { HEADLESS_RENDER_TOOL_NAMES, runHeadlessRenderTool } from "./headlessRenderHandlers.ts";
 import { PAIRING_TOOL_NAMES, runPairingTool } from "./pairingHandlers.ts";
+import { ensureL4WorkerReady } from "./l4WakeHandlers.ts";
 import { headlessScopeRefusal } from "../_shared/machinePairing.ts";
 import { SUBJECT_3D_TOOL_NAMES, runSubject3dTool } from "./subject3dHandlers.ts";
 import { BUILT_SET_TOOL_NAMES, runBuiltSetTool } from "./builtSetHandlers.ts";
@@ -715,7 +716,10 @@ async function runTool(ctx: Ctx, name: string, args: Record<string, unknown>) {
   }
   if ((HEADLESS_RENDER_TOOL_NAMES as readonly string[]).includes(name)) {
     try {
-      return toolText(await runHeadlessRenderTool(ctx.user, name, args));
+      let wake: string | null = null;
+      if (name === "queue_headless_render") wake = await ensureL4WorkerReady(ctx.user);
+      const result = await runHeadlessRenderTool(ctx.user, name, args);
+      return toolText(wake ? { ...result, worker_wake: wake } : result);
     } catch (e) {
       throw new ToolError(e instanceof Error ? e.message : String(e));
     }

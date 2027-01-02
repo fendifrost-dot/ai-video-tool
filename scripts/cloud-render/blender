@@ -13,7 +13,23 @@ for arg in "$@"; do
   fi
 done
 
+# The installer writes AVT_BLENDER_REAL into cloud-render.env. A later shell does not
+# export that file, so the shim loads it before answering --version.
+CONF="${AVT_CLOUD_RENDER_ENV:-$HOME/.config/avt/cloud-render.env}"
+if [ -f "$CONF" ]; then
+  # Read only the paths the shim needs. Do not export the machine credential.
+  conf_real="$(sed -n 's/^AVT_BLENDER_REAL=//p' "$CONF" | tail -n 1)"
+  conf_cloud="$(sed -n 's/^AVT_CLOUD_RENDER=//p' "$CONF" | tail -n 1)"
+  [ -n "${AVT_BLENDER_REAL:-}" ] || AVT_BLENDER_REAL="$conf_real"
+  [ -n "${AVT_CLOUD_RENDER:-}" ] || AVT_CLOUD_RENDER="$conf_cloud"
+fi
+
 real="${AVT_BLENDER_REAL:-}"
+if [ -z "$real" ] || [ ! -x "$real" ]; then
+  for app in "/Applications/Blender 5.3.app/Contents/MacOS/Blender" "/Applications/Blender.app/Contents/MacOS/Blender"; do
+    if [ -x "$app" ]; then real="$app"; break; fi
+  done
+fi
 
 # Version and help are not renders. Pass them to the Mac's Blender.
 if [ "$#" -eq 1 ]; then

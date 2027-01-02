@@ -172,14 +172,27 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     const uploaded = await uploadOne(mcp, { userId: who.user_id, projectId: project, path: resolve(cwd, file.path), name: file.name });
     files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
   }
-  const queued = await mcp.call("queue_headless_render", {
-    project_id: project,
-    files,
-    blender: parsed.blender,
-    script_args: parsed.script_args,
-    target_worker_id: WORKER,
-  });
+  console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
+  let queued = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    try {
+      queued = await mcp.call("queue_headless_render", {
+        project_id: project,
+        files,
+        blender: parsed.blender,
+        script_args: parsed.script_args,
+        target_worker_id: WORKER,
+      });
+      break;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!/booting|heartbeat/i.test(message) || attempt === 7) throw error;
+      console.error(`avt-cloud-render: ${WORKER} is still booting; waiting`);
+      await new Promise((r) => setTimeout(r, 15000));
+    }
+  }
   if (!queued?.job_id) die(`queue failed: ${JSON.stringify(queued)}`);
+  if (queued.worker_wake) console.error(`avt-cloud-render: ${queued.worker_wake}`);
   console.error(`avt-cloud-render: queued ${queued.job_id} on ${WORKER}`);
   await waitForJob(mcp, queued.job_id, 90 * 60 * 1000);
   const outDir = localOutputDir(parsed, cwd);

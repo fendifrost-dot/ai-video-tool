@@ -136,6 +136,13 @@ describe("blender shim", () => {
     const version = spawnSync("bash", [shim, "--version"], { encoding: "utf8", env: { ...process.env, AVT_BLENDER_REAL: versionBin, AVT_BLENDER_LOCAL: "" } });
     expect(version.status).toBe(0);
     expect(version.stdout).toMatch(/BLENDER --version/);
+    const home = mkdtempSync(join(tmpdir(), "avt-shim-env-"));
+    const confDir = join(home, ".config/avt");
+    spawnSync("mkdir", ["-p", confDir]);
+    writeFileSync(join(confDir, "cloud-render.env"), `AVT_BLENDER_REAL=${versionBin}\n`);
+    const fromFile = spawnSync("bash", [shim, "--version"], { encoding: "utf8", env: { ...process.env, HOME: home, AVT_BLENDER_REAL: "", AVT_BLENDER_LOCAL: "" } });
+    expect(fromFile.status).toBe(0);
+    expect(fromFile.stdout).toMatch(/BLENDER --version/);
     const missing = spawnSync("bash", [shim, "-b", "scene.blend"], { encoding: "utf8", env: { ...process.env, AVT_CLOUD_RENDER: "", PATH: "/usr/bin", AVT_BLENDER_LOCAL: "", AVT_BLENDER_REAL: "" } });
     expect(missing.status).toBe(2);
     expect(missing.stderr).toMatch(/could not start|AVT_BLENDER_REAL/);
