@@ -184,10 +184,22 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     files.push({ asset_id: uploaded.asset_id, name: file.name, role: file.role });
   }
   const wakeStarted = Date.now();
+  const wakeBudget = new AbortController();
+  const wakeTimer = setTimeout(() => wakeBudget.abort(new Error("no L4 worker started within 10 minutes")), 10 * 60 * 1000);
   console.error(`avt-cloud-render: checking ${WORKER}; a stopped L4 VM is started before the job is queued`);
-  wakeL4();
+  try {
+    await wakeL4({ signal: wakeBudget.signal, budgetMs: 10 * 60 * 1000 });
+  } catch (error) {
+    if (error && error.code === "L4_UNAVAILABLE") {
+      clearTimeout(wakeTimer);
+      await runLocalFallback(argv, error.message || "no L4 worker started within 10 minutes");
+    }
+    throw error;
+  } finally {
+    clearTimeout(wakeTimer);
+  }
   if (Date.now() - wakeStarted > 10 * 60 * 1000) {
-    runLocalFallback(argv, "no L4 worker started within 10 minutes");
+    await runLocalFallback(argv, "no L4 worker started within 10 minutes");
   }
   let queued = null;
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -214,19 +226,19 @@ async function runHeadless(mcp, argv, { cwd = process.cwd(), projectId = null } 
     await waitForJob(mcp, queued.job_id, 90 * 60 * 1000, { wakeStarted });
   } catch (error) {
     if (error && error.code === "L4_UNAVAILABLE") {
-      runLocalFallback(argv, error.message);
+      await runLocalFallback(argv, error.message);
     }
     throw error;
   }
   const outDir = localOutputDir(parsed, cwd);
   await pullJob(mcp, queued.job_id, outDir);
-  deleteIdleFallbacks();
+  await deleteIdleFallbacks();
   console.error(`avt-cloud-render: wrote outputs to ${outDir}`);
   return { job_id: queued.job_id, outDir };
 }
 
-function runLocalFallback(argv, reason) {
-  deleteCreatedFallbacks();
+async function runLocalFallback(argv, reason) {
+  await deleteCreatedFallbacks();
   const real = process.env.AVT_BLENDER_REAL;
   console.error(`avt-cloud-render: WARNING: ${reason}`);
   console.error("avt-cloud-render: WARNING: falling back to the Mac's Blender. This is not the cloud render path.");
@@ -293,9 +305,9 @@ async function main(argv = process.argv.slice(2)) {
   return runHeadless(mcp, blenderArgs);
 }
 
-function cleanupCreated() {
+async function cleanupCreated() {
   try {
-    deleteCreatedFallbacks();
+    await deleteCreatedFallbacks();
   } catch (error) {
     console.error(`avt-cloud-render: fallback cleanup failed: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -303,17 +315,14 @@ function cleanupCreated() {
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  process.on("exit", cleanupCreated);
   process.on("SIGINT", () => {
-    cleanupCreated();
-    process.exit(130);
+    cleanupCreated().finally(() => process.exit(130));
   });
   process.on("SIGTERM", () => {
-    cleanupCreated();
-    process.exit(143);
+    cleanupCreated().finally(() => process.exit(143));
   });
-  main().catch((error) => {
-    cleanupCreated();
+  main().catch(async (error) => {
+    await cleanupCreated();
     die(error instanceof Error ? error.message : String(error));
   });
 }

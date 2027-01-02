@@ -50,11 +50,11 @@ That queues a 64×64 cube on `gcp-l4-blender`, waits, and writes a PNG under `./
 
 ## L4 VM
 
-`avt-cloud-render` reads `cmew-blender-l4` with the Mac's existing `gcloud` launcher identity and starts it when it is stopped. Network calls and `gcloud` prefer IPv4, with a timeout and retries, because IPv6 to Google and Supabase times out on the Studio. A running `gcp-l4-fb-*` fallback is reused before the primary VM is started. A zone stockout, or a `GPUS_ALL_REGIONS` quota error, looks for that fallback and otherwise creates one L4 from machine image `cmew-blender-l4-image`. A fallback this command created is deleted if the command fails or is interrupted, and idle fallbacks are deleted after a finished render. The wake check uses only a `gcp-l4-blender` job heartbeat plus the Compute instance status, not the shared `box` worker. The 10-minute local-fallback timer starts when the wake begins. If no L4 starts in that window, the queued job is cancelled and the render runs on the Mac's Blender after a loud warning. The installer test stops after about 12 minutes. `VERTEX_SERVICE_ACCOUNT_JSON` is reused only when that key is already the `avt-render-launcher` account. No new secret is required on the Mac.
+`avt-cloud-render` reads and starts `cmew-blender-l4` through the Compute Engine REST API over IPv4. It does not shell out to `gcloud` for VM status, start, create, or delete, because `gcloud` runs Python with `-S` and those calls hang on IPv6. The access token is minted once per run from the launcher service-account key when that key is already on the Mac; otherwise one `gcloud auth print-access-token` call with a short timeout is cached. One aggregated instance list covers the primary and every `gcp-l4-fb-*` fallback. If the primary is stopped, it is started first. A stockout or `GPUS_ALL_REGIONS` quota error then reuses a running fallback or creates one from machine image `cmew-blender-l4-image`. The 10-minute budget is a wall clock across the whole wake. At 10 minutes the command cancels the wake, deletes any fallback VM it created, and renders on the Mac's Blender after a loud warning. The installer test stops after about 12 minutes. No new secret is required on the Mac.
 
 ## Deploy
 
-This IPv4 and wake-timer change is Mac-side only. No SQL and no edge redeploy.
+This Compute API wake change is Mac-side only. No SQL and no edge redeploy.
 
 1. On the Mac, pull `main` and re-run `bash scripts/cloud-render/install-mac.sh`. The installer test is capped at about 12 minutes.
 2. If an older installer is still polling a canceled job, stop that process. The new command treats a canceled job as finished.

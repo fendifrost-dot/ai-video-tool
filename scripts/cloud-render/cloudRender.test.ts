@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { findCredential } from "./credentials.mjs";
 import { fetchIpv4 } from "./netPrefer.mjs";
+import { resetWakeState, wakeL4 } from "./wake-l4.mjs";
 import { parseToolResult } from "./mcpClient.mjs";
 import { headlessBlenderCommand, parseBlenderArgv, validateHeadlessJob } from "../../workers/blender/headlessArgv.mjs";
 import * as edge from "../../supabase/functions/_shared/headlessRender.ts";
@@ -101,6 +102,20 @@ describe("credentials and MCP answers", () => {
       },
     }));
     expect(findCredential({ env: {}, home: home2 })).toEqual({ secret: "e".repeat(64), source: join(repo, ".mcp.json") });
+  });
+
+  it("holds the wake wall clock when a request hangs like IPv6", async () => {
+    resetWakeState();
+    let release;
+    const hung = new Promise((resolve) => { release = resolve; });
+    const started = Date.now();
+    await expect(wakeL4({
+      budgetMs: 200,
+      say: () => {},
+      request: () => hung,
+    })).rejects.toMatchObject({ code: "L4_UNAVAILABLE" });
+    expect(Date.now() - started).toBeLessThan(1500);
+    release({ ok: false });
   });
 
   it("retries a failed fetch and prefers the IPv4 helper", async () => {
